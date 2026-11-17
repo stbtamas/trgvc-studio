@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { VisualizerConfig } from '../types';
+import { DEFAULT_AUDIO_EFFECTS } from './audioEffects';
+import { DEFAULT_BACKGROUND_IMAGE_SETTINGS } from './backgroundImage';
+import {
+  clearProjectBackup,
+  loadProjectBackup,
+  PROJECT_BACKUP_STORAGE_KEY,
+  saveProjectBackup,
+} from './projectBackup';
+import type { StorageLike } from './presetStorage';
+
+function createMemoryStorage(): StorageLike & { removeItem(key: string): void } {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+  };
+}
+
+const FALLBACK_CONFIG: VisualizerConfig = {
+  template: 'radial-pulse',
+  aspectRatio: '16:9',
+  exportResolution: 'fhd',
+  paletteId: 'trgvc-nocturne',
+  lyricStyle: 'karaoke-glow',
+  lyricPosition: 'bottom',
+  showLyrics: true,
+  showTrackMeta: true,
+  beatSensitivity: 1.1,
+  motionSmoothing: 0.6,
+  pulseIntensity: 1.0,
+  bpmOverride: null,
+  beatPhaseOffsetMs: 0,
+  audioEffects: DEFAULT_AUDIO_EFFECTS,
+  audioTrim: { startSec: 0, endSec: null },
+  backgroundImage: DEFAULT_BACKGROUND_IMAGE_SETTINGS,
+  trackTitle: "When the Lights Don't Lie",
+  artistName: 'TRGVC · 120 BPM',
+};
+
+test('saveProjectBackup and loadProjectBackup persist colors, template, BPM, and studio controls', () => {
+  const store = createMemoryStorage();
+
+  const customized: VisualizerConfig = {
+    ...FALLBACK_CONFIG,
+    template: 'filter-floor',
+    paletteId: 'orchid-pulse',
+    bpmOverride: 148,
+    pulseIntensity: 1.6,
+    beatPhaseOffsetMs: 25,
+    aspectRatio: '9:16',
+    exportResolution: '2k',
+    lyricStyle: 'neon-outline',
+    audioTrim: { startSec: 3.5, endSec: 12.0 },
+  };
+
+  assert.equal(saveProjectBackup(customized, store, 123456), true);
+
+  const restored = loadProjectBackup(FALLBACK_CONFIG, store);
+  assert.deepEqual(restored, customized);
+});
+
+test('loadProjectBackup falls back cleanly on malformed JSON or invalid enum values', () => {
+  const store = createMemoryStorage();
+
+  store.setItem(PROJECT_BACKUP_STORAGE_KEY, '{broken-json');
+  assert.deepEqual(loadProjectBackup(FALLBACK_CONFIG, store), FALLBACK_CONFIG);
+
+  store.setItem(
+    PROJECT_BACKUP_STORAGE_KEY,
+    JSON.stringify({
+      version: 1,
+      updatedAt: 1000,
+      config: {
+        template: 'unknown-template',
+        paletteId: 'deleted-palette',
+        bpmOverride: 999,
+        pulseIntensity: -5,
+        aspectRatio: '4:3',
+      },
+    })
+  );
+
+  const sanitized = loadProjectBackup(FALLBACK_CONFIG, store);
+  assert.equal(sanitized.template, FALLBACK_CONFIG.template);
+  assert.equal(sanitized.paletteId, FALLBACK_CONFIG.paletteId);
+  assert.equal(sanitized.bpmOverride, 210);
+  assert.equal(sanitized.pulseIntensity, 0);
+  assert.equal(sanitized.aspectRatio, FALLBACK_CONFIG.aspectRatio);
+});
+
+test('clearProjectBackup resets stored project backup cleanly', () => {
+  const store = createMemoryStorage();
+  saveProjectBackup({ ...FALLBACK_CONFIG, template: 'neon-wave', bpmOverride: 136 }, store);
+  clearProjectBackup(store);
+  assert.deepEqual(loadProjectBackup(FALLBACK_CONFIG, store), FALLBACK_CONFIG);
+});

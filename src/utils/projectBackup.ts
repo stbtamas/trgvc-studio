@@ -1,0 +1,186 @@
+import { LYRIC_TEMPLATES, PALETTE_PRESETS, VISUALIZER_TEMPLATES } from '../constants/presets';
+import type { AspectRatioId, LyricPositionId, VisualizerConfig } from '../types';
+import { DEFAULT_AUDIO_EFFECTS, normalizeAudioEffects } from './audioEffects';
+import { DEFAULT_AUDIO_TRIM, normalizeAudioTrimRange } from './audioTrim';
+import {
+  DEFAULT_BACKGROUND_IMAGE_SETTINGS,
+  normalizeBackgroundImageSettings,
+} from './backgroundImage';
+import { clampBeatPhaseOffsetMs } from './beatAlignment';
+import { clampPulseIntensity } from './beatPulseEffect';
+import { clampBpm } from './bpmAnalyzer';
+import { normalizeExportResolution } from './exportResolution';
+import type { StorageLike } from './presetStorage';
+
+export const PROJECT_BACKUP_STORAGE_KEY = 'trgvc:project-config-backup:v1';
+
+interface StoredProjectBackup {
+  version: 1;
+  updatedAt: number;
+  config: VisualizerConfig;
+}
+
+const VALID_TEMPLATES = new Set(VISUALIZER_TEMPLATES.map((t) => t.id));
+const VALID_PALETTES = new Set(PALETTE_PRESETS.map((p) => p.id));
+const VALID_LYRIC_STYLES = new Set(LYRIC_TEMPLATES.map((s) => s.id));
+const VALID_ASPECT_RATIOS = new Set<AspectRatioId>(['16:9', '9:16', '1:1']);
+const VALID_LYRIC_POSITIONS = new Set<LyricPositionId>(['bottom', 'center', 'top']);
+
+function getBrowserLocalStorage(): StorageLike | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function clampRange(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+export function sanitizeProjectConfig(
+  raw: unknown,
+  fallback: VisualizerConfig
+): VisualizerConfig {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...fallback,
+      audioEffects: { ...fallback.audioEffects },
+      audioTrim: { ...fallback.audioTrim },
+      backgroundImage: { ...fallback.backgroundImage },
+    };
+  }
+
+  const candidate = raw as Partial<VisualizerConfig>;
+
+  return {
+    template:
+      typeof candidate.template === 'string' && VALID_TEMPLATES.has(candidate.template as VisualizerConfig['template'])
+        ? (candidate.template as VisualizerConfig['template'])
+        : fallback.template,
+    aspectRatio:
+      typeof candidate.aspectRatio === 'string' &&
+      VALID_ASPECT_RATIOS.has(candidate.aspectRatio as AspectRatioId)
+        ? (candidate.aspectRatio as AspectRatioId)
+        : fallback.aspectRatio,
+    exportResolution: normalizeExportResolution(candidate.exportResolution ?? fallback.exportResolution),
+    paletteId:
+      typeof candidate.paletteId === 'string' && VALID_PALETTES.has(candidate.paletteId)
+        ? candidate.paletteId
+        : fallback.paletteId,
+    lyricStyle:
+      typeof candidate.lyricStyle === 'string' &&
+      VALID_LYRIC_STYLES.has(candidate.lyricStyle as VisualizerConfig['lyricStyle'])
+        ? (candidate.lyricStyle as VisualizerConfig['lyricStyle'])
+        : fallback.lyricStyle,
+    lyricPosition:
+      typeof candidate.lyricPosition === 'string' &&
+      VALID_LYRIC_POSITIONS.has(candidate.lyricPosition as LyricPositionId)
+        ? (candidate.lyricPosition as LyricPositionId)
+        : fallback.lyricPosition,
+    showLyrics: typeof candidate.showLyrics === 'boolean' ? candidate.showLyrics : fallback.showLyrics,
+    showTrackMeta:
+      typeof candidate.showTrackMeta === 'boolean' ? candidate.showTrackMeta : fallback.showTrackMeta,
+    beatSensitivity: Number(
+      clampRange(candidate.beatSensitivity, 0.5, 2.0, fallback.beatSensitivity).toFixed(2)
+    ),
+    motionSmoothing: Number(
+      clampRange(candidate.motionSmoothing, 0.1, 0.9, fallback.motionSmoothing).toFixed(2)
+    ),
+    pulseIntensity:
+      typeof candidate.pulseIntensity === 'number' && Number.isFinite(candidate.pulseIntensity)
+        ? clampPulseIntensity(candidate.pulseIntensity)
+        : fallback.pulseIntensity,
+    bpmOverride:
+      candidate.bpmOverride === null
+        ? null
+        : typeof candidate.bpmOverride === 'number' && Number.isFinite(candidate.bpmOverride)
+          ? clampBpm(candidate.bpmOverride)
+          : fallback.bpmOverride,
+    beatPhaseOffsetMs:
+      typeof candidate.beatPhaseOffsetMs === 'number' && Number.isFinite(candidate.beatPhaseOffsetMs)
+        ? clampBeatPhaseOffsetMs(candidate.beatPhaseOffsetMs)
+        : fallback.beatPhaseOffsetMs,
+    audioEffects: normalizeAudioEffects(
+      DEFAULT_AUDIO_EFFECTS,
+      candidate.audioEffects ?? fallback.audioEffects
+    ),
+    audioTrim: normalizeAudioTrimRange(
+      candidate.audioTrim ?? fallback.audioTrim,
+      fallback.audioTrim ?? DEFAULT_AUDIO_TRIM
+    ),
+    backgroundImage: normalizeBackgroundImageSettings(
+      DEFAULT_BACKGROUND_IMAGE_SETTINGS,
+      candidate.backgroundImage ?? fallback.backgroundImage
+    ),
+    trackTitle:
+      typeof candidate.trackTitle === 'string' ? candidate.trackTitle : fallback.trackTitle,
+    artistName:
+      typeof candidate.artistName === 'string' ? candidate.artistName : fallback.artistName,
+  };
+}
+
+export function loadProjectBackup(
+  fallback: VisualizerConfig,
+  storage?: StorageLike | null
+): VisualizerConfig {
+  const store = storage === undefined ? getBrowserLocalStorage() : storage;
+  if (!store) return sanitizeProjectConfig(null, fallback);
+
+  try {
+    const raw = store.getItem(PROJECT_BACKUP_STORAGE_KEY);
+    if (!raw) return sanitizeProjectConfig(null, fallback);
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      return sanitizeProjectConfig(null, fallback);
+    }
+    const maybeWrapped = parsed as Partial<StoredProjectBackup>;
+    const payload =
+      maybeWrapped.version === 1 && maybeWrapped.config && typeof maybeWrapped.config === 'object'
+        ? maybeWrapped.config
+        : parsed;
+    return sanitizeProjectConfig(payload, fallback);
+  } catch {
+    return sanitizeProjectConfig(null, fallback);
+  }
+}
+
+export function saveProjectBackup(
+  config: VisualizerConfig,
+  storage?: StorageLike | null,
+  nowMs: number = Date.now()
+): boolean {
+  const store = storage === undefined ? getBrowserLocalStorage() : storage;
+  if (!store) return false;
+
+  try {
+    const payload: StoredProjectBackup = {
+      version: 1,
+      updatedAt: nowMs,
+      config: sanitizeProjectConfig(config, config),
+    };
+    store.setItem(PROJECT_BACKUP_STORAGE_KEY, JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearProjectBackup(storage?: StorageLike | null): void {
+  const store = storage === undefined ? getBrowserLocalStorage() : storage;
+  if (!store) return;
+
+  try {
+    if ('removeItem' in store && typeof (store as Storage).removeItem === 'function') {
+      (store as Storage).removeItem(PROJECT_BACKUP_STORAGE_KEY);
+    } else {
+      store.setItem(PROJECT_BACKUP_STORAGE_KEY, '');
+    }
+  } catch {
+    // Ignore storage errors cleanly
+  }
+}

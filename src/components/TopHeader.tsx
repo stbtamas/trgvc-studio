@@ -1,0 +1,120 @@
+import { Film } from 'lucide-react';
+
+export type MobilePaneId = 'stage' | 'customize' | 'lyrics';
+
+interface TopHeaderProps {
+  activeMobilePane: MobilePaneId;
+  onSelectMobilePane: (pane: MobilePaneId) => void;
+  onJumpToSection: (sectionId: string, mobilePane: MobilePaneId) => void;
+  onOpenExport: () => void;
+  hasAudio: boolean;
+}
+
+export function TopHeader({
+  activeMobilePane,
+  onSelectMobilePane,
+  onJumpToSection,
+  onOpenExport,
+  hasAudio,
+}: TopHeaderProps) {
+  return (
+    <header className="h-14 border-b border-[rgba(234,241,255,0.11)] bg-[#07090e]/92 backdrop-blur-xl px-3 md:px-6 flex items-center justify-between gap-2 md:gap-8 shrink-0">
+      {/* Zone 1: Attached TRGVC logo + SIGNAL companion app name */}
+      <a
+        href="#top"
+        aria-label="SIGNAL by TRGVC — Audio Visualizer & Lyric Video Studio"
+        className="inline-flex items-center gap-2.5 sm:gap-3 whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] rounded-md"
+      >
+        <img
+          src="/assets/aistudio/logoback_18eb1053.png"
+          alt="TRGVC Logo"
+          width={40}
+          height={40}
+          className="h-9 w-9 sm:h-10 sm:w-10 rounded-md object-cover border border-[rgba(234,241,255,0.2)] shadow-[0_0_14px_rgba(0,216,255,0.16)] group-hover:border-[#00d8ff]/55 transition-colors shrink-0"
+        />
+        <span className="hidden sm:block h-5 w-px bg-[rgba(234,241,255,0.16)] shrink-0" aria-hidden="true" />
+        <span className="inline-flex items-baseline gap-2">
+          <span className="font-display text-sm sm:text-[15px] font-extrabold tracking-[0.2em] uppercase text-[#f5f5f8]">
+            SIGNAL
+          </span>
+          <span className="hidden lg:inline text-[10px] font-mono font-medium tracking-[0.16em] uppercase text-[#a0a5b4]">
+            Visualizer Studio
+          </span>
+        </span>
+      </a>
+
+      {/* Zone 2: Clean single-line navigation links */}
+      <nav
+        aria-label="Workspace sections"
+        className="hidden md:flex items-center gap-6 text-sm font-medium text-[#a0a5b4]"
+      >
+        <button
+          type="button"
+          onClick={() => onJumpToSection('section-audio', 'customize')}
+          className="hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#00d8ff]/70"
+        >
+          Audio Source
+        </button>
+        <button
+          type="button"
+          onClick={() => onJumpToSection('section-templates', 'customize')}
+          className="hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#00d8ff]/70"
+        >
+          Templates
+        </button>
+        <button
+          type="button"
+          onClick={() => onJumpToSection('section-style', 'customize')}
+          className="hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#00d8ff]/70"
+        >
+          Beat &amp; Style
+        </button>
+        <button
+          type="button"
+          onClick={() => onJumpToSection('section-lyrics', 'lyrics')}
+          className="hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#00d8ff]/70"
+        >
+          Lyrics Editor
+        </button>
+      </nav>
+
+      {/* Mobile pane selector */}
+      <div className="flex md:hidden items-center gap-0.5 bg-[#10131b] border border-[rgba(234,241,255,0.11)] p-0.5 rounded-lg shrink-0">
+        {(
+          [
+            { id: 'stage', label: 'Stage' },
+            { id: 'customize', label: 'Studio' },
+            { id: 'lyrics', label: 'Lyrics' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onSelectMobilePane(tab.id)}
+            className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              activeMobilePane === tab.id
+                ? 'bg-[#181e2c] text-[#f5f5f8]'
+                : 'text-[#a0a5b4] hover:text-[#f5f5f8]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Zone 3: Single primary action CTA (TRGVC Electric Cyan) */}
+      <div className="flex items-center shrink-0">
+        <button
+          type="button"
+          onClick={onOpenExport}
+          disabled={!hasAudio}
+          className="inline-flex items-center gap-1.5 md:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#82e5ff]"
+        >
+          <Film className="w-3.5 h-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">Export Clip</span>
+          <span className="sm:hidden">Export</span>
+        </button>
+      </div>
+    </header>
+  );
+}

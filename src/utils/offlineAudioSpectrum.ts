@@ -1,0 +1,135 @@
+import type { AudioEffectsConfig } from '../types';
+import { fftInPlace } from './bpmAnalyzer';
+
+const FFT_SIZE = 1024;
+const HALF_FFT = FFT_SIZE >> 1; // 512 bins
+const MIN_DB = -100;
+const MAX_DB = -30;
+
+// Precompute Blackman window matching Web Audio AnalyserNode smoothing curve
+const BLACKMAN_WINDOW = new Float32Array(FFT_SIZE);
+for (let i = 0; i < FFT_SIZE; i++) {
+  const ratio = i / (FFT_SIZE - 1);
+  BLACKMAN_WINDOW[i] =
+    0.42 - 0.5 * Math.cos(2 * Math.PI * ratio) + 0.08 * Math.cos(4 * Math.PI * ratio);
+}
+
+/**
+ * Computes Web Audio AnalyserNode-equivalent 512-bin byte frequency and time-domain
+ * arrays directly from decoded PCM samples at `timeSec` so offline exports match live playback.
+ */
+export function computeSpectrumFrameFromPcm(
+  samples: Float32Array,
+  sampleRate: number,
+  timeSec: number,
+  prevMagnitudes: Float32Array | null,
+  frequencyOut: Uint8Array,
+  timeDomainOut: Uint8Array,
+  smoothingTimeConstant = 0.72
+): Float32Array {
+  const safeRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
+  const endSample = Math.max(0, Math.min(samples.length, Math.round(timeSec * safeRate)));
+  const startSample = endSample - FFT_SIZE;
+
+  const re = new Float32Array(FFT_SIZE);
+  const im = new Float32Array(FFT_SIZE);
+
+  for (let i = 0; i < FFT_SIZE; i++) {
+    const idx = startSample + i;
+    const sample = idx >= 0 && idx < samples.length ? samples[idx] : 0;
+    re[i] = sample * BLACKMAN_WINDOW[i];
+    if (i < HALF_FFT) {
+      const tdSample = idx >= 0 && idx < samples.length ? samples[idx] : 0;
+      const quantized = Math.round(128 + tdSample * 127);
+      timeDomainOut[i] = Math.max(0, Math.min(255, quantized));
+    }
+  }
+
+  fftInPlace(re, im);
+
+  const nextMagnitudes = new Float32Array(HALF_FFT);
+  const smooth = Math.min(0.95, Math.max(0, smoothingTimeConstant));
+  const invSmooth = 1 - smooth;
+  const dbSpan = MAX_DB - MIN_DB;
+
+  for (let bin = 0; bin < HALF_FFT; bin++) {
+    // Scale FFT bin magnitude similarly to Web Audio AnalyserNode normalization
+    const rawMag = Math.hypot(re[bin], im[bin]) / (FFT_SIZE * 0.42);
+    const prev = prevMagnitudes ? prevMagnitudes[bin] : 0;
+    const smoothedMag = prev * smooth + rawMag * invSmooth;
+    nextMagnitudes[bin] = smoothedMag;
+
+    if (smoothedMag <= 1e-9) {
+      frequencyOut[bin] = 0;
+    } else {
+      const db = 20 * Math.log10(smoothedMag);
+      const normalized = (db - MIN_DB) / dbSpan;
+      frequencyOut[bin] = Math.max(0, Math.min(255, Math.round(normalized * 255)));
+    }
+  }
+
+  return nextMagnitudes;
+}
+
+/**
+ * Decodes an audio Blob and renders the user's High-Pass, Low-Pass, and Gain chain
+ * through OfflineAudioContext so exported visualizer frames match live Audio Effects.
+ */
+export async function renderFilteredPcmForExport(
+  audioBlob: Blob,
+  effects: AudioEffectsConfig
+): Promise<{ samples: Float32Array; sampleRate: number }> {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) {
+    throw new Error('Web Audio API is unavailable in this browser.');
+  }
+
+  const decodeCtx = new AudioCtx();
+  try {
+    const arrayBuffer = await audioBlob.arrayBuffer();
+    const decoded = await decodeCtx.decodeAudioData(arrayBuffer);
+
+    const OfflineCtx =
+      window.OfflineAudioContext ||
+      (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext })
+        .webkitOfflineAudioContext;
+
+    if (!OfflineCtx) {
+      return {
+        samples: decoded.getChannelData(0),
+        sampleRate: decoded.sampleRate,
+      };
+    }
+
+    const offline = new OfflineCtx(1, decoded.length, decoded.sampleRate);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+
+    const highPass = offline.createBiquadFilter();
+    highPass.type = 'highpass';
+    highPass.frequency.value = effects.highPassHz;
+
+    const lowPass = offline.createBiquadFilter();
+    lowPass.type = 'lowpass';
+    lowPass.frequency.value = effects.lowPassHz;
+
+    const gainNode = offline.createGain();
+    gainNode.gain.value = effects.gain;
+
+    src.connect(highPass);
+    highPass.connect(lowPass);
+    lowPass.connect(gainNode);
+    gainNode.connect(offline.destination);
+    src.start(0);
+
+    const rendered = await offline.startRendering();
+    return {
+      samples: rendered.getChannelData(0),
+      sampleRate: rendered.sampleRate,
+    };
+  } finally {
+    await decodeCtx.close().catch(() => undefined);
+  }
+}
