@@ -1,0 +1,25 @@
+$InstallDir = Split-Path -Parent $PSScriptRoot
+$PidFile = Join-Path $InstallDir '.signal-server.pid'
+$Port = if ($env:PORT) { [int]$env:PORT } else { 3000 }
+
+if (Test-Path $PidFile) {
+  $pidText = (Get-Content -Path $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+  if ($pidText -match '^\d+$') {
+    $targetPid = [int]$pidText
+    try {
+      & taskkill /PID $targetPid /T /F 2>$null | Out-Null
+    } catch {}
+  }
+  Remove-Item -Path $PidFile -Force -ErrorAction SilentlyContinue
+}
+
+try {
+  $conns = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+  foreach ($c in $conns) {
+    if ($c.OwningProcess -gt 0) {
+      & taskkill /PID $c.OwningProcess /T /F 2>$null | Out-Null
+    }
+  }
+} catch {}
+
+Write-Host '[OK] SIGNAL background server stopped.' -ForegroundColor Green

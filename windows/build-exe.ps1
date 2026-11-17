@@ -1,0 +1,115 @@
+$ErrorActionPreference = 'Stop'
+$SourceRoot = Split-Path -Parent $PSScriptRoot
+$IExpressExe = Join-Path $env:WINDIR 'System32\iexpress.exe'
+
+if (-not (Test-Path $IExpressExe)) {
+  throw "Windows built-in IExpress packager ($IExpressExe) was not found on this machine."
+}
+
+Write-Host ''
+Write-Host '============================================================' -ForegroundColor Cyan
+Write-Host '  Building SIGNAL-TRGVC-Setup.exe (Windows Self-Extractor)' -ForegroundColor White
+Write-Host '============================================================' -ForegroundColor Cyan
+Write-Host ''
+
+# Build production dist/ bundle if npm is already installed on this PC so the .exe includes pre-built assets
+$npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if ($npmCmd -and (Test-Path (Join-Path $SourceRoot 'node_modules'))) {
+  Write-Host '[..] Refreshing production dist/ bundle before packaging...' -ForegroundColor Cyan
+  Push-Location $SourceRoot
+  try {
+    & $npmCmd run build
+  } finally {
+    Pop-Location
+  }
+}
+
+$workDir = Join-Path $env:TEMP ('signal-exe-build-' + [Guid]::NewGuid().ToString('N'))
+$stageDir = Join-Path $workDir 'stage'
+New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+
+try {
+  $excludeDirs = @('node_modules', '.git', '.playwright-cli', '.aistudio', 'tmp', 'logs', '.app-window-profile')
+  & robocopy $SourceRoot $stageDir /E /XD $excludeDirs /XF '*.exe' '*.mp4' '.signal-server.pid' '.env' /NFL /NDL /NJH /NJS /NC /NS | Out-Null
+  if ($LASTEXITCODE -ge 8) {
+    throw "Staging copy failed with robocopy exit code $LASTEXITCODE."
+  }
+
+  $payloadZip = Join-Path $workDir 'payload.zip'
+  Write-Host '[..] Compressing application payload...' -ForegroundColor Cyan
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $payloadZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+
+  $bootstrapCmd = Join-Path $workDir 'setup-bootstrap.cmd'
+  $bootstrapContent = @"
+@echo off
+setlocal
+set "STAGE_DIR=%TEMP%\SIGNAL-TRGVC-Setup-%RANDOM%%RANDOM%"
+echo Extracting SIGNAL - TRGVC Studio setup files...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -LiteralPath '%~dp0payload.zip' -DestinationPath '%STAGE_DIR%' -Force"
+if errorlevel 1 (
+  echo Failed to extract setup payload.
+  pause
+  exit /b 1
+)
+call "%STAGE_DIR%\Install-SIGNAL-Windows.cmd"
+set "EXIT_CODE=%ERRORLEVEL%"
+rmdir /s /q "%STAGE_DIR%" >nul 2>&1
+exit /b %EXIT_CODE%
+"@
+  Set-Content -Path $bootstrapCmd -Value $bootstrapContent -Encoding ASCII
+
+  $outputExe = Join-Path $SourceRoot 'SIGNAL-TRGVC-Setup.exe'
+  if (Test-Path $outputExe) {
+    Remove-Item -Path $outputExe -Force
+  }
+
+  $sedPath = Join-Path $workDir 'signal-setup.sed'
+  $sedContent = @"
+[Version]
+Class=IEXPRESS
+SEDVersion=3
+[Options]
+PackagePurpose=InstallApp
+ShowInstallProgramWindow=0
+HideExtractAnimation=0
+UseLongFileName=1
+InsideCompressed=0
+CAB_FixedSize=0
+CAB_ResvCodeSigning=0
+RebootMode=N
+InstallPrompt=Install SIGNAL - TRGVC Audio Visualizer Studio on this PC?
+DisplayLicense=
+FinishMessage=
+TargetName=$outputExe
+FriendlyName=SIGNAL - TRGVC Studio Installer
+AppLaunched=cmd.exe /c setup-bootstrap.cmd
+PostInstallCmd=<None>
+AdminQuietInstCmd=
+UserQuietInstCmd=
+SourceFiles=SourceFiles
+[Strings]
+FILE0="setup-bootstrap.cmd"
+FILE1="payload.zip"
+[SourceFiles]
+SourceFiles0=$workDir\
+[SourceFiles0]
+%FILE0%=
+%FILE1%=
+"@
+  Set-Content -Path $sedPath -Value $sedContent -Encoding ASCII
+
+  Write-Host '[..] Compiling SIGNAL-TRGVC-Setup.exe with Windows IExpress...' -ForegroundColor Cyan
+  $proc = Start-Process -FilePath $IExpressExe -ArgumentList @('/N', '/Q', "`"$sedPath`"") -Wait -PassThru
+  if ($proc.ExitCode -ne 0 -or -not (Test-Path $outputExe)) {
+    throw "IExpress failed to produce $outputExe (exit code $($proc.ExitCode))."
+  }
+
+  $sizeMb = [Math]::Round(((Get-Item $outputExe).Length / 1MB), 2)
+  Write-Host ''
+  Write-Host "[OK] Created standalone Windows installer: $outputExe ($sizeMb MB)" -ForegroundColor Green
+  Write-Host '     You can double-click SIGNAL-TRGVC-Setup.exe or share it to any Windows 10/11 PC.' -ForegroundColor Gray
+  Write-Host ''
+} finally {
+  Remove-Item -Path $workDir -Recurse -Force -ErrorAction SilentlyContinue
+}

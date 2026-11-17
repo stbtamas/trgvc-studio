@@ -5,6 +5,7 @@ import { InspectorSidebar } from './components/InspectorSidebar';
 import { LyricsPanel } from './components/LyricsPanel';
 import { StagePreview } from './components/StagePreview';
 import { TopHeader, type MobilePaneId } from './components/TopHeader';
+import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { VISUALIZER_TEMPLATES } from './constants/presets';
 import type { AudioMetrics, LyricCue, VisualizerConfig } from './types';
 import { extractPaletteFromImage, resolveActivePalette } from './utils/albumArtPalette';
@@ -98,6 +99,7 @@ export default function App() {
   const [transcriptionMeta, setTranscriptionMeta] = useState<string | null>('Demo Sync');
 
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
+  const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [mobilePane, setMobilePane] = useState<MobilePaneId>('stage');
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
@@ -824,7 +826,13 @@ export default function App() {
           onJumpToSection={handleJumpToSection}
           onOpenExport={() => {
             setIsShortcutsOpen(false);
+            setIsWindowsInstallerOpen(false);
             setIsExportOpen(true);
+          }}
+          onOpenWindowsInstaller={() => {
+            setIsShortcutsOpen(false);
+            setIsExportOpen(false);
+            setIsWindowsInstallerOpen(true);
           }}
           hasAudio={Boolean(audioUrl)}
         />
@@ -958,6 +966,11 @@ export default function App() {
             setConfig((prev) => ({ ...prev, exportGpuAcceleration }))
           }
           onPausePlayback={handlePause}
+        />
+
+        <WindowsInstallerModal
+          isOpen={isWindowsInstallerOpen}
+          onClose={() => setIsWindowsInstallerOpen(false)}
         />
       </div>
     </MotionConfig>

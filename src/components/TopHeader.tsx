@@ -1,4 +1,4 @@
-import { Film } from 'lucide-react';
+import { Film, MonitorDown } from 'lucide-react';
 
 export type MobilePaneId = 'stage' | 'customize' | 'lyrics';
 
@@ -7,6 +7,7 @@ interface TopHeaderProps {
   onSelectMobilePane: (pane: MobilePaneId) => void;
   onJumpToSection: (sectionId: string, mobilePane: MobilePaneId) => void;
   onOpenExport: () => void;
+  onOpenWindowsInstaller: () => void;
   hasAudio: boolean;
 }
 
@@ -15,6 +16,7 @@ export function TopHeader({
   onSelectMobilePane,
   onJumpToSection,
   onOpenExport,
+  onOpenWindowsInstaller,
   hasAudio,
 }: TopHeaderProps) {
   return (
@@ -102,8 +104,18 @@ export function TopHeader({
         ))}
       </div>
 
-      {/* Zone 3: Single primary action CTA (TRGVC Electric Cyan) */}
-      <div className="flex items-center shrink-0">
+      {/* Zone 3: Secondary Windows App installer trigger + Primary Export CTA */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenWindowsInstaller}
+          data-testid="open-windows-installer-btn"
+          title="Download 1-Click Windows Installer & Setup.exe Kit"
+          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.16)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
+        >
+          <MonitorDown className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+          <span className="hidden lg:inline">Windows App</span>
+        </button>
         <button
           type="button"
           onClick={onOpenExport}

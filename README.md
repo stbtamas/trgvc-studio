@@ -4,50 +4,26 @@ Beat-reactive audio visualizer and synced lyric video studio with harmonic key d
 
 ---
 
-## 1. Download & Run on Windows PC
+## 1. Easy Windows Installer (Recommended)
 
-### Prerequisites
-1. **Node.js (v20 LTS or newer)** — Download and install from [nodejs.org](https://nodejs.org/).
-2. **FFmpeg (required for `.mp4` H.265 export)** — Open **PowerShell** and run:
-   ```powershell
-   winget install Gyan.FFmpeg
-   ```
-   *(Close and reopen PowerShell afterward, then verify `ffmpeg -version` prints version info and includes `libx265`.)*
+You can install **SIGNAL — TRGVC Studio** with a single double-click on Windows 10/11 (or click **Windows App** in the top header of the running studio to download `SIGNAL-TRGVC-Windows-Installer-Kit.zip`).
 
-### Download & Setup
-1. **Download the project**
-   - From **Google AI Studio**: Download/export the project ZIP and extract it (e.g. `C:\Users\YourName\Projects\signal-studio`).
-   - Or from **GitHub**:
-     ```powershell
-     git clone <your-repo-url>
-     cd signal-studio
-     ```
-2. **Install dependencies**:
-   ```powershell
-   npm install
-   ```
-3. **Configure environment variables (optional — only needed for AI Auto-Lyrics)**:
-   - Copy `.env.example` to `.env`:
-     ```powershell
-     Copy-Item .env.example .env
-     ```
-   - Open `.env` in Notepad and set your Gemini API key:
-     ```env
-     GEMINI_API_KEY="YOUR_GEMINI_API_KEY"
-     ```
-   *(All visualizer, trimming, BPM/key detection, album-art sync, `.LRC`/`.SRT`, and `.mp4` H.265 export features work completely offline without any API key.)*
+### Option A: One-Click Automated Setup
+1. Extract the downloaded `.zip` folder (or clone the repo).
+2. Double-click **`Install-SIGNAL-Windows.cmd`**.
+3. The installer automatically:
+   - Installs **Node.js LTS** and **FFmpeg** (with H.265 / GPU hardware support) via `winget` if missing.
+   - Copies the app to `%LOCALAPPDATA%\Programs\SIGNAL-TRGVC` and installs dependencies cleanly.
+   - Optionally saves your `GEMINI_API_KEY` into `.env` (for AI Auto-Lyrics).
+   - Creates **Desktop (`SIGNAL - TRGVC Studio`)** and **Start Menu** shortcuts with the TRGVC icon, registers a 1-click entry in Windows **Installed Apps**, and opens SIGNAL in a standalone desktop window.
 
-4. **Start the app**:
-   - **Development mode (recommended on Windows)**:
-     ```powershell
-     npm run dev
-     ```
-   - **Production mode** (after building static assets):
-     ```powershell
-     npm run build
-     $env:NODE_ENV="production"; npx tsx server.ts
-     ```
-5. Open **`http://localhost:3000`** in Chrome, Edge, or Firefox.
+### Option B: Build a Standalone `SIGNAL-TRGVC-Setup.exe`
+Double-click **`Build-Installer-EXE.cmd`** on any Windows 10/11 PC to package the studio into a single redistributable **`SIGNAL-TRGVC-Setup.exe`** file using Windows' built-in IExpress packager (`C:\Windows\System32\iexpress.exe`) — no extra installer tools required.
+
+### Manual PowerShell Setup (Alternative)
+1. Install **Node.js (v20 LTS+)** and **FFmpeg** (`winget install Gyan.FFmpeg`).
+2. Inside the project folder run `npm install`, optionally copy `.env.example` to `.env` and add `GEMINI_API_KEY="AIza..."`, then start with `npm run dev` (or `npm run build` followed by `$env:NODE_ENV="production"; npx tsx server.ts`).
+3. Open **`http://localhost:3000`** in Chrome or Edge.
 
 ---
 

@@ -1,0 +1,77 @@
+$ErrorActionPreference = 'Stop'
+$InstallDir = Split-Path -Parent $PSScriptRoot
+$Port = if ($env:PORT) { $env:PORT } else { '3000' }
+$AppUrl = "http://localhost:$Port"
+$HealthUrl = "$AppUrl/api/health"
+$PidFile = Join-Path $InstallDir '.signal-server.pid'
+$LogsDir = Join-Path $InstallDir 'logs'
+New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
+
+function Test-ServerHealthy {
+  param([string]$Url)
+  try {
+    $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 2
+    return $res.StatusCode -eq 200
+  } catch {
+    return $false
+  }
+}
+
+if (-not (Test-ServerHealthy -Url $HealthUrl)) {
+  Push-Location $InstallDir
+  try {
+    $hasDist = Test-Path (Join-Path $InstallDir 'dist\index.html')
+    if ($hasDist) {
+      $env:NODE_ENV = 'production'
+    }
+
+    $tsxBin = Join-Path $InstallDir 'node_modules\.bin\tsx.cmd'
+    $outLog = Join-Path $LogsDir 'server-out.log'
+    $errLog = Join-Path $LogsDir 'server-err.log'
+
+    if (Test-Path $tsxBin) {
+      $proc = Start-Process -FilePath $tsxBin -ArgumentList @('server.ts') -WorkingDirectory $InstallDir -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
+    } else {
+      $proc = Start-Process -FilePath 'npx.cmd' -ArgumentList @('tsx', 'server.ts') -WorkingDirectory $InstallDir -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
+    }
+
+    Set-Content -Path $PidFile -Value $proc.Id -Encoding ASCII
+
+    $deadline = (Get-Date).AddSeconds(25)
+    $ready = $false
+    while ((Get-Date) -lt $deadline) {
+      if (Test-ServerHealthy -Url $HealthUrl) {
+        $ready = $true
+        break
+      }
+      Start-Sleep -Milliseconds 350
+    }
+
+    if (-not $ready) {
+      Start-Process $AppUrl
+      exit 0
+    }
+  } finally {
+    Pop-Location
+  }
+}
+
+# Prefer standalone desktop app window mode via Microsoft Edge or Google Chrome
+$edgeCandidates = @(
+  "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe",
+  "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+)
+$chromeCandidates = @(
+  "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+  "$env:ProgramFiles(x86)\Google\Chrome\Application\chrome.exe",
+  "$env:LocalAppData\Google\Chrome\Application\chrome.exe"
+)
+
+$appBrowser = ($edgeCandidates + $chromeCandidates) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if ($appBrowser) {
+  $profileDir = Join-Path $InstallDir '.app-window-profile'
+  Start-Process -FilePath $appBrowser -ArgumentList @("--app=$AppUrl", "--user-data-dir=`"$profileDir`"")
+} else {
+  Start-Process $AppUrl
+}

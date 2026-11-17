@@ -20,6 +20,11 @@ import {
   type ExportCapabilities,
   type GpuEncoderBackend,
 } from './src/utils/hevcExport';
+import { createZipBuffer, type ZipEntryInput } from './src/utils/zipBuilder';
+import {
+  shouldIncludeInWindowsInstallerKit,
+  WINDOWS_INSTALLER_ARCHIVE_NAME,
+} from './src/utils/windowsInstallerKit';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -281,6 +286,52 @@ app.get('/api/health', (_req, res) => {
 app.get('/api/export/capabilities', async (_req, res) => {
   const caps = await getExportCapabilities();
   res.json(caps);
+});
+
+async function collectWindowsKitEntries(
+  rootDir: string,
+  currentDir: string,
+  out: ZipEntryInput[]
+): Promise<void> {
+  const dirents = await fs.promises.readdir(currentDir, { withFileTypes: true });
+  for (const dirent of dirents) {
+    const absPath = path.join(currentDir, dirent.name);
+    const relPosix = path.relative(rootDir, absPath).replace(/\\/g, '/');
+    if (!shouldIncludeInWindowsInstallerKit(relPosix)) {
+      continue;
+    }
+    if (dirent.isDirectory()) {
+      await collectWindowsKitEntries(rootDir, absPath, out);
+    } else if (dirent.isFile()) {
+      const [data, stat] = await Promise.all([
+        fs.promises.readFile(absPath),
+        fs.promises.stat(absPath),
+      ]);
+      out.push({
+        name: `SIGNAL-TRGVC-Studio/${relPosix}`,
+        data,
+        mtime: stat.mtime,
+      });
+    }
+  }
+}
+
+app.get('/api/installer/windows-kit.zip', async (_req, res) => {
+  try {
+    const entries: ZipEntryInput[] = [];
+    await collectWindowsKitEntries(__dirname, __dirname, entries);
+    const zipBuffer = createZipBuffer(entries);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${WINDOWS_INSTALLER_ARCHIVE_NAME}"`
+    );
+    res.setHeader('Content-Length', String(zipBuffer.length));
+    res.send(zipBuffer);
+  } catch (err) {
+    console.error('Windows installer kit export failed:', err);
+    res.status(500).json({ error: 'Failed to generate Windows installer archive.' });
+  }
 });
 
 app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
