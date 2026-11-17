@@ -55,21 +55,21 @@ export function TopHeader({
           onClick={() => onJumpToSection('section-audio', 'customize')}
           className="hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#00d8ff]/70"
         >
-          Audio Source
+          Audio &amp; Trim
         </button>
         <button
           type="button"
           onClick={() => onJumpToSection('section-templates', 'customize')}
           className="hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#00d8ff]/70"
         >
-          Templates
+          Visualizer Style
         </button>
         <button
           type="button"
           onClick={() => onJumpToSection('section-style', 'customize')}
           className="hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0 py-1 border-b border-transparent hover:border-[#00d8ff]/70"
         >
-          Beat &amp; Style
+          Colors &amp; Beat
         </button>
         <button
           type="button"

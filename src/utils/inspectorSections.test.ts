@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_OPEN_INSPECTOR_SECTIONS,
+  DEFAULT_STUDIO_CONFIG,
+  getFullStudioResetPatch,
+  getSectionResetPatch,
+  INSPECTOR_SECTIONS,
+  isSectionModified,
+  resolveSectionIdFromDomId,
+} from './inspectorSections';
+import type { VisualizerConfig } from '../types';
+
+test('INSPECTOR_SECTIONS defines 9 titled sections with plain-English descriptions', () => {
+  assert.equal(INSPECTOR_SECTIONS.length, 9);
+  for (const section of INSPECTOR_SECTIONS) {
+    assert.ok(section.title.trim().length > 0);
+    assert.ok(section.description.trim().length > 15);
+    assert.ok(section.domId.startsWith('section-'));
+  }
+  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.audio, true);
+  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.beat, false);
+});
+
+test('isSectionModified detects changes accurately across sections', () => {
+  const baseCtx = {
+    duration: 20,
+    isDemoTrack: true,
+    hasBackgroundImage: false,
+    hasPresetDraftOrSelection: false,
+  };
+
+  for (const section of INSPECTOR_SECTIONS) {
+    assert.equal(
+      isSectionModified(section.id, DEFAULT_STUDIO_CONFIG, baseCtx),
+      false,
+      `Expected ${section.id} to be unmodified by default`
+    );
+  }
+
+  const modified: VisualizerConfig = {
+    ...DEFAULT_STUDIO_CONFIG,
+    template: 'neon-wave',
+    aspectRatio: '9:16',
+    paletteId: 'orchid-pulse',
+    visualizerOffset: { x: 0.25, y: -0.1 },
+    beatSensitivity: 1.8,
+    audioEffects: { highPassHz: 320, lowPassHz: 14000, gain: 1.5 },
+    showLyrics: false,
+    audioTrim: { startSec: 2, endSec: 15 },
+    backgroundImage: { opacity: 0.6, blurPx: 8, fit: 'contain' },
+  };
+
+  assert.equal(isSectionModified('audio', modified, baseCtx), true);
+  assert.equal(isSectionModified('templates', modified, baseCtx), true);
+  assert.equal(isSectionModified('appearance', modified, baseCtx), true);
+  assert.equal(isSectionModified('background', modified, baseCtx), true);
+  assert.equal(isSectionModified('transform', modified, baseCtx), true);
+  assert.equal(isSectionModified('beat', modified, baseCtx), true);
+  assert.equal(isSectionModified('audio-effects', modified, baseCtx), true);
+  assert.equal(isSectionModified('lyrics-style', modified, baseCtx), true);
+  assert.equal(
+    isSectionModified('presets', modified, { ...baseCtx, hasPresetDraftOrSelection: true }),
+    true
+  );
+});
+
+test('getSectionResetPatch restores only the targeted section without affecting others', () => {
+  const modified: VisualizerConfig = {
+    ...DEFAULT_STUDIO_CONFIG,
+    template: 'mirror-matrix',
+    aspectRatio: '1:1',
+    beatSensitivity: 1.9,
+    bpmOverride: 140,
+    visualizerOffset: { x: -0.3, y: 0.2 },
+    audioEffects: { highPassHz: 500, lowPassHz: 8000, gain: 2.0 },
+  };
+
+  const resetBeat: VisualizerConfig = {
+    ...modified,
+    ...getSectionResetPatch('beat'),
+  };
+
+  assert.equal(resetBeat.beatSensitivity, DEFAULT_STUDIO_CONFIG.beatSensitivity);
+  assert.equal(resetBeat.bpmOverride, null);
+  // Other sections stay untouched
+  assert.equal(resetBeat.template, 'mirror-matrix');
+  assert.equal(resetBeat.aspectRatio, '1:1');
+  assert.equal(resetBeat.visualizerOffset.x, -0.3);
+  assert.equal(resetBeat.audioEffects.highPassHz, 500);
+});
+
+test('getFullStudioResetPatch resets all visual, beat, audio-effect, and lyric sections cleanly', () => {
+  const dirty: VisualizerConfig = {
+    ...DEFAULT_STUDIO_CONFIG,
+    template: 'tunnel-rings',
+    aspectRatio: '9:16',
+    exportResolution: '4k',
+    syncWithAlbumArt: true,
+    showLyrics: false,
+    beatSensitivity: 1.9,
+    audioTrim: { startSec: 4, endSec: 12 },
+    trackTitle: 'Custom Edit',
+  };
+
+  const resetAll = {
+    ...dirty,
+    ...getFullStudioResetPatch(),
+  };
+
+  assert.equal(resetAll.template, DEFAULT_STUDIO_CONFIG.template);
+  assert.equal(resetAll.aspectRatio, DEFAULT_STUDIO_CONFIG.aspectRatio);
+  assert.equal(resetAll.exportResolution, DEFAULT_STUDIO_CONFIG.exportResolution);
+  assert.equal(resetAll.syncWithAlbumArt, false);
+  assert.equal(resetAll.showLyrics, true);
+  assert.equal(resetAll.beatSensitivity, DEFAULT_STUDIO_CONFIG.beatSensitivity);
+  assert.equal(resetAll.audioTrim.startSec, 0);
+  assert.equal(resetAll.trackTitle, DEFAULT_STUDIO_CONFIG.trackTitle);
+});
+
+test('resolveSectionIdFromDomId maps section DOM ids back to accordion section ids', () => {
+  assert.equal(resolveSectionIdFromDomId('section-audio'), 'audio');
+  assert.equal(resolveSectionIdFromDomId('section-templates'), 'templates');
+  assert.equal(resolveSectionIdFromDomId('section-style'), 'appearance');
+  assert.equal(resolveSectionIdFromDomId('section-beat'), 'beat');
+  assert.equal(resolveSectionIdFromDomId('unknown-section'), null);
+});

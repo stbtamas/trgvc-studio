@@ -1,0 +1,306 @@
+import { PALETTE_PRESETS } from '../constants/presets';
+import type { VisualizerConfig } from '../types';
+import { DEFAULT_AUDIO_EFFECTS, isDefaultAudioEffects } from './audioEffects';
+import { DEFAULT_AUDIO_TRIM, resolveAudioTrimRange } from './audioTrim';
+import {
+  DEFAULT_BACKGROUND_IMAGE_SETTINGS,
+} from './backgroundImage';
+import { PULSE_INTENSITY_LIMITS } from './beatPulseEffect';
+import { DEMO_TRACK_META } from './demoAudio';
+import { DEFAULT_EXPORT_RESOLUTION } from './exportResolution';
+import { DEFAULT_EXPORT_AUDIO_QUALITY, DEFAULT_EXPORT_FPS } from './hevcExport';
+import {
+  DEFAULT_VISUALIZER_CHANGES,
+  isDefaultVisualizerChanges,
+  normalizeVisualizerChanges,
+} from './visualizerChanges';
+import {
+  DEFAULT_VISUALIZER_OFFSET,
+  isDefaultVisualizerOffset,
+  normalizeVisualizerOffset,
+} from './visualizerPosition';
+
+export type InspectorSectionId =
+  | 'audio'
+  | 'background'
+  | 'templates'
+  | 'appearance'
+  | 'transform'
+  | 'beat'
+  | 'audio-effects'
+  | 'lyrics-style'
+  | 'presets';
+
+export interface InspectorSectionMeta {
+  id: InspectorSectionId;
+  domId: string;
+  title: string;
+  description: string;
+}
+
+export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
+  {
+    id: 'audio',
+    domId: 'section-audio',
+    title: 'Audio & Trim',
+    description: 'Upload your song, edit track title/artist, trim length, and monitor input spectrum.',
+  },
+  {
+    id: 'templates',
+    domId: 'section-templates',
+    title: 'Visualizer Style',
+    description: 'Pick the animated audio visualizer design displayed on the stage.',
+  },
+  {
+    id: 'appearance',
+    domId: 'section-style',
+    title: 'Frame, Size & Colors',
+    description: 'Set video aspect ratio, export resolution, and color palette or album art sync.',
+  },
+  {
+    id: 'background',
+    domId: 'section-background',
+    title: 'Background Image',
+    description: 'Add optional cover art behind the visualizer and control framing, opacity, and blur.',
+  },
+  {
+    id: 'transform',
+    domId: 'section-transform',
+    title: 'Position & Transform',
+    description: 'Move the visualizer left/right/up/down, scale, rotate, fade opacity, or auto-switch.',
+  },
+  {
+    id: 'beat',
+    domId: 'section-beat',
+    title: 'Beat & Tempo Sync',
+    description: 'Tune beat sensitivity, smoothing, stage flash intensity, BPM, and beat alignment.',
+  },
+  {
+    id: 'audio-effects',
+    domId: 'section-audio-effects',
+    title: 'Frequency Filters',
+    description: 'Shape which bass or treble frequencies drive the visualizer without altering exported audio.',
+  },
+  {
+    id: 'lyrics-style',
+    domId: 'section-lyric-overlay',
+    title: 'Lyrics & Title Display',
+    description: 'Show or hide on-screen lyrics, choose caption style, screen position, and title label.',
+  },
+  {
+    id: 'presets',
+    domId: 'section-presets',
+    title: 'Saved Presets',
+    description: 'Save your current studio configuration or quickly load a saved preset.',
+  },
+];
+
+export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
+  template: 'radial-pulse',
+  aspectRatio: '16:9',
+  exportResolution: DEFAULT_EXPORT_RESOLUTION,
+  exportFps: DEFAULT_EXPORT_FPS,
+  exportAudioQuality: DEFAULT_EXPORT_AUDIO_QUALITY,
+  exportGpuAcceleration: true,
+  paletteId: PALETTE_PRESETS[0]?.id ?? 'trgvc-nocturne',
+  syncWithAlbumArt: false,
+  customPalette: null,
+  lyricStyle: 'karaoke-glow',
+  lyricPosition: 'bottom',
+  showLyrics: true,
+  showTrackMeta: true,
+  beatSensitivity: 1.1,
+  motionSmoothing: 0.6,
+  pulseIntensity: PULSE_INTENSITY_LIMITS.default,
+  bpmOverride: null,
+  beatPhaseOffsetMs: 0,
+  audioEffects: DEFAULT_AUDIO_EFFECTS,
+  audioTrim: DEFAULT_AUDIO_TRIM,
+  backgroundImage: DEFAULT_BACKGROUND_IMAGE_SETTINGS,
+  visualizerOffset: DEFAULT_VISUALIZER_OFFSET,
+  visualizerChanges: DEFAULT_VISUALIZER_CHANGES,
+  trackTitle: DEMO_TRACK_META.title,
+  artistName: DEMO_TRACK_META.artist,
+};
+
+export const DEFAULT_OPEN_INSPECTOR_SECTIONS: Record<InspectorSectionId, boolean> = {
+  audio: true,
+  templates: false,
+  appearance: false,
+  background: false,
+  transform: false,
+  beat: false,
+  'audio-effects': false,
+  'lyrics-style': false,
+  presets: false,
+};
+
+export interface SectionStateContext {
+  duration: number;
+  isDemoTrack: boolean;
+  hasBackgroundImage: boolean;
+  hasPresetDraftOrSelection?: boolean;
+}
+
+export function isSectionModified(
+  sectionId: InspectorSectionId,
+  config: VisualizerConfig,
+  context: SectionStateContext
+): boolean {
+  switch (sectionId) {
+    case 'audio': {
+      const resolvedTrim = resolveAudioTrimRange(config.audioTrim, context.duration);
+      const metaChanged =
+        context.isDemoTrack &&
+        (config.trackTitle !== DEMO_TRACK_META.title ||
+          config.artistName !== DEMO_TRACK_META.artist);
+      return resolvedTrim.isTrimmed || metaChanged;
+    }
+    case 'background': {
+      const bg = config.backgroundImage;
+      return (
+        context.hasBackgroundImage ||
+        bg.fit !== DEFAULT_BACKGROUND_IMAGE_SETTINGS.fit ||
+        Math.abs(bg.opacity - DEFAULT_BACKGROUND_IMAGE_SETTINGS.opacity) > 0.001 ||
+        Math.abs(bg.blurPx - DEFAULT_BACKGROUND_IMAGE_SETTINGS.blurPx) > 0.001
+      );
+    }
+    case 'templates':
+      return config.template !== DEFAULT_STUDIO_CONFIG.template;
+    case 'appearance':
+      return (
+        config.aspectRatio !== DEFAULT_STUDIO_CONFIG.aspectRatio ||
+        config.exportResolution !== DEFAULT_STUDIO_CONFIG.exportResolution ||
+        config.paletteId !== DEFAULT_STUDIO_CONFIG.paletteId ||
+        config.syncWithAlbumArt !== DEFAULT_STUDIO_CONFIG.syncWithAlbumArt ||
+        config.customPalette !== null
+      );
+    case 'transform':
+      return (
+        !isDefaultVisualizerOffset(normalizeVisualizerOffset(config.visualizerOffset)) ||
+        !isDefaultVisualizerChanges(normalizeVisualizerChanges(config.visualizerChanges))
+      );
+    case 'beat':
+      return (
+        Math.abs(config.beatSensitivity - DEFAULT_STUDIO_CONFIG.beatSensitivity) > 0.001 ||
+        Math.abs(config.motionSmoothing - DEFAULT_STUDIO_CONFIG.motionSmoothing) > 0.001 ||
+        Math.abs(config.pulseIntensity - DEFAULT_STUDIO_CONFIG.pulseIntensity) > 0.001 ||
+        config.bpmOverride !== DEFAULT_STUDIO_CONFIG.bpmOverride ||
+        config.beatPhaseOffsetMs !== DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs
+      );
+    case 'audio-effects':
+      return !isDefaultAudioEffects(config.audioEffects);
+    case 'lyrics-style':
+      return (
+        config.showLyrics !== DEFAULT_STUDIO_CONFIG.showLyrics ||
+        config.lyricStyle !== DEFAULT_STUDIO_CONFIG.lyricStyle ||
+        config.lyricPosition !== DEFAULT_STUDIO_CONFIG.lyricPosition ||
+        config.showTrackMeta !== DEFAULT_STUDIO_CONFIG.showTrackMeta
+      );
+    case 'presets':
+      return Boolean(context.hasPresetDraftOrSelection);
+  }
+}
+
+export function getSectionResetPatch(
+  sectionId: InspectorSectionId,
+  options?: { isDemoTrack?: boolean; defaultTitle?: string; defaultArtist?: string }
+): Partial<VisualizerConfig> {
+  switch (sectionId) {
+    case 'audio': {
+      if (options?.isDemoTrack === false) {
+        return {
+          audioTrim: DEFAULT_AUDIO_TRIM,
+          ...(options.defaultTitle !== undefined ? { trackTitle: options.defaultTitle } : {}),
+          ...(options.defaultArtist !== undefined ? { artistName: options.defaultArtist } : {}),
+        };
+      }
+      return {
+        audioTrim: DEFAULT_AUDIO_TRIM,
+        trackTitle: DEMO_TRACK_META.title,
+        artistName: DEMO_TRACK_META.artist,
+      };
+    }
+    case 'background':
+      return {
+        backgroundImage: { ...DEFAULT_BACKGROUND_IMAGE_SETTINGS },
+      };
+    case 'templates':
+      return {
+        template: DEFAULT_STUDIO_CONFIG.template,
+      };
+    case 'appearance':
+      return {
+        aspectRatio: DEFAULT_STUDIO_CONFIG.aspectRatio,
+        exportResolution: DEFAULT_STUDIO_CONFIG.exportResolution,
+        paletteId: DEFAULT_STUDIO_CONFIG.paletteId,
+        syncWithAlbumArt: DEFAULT_STUDIO_CONFIG.syncWithAlbumArt,
+        customPalette: null,
+      };
+    case 'transform':
+      return {
+        visualizerOffset: { ...DEFAULT_VISUALIZER_OFFSET },
+        visualizerChanges: { ...DEFAULT_VISUALIZER_CHANGES },
+      };
+    case 'beat':
+      return {
+        beatSensitivity: DEFAULT_STUDIO_CONFIG.beatSensitivity,
+        motionSmoothing: DEFAULT_STUDIO_CONFIG.motionSmoothing,
+        pulseIntensity: DEFAULT_STUDIO_CONFIG.pulseIntensity,
+        bpmOverride: DEFAULT_STUDIO_CONFIG.bpmOverride,
+        beatPhaseOffsetMs: DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs,
+      };
+    case 'audio-effects':
+      return {
+        audioEffects: { ...DEFAULT_AUDIO_EFFECTS },
+      };
+    case 'lyrics-style':
+      return {
+        showLyrics: DEFAULT_STUDIO_CONFIG.showLyrics,
+        lyricStyle: DEFAULT_STUDIO_CONFIG.lyricStyle,
+        lyricPosition: DEFAULT_STUDIO_CONFIG.lyricPosition,
+        showTrackMeta: DEFAULT_STUDIO_CONFIG.showTrackMeta,
+      };
+    case 'presets':
+      return {};
+  }
+}
+
+export function getFullStudioResetPatch(options?: {
+  preserveAudioTrackMeta?: boolean;
+}): Partial<VisualizerConfig> {
+  const base: Partial<VisualizerConfig> = {
+    template: DEFAULT_STUDIO_CONFIG.template,
+    aspectRatio: DEFAULT_STUDIO_CONFIG.aspectRatio,
+    exportResolution: DEFAULT_STUDIO_CONFIG.exportResolution,
+    paletteId: DEFAULT_STUDIO_CONFIG.paletteId,
+    syncWithAlbumArt: DEFAULT_STUDIO_CONFIG.syncWithAlbumArt,
+    customPalette: null,
+    lyricStyle: DEFAULT_STUDIO_CONFIG.lyricStyle,
+    lyricPosition: DEFAULT_STUDIO_CONFIG.lyricPosition,
+    showLyrics: DEFAULT_STUDIO_CONFIG.showLyrics,
+    showTrackMeta: DEFAULT_STUDIO_CONFIG.showTrackMeta,
+    beatSensitivity: DEFAULT_STUDIO_CONFIG.beatSensitivity,
+    motionSmoothing: DEFAULT_STUDIO_CONFIG.motionSmoothing,
+    pulseIntensity: DEFAULT_STUDIO_CONFIG.pulseIntensity,
+    bpmOverride: DEFAULT_STUDIO_CONFIG.bpmOverride,
+    beatPhaseOffsetMs: DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs,
+    audioEffects: { ...DEFAULT_AUDIO_EFFECTS },
+    audioTrim: DEFAULT_AUDIO_TRIM,
+    backgroundImage: { ...DEFAULT_BACKGROUND_IMAGE_SETTINGS },
+    visualizerOffset: { ...DEFAULT_VISUALIZER_OFFSET },
+    visualizerChanges: { ...DEFAULT_VISUALIZER_CHANGES },
+  };
+
+  if (!options?.preserveAudioTrackMeta) {
+    base.trackTitle = DEMO_TRACK_META.title;
+    base.artistName = DEMO_TRACK_META.artist;
+  }
+
+  return base;
+}
+
+export function resolveSectionIdFromDomId(domId: string): InspectorSectionId | null {
+  const direct = INSPECTOR_SECTIONS.find((s) => s.domId === domId || s.id === domId);
+  return direct?.id ?? null;
+}

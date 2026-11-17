@@ -158,6 +158,9 @@ export default function App() {
   const beatStateRef = useRef(createBeatDetectorState());
   const peakCapsRef = useRef(new Float32Array(64));
   const metricsListenersRef = useRef<Set<(metrics: AudioMetrics) => void>>(new Set());
+  const frequencyListenersRef = useRef<
+    Set<(frequencyData: Uint8Array, sampleRate: number, isPlaying: boolean) => void>
+  >(new Set());
 
   const subscribeBeatMetrics = useCallback((listener: (metrics: AudioMetrics) => void) => {
     metricsListenersRef.current.add(listener);
@@ -165,6 +168,16 @@ export default function App() {
       metricsListenersRef.current.delete(listener);
     };
   }, []);
+
+  const subscribeFrequencyData = useCallback(
+    (listener: (frequencyData: Uint8Array, sampleRate: number, isPlaying: boolean) => void) => {
+      frequencyListenersRef.current.add(listener);
+      return () => {
+        frequencyListenersRef.current.delete(listener);
+      };
+    },
+    []
+  );
 
   // Persist project configuration backup in localStorage whenever settings change
   useEffect(() => {
@@ -404,8 +417,15 @@ export default function App() {
     canvas.style.borderColor = frameHighlight.borderColor;
     canvas.style.boxShadow = frameHighlight.boxShadow;
 
+    const sampleRate = audioCtxRef.current?.sampleRate ?? 48000;
+
     if (metricsListenersRef.current.size > 0) {
       metricsListenersRef.current.forEach((listener) => listener(metrics));
+    }
+    if (frequencyListenersRef.current.size > 0) {
+      frequencyListenersRef.current.forEach((listener) =>
+        listener(freqBuffer, sampleRate, isPlayingRef.current)
+      );
     }
 
     renderVisualizerFrame({
@@ -421,7 +441,7 @@ export default function App() {
       config: activeConfig,
       palette,
       peakCaps: peakCapsRef.current,
-      sampleRate: audioCtxRef.current?.sampleRate ?? 48000,
+      sampleRate,
       backgroundImage: bgImageElRef.current,
     });
 
@@ -857,6 +877,10 @@ export default function App() {
                   effectiveBpm={config.bpmOverride ?? estimatedBpm}
                   detectedKey={detectedKey}
                   currentTime={currentTime}
+                  isPlaying={isPlaying}
+                  palettePrimary={activePalette.primary}
+                  paletteSecondary={activePalette.secondary}
+                  subscribeFrequencyData={subscribeFrequencyData}
                   revealTick={inspectorRevealTick}
                   onUpdateConfig={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
                   onUploadFile={handleUploadFile}

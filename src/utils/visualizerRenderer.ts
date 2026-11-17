@@ -329,26 +329,21 @@ export function renderLyricsOverlay(
   const lineHeight = baseSize * 1.28;
 
   if (active.current) {
-    const bounce = 1 + metrics.beatPulse * 0.032;
-    ctx.translate(width / 2, anchorY);
-    ctx.scale(bounce, bounce);
-    ctx.translate(-width / 2, -anchorY);
-
     ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
     const lines = wrapTextLines(ctx, active.current.text, maxWidth);
     const totalH = lines.length * lineHeight;
     const startY = anchorY - totalH / 2 + lineHeight / 2;
 
-    // Measured contrast scrim behind lyrics for readability across bright peaks
+    // Measured contrast scrim behind lyrics for clear readability across bright frames
     const scrimGrad = ctx.createRadialGradient(
       width / 2,
       anchorY,
       10,
       width / 2,
       anchorY,
-      maxWidth * 0.65
+      maxWidth * 0.68
     );
-    scrimGrad.addColorStop(0, hexToRgba(palette.background, 0.72));
+    scrimGrad.addColorStop(0, hexToRgba(palette.background, 0.78));
     scrimGrad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = scrimGrad;
     ctx.fillRect(0, anchorY - totalH - 24, width, totalH * 2 + 48);
@@ -375,11 +370,12 @@ export function renderLyricsOverlay(
 
           if (isLit) {
             ctx.fillStyle = palette.primary;
-            ctx.shadowColor = hexToRgba(palette.primary, 0.45);
-            ctx.shadowBlur = 14 * scale;
+            ctx.shadowColor = hexToRgba(palette.primary, 0.35);
+            ctx.shadowBlur = 8 * scale;
           } else {
-            ctx.fillStyle = hexToRgba(palette.text, 0.88);
-            ctx.shadowBlur = 0;
+            ctx.fillStyle = hexToRgba(palette.text, 0.94);
+            ctx.shadowColor = hexToRgba(palette.background, 0.85);
+            ctx.shadowBlur = 6 * scale;
           }
           ctx.fillText(word, cursorX, y);
           const wordW = ctx.measureText(word).width;
@@ -393,7 +389,7 @@ export function renderLyricsOverlay(
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
         ctx.fillStyle = palette.text;
-        ctx.strokeStyle = hexToRgba(palette.background, 0.85);
+        ctx.strokeStyle = hexToRgba(palette.background, 0.9);
         ctx.lineWidth = Math.max(4, Math.round(baseSize * 0.14));
         ctx.lineJoin = 'round';
         ctx.strokeText(line, width / 2, y);
@@ -413,11 +409,14 @@ export function renderLyricsOverlay(
       const monoLineH = monoSize * 1.32;
       const monoStartY = anchorY - (monoLines.length * monoLineH) / 2 + monoLineH / 2;
 
+      ctx.shadowColor = hexToRgba(palette.background, 0.85);
+      ctx.shadowBlur = 6 * scale;
       monoLines.forEach((line, idx) => {
         const y = monoStartY + idx * monoLineH;
         ctx.fillStyle = palette.text;
         ctx.fillText(line, width / 2, y);
       });
+      ctx.shadowBlur = 0;
     } else if (config.lyricStyle === 'box-highlight') {
       const padX = 18 * scale;
       const padY = 8 * scale;
@@ -438,34 +437,34 @@ export function renderLyricsOverlay(
     } else if (config.lyricStyle === 'neon-outline') {
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
-        ctx.shadowColor = hexToRgba(palette.primary, 0.85);
-        ctx.shadowBlur = (12 + metrics.beatPulse * 10) * scale;
+        ctx.shadowColor = hexToRgba(palette.primary, 0.65);
+        ctx.shadowBlur = 8 * scale;
         ctx.strokeStyle = palette.primary;
         ctx.lineWidth = Math.max(2, Math.round(baseSize * 0.06));
         ctx.lineJoin = 'round';
         ctx.strokeText(line, width / 2, y);
 
         ctx.shadowBlur = 0;
-        ctx.fillStyle = hexToRgba(palette.text, 0.22 + metrics.beatPulse * 0.25);
+        ctx.fillStyle = hexToRgba(palette.text, 0.94);
         ctx.fillText(line, width / 2, y);
       });
     } else {
-      // editorial-fade
-      const fadeIn = Math.min(1, active.progress * 6);
-      const fadeOut = Math.min(1, (1 - active.progress) * 8);
-      const alpha = Math.min(fadeIn, fadeOut);
+      // editorial-fade: steady high-legibility caption without pulsing
+      ctx.shadowColor = hexToRgba(palette.background, 0.85);
+      ctx.shadowBlur = 6 * scale;
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
-        ctx.fillStyle = hexToRgba(palette.text, 0.95 * alpha);
+        ctx.fillStyle = hexToRgba(palette.text, 0.96);
         ctx.fillText(line, width / 2, y);
       });
+      ctx.shadowBlur = 0;
     }
 
     // Upcoming lyric preview line
     if (active.next && config.lyricStyle === 'editorial-fade') {
       const nextSize = Math.max(13, Math.round(baseSize * 0.58));
       ctx.font = `500 ${nextSize}px "DM Sans", sans-serif`;
-      ctx.fillStyle = hexToRgba(palette.text, 0.4);
+      ctx.fillStyle = hexToRgba(palette.text, 0.52);
       const nextLine = wrapTextLines(ctx, active.next.text, maxWidth)[0] ?? '';
       ctx.fillText(nextLine, width / 2, startY + totalH + nextSize * 0.8);
     }

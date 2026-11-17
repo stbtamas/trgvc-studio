@@ -1,25 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useAnimation, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  Activity,
   AudioLines,
-  Disc3,
-  CircleDot,
-  BarChart3,
-  Waves,
-  Orbit,
-  LayoutGrid,
-  Hexagon,
-  SlidersHorizontal,
-  Upload,
-  RotateCcw,
+  Bookmark,
   BookmarkPlus,
-  Trash2,
+  CircleDot,
+  Disc3,
+  BarChart3,
+  Hexagon,
+  Image as ImageIcon,
   ImagePlus,
+  LayoutGrid,
   Move,
   Music2,
+  Orbit,
+  Palette,
   Pipette,
+  RotateCcw,
   Scissors,
+  Sliders,
+  SlidersHorizontal,
   Sparkles,
+  Trash2,
+  Type,
+  Upload,
+  Waves,
   X,
 } from 'lucide-react';
 import {
@@ -38,7 +44,6 @@ import type {
 } from '../types';
 import {
   AUDIO_EFFECTS_LIMITS,
-  DEFAULT_AUDIO_EFFECTS,
   formatFrequencyHz,
   isDefaultAudioEffects,
   normalizeAudioEffects,
@@ -47,6 +52,13 @@ import {
   BACKGROUND_IMAGE_LIMITS,
   normalizeBackgroundImageSettings,
 } from '../utils/backgroundImage';
+import {
+  DEFAULT_AUDIO_TRIM,
+  MIN_AUDIO_TRIM_SECONDS,
+  resolveAudioTrimRange,
+  updateAudioTrimEnd,
+  updateAudioTrimStart,
+} from '../utils/audioTrim';
 import {
   BEAT_ALIGNMENT_LIMITS,
   clampBeatPhaseOffsetMs,
@@ -57,14 +69,15 @@ import { clampPulseIntensity, PULSE_INTENSITY_LIMITS } from '../utils/beatPulseE
 import { BPM_LIMITS, clampBpm, type DetectedMusicalKey } from '../utils/bpmAnalyzer';
 import { EXPORT_RESOLUTIONS, getResolutionDimensions } from '../utils/exportResolution';
 import {
-  DEFAULT_AUDIO_TRIM,
-  MIN_AUDIO_TRIM_SECONDS,
-  resolveAudioTrimRange,
-  updateAudioTrimEnd,
-  updateAudioTrimStart,
-} from '../utils/audioTrim';
+  DEFAULT_OPEN_INSPECTOR_SECTIONS,
+  getFullStudioResetPatch,
+  getSectionResetPatch,
+  INSPECTOR_SECTIONS,
+  isSectionModified,
+  type InspectorSectionId,
+} from '../utils/inspectorSections';
 import { formatTimecode } from '../utils/lyrics';
-import { createSectionEntryVariants, STUDIO_EASE } from '../utils/motionPresets';
+import { STUDIO_EASE } from '../utils/motionPresets';
 import {
   cloneVisualizerConfig,
   deletePreset,
@@ -76,7 +89,6 @@ import {
   clampVisualizerOpacity,
   clampVisualizerRotation,
   clampVisualizerScale,
-  DEFAULT_VISUALIZER_CHANGES,
   isDefaultVisualizerChanges,
   normalizeVisualizerChanges,
   VISUALIZER_AUTO_CHANGE_OPTIONS,
@@ -90,6 +102,8 @@ import {
   normalizeVisualizerOffset,
   VISUALIZER_OFFSET_LIMITS,
 } from '../utils/visualizerPosition';
+import { FrequencyBarGraph } from './FrequencyBarGraph';
+import { InspectorSectionDropdown } from './InspectorSectionDropdown';
 
 interface InspectorSidebarProps {
   config: VisualizerConfig;
@@ -99,7 +113,13 @@ interface InspectorSidebarProps {
   effectiveBpm: number;
   detectedKey: DetectedMusicalKey | null;
   currentTime: number;
-  revealTick?: number;
+  isPlaying: boolean;
+  palettePrimary: string;
+  paletteSecondary: string;
+  subscribeFrequencyData: (
+    listener: (frequencyData: Uint8Array, sampleRate: number, isPlaying: boolean) => void
+  ) => () => void;
+  requestedExpand?: { ids: InspectorSectionId[]; tick: number } | null;
   onUpdateConfig: (patch: Partial<VisualizerConfig>) => void;
   onUploadFile: (file: File) => void;
   onLoadDemo: () => void;
@@ -137,6 +157,29 @@ function TemplateIcon({ id }: { id: VisualizerTemplateId }) {
   }
 }
 
+function SectionIcon({ id }: { id: InspectorSectionId }) {
+  switch (id) {
+    case 'audio':
+      return <Music2 className="w-4 h-4" />;
+    case 'templates':
+      return <Sparkles className="w-4 h-4" />;
+    case 'appearance':
+      return <Palette className="w-4 h-4" />;
+    case 'background':
+      return <ImageIcon className="w-4 h-4" />;
+    case 'transform':
+      return <Move className="w-4 h-4" />;
+    case 'beat':
+      return <Activity className="w-4 h-4" />;
+    case 'audio-effects':
+      return <Sliders className="w-4 h-4" />;
+    case 'lyrics-style':
+      return <Type className="w-4 h-4" />;
+    case 'presets':
+      return <Bookmark className="w-4 h-4" />;
+  }
+}
+
 export function InspectorSidebar({
   config,
   duration,
@@ -145,7 +188,11 @@ export function InspectorSidebar({
   effectiveBpm,
   detectedKey,
   currentTime,
-  revealTick = 0,
+  isPlaying,
+  palettePrimary,
+  paletteSecondary,
+  subscribeFrequencyData,
+  requestedExpand = null,
   onUpdateConfig,
   onUploadFile,
   onLoadDemo,
@@ -161,6 +208,9 @@ export function InspectorSidebar({
 }: InspectorSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bgFileInputRef = useRef<HTMLInputElement>(null);
+  const [openSections, setOpenSections] = useState<Record<InspectorSectionId, boolean>>(
+    DEFAULT_OPEN_INSPECTOR_SECTIONS
+  );
   const [savedPresets, setSavedPresets] = useState<SavedVisualizerPreset[]>(() =>
     readSavedPresets()
   );
@@ -169,6 +219,20 @@ export function InspectorSidebar({
   const [bpmDraft, setBpmDraft] = useState<string | null>(null);
   const [trimStartDraft, setTrimStartDraft] = useState<string | null>(null);
   const [trimEndDraft, setTrimEndDraft] = useState<string | null>(null);
+  const prefersReducedMotion = Boolean(useReducedMotion());
+
+  // Automatically expand requested section(s) when user clicks top navigation links
+  useEffect(() => {
+    if (!requestedExpand || requestedExpand.ids.length === 0) return;
+    setOpenSections((prev) => {
+      const next = { ...prev };
+      for (const id of requestedExpand.ids) {
+        next[id] = true;
+      }
+      return next;
+    });
+  }, [requestedExpand]);
+
   const activeDimensions = getResolutionDimensions(config.aspectRatio, config.exportResolution);
   const resolvedTrim = resolveAudioTrimRange(config.audioTrim, duration);
   const resolvedOffset = normalizeVisualizerOffset(config.visualizerOffset);
@@ -177,14 +241,81 @@ export function InspectorSidebar({
   const visChangesAreDefault = isDefaultVisualizerChanges(resolvedVisChanges);
   const trimStartPct = duration > 0 ? (resolvedTrim.startSec / duration) * 100 : 0;
   const trimEndPct = duration > 0 ? (resolvedTrim.endSec / duration) * 100 : 100;
-  const prefersReducedMotion = Boolean(useReducedMotion());
-  const sectionVariants = createSectionEntryVariants(prefersReducedMotion);
-  const controls = useAnimation();
 
-  useEffect(() => {
-    controls.set('hidden');
-    void controls.start('visible');
-  }, [revealTick, controls]);
+  const activeTemplate =
+    VISUALIZER_TEMPLATES.find((t) => t.id === config.template) ?? VISUALIZER_TEMPLATES[0];
+  const activeLyricStyle =
+    LYRIC_TEMPLATES.find((s) => s.id === config.lyricStyle) ?? LYRIC_TEMPLATES[0];
+
+  const sectionStateCtx = {
+    duration,
+    isDemoTrack,
+    hasBackgroundImage: Boolean(backgroundImageUrl),
+    hasPresetDraftOrSelection: Boolean(selectedPresetId || presetNameDraft.trim()),
+  };
+
+  const modifiedMap: Record<InspectorSectionId, boolean> = {
+    audio: isSectionModified('audio', config, sectionStateCtx),
+    templates: isSectionModified('templates', config, sectionStateCtx),
+    appearance: isSectionModified('appearance', config, sectionStateCtx),
+    background: isSectionModified('background', config, sectionStateCtx),
+    transform: isSectionModified('transform', config, sectionStateCtx),
+    beat: isSectionModified('beat', config, sectionStateCtx),
+    'audio-effects': isSectionModified('audio-effects', config, sectionStateCtx),
+    'lyrics-style': isSectionModified('lyrics-style', config, sectionStateCtx),
+    presets: isSectionModified('presets', config, sectionStateCtx),
+  };
+
+  const anySectionModified = Object.values(modifiedMap).some(Boolean);
+  const allOpen = INSPECTOR_SECTIONS.every((s) => openSections[s.id]);
+
+  const handleToggleSection = (id: InspectorSectionId) => {
+    setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleToggleAllSections = () => {
+    const target = !allOpen;
+    const next = {} as Record<InspectorSectionId, boolean>;
+    for (const s of INSPECTOR_SECTIONS) {
+      next[s.id] = target;
+    }
+    setOpenSections(next);
+  };
+
+  const handleResetSection = (id: InspectorSectionId) => {
+    if (id === 'background') {
+      onRemoveBackgroundImage();
+    }
+    if (id === 'presets') {
+      setPresetNameDraft('');
+      setSelectedPresetId('');
+    }
+    if (id === 'audio') {
+      setTrimStartDraft(null);
+      setTrimEndDraft(null);
+    }
+    if (id === 'beat') {
+      setBpmDraft(null);
+    }
+    const patch = getSectionResetPatch(id, { isDemoTrack });
+    if (Object.keys(patch).length > 0) {
+      onUpdateConfig(patch);
+    }
+  };
+
+  const handleResetAllSections = () => {
+    onRemoveBackgroundImage();
+    setPresetNameDraft('');
+    setSelectedPresetId('');
+    setTrimStartDraft(null);
+    setTrimEndDraft(null);
+    setBpmDraft(null);
+    onUpdateConfig(
+      getFullStudioResetPatch({
+        preserveAudioTrackMeta: !isDemoTrack,
+      })
+    );
+  };
 
   const handleSavePreset = () => {
     const result = savePreset(presetNameDraft, config);
@@ -209,40 +340,91 @@ export function InspectorSidebar({
     setSelectedPresetId('');
   };
 
+  const getSectionSummary = (id: InspectorSectionId): string => {
+    switch (id) {
+      case 'audio':
+        return resolvedTrim.isTrimmed
+          ? `${resolvedTrim.trimmedDuration.toFixed(1)}s trim`
+          : isDemoTrack
+            ? 'Demo loop'
+            : `${Math.round(duration)}s track`;
+      case 'templates':
+        return activeTemplate.name;
+      case 'appearance':
+        return `${config.aspectRatio} · ${activeDimensions.label}`;
+      case 'background':
+        return backgroundImageUrl ? 'Custom image' : 'None';
+      case 'transform':
+        return offsetIsCentered && visChangesAreDefault
+          ? 'Centered'
+          : `${formatVisualizerOffsetPct(resolvedOffset.x)}, ${formatVisualizerOffsetPct(resolvedOffset.y)}`;
+      case 'beat':
+        return config.bpmOverride ? `${config.bpmOverride} BPM` : `${suggestedBpm} Auto`;
+      case 'audio-effects':
+        return isDefaultAudioEffects(config.audioEffects)
+          ? 'Full range'
+          : `${formatFrequencyHz(config.audioEffects.highPassHz)}–${formatFrequencyHz(config.audioEffects.lowPassHz)}`;
+      case 'lyrics-style':
+        return config.showLyrics ? `${activeLyricStyle.label}` : 'Hidden';
+      case 'presets':
+        return `${savedPresets.length} saved`;
+    }
+  };
+
+  const sectionMeta = (id: InspectorSectionId) =>
+    INSPECTOR_SECTIONS.find((s) => s.id === id)!;
+
   return (
     <aside
       aria-label="Visualizer studio controls"
       data-testid="inspector-sidebar"
-      className="w-full md:w-[310px] lg:w-[330px] h-full border-r border-[rgba(234,241,255,0.11)] trgvc-panel-surface overflow-y-auto studio-scroll shrink-0"
+      className="w-full md:w-[320px] lg:w-[345px] h-full border-r border-[rgba(234,241,255,0.11)] trgvc-panel-surface flex flex-col shrink-0 min-h-0"
     >
-      <motion.div
-        initial="hidden"
-        animate={controls}
-        className="p-3.5 space-y-4"
-      >
-        {/* 1. Audio Source */}
-        <motion.section
-          id="section-audio"
-          custom={0}
-          variants={sectionVariants}
-          className="space-y-2.5"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
-              Audio Source
-            </h2>
-            {!isDemoTrack && (
-              <button
-                type="button"
-                onClick={onLoadDemo}
-                className="inline-flex items-center gap-1 text-xs text-neutral-400 hover:text-white transition-colors whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                <span>Load Demo Loop</span>
-              </button>
-            )}
-          </div>
+      {/* Clean Studio Settings Top Bar */}
+      <div className="px-3.5 py-3 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/75 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <h2 className="text-xs font-semibold text-[#f5f5f8] tracking-wide">
+            Studio Settings
+          </h2>
+          <p className="text-[11px] text-[#8d96aa] truncate">
+            Open any option to edit or click Reset.
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="toggle-all-sections-btn"
+            onClick={handleToggleAllSections}
+            className="px-2 py-1 text-[11px] font-medium text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.11)] rounded transition-colors whitespace-nowrap"
+          >
+            {allOpen ? 'Collapse All' : 'Expand All'}
+          </button>
+          <button
+            type="button"
+            data-testid="reset-all-sections-btn"
+            disabled={!anySectionModified}
+            onClick={handleResetAllSections}
+            title="Reset all studio controls back to default"
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#00d8ff] hover:text-[#82e5ff] bg-[#07090e] border border-[#00d8ff]/30 hover:border-[#00d8ff]/60 disabled:opacity-35 disabled:pointer-events-none rounded transition-colors whitespace-nowrap"
+          >
+            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+            <span>Reset All</span>
+          </button>
+        </div>
+      </div>
 
+      {/* Scrollable Accordion Dropdown List */}
+      <div className="flex-1 overflow-y-auto studio-scroll px-3.5 py-1">
+        {/* 1. Audio & Trim */}
+        <InspectorSectionDropdown
+          {...sectionMeta('audio')}
+          icon={<SectionIcon id="audio" />}
+          summary={getSectionSummary('audio')}
+          isOpen={openSections.audio}
+          isModified={modifiedMap.audio}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
+        >
           <input
             ref={fileInputRef}
             type="file"
@@ -265,12 +447,21 @@ export function InspectorSidebar({
               <Upload className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
               <span>Upload Song</span>
             </button>
-            {isDemoTrack && (
+            {!isDemoTrack ? (
               <button
                 type="button"
                 onClick={onLoadDemo}
-                title="Reset demo loop"
-                className="px-3 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#0b0d13] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#07090e] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span>Demo Loop</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onLoadDemo}
+                title="Reload demo loop"
+                className="px-2.5 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#07090e] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
               >
                 Demo Active
               </button>
@@ -278,25 +469,25 @@ export function InspectorSidebar({
           </div>
 
           <p className="text-[11px] text-[#a0a5b4] truncate" title={fileName}>
-            Source: <span className="text-[#f5f5f8]">{fileName}</span>
+            Current file: <span className="text-[#f5f5f8]">{fileName}</span>
           </p>
 
           <div className="grid grid-cols-1 gap-2">
             <div className="flex items-center gap-2">
-              <label htmlFor="track-title-input" className="w-14 text-[11px] text-[#a0a5b4] shrink-0">
-                Title
+              <label htmlFor="track-title-input" className="w-16 text-[11px] text-[#a0a5b4] shrink-0">
+                Song Title
               </label>
               <input
                 id="track-title-input"
                 type="text"
                 value={config.trackTitle}
                 onChange={(e) => onUpdateConfig({ trackTitle: e.target.value })}
-                placeholder="Song title"
+                placeholder="Song title shown on video"
                 className="flex-1 min-w-0 px-2.5 py-1 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
               />
             </div>
             <div className="flex items-center gap-2">
-              <label htmlFor="artist-name-input" className="w-14 text-[11px] text-[#a0a5b4] shrink-0">
+              <label htmlFor="artist-name-input" className="w-16 text-[11px] text-[#a0a5b4] shrink-0">
                 Artist
               </label>
               <input
@@ -304,12 +495,12 @@ export function InspectorSidebar({
                 type="text"
                 value={config.artistName}
                 onChange={(e) => onUpdateConfig({ artistName: e.target.value })}
-                placeholder="Artist name"
+                placeholder="Artist name shown on video"
                 className="flex-1 min-w-0 px-2.5 py-1 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
               />
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-14 text-[11px] text-[#a0a5b4] shrink-0">Key</span>
+              <span className="w-16 text-[11px] text-[#a0a5b4] shrink-0">Music Key</span>
               <div
                 data-testid="detected-key-readout"
                 aria-label="Detected musical key"
@@ -338,13 +529,13 @@ export function InspectorSidebar({
             </div>
           </div>
 
-          {/* Audio Trimming UI */}
+          {/* Audio Trimming & Live Spectrum */}
           <div
             data-testid="audio-trim-panel"
-            className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-2.5"
+            className="pt-2.5 border-t border-[rgba(234,241,255,0.08)] space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-medium text-neutral-300 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 font-medium text-neutral-200 whitespace-nowrap">
                 <Scissors className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
                 <span>Audio Trim</span>
               </span>
@@ -403,6 +594,14 @@ export function InspectorSidebar({
                 style={{ left: `${Math.min(99.5, trimEndPct)}%` }}
               />
             </div>
+
+            {/* Real-time audio input frequency bar graph (RTA) */}
+            <FrequencyBarGraph
+              isPlaying={isPlaying}
+              primaryColor={palettePrimary}
+              secondaryColor={paletteSecondary}
+              subscribeFrequencyData={subscribeFrequencyData}
+            />
 
             <div className="space-y-2">
               <div className="flex items-center gap-2">
@@ -540,308 +739,18 @@ export function InspectorSidebar({
               </div>
             </div>
           </div>
-        </motion.section>
+        </InspectorSectionDropdown>
 
-        <hr className="border-[rgba(234,241,255,0.09)]" />
-
-        {/* 2. Background Picture */}
-        <motion.section
-          id="section-background"
-          custom={1}
-          variants={sectionVariants}
-          className="space-y-2.5"
+        {/* 2. Visualizer Style */}
+        <InspectorSectionDropdown
+          {...sectionMeta('templates')}
+          icon={<SectionIcon id="templates" />}
+          summary={getSectionSummary('templates')}
+          isOpen={openSections.templates}
+          isModified={modifiedMap.templates}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
         >
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
-              Background Picture
-            </h2>
-            {backgroundImageUrl && (
-              <button
-                type="button"
-                data-testid="remove-background-btn"
-                onClick={onRemoveBackgroundImage}
-                className="inline-flex items-center gap-1 text-xs text-neutral-400 hover:text-white transition-colors whitespace-nowrap shrink-0"
-              >
-                <X className="w-3 h-3" aria-hidden="true" />
-                <span>Remove</span>
-              </button>
-            )}
-          </div>
-
-          <input
-            ref={bgFileInputRef}
-            data-testid="background-image-input"
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif,image/avif,.png,.jpg,.jpeg,.webp,.gif,.avif"
-            aria-label="Upload background picture"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onUploadBackgroundImage(file);
-              e.target.value = '';
-            }}
-          />
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="upload-background-btn"
-              onClick={() => bgFileInputRef.current?.click()}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.12)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-            >
-              <ImagePlus className="w-3.5 h-3.5 text-[#e273ee]" aria-hidden="true" />
-              <span>{backgroundImageUrl ? 'Replace Picture' : 'Upload Picture'}</span>
-            </button>
-          </div>
-
-          {backgroundImageError && (
-            <p role="alert" className="text-[11px] text-red-400 leading-snug">
-              {backgroundImageError}
-            </p>
-          )}
-
-          <AnimatePresence initial={false} mode="wait">
-            {backgroundImageUrl ? (
-              <motion.div
-                key="bg-controls"
-                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: STUDIO_EASE }}
-                className="space-y-3 pt-0.5"
-              >
-              <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)]">
-                <img
-                  src={backgroundImageUrl}
-                  alt={backgroundImageName || 'Uploaded background picture'}
-                  referrerPolicy="no-referrer"
-                  className="w-11 h-11 rounded object-cover border border-[rgba(234,241,255,0.12)] shrink-0 bg-[#141821]"
-                />
-                <div className="min-w-0 flex-1">
-                  <p
-                    data-testid="background-image-name"
-                    className="text-xs font-medium text-[#f5f5f8] truncate"
-                    title={backgroundImageName ?? undefined}
-                  >
-                    {backgroundImageName}
-                  </p>
-                  {backgroundImageDimensions && (
-                    <p className="text-[11px] font-mono tabular-nums text-[#a0a5b4]">
-                      {backgroundImageDimensions.width}×{backgroundImageDimensions.height} px
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="text-neutral-300">Image Framing</span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
-                  {(
-                    [
-                      { id: 'cover', label: 'Fill Frame' },
-                      { id: 'contain', label: 'Fit Inside' },
-                    ] as const
-                  ).map((mode) => {
-                    const active = config.backgroundImage.fit === mode.id;
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        data-testid={`bg-fit-${mode.id}`}
-                        aria-pressed={active}
-                        onClick={() =>
-                          onUpdateConfig({
-                            backgroundImage: normalizeBackgroundImageSettings(
-                              config.backgroundImage,
-                              { fit: mode.id as BackgroundFitMode }
-                            ),
-                          })
-                        }
-                        className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                          active
-                            ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                            : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                        }`}
-                      >
-                        {mode.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <label htmlFor="bg-image-opacity" className="text-neutral-300">
-                    Image Opacity
-                  </label>
-                  <span
-                    data-testid="bg-opacity-readout"
-                    className="font-mono tabular-nums text-neutral-400"
-                  >
-                    {Math.round(config.backgroundImage.opacity * 100)}%
-                  </span>
-                </div>
-                <input
-                  id="bg-image-opacity"
-                  data-testid="bg-opacity-slider"
-                  type="range"
-                  min={BACKGROUND_IMAGE_LIMITS.minOpacity}
-                  max={BACKGROUND_IMAGE_LIMITS.maxOpacity}
-                  step={0.05}
-                  value={config.backgroundImage.opacity}
-                  onChange={(e) =>
-                    onUpdateConfig({
-                      backgroundImage: normalizeBackgroundImageSettings(config.backgroundImage, {
-                        opacity: Number(e.target.value),
-                      }),
-                    })
-                  }
-                  className="w-full studio-slider"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <label htmlFor="bg-image-blur" className="text-neutral-300">
-                    Backdrop Blur
-                  </label>
-                  <span
-                    data-testid="bg-blur-readout"
-                    className="font-mono tabular-nums text-neutral-400"
-                  >
-                    {config.backgroundImage.blurPx} px
-                  </span>
-                </div>
-                <input
-                  id="bg-image-blur"
-                  data-testid="bg-blur-slider"
-                  type="range"
-                  min={BACKGROUND_IMAGE_LIMITS.minBlurPx}
-                  max={BACKGROUND_IMAGE_LIMITS.maxBlurPx}
-                  step={1}
-                  value={config.backgroundImage.blurPx}
-                  onChange={(e) =>
-                    onUpdateConfig({
-                      backgroundImage: normalizeBackgroundImageSettings(config.backgroundImage, {
-                        blurPx: Number(e.target.value),
-                      }),
-                    })
-                  }
-                  className="w-full studio-slider"
-                />
-              </div>
-              </motion.div>
-            ) : (
-              <motion.p
-                key="bg-empty-hint"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.14 }}
-                className="text-[11px] text-neutral-500"
-              >
-                Optional PNG, JPG, or WebP backdrop behind the visualizer.
-              </motion.p>
-            )}
-          </AnimatePresence>
-        </motion.section>
-
-        <hr className="border-[rgba(234,241,255,0.09)]" />
-
-        {/* 3. Saved Presets */}
-        <motion.section
-          id="section-presets"
-          custom={2}
-          variants={sectionVariants}
-          className="space-y-2.5"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
-              Saved Presets
-            </h2>
-            <span className="text-[11px] font-mono tabular-nums text-[#a0a5b4]">
-              {savedPresets.length} saved
-            </span>
-          </div>
-
-          <div className="flex gap-1.5">
-            <input
-              type="text"
-              aria-label="Preset name"
-              value={presetNameDraft}
-              onChange={(e) => setPresetNameDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleSavePreset();
-                }
-              }}
-              placeholder="Preset name..."
-              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
-            />
-            <button
-              type="button"
-              onClick={handleSavePreset}
-              disabled={!presetNameDraft.trim()}
-              data-testid="save-preset-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Save Preset</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <select
-              aria-label="Load saved preset"
-              data-testid="load-preset-select"
-              value={selectedPresetId}
-              onChange={(e) => handleSelectPreset(e.target.value)}
-              disabled={savedPresets.length === 0}
-              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] disabled:text-[#7b8394] disabled:opacity-60 focus:outline-none focus:border-[#00d8ff]"
-            >
-              <option value="">
-                {savedPresets.length === 0
-                  ? 'No saved presets yet'
-                  : 'Load saved preset...'}
-              </option>
-              {savedPresets.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name}
-                </option>
-              ))}
-            </select>
-
-            {selectedPresetId && (
-              <button
-                type="button"
-                onClick={handleDeleteSelectedPreset}
-                aria-label="Delete selected preset"
-                title="Delete selected preset"
-                className="p-1.5 text-[#a0a5b4] hover:text-red-400 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md transition-colors shrink-0"
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        </motion.section>
-
-        <hr className="border-[rgba(234,241,255,0.09)]" />
-
-        {/* 4. Visualizer Templates */}
-        <motion.section
-          id="section-templates"
-          custom={3}
-          variants={sectionVariants}
-          className="space-y-3"
-        >
-          <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
-            Visualizer Template
-          </h2>
-
           <div className="grid grid-cols-2 gap-2">
             {VISUALIZER_TEMPLATES.map((tpl, index) => {
               const active = config.template === tpl.id;
@@ -852,6 +761,7 @@ export function InspectorSidebar({
                 <button
                   key={tpl.id}
                   type="button"
+                  title={tpl.description}
                   onClick={() => onUpdateConfig({ template: tpl.id })}
                   aria-pressed={active}
                   className={`text-left p-2.5 rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
@@ -862,7 +772,7 @@ export function InspectorSidebar({
                       : 'bg-[#07090e]/70 border-[rgba(234,241,255,0.1)] text-[#a0a5b4] hover:border-[rgba(226,115,238,0.45)] hover:text-[#f5f5f8]'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between mb-1">
                     <span className={active ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
                       <TemplateIcon id={tpl.id} />
                     </span>
@@ -873,21 +783,27 @@ export function InspectorSidebar({
               );
             })}
           </div>
-        </motion.section>
+          <p className="text-[11px] text-[#a0a5b4] leading-snug">
+            <span className="text-[#f5f5f8] font-medium">{activeTemplate.name}:</span>{' '}
+            {activeTemplate.description}
+          </p>
+        </InspectorSectionDropdown>
 
-        <hr className="border-[rgba(234,241,255,0.09)]" />
-
-        {/* 5. Frame Aspect Ratio & Palette */}
-        <motion.section
-          id="section-style"
-          custom={4}
-          variants={sectionVariants}
-          className="space-y-4"
+        {/* 3. Frame, Size & Colors */}
+        <InspectorSectionDropdown
+          {...sectionMeta('appearance')}
+          icon={<SectionIcon id="appearance" />}
+          summary={getSectionSummary('appearance')}
+          isOpen={openSections.appearance}
+          isModified={modifiedMap.appearance}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
         >
           <div>
-            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide mb-2">
-              Video Aspect Ratio
-            </h2>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-medium text-neutral-200">Video Aspect Ratio</span>
+              <span className="text-[11px] text-[#8d96aa]">YouTube / Shorts / Square</span>
+            </div>
             <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
               {ASPECT_RATIOS.map((ratio) => {
                 const active = config.aspectRatio === ratio.id;
@@ -911,10 +827,8 @@ export function InspectorSidebar({
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
-                Export Resolution
-              </h2>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-medium text-neutral-200">Export Resolution</span>
               <span
                 data-testid="sidebar-resolution-readout"
                 className="font-mono tabular-nums text-[11px] text-[#f5f5f8]"
@@ -954,9 +868,10 @@ export function InspectorSidebar({
           </div>
 
           <div className="space-y-2.5">
-            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
-              Color Palette
-            </h2>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-neutral-200">Color Palette</span>
+              <span className="text-[11px] text-[#8d96aa]">Background &amp; accent colors</span>
+            </div>
             <div className="grid grid-cols-5 gap-2">
               {PALETTE_PRESETS.map((pal) => {
                 const active = !config.syncWithAlbumArt && config.paletteId === pal.id;
@@ -988,7 +903,7 @@ export function InspectorSidebar({
             </div>
 
             {/* Sync with Album Art Toggle */}
-            <div className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-2">
+            <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="sync-album-art-switch"
@@ -1000,7 +915,7 @@ export function InspectorSidebar({
                     }`}
                     aria-hidden="true"
                   />
-                  <span>Sync with Album Art</span>
+                  <span>Sync Colors with Album Art</span>
                 </label>
 
                 <button
@@ -1033,7 +948,7 @@ export function InspectorSidebar({
                   ) : backgroundImageUrl && config.customPalette ? (
                     <div
                       data-testid="album-art-palette-preview"
-                      className="pt-1.5 border-t border-[rgba(234,241,255,0.08)] grid grid-cols-4 gap-1.5"
+                      className="grid grid-cols-4 gap-1.5"
                     >
                       {(
                         [
@@ -1046,7 +961,7 @@ export function InspectorSidebar({
                         <div
                           key={swatch.label}
                           title={`${swatch.label}: ${swatch.hex}`}
-                          className="flex flex-col items-center gap-1 p-1 rounded bg-[#0c1018] border border-[rgba(234,241,255,0.08)]"
+                          className="flex flex-col items-center gap-1 p-1 rounded bg-[#07090e] border border-[rgba(234,241,255,0.08)]"
                         >
                           <span
                             className="w-full h-3 rounded-sm border border-white/10"
@@ -1063,23 +978,233 @@ export function InspectorSidebar({
                       data-testid="album-art-sync-hint"
                       className="text-[11px] text-[#a0a5b4] leading-snug"
                     >
-                      Upload a Background Picture above to extract its palette automatically.
+                      Upload a Background Image below to extract its colors automatically.
                     </p>
                   )}
                 </>
               )}
             </div>
           </div>
+        </InspectorSectionDropdown>
 
-          {/* Visualizer Position (X / Y Manual Controls) */}
-          <div
-            data-testid="visualizer-position-panel"
-            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-2.5"
-          >
+        {/* 4. Background Image */}
+        <InspectorSectionDropdown
+          {...sectionMeta('background')}
+          icon={<SectionIcon id="background" />}
+          summary={getSectionSummary('background')}
+          isOpen={openSections.background}
+          isModified={modifiedMap.background}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
+        >
+          <input
+            ref={bgFileInputRef}
+            data-testid="background-image-input"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/avif,.png,.jpg,.jpeg,.webp,.gif,.avif"
+            aria-label="Upload background picture"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onUploadBackgroundImage(file);
+              e.target.value = '';
+            }}
+          />
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="upload-background-btn"
+              onClick={() => bgFileInputRef.current?.click()}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.12)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+            >
+              <ImagePlus className="w-3.5 h-3.5 text-[#e273ee]" aria-hidden="true" />
+              <span>{backgroundImageUrl ? 'Replace Picture' : 'Upload Picture'}</span>
+            </button>
+            {backgroundImageUrl && (
+              <button
+                type="button"
+                data-testid="remove-background-btn"
+                onClick={onRemoveBackgroundImage}
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs text-[#a0a5b4] hover:text-white bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Remove</span>
+              </button>
+            )}
+          </div>
+
+          {backgroundImageError && (
+            <p role="alert" className="text-[11px] text-red-400 leading-snug">
+              {backgroundImageError}
+            </p>
+          )}
+
+          <AnimatePresence initial={false} mode="wait">
+            {backgroundImageUrl ? (
+              <motion.div
+                key="bg-controls"
+                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: STUDIO_EASE }}
+                className="space-y-3 pt-0.5"
+              >
+                <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)]">
+                  <img
+                    src={backgroundImageUrl}
+                    alt={backgroundImageName || 'Uploaded background picture'}
+                    referrerPolicy="no-referrer"
+                    className="w-11 h-11 rounded object-cover border border-[rgba(234,241,255,0.12)] shrink-0 bg-[#141821]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      data-testid="background-image-name"
+                      className="text-xs font-medium text-[#f5f5f8] truncate"
+                      title={backgroundImageName ?? undefined}
+                    >
+                      {backgroundImageName}
+                    </p>
+                    {backgroundImageDimensions && (
+                      <p className="text-[11px] font-mono tabular-nums text-[#a0a5b4]">
+                        {backgroundImageDimensions.width}×{backgroundImageDimensions.height} px
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="text-neutral-200">Image Framing</span>
+                    <span className="text-[11px] text-[#8d96aa]">Crop or show full image</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+                    {(
+                      [
+                        { id: 'cover', label: 'Fill Frame' },
+                        { id: 'contain', label: 'Fit Inside' },
+                      ] as const
+                    ).map((mode) => {
+                      const active = config.backgroundImage.fit === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          data-testid={`bg-fit-${mode.id}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            onUpdateConfig({
+                              backgroundImage: normalizeBackgroundImageSettings(
+                                config.backgroundImage,
+                                { fit: mode.id as BackgroundFitMode }
+                              ),
+                            })
+                          }
+                          className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                          }`}
+                        >
+                          {mode.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <label htmlFor="bg-image-opacity" className="text-neutral-200">
+                      Image Opacity
+                    </label>
+                    <span
+                      data-testid="bg-opacity-readout"
+                      className="font-mono tabular-nums text-neutral-400"
+                    >
+                      {Math.round(config.backgroundImage.opacity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="bg-image-opacity"
+                    data-testid="bg-opacity-slider"
+                    type="range"
+                    min={BACKGROUND_IMAGE_LIMITS.minOpacity}
+                    max={BACKGROUND_IMAGE_LIMITS.maxOpacity}
+                    step={0.05}
+                    value={config.backgroundImage.opacity}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        backgroundImage: normalizeBackgroundImageSettings(config.backgroundImage, {
+                          opacity: Number(e.target.value),
+                        }),
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <label htmlFor="bg-image-blur" className="text-neutral-200">
+                      Backdrop Blur
+                    </label>
+                    <span
+                      data-testid="bg-blur-readout"
+                      className="font-mono tabular-nums text-neutral-400"
+                    >
+                      {config.backgroundImage.blurPx} px
+                    </span>
+                  </div>
+                  <input
+                    id="bg-image-blur"
+                    data-testid="bg-blur-slider"
+                    type="range"
+                    min={BACKGROUND_IMAGE_LIMITS.minBlurPx}
+                    max={BACKGROUND_IMAGE_LIMITS.maxBlurPx}
+                    step={1}
+                    value={config.backgroundImage.blurPx}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        backgroundImage: normalizeBackgroundImageSettings(config.backgroundImage, {
+                          blurPx: Number(e.target.value),
+                        }),
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+              </motion.div>
+            ) : (
+              <motion.p
+                key="bg-empty-hint"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14 }}
+                className="text-[11px] text-[#8d96aa]"
+              >
+                Optional PNG, JPG, or WebP backdrop behind the visualizer.
+              </motion.p>
+            )}
+          </AnimatePresence>
+        </InspectorSectionDropdown>
+
+        {/* 5. Position & Transform */}
+        <InspectorSectionDropdown
+          {...sectionMeta('transform')}
+          icon={<SectionIcon id="transform" />}
+          summary={getSectionSummary('transform')}
+          isOpen={openSections.transform}
+          isModified={modifiedMap.transform}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
+        >
+          {/* Visualizer Position */}
+          <div data-testid="visualizer-position-panel" className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
-                <Move className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                <span>Visualizer Position</span>
+              <span className="text-xs font-medium text-[#f5f5f8]">
+                Screen Position
               </span>
               <button
                 type="button"
@@ -1156,35 +1281,22 @@ export function InspectorSidebar({
               />
             </div>
 
-            <p className="text-[11px] text-[#7b8394]">
-              Or drag directly on the stage preview.
+            <p className="text-[11px] text-[#8d96aa]">
+              Tip: You can also drag the visualizer directly on the preview stage.
             </p>
           </div>
 
-          {/* Visualizer Changes (Auto-Switch, Scale, Rotation, Opacity) */}
+          {/* Transform & Auto-Switch */}
           <div
             data-testid="visualizer-changes-panel"
-            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-2.5"
+            className="pt-2.5 border-t border-[rgba(234,241,255,0.08)] space-y-2.5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
-                <Sparkles className="w-3.5 h-3.5 text-[#e273ee]" aria-hidden="true" />
-                <span>Visualizer Changes</span>
-              </span>
-              <button
-                type="button"
-                data-testid="reset-visualizer-changes-btn"
-                disabled={visChangesAreDefault}
-                onClick={() => onUpdateConfig({ visualizerChanges: DEFAULT_VISUALIZER_CHANGES })}
-                className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] disabled:text-[#7b8394] disabled:opacity-50 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
-              >
-                Reset
-              </button>
-            </div>
-
             <div className="space-y-1.5">
-              <span className="block text-[11px] text-neutral-300">Auto-Switch Template</span>
-              <div className="grid grid-cols-5 gap-1 bg-[#0b0d13] p-1 rounded-lg border border-[rgba(234,241,255,0.08)]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-neutral-200">Auto-Switch Style</span>
+                <span className="text-[11px] text-[#8d96aa]">Cycle templates live</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.08)]">
                 {VISUALIZER_AUTO_CHANGE_OPTIONS.map((opt) => {
                   const active = resolvedVisChanges.autoChangeMode === opt.id;
                   return (
@@ -1218,7 +1330,7 @@ export function InspectorSidebar({
             <div>
               <div className="flex items-center justify-between text-xs mb-1">
                 <label htmlFor="visualizer-scale-slider" className="text-neutral-300">
-                  Scale
+                  Visualizer Size (Scale)
                 </label>
                 <span
                   data-testid="visualizer-scale-readout"
@@ -1250,7 +1362,7 @@ export function InspectorSidebar({
             <div>
               <div className="flex items-center justify-between text-xs mb-1">
                 <label htmlFor="visualizer-rotation-slider" className="text-neutral-300">
-                  Rotation
+                  Rotation Angle
                 </label>
                 <span
                   data-testid="visualizer-rotation-readout"
@@ -1284,7 +1396,7 @@ export function InspectorSidebar({
             <div>
               <div className="flex items-center justify-between text-xs mb-1">
                 <label htmlFor="visualizer-opacity-slider" className="text-neutral-300">
-                  Opacity
+                  Visualizer Opacity
                 </label>
                 <span
                   data-testid="visualizer-opacity-readout"
@@ -1313,309 +1425,312 @@ export function InspectorSidebar({
               />
             </div>
           </div>
+        </InspectorSectionDropdown>
 
-          {/* Beat Reactivity Controls */}
-          <div className="space-y-3 pt-1">
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="beat-sensitivity" className="text-neutral-300">
-                  Beat Sensitivity
-                </label>
-                <span className="font-mono tabular-nums text-neutral-400">
-                  {config.beatSensitivity.toFixed(1)}x
-                </span>
-              </div>
-              <input
-                id="beat-sensitivity"
-                type="range"
-                min="0.5"
-                max="2.0"
-                step="0.1"
-                value={config.beatSensitivity}
-                onChange={(e) => onUpdateConfig({ beatSensitivity: Number(e.target.value) })}
-                className="w-full studio-slider"
-              />
+        {/* 6. Beat & Tempo Sync */}
+        <InspectorSectionDropdown
+          {...sectionMeta('beat')}
+          icon={<SectionIcon id="beat" />}
+          summary={getSectionSummary('beat')}
+          isOpen={openSections.beat}
+          isModified={modifiedMap.beat}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
+        >
+          <div>
+            <div className="flex items-center justify-between text-xs mb-0.5">
+              <label htmlFor="beat-sensitivity" className="text-neutral-200">
+                Beat Sensitivity
+              </label>
+              <span className="font-mono tabular-nums text-neutral-400">
+                {config.beatSensitivity.toFixed(1)}x
+              </span>
+            </div>
+            <p className="text-[11px] text-[#8d96aa] mb-1.5">
+              Higher values trigger beat reactions on softer kicks.
+            </p>
+            <input
+              id="beat-sensitivity"
+              type="range"
+              min="0.5"
+              max="2.0"
+              step="0.1"
+              value={config.beatSensitivity}
+              onChange={(e) => onUpdateConfig({ beatSensitivity: Number(e.target.value) })}
+              className="w-full studio-slider"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs mb-0.5">
+              <label htmlFor="motion-smoothing" className="text-neutral-200">
+                Motion Smoothing
+              </label>
+              <span className="font-mono tabular-nums text-neutral-400">
+                {Math.round(config.motionSmoothing * 100)}%
+              </span>
+            </div>
+            <p className="text-[11px] text-[#8d96aa] mb-1.5">
+              Smooths bar and wave movement to reduce jitter.
+            </p>
+            <input
+              id="motion-smoothing"
+              type="range"
+              min="0.1"
+              max="0.9"
+              step="0.05"
+              value={config.motionSmoothing}
+              onChange={(e) => onUpdateConfig({ motionSmoothing: Number(e.target.value) })}
+              className="w-full studio-slider"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs mb-0.5">
+              <label htmlFor="pulse-intensity" className="text-neutral-200">
+                Background Beat Flash
+              </label>
+              <span
+                data-testid="pulse-intensity-readout"
+                className="font-mono tabular-nums text-neutral-400"
+              >
+                {Math.round(config.pulseIntensity * 100)}%
+              </span>
+            </div>
+            <p className="text-[11px] text-[#8d96aa] mb-1.5">
+              Controls background glow intensity on beats (0% = off).
+            </p>
+            <input
+              id="pulse-intensity"
+              data-testid="pulse-intensity-slider"
+              type="range"
+              min={PULSE_INTENSITY_LIMITS.min}
+              max={PULSE_INTENSITY_LIMITS.max}
+              step={PULSE_INTENSITY_LIMITS.step}
+              value={config.pulseIntensity}
+              onChange={(e) =>
+                onUpdateConfig({ pulseIntensity: clampPulseIntensity(Number(e.target.value)) })
+              }
+              className="w-full studio-slider"
+            />
+          </div>
+
+          {/* Beat Timing BPM Suggestion & Manual Override */}
+          <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <label htmlFor="bpm-override-input" className="text-neutral-200">
+                Tempo (BPM)
+              </label>
+              <span
+                data-testid="suggested-bpm-label"
+                className="font-mono tabular-nums text-[11px] text-neutral-400"
+              >
+                Detected: {suggestedBpm}
+              </span>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="motion-smoothing" className="text-neutral-300">
-                  Motion Smoothing
-                </label>
-                <span className="font-mono tabular-nums text-neutral-400">
-                  {Math.round(config.motionSmoothing * 100)}%
-                </span>
-              </div>
-              <input
-                id="motion-smoothing"
-                type="range"
-                min="0.1"
-                max="0.9"
-                step="0.05"
-                value={config.motionSmoothing}
-                onChange={(e) => onUpdateConfig({ motionSmoothing: Number(e.target.value) })}
-                className="w-full studio-slider"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="pulse-intensity" className="text-neutral-300">
-                  Pulse Intensity
-                </label>
-                <span
-                  data-testid="pulse-intensity-readout"
-                  className="font-mono tabular-nums text-neutral-400"
-                >
-                  {Math.round(config.pulseIntensity * 100)}%
-                </span>
-              </div>
-              <input
-                id="pulse-intensity"
-                data-testid="pulse-intensity-slider"
-                type="range"
-                min={PULSE_INTENSITY_LIMITS.min}
-                max={PULSE_INTENSITY_LIMITS.max}
-                step={PULSE_INTENSITY_LIMITS.step}
-                value={config.pulseIntensity}
-                onChange={(e) =>
-                  onUpdateConfig({ pulseIntensity: clampPulseIntensity(Number(e.target.value)) })
+            <div className="grid grid-cols-2 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+              <button
+                type="button"
+                data-testid="bpm-mode-auto"
+                aria-pressed={config.bpmOverride === null}
+                onClick={() => onUpdateConfig({ bpmOverride: null })}
+                className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  config.bpmOverride === null
+                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                }`}
+              >
+                Auto ({suggestedBpm})
+              </button>
+              <button
+                type="button"
+                data-testid="bpm-mode-manual"
+                aria-pressed={config.bpmOverride !== null}
+                onClick={() =>
+                  onUpdateConfig({ bpmOverride: config.bpmOverride ?? suggestedBpm })
                 }
-                className="w-full studio-slider"
-              />
+                className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  config.bpmOverride !== null
+                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                }`}
+              >
+                Manual Lock
+              </button>
             </div>
 
-            {/* Beat Timing BPM Suggestion & Manual Override */}
-            <div className="pt-1 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="bpm-override-input" className="text-neutral-300">
-                  Beat Timing (BPM)
-                </label>
-                <span
-                  data-testid="suggested-bpm-label"
-                  className="font-mono tabular-nums text-[11px] text-neutral-400"
-                >
-                  Suggested: {suggestedBpm}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
-                <button
-                  type="button"
-                  data-testid="bpm-mode-auto"
-                  aria-pressed={config.bpmOverride === null}
-                  onClick={() => onUpdateConfig({ bpmOverride: null })}
-                  className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    config.bpmOverride === null
-                      ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                  }`}
-                >
-                  Auto ({suggestedBpm})
-                </button>
-                <button
-                  type="button"
-                  data-testid="bpm-mode-manual"
-                  aria-pressed={config.bpmOverride !== null}
-                  onClick={() =>
-                    onUpdateConfig({ bpmOverride: config.bpmOverride ?? suggestedBpm })
+            <div className="flex items-center gap-2">
+              <input
+                id="bpm-override-slider"
+                data-testid="bpm-override-slider"
+                type="range"
+                aria-label="Manual BPM override slider"
+                min={BPM_LIMITS.min}
+                max={BPM_LIMITS.max}
+                step={1}
+                value={config.bpmOverride ?? suggestedBpm}
+                onChange={(e) =>
+                  onUpdateConfig({ bpmOverride: clampBpm(Number(e.target.value)) })
+                }
+                className="flex-1 min-w-0 studio-slider"
+              />
+              <input
+                id="bpm-override-input"
+                data-testid="bpm-override-input"
+                type="number"
+                aria-label="Beat timing BPM value"
+                min={BPM_LIMITS.min}
+                max={BPM_LIMITS.max}
+                step={1}
+                value={bpmDraft ?? String(config.bpmOverride ?? suggestedBpm)}
+                onFocus={() => setBpmDraft(String(config.bpmOverride ?? suggestedBpm))}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setBpmDraft(raw);
+                  const parsed = Number(raw);
+                  if (Number.isFinite(parsed) && parsed >= BPM_LIMITS.min && parsed <= BPM_LIMITS.max) {
+                    onUpdateConfig({ bpmOverride: clampBpm(parsed) });
                   }
-                  className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    config.bpmOverride !== null
-                      ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                  }`}
-                >
-                  Manual Override
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  id="bpm-override-slider"
-                  data-testid="bpm-override-slider"
-                  type="range"
-                  aria-label="Manual BPM override slider"
-                  min={BPM_LIMITS.min}
-                  max={BPM_LIMITS.max}
-                  step={1}
-                  value={config.bpmOverride ?? suggestedBpm}
-                  onChange={(e) =>
-                    onUpdateConfig({ bpmOverride: clampBpm(Number(e.target.value)) })
-                  }
-                  className="flex-1 min-w-0 studio-slider"
-                />
-                <input
-                  id="bpm-override-input"
-                  data-testid="bpm-override-input"
-                  type="number"
-                  aria-label="Beat timing BPM value"
-                  min={BPM_LIMITS.min}
-                  max={BPM_LIMITS.max}
-                  step={1}
-                  value={bpmDraft ?? String(config.bpmOverride ?? suggestedBpm)}
-                  onFocus={() => setBpmDraft(String(config.bpmOverride ?? suggestedBpm))}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setBpmDraft(raw);
-                    const parsed = Number(raw);
-                    if (Number.isFinite(parsed) && parsed >= BPM_LIMITS.min && parsed <= BPM_LIMITS.max) {
+                }}
+                onBlur={() => {
+                  if (bpmDraft !== null) {
+                    const parsed = Number(bpmDraft);
+                    if (Number.isFinite(parsed) && bpmDraft.trim() !== '') {
                       onUpdateConfig({ bpmOverride: clampBpm(parsed) });
                     }
-                  }}
-                  onBlur={() => {
-                    if (bpmDraft !== null) {
-                      const parsed = Number(bpmDraft);
-                      if (Number.isFinite(parsed) && bpmDraft.trim() !== '') {
-                        onUpdateConfig({ bpmOverride: clampBpm(parsed) });
-                      }
-                      setBpmDraft(null);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                  className="w-14 px-2 py-1 text-xs font-mono tabular-nums text-center bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                />
-              </div>
+                    setBpmDraft(null);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  }
+                }}
+                className="w-14 px-2 py-1 text-xs font-mono tabular-nums text-center bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
             </div>
+          </div>
 
-            {/* Beat-Matching Alignment (Phase Shift vs. Audio Clock) */}
-            {(() => {
-              const phaseInfo = computeShiftedBeatPhase(
-                currentTime * 1000,
-                effectiveBpm,
-                config.beatPhaseOffsetMs
-              );
-              const offsetDegLabel =
-                phaseInfo.offsetDegrees > 0
-                  ? `+${phaseInfo.offsetDegrees}°`
-                  : `${phaseInfo.offsetDegrees}°`;
-              return (
-                <div className="pt-1 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <label htmlFor="beat-align-slider" className="text-neutral-300">
-                      Beat-Matching Alignment
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <span
-                        data-testid="beat-align-readout"
-                        className="font-mono tabular-nums text-[11px] text-neutral-300"
+          {/* Beat-Matching Alignment */}
+          {(() => {
+            const phaseInfo = computeShiftedBeatPhase(
+              currentTime * 1000,
+              effectiveBpm,
+              config.beatPhaseOffsetMs
+            );
+            const offsetDegLabel =
+              phaseInfo.offsetDegrees > 0
+                ? `+${phaseInfo.offsetDegrees}°`
+                : `${phaseInfo.offsetDegrees}°`;
+            return (
+              <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <label htmlFor="beat-align-slider" className="text-neutral-200">
+                    Beat Timing Alignment
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span
+                      data-testid="beat-align-readout"
+                      className="font-mono tabular-nums text-[11px] text-neutral-300"
+                    >
+                      {formatPhaseOffsetMs(config.beatPhaseOffsetMs)} · {offsetDegLabel}
+                    </span>
+                    {config.beatPhaseOffsetMs !== 0 && (
+                      <button
+                        type="button"
+                        data-testid="beat-align-reset"
+                        onClick={() => onUpdateConfig({ beatPhaseOffsetMs: 0 })}
+                        className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
                       >
-                        {formatPhaseOffsetMs(config.beatPhaseOffsetMs)} · {offsetDegLabel}
-                      </span>
-                      {config.beatPhaseOffsetMs !== 0 && (
-                        <button
-                          type="button"
-                          data-testid="beat-align-reset"
-                          onClick={() => onUpdateConfig({ beatPhaseOffsetMs: 0 })}
-                          className="text-[11px] text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors"
-                        >
-                          Reset
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Live Shifted Beat Phase Meter relative to Audio Clock */}
-                  <div
-                    aria-hidden="true"
-                    className="relative h-2 rounded-full bg-[#07090e] border border-[rgba(234,241,255,0.1)] overflow-hidden"
-                  >
-                    <div
-                      className="h-full bg-[#00d8ff]/35 transition-all duration-75"
-                      style={{ width: `${Math.round(phaseInfo.phase * 100)}%` }}
-                    />
-                    <div
-                      className="absolute top-0 bottom-0 w-0.5 bg-[#e273ee]"
-                      style={{ left: `${Math.round(phaseInfo.phase * 100)}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      data-testid="beat-align-nudge-back"
-                      aria-label="Delay beat phase by 10 milliseconds"
-                      onClick={() =>
-                        onUpdateConfig({
-                          beatPhaseOffsetMs: clampBeatPhaseOffsetMs(
-                            config.beatPhaseOffsetMs - BEAT_ALIGNMENT_LIMITS.nudgeMs
-                          ),
-                        })
-                      }
-                      className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#07090e] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-md transition-colors shrink-0"
-                    >
-                      -10ms
-                    </button>
-                    <input
-                      id="beat-align-slider"
-                      data-testid="beat-align-slider"
-                      type="range"
-                      aria-label="Beat-matching phase offset in milliseconds"
-                      min={BEAT_ALIGNMENT_LIMITS.minMs}
-                      max={BEAT_ALIGNMENT_LIMITS.maxMs}
-                      step={BEAT_ALIGNMENT_LIMITS.stepMs}
-                      value={config.beatPhaseOffsetMs}
-                      onChange={(e) =>
-                        onUpdateConfig({
-                          beatPhaseOffsetMs: clampBeatPhaseOffsetMs(Number(e.target.value)),
-                        })
-                      }
-                      className="flex-1 min-w-0 studio-slider"
-                    />
-                    <button
-                      type="button"
-                      data-testid="beat-align-nudge-fwd"
-                      aria-label="Advance beat phase by 10 milliseconds"
-                      onClick={() =>
-                        onUpdateConfig({
-                          beatPhaseOffsetMs: clampBeatPhaseOffsetMs(
-                            config.beatPhaseOffsetMs + BEAT_ALIGNMENT_LIMITS.nudgeMs
-                          ),
-                        })
-                      }
-                      className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#07090e] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-md transition-colors shrink-0"
-                    >
-                      +10ms
-                    </button>
+                        Center
+                      </button>
+                    )}
                   </div>
                 </div>
-              );
-            })()}
-          </div>
-        </motion.section>
 
-        <hr className="border-[rgba(234,241,255,0.09)]" />
+                <div
+                  aria-hidden="true"
+                  className="relative h-2 rounded-full bg-[#07090e] border border-[rgba(234,241,255,0.1)] overflow-hidden"
+                >
+                  <div
+                    className="h-full bg-[#00d8ff]/35 transition-all duration-75"
+                    style={{ width: `${Math.round(phaseInfo.phase * 100)}%` }}
+                  />
+                  <div
+                    className="absolute top-0 bottom-0 w-0.5 bg-[#e273ee]"
+                    style={{ left: `${Math.round(phaseInfo.phase * 100)}%` }}
+                  />
+                </div>
 
-        {/* 6. Audio Effects (Visualizer Sensitivity Chain) */}
-        <motion.section
-          id="section-audio-effects"
-          custom={5}
-          variants={sectionVariants}
-          className="space-y-3"
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="beat-align-nudge-back"
+                    aria-label="Delay beat phase by 10 milliseconds"
+                    onClick={() =>
+                      onUpdateConfig({
+                        beatPhaseOffsetMs: clampBeatPhaseOffsetMs(
+                          config.beatPhaseOffsetMs - BEAT_ALIGNMENT_LIMITS.nudgeMs
+                        ),
+                      })
+                    }
+                    className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#07090e] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-md transition-colors shrink-0"
+                  >
+                    -10ms
+                  </button>
+                  <input
+                    id="beat-align-slider"
+                    data-testid="beat-align-slider"
+                    type="range"
+                    aria-label="Beat-matching phase offset in milliseconds"
+                    min={BEAT_ALIGNMENT_LIMITS.minMs}
+                    max={BEAT_ALIGNMENT_LIMITS.maxMs}
+                    step={BEAT_ALIGNMENT_LIMITS.stepMs}
+                    value={config.beatPhaseOffsetMs}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        beatPhaseOffsetMs: clampBeatPhaseOffsetMs(Number(e.target.value)),
+                      })
+                    }
+                    className="flex-1 min-w-0 studio-slider"
+                  />
+                  <button
+                    type="button"
+                    data-testid="beat-align-nudge-fwd"
+                    aria-label="Advance beat phase by 10 milliseconds"
+                    onClick={() =>
+                      onUpdateConfig({
+                        beatPhaseOffsetMs: clampBeatPhaseOffsetMs(
+                          config.beatPhaseOffsetMs + BEAT_ALIGNMENT_LIMITS.nudgeMs
+                        ),
+                      })
+                    }
+                    className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#07090e] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-md transition-colors shrink-0"
+                  >
+                    +10ms
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+        </InspectorSectionDropdown>
+
+        {/* 7. Frequency Filters */}
+        <InspectorSectionDropdown
+          {...sectionMeta('audio-effects')}
+          icon={<SectionIcon id="audio-effects" />}
+          summary={getSectionSummary('audio-effects')}
+          isOpen={openSections['audio-effects']}
+          isModified={modifiedMap['audio-effects']}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
         >
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
-              Audio Effects
-            </h2>
-            <button
-              type="button"
-              disabled={isDefaultAudioEffects(config.audioEffects)}
-              onClick={() => onUpdateConfig({ audioEffects: DEFAULT_AUDIO_EFFECTS })}
-              className="text-xs text-neutral-400 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
-            >
-              Reset
-            </button>
-          </div>
-
           <div className="space-y-3">
             <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="audio-high-pass" className="text-neutral-300">
-                  High-Pass Filter
+              <div className="flex items-center justify-between text-xs mb-0.5">
+                <label htmlFor="audio-high-pass" className="text-neutral-200">
+                  High-Pass Filter (Cut Low Bass)
                 </label>
                 <span className="font-mono tabular-nums text-neutral-400">
                   {formatFrequencyHz(config.audioEffects.highPassHz)}
@@ -1639,9 +1754,9 @@ export function InspectorSidebar({
             </div>
 
             <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="audio-low-pass" className="text-neutral-300">
-                  Low-Pass Filter
+              <div className="flex items-center justify-between text-xs mb-0.5">
+                <label htmlFor="audio-low-pass" className="text-neutral-200">
+                  Low-Pass Filter (Cut High Treble)
                 </label>
                 <span className="font-mono tabular-nums text-neutral-400">
                   {formatFrequencyHz(config.audioEffects.lowPassHz)}
@@ -1665,14 +1780,17 @@ export function InspectorSidebar({
             </div>
 
             <div>
-              <div className="flex items-center justify-between text-xs mb-1.5">
-                <label htmlFor="audio-gain" className="text-neutral-300">
-                  Input Gain
+              <div className="flex items-center justify-between text-xs mb-0.5">
+                <label htmlFor="audio-gain" className="text-neutral-200">
+                  Visualizer Input Gain
                 </label>
                 <span className="font-mono tabular-nums text-neutral-400">
                   {config.audioEffects.gain.toFixed(1)}x
                 </span>
               </div>
+              <p className="text-[11px] text-[#8d96aa] mb-1.5">
+                Boosts bar heights without changing song volume.
+              </p>
               <input
                 id="audio-gain"
                 type="range"
@@ -1690,90 +1808,171 @@ export function InspectorSidebar({
               />
             </div>
           </div>
-        </motion.section>
+        </InspectorSectionDropdown>
 
-        <hr className="border-[rgba(234,241,255,0.09)]" />
-
-        {/* 7. Lyric Overlay Styling */}
-        <motion.section
-          custom={6}
-          variants={sectionVariants}
-          className="space-y-3 pb-2"
+        {/* 8. Lyrics & Title Display */}
+        <InspectorSectionDropdown
+          {...sectionMeta('lyrics-style')}
+          icon={<SectionIcon id="lyrics-style" />}
+          summary={getSectionSummary('lyrics-style')}
+          isOpen={openSections['lyrics-style']}
+          isModified={modifiedMap['lyrics-style']}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
         >
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
-              Lyric Overlay
-            </h2>
-            <label className="inline-flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={config.showLyrics}
-                onChange={(e) => onUpdateConfig({ showLyrics: e.target.checked })}
-                className="accent-[#00d8ff] w-3.5 h-3.5 rounded"
-              />
-              <span>Visible</span>
-            </label>
+          <label className="flex items-center justify-between text-xs text-neutral-200 cursor-pointer">
+            <span>Show Lyrics on Video</span>
+            <input
+              type="checkbox"
+              checked={config.showLyrics}
+              onChange={(e) => onUpdateConfig({ showLyrics: e.target.checked })}
+              className="accent-[#00d8ff] w-4 h-4 rounded"
+            />
+          </label>
+
+          <div>
+            <span className="block text-[11px] text-[#8d96aa] mb-1.5">
+              Caption Style (steady, clear, non-pulsing)
+            </span>
+            <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+              {LYRIC_TEMPLATES.map((style) => {
+                const active = config.lyricStyle === style.id;
+                return (
+                  <button
+                    key={style.id}
+                    type="button"
+                    onClick={() => onUpdateConfig({ lyricStyle: style.id })}
+                    aria-pressed={active}
+                    className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                        : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                    }`}
+                  >
+                    {style.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
-            {LYRIC_TEMPLATES.map((style) => {
-              const active = config.lyricStyle === style.id;
-              return (
-                <button
-                  key={style.id}
-                  type="button"
-                  onClick={() => onUpdateConfig({ lyricStyle: style.id })}
-                  aria-pressed={active}
-                  className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                  }`}
-                >
-                  {style.label}
-                </button>
-              );
-            })}
+          <div>
+            <span className="block text-[11px] text-[#8d96aa] mb-1.5">
+              Screen Placement
+            </span>
+            <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+              {(
+                [
+                  { id: 'bottom', label: 'Bottom' },
+                  { id: 'center', label: 'Center' },
+                  { id: 'top', label: 'Top' },
+                ] as const
+              ).map((pos) => {
+                const active = config.lyricPosition === pos.id;
+                return (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    onClick={() => onUpdateConfig({ lyricPosition: pos.id as LyricPositionId })}
+                    aria-pressed={active}
+                    className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                        : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                    }`}
+                  >
+                    {pos.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
-            {(
-              [
-                { id: 'bottom', label: 'Bottom' },
-                { id: 'center', label: 'Center' },
-                { id: 'top', label: 'Top' },
-              ] as const
-            ).map((pos) => {
-              const active = config.lyricPosition === pos.id;
-              return (
-                <button
-                  key={pos.id}
-                  type="button"
-                  onClick={() => onUpdateConfig({ lyricPosition: pos.id as LyricPositionId })}
-                  aria-pressed={active}
-                  className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                  }`}
-                >
-                  {pos.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <label className="flex items-center justify-between pt-1 text-xs text-neutral-300 cursor-pointer">
-            <span>Show Track Title Overlay</span>
+          <label className="flex items-center justify-between pt-1 text-xs text-neutral-200 cursor-pointer">
+            <span>Show Song Title &amp; Artist Label</span>
             <input
               type="checkbox"
               checked={config.showTrackMeta}
               onChange={(e) => onUpdateConfig({ showTrackMeta: e.target.checked })}
-              className="accent-[#00d8ff] w-3.5 h-3.5 rounded"
+              className="accent-[#00d8ff] w-4 h-4 rounded"
             />
           </label>
-        </motion.section>
-      </motion.div>
+        </InspectorSectionDropdown>
+
+        {/* 9. Saved Presets */}
+        <InspectorSectionDropdown
+          {...sectionMeta('presets')}
+          icon={<SectionIcon id="presets" />}
+          summary={getSectionSummary('presets')}
+          isOpen={openSections.presets}
+          isModified={modifiedMap.presets}
+          resetLabel="Clear"
+          resetTitle="Clear selected preset and input"
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
+        >
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              aria-label="Preset name"
+              value={presetNameDraft}
+              onChange={(e) => setPresetNameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSavePreset();
+                }
+              }}
+              placeholder="Name this setup..."
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
+            />
+            <button
+              type="button"
+              onClick={handleSavePreset}
+              disabled={!presetNameDraft.trim()}
+              data-testid="save-preset-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Save</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <select
+              aria-label="Load saved preset"
+              data-testid="load-preset-select"
+              value={selectedPresetId}
+              onChange={(e) => handleSelectPreset(e.target.value)}
+              disabled={savedPresets.length === 0}
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] disabled:text-[#7b8394] disabled:opacity-60 focus:outline-none focus:border-[#00d8ff]"
+            >
+              <option value="">
+                {savedPresets.length === 0
+                  ? 'No saved presets yet'
+                  : 'Choose a saved preset...'}
+              </option>
+              {savedPresets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}
+                </option>
+              ))}
+            </select>
+
+            {selectedPresetId && (
+              <button
+                type="button"
+                onClick={handleDeleteSelectedPreset}
+                aria-label="Delete selected preset"
+                title="Delete selected preset"
+                className="p-1.5 text-[#a0a5b4] hover:text-red-400 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md transition-colors shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </InspectorSectionDropdown>
+      </div>
     </aside>
   );
 }
