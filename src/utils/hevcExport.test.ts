@@ -5,9 +5,13 @@ import {
   buildHevcMjpegFfmpegArgs,
   buildMp4DownloadFilename,
   formatExportFileSize,
+  getEncoderNameForBackend,
   HEVC_EXPORT_SPEC,
   normalizeEvenDimension,
+  normalizeExportAudioQuality,
+  normalizeExportFps,
   pickCaptureMimeType,
+  resolveMp4AudioEncodeArgs,
 } from './hevcExport';
 
 test('buildMp4DownloadFilename sanitizes track titles and appends .mp4 extension', () => {
@@ -24,13 +28,54 @@ test('normalizeEvenDimension enforces even pixel dimensions for H.265 yuv420p en
   assert.equal(normalizeEvenDimension('invalid', 1440), 1440);
 });
 
+test('normalizeExportFps supports 30 and 60 FPS choices cleanly', () => {
+  assert.equal(normalizeExportFps(60), 60);
+  assert.equal(normalizeExportFps('60'), 60);
+  assert.equal(normalizeExportFps(30), 30);
+  assert.equal(normalizeExportFps(45), 30);
+  assert.equal(normalizeExportFps(undefined), 30);
+});
+
+test('normalizeExportAudioQuality and resolveMp4AudioEncodeArgs preserve original audio quality', () => {
+  assert.equal(normalizeExportAudioQuality('original'), 'original');
+  assert.equal(normalizeExportAudioQuality('aac-320'), 'aac-320');
+  assert.equal(normalizeExportAudioQuality('invalid'), 'original');
+
+  // MP3 / AAC / ALAC stream copy without re-encoding
+  assert.deepEqual(resolveMp4AudioEncodeArgs('original', 'mp3'), {
+    args: ['-c:a', 'copy'],
+    modeLabel: 'stream-copy',
+  });
+  assert.deepEqual(resolveMp4AudioEncodeArgs('original', 'aac'), {
+    args: ['-c:a', 'copy'],
+    modeLabel: 'stream-copy',
+  });
+  assert.deepEqual(resolveMp4AudioEncodeArgs('original', 'flac'), {
+    args: ['-c:a', 'copy', '-strict', '-2'],
+    modeLabel: 'stream-copy',
+  });
+
+  // Uncompressed WAV / PCM uses bit-exact lossless ALAC inside MP4
+  assert.deepEqual(resolveMp4AudioEncodeArgs('original', 'pcm_s16le'), {
+    args: ['-c:a', 'alac'],
+    modeLabel: 'lossless-alac',
+  });
+
+  // High-compatibility AAC 320 kbps mode
+  assert.deepEqual(resolveMp4AudioEncodeArgs('aac-320', 'pcm_s16le'), {
+    args: ['-c:a', 'aac', '-b:a', '320k'],
+    modeLabel: 'aac-320',
+  });
+});
+
 test('buildHevcFfmpegArgs builds valid libx265 hvc1 MP4 args with optional audio mapping', () => {
   const args = buildHevcFfmpegArgs({
     inputPath: '/tmp/in.webm',
     outputPath: '/tmp/out.mp4',
     width: 1920,
     height: 1080,
-    fps: 30,
+    fps: 60,
+    audioQuality: 'aac-320',
   });
 
   assert.equal(HEVC_EXPORT_SPEC.codecTag, 'hvc1');
@@ -38,33 +83,41 @@ test('buildHevcFfmpegArgs builds valid libx265 hvc1 MP4 args with optional audio
   assert.ok(args.includes('hvc1'));
   assert.ok(args.includes('yuv420p'));
   assert.ok(args.includes('aac'));
+  assert.ok(args.includes('320k'));
+  assert.ok(args.includes('60'));
   assert.ok(args.includes('+faststart'));
   assert.ok(args.includes('0:a?'));
   assert.ok(args.includes('scale=1920:1080:flags=lanczos'));
   assert.equal(args[args.length - 1], '/tmp/out.mp4');
 });
 
-test('buildHevcMjpegFfmpegArgs builds frame-accurate MJPEG + trimmed audio H.265 args', () => {
+test('buildHevcMjpegFfmpegArgs supports 60fps, GPU NVENC encoder, and original lossless ALAC audio', () => {
   const args = buildHevcMjpegFfmpegArgs({
     framesPath: '/tmp/frames.mjpeg',
     audioPath: '/tmp/song.wav',
     outputPath: '/tmp/out.mp4',
-    width: 1280,
-    height: 720,
-    fps: 30,
+    width: 1920,
+    height: 1080,
+    fps: 60,
     clipStartSec: 4.5,
     clipDurationSec: 3,
+    audioQuality: 'original',
+    sourceAudioCodec: 'pcm_s16le',
+    gpuBackend: 'nvenc',
   });
 
+  assert.equal(getEncoderNameForBackend('nvenc'), 'hevc_nvenc');
+  assert.ok(args.includes('-hwaccel'));
   assert.ok(args.includes('mjpeg'));
   assert.ok(args.includes('-ss'));
   assert.ok(args.includes('4.500'));
   assert.ok(args.includes('-t'));
   assert.ok(args.includes('3.000'));
   assert.ok(args.includes('1:a:0?'));
-  assert.ok(args.includes('libx265'));
+  assert.ok(args.includes('hevc_nvenc'));
   assert.ok(args.includes('hvc1'));
-  assert.ok(args.includes('aac'));
+  assert.ok(args.includes('alac'));
+  assert.ok(args.includes('60'));
   assert.ok(args.includes('-shortest'));
   assert.equal(args[args.length - 1], '/tmp/out.mp4');
 });

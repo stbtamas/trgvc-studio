@@ -13,6 +13,24 @@ export type AspectRatioId = '16:9' | '9:16' | '1:1';
 
 export type ExportResolutionId = 'hd' | 'fhd' | '2k' | '4k';
 
+export type ExportFps = 30 | 60;
+
+export type ExportAudioQuality = 'original' | 'aac-320';
+
+export type VisualizerAutoChangeMode =
+  | 'off'
+  | 'every-15s'
+  | 'every-30s'
+  | 'every-16-beats'
+  | 'every-32-beats';
+
+export interface VisualizerChangesConfig {
+  autoChangeMode: VisualizerAutoChangeMode;
+  scale: number; // 0.5 to 1.5
+  rotationDeg: number; // -180 to 180
+  opacity: number; // 0.25 to 1.0
+}
+
 export type BackgroundFitMode = 'cover' | 'contain';
 
 export interface BackgroundImageSettings {
@@ -59,10 +77,18 @@ export interface AudioTrimRange {
   endSec: number | null; // null means full audio duration
 }
 
+export interface VisualizerOffset {
+  x: number; // Normalized horizontal offset (-0.5 to +0.5 of frame width)
+  y: number; // Normalized vertical offset (-0.5 to +0.5 of frame height)
+}
+
 export interface VisualizerConfig {
   template: VisualizerTemplateId;
   aspectRatio: AspectRatioId;
   exportResolution: ExportResolutionId;
+  exportFps: ExportFps;
+  exportAudioQuality: ExportAudioQuality;
+  exportGpuAcceleration: boolean;
   paletteId: string;
   syncWithAlbumArt: boolean;
   customPalette: PalettePreset | null;
@@ -78,6 +104,8 @@ export interface VisualizerConfig {
   audioEffects: AudioEffectsConfig;
   audioTrim: AudioTrimRange;
   backgroundImage: BackgroundImageSettings;
+  visualizerOffset: VisualizerOffset;
+  visualizerChanges: VisualizerChangesConfig;
   trackTitle: string;
   artistName: string;
 }

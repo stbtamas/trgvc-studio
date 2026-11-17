@@ -15,9 +15,11 @@ import {
   BookmarkPlus,
   Trash2,
   ImagePlus,
+  Move,
   Music2,
   Pipette,
   Scissors,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -70,6 +72,24 @@ import {
   savePreset,
   type SavedVisualizerPreset,
 } from '../utils/presetStorage';
+import {
+  clampVisualizerOpacity,
+  clampVisualizerRotation,
+  clampVisualizerScale,
+  DEFAULT_VISUALIZER_CHANGES,
+  isDefaultVisualizerChanges,
+  normalizeVisualizerChanges,
+  VISUALIZER_AUTO_CHANGE_OPTIONS,
+  VISUALIZER_CHANGES_LIMITS,
+} from '../utils/visualizerChanges';
+import {
+  clampVisualizerOffsetAxis,
+  DEFAULT_VISUALIZER_OFFSET,
+  formatVisualizerOffsetPct,
+  isDefaultVisualizerOffset,
+  normalizeVisualizerOffset,
+  VISUALIZER_OFFSET_LIMITS,
+} from '../utils/visualizerPosition';
 
 interface InspectorSidebarProps {
   config: VisualizerConfig;
@@ -151,6 +171,10 @@ export function InspectorSidebar({
   const [trimEndDraft, setTrimEndDraft] = useState<string | null>(null);
   const activeDimensions = getResolutionDimensions(config.aspectRatio, config.exportResolution);
   const resolvedTrim = resolveAudioTrimRange(config.audioTrim, duration);
+  const resolvedOffset = normalizeVisualizerOffset(config.visualizerOffset);
+  const offsetIsCentered = isDefaultVisualizerOffset(resolvedOffset);
+  const resolvedVisChanges = normalizeVisualizerChanges(config.visualizerChanges);
+  const visChangesAreDefault = isDefaultVisualizerChanges(resolvedVisChanges);
   const trimStartPct = duration > 0 ? (resolvedTrim.startSec / duration) * 100 : 0;
   const trimEndPct = duration > 0 ? (resolvedTrim.endSec / duration) * 100 : 100;
   const prefersReducedMotion = Boolean(useReducedMotion());
@@ -1044,6 +1068,249 @@ export function InspectorSidebar({
                   )}
                 </>
               )}
+            </div>
+          </div>
+
+          {/* Visualizer Position (X / Y Manual Controls) */}
+          <div
+            data-testid="visualizer-position-panel"
+            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
+                <Move className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                <span>Visualizer Position</span>
+              </span>
+              <button
+                type="button"
+                data-testid="reset-visualizer-pos-btn"
+                disabled={offsetIsCentered}
+                onClick={() => onUpdateConfig({ visualizerOffset: DEFAULT_VISUALIZER_OFFSET })}
+                className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] disabled:text-[#7b8394] disabled:opacity-50 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+              >
+                Center
+              </button>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1">
+                <label htmlFor="visualizer-offset-x" className="text-neutral-300">
+                  Left / Right (X)
+                </label>
+                <span
+                  data-testid="visualizer-offset-x-readout"
+                  className="font-mono tabular-nums text-[11px] text-neutral-400"
+                >
+                  {formatVisualizerOffsetPct(resolvedOffset.x)}
+                </span>
+              </div>
+              <input
+                id="visualizer-offset-x"
+                data-testid="visualizer-offset-x-slider"
+                type="range"
+                min={VISUALIZER_OFFSET_LIMITS.min}
+                max={VISUALIZER_OFFSET_LIMITS.max}
+                step={VISUALIZER_OFFSET_LIMITS.step}
+                value={resolvedOffset.x}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    visualizerOffset: {
+                      ...resolvedOffset,
+                      x: clampVisualizerOffsetAxis(Number(e.target.value)),
+                    },
+                  })
+                }
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1">
+                <label htmlFor="visualizer-offset-y" className="text-neutral-300">
+                  Up / Down (Y)
+                </label>
+                <span
+                  data-testid="visualizer-offset-y-readout"
+                  className="font-mono tabular-nums text-[11px] text-neutral-400"
+                >
+                  {formatVisualizerOffsetPct(resolvedOffset.y)}
+                </span>
+              </div>
+              <input
+                id="visualizer-offset-y"
+                data-testid="visualizer-offset-y-slider"
+                type="range"
+                min={VISUALIZER_OFFSET_LIMITS.min}
+                max={VISUALIZER_OFFSET_LIMITS.max}
+                step={VISUALIZER_OFFSET_LIMITS.step}
+                value={resolvedOffset.y}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    visualizerOffset: {
+                      ...resolvedOffset,
+                      y: clampVisualizerOffsetAxis(Number(e.target.value)),
+                    },
+                  })
+                }
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <p className="text-[11px] text-[#7b8394]">
+              Or drag directly on the stage preview.
+            </p>
+          </div>
+
+          {/* Visualizer Changes (Auto-Switch, Scale, Rotation, Opacity) */}
+          <div
+            data-testid="visualizer-changes-panel"
+            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
+                <Sparkles className="w-3.5 h-3.5 text-[#e273ee]" aria-hidden="true" />
+                <span>Visualizer Changes</span>
+              </span>
+              <button
+                type="button"
+                data-testid="reset-visualizer-changes-btn"
+                disabled={visChangesAreDefault}
+                onClick={() => onUpdateConfig({ visualizerChanges: DEFAULT_VISUALIZER_CHANGES })}
+                className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] disabled:text-[#7b8394] disabled:opacity-50 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+              >
+                Reset
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-[11px] text-neutral-300">Auto-Switch Template</span>
+              <div className="grid grid-cols-5 gap-1 bg-[#0b0d13] p-1 rounded-lg border border-[rgba(234,241,255,0.08)]">
+                {VISUALIZER_AUTO_CHANGE_OPTIONS.map((opt) => {
+                  const active = resolvedVisChanges.autoChangeMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`vis-autochange-${opt.id}`}
+                      title={opt.description}
+                      aria-pressed={active}
+                      onClick={() =>
+                        onUpdateConfig({
+                          visualizerChanges: {
+                            ...resolvedVisChanges,
+                            autoChangeMode: opt.id,
+                          },
+                        })
+                      }
+                      className={`py-1 px-1 rounded text-[10px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                          : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1">
+                <label htmlFor="visualizer-scale-slider" className="text-neutral-300">
+                  Scale
+                </label>
+                <span
+                  data-testid="visualizer-scale-readout"
+                  className="font-mono tabular-nums text-[11px] text-neutral-400"
+                >
+                  {Math.round(resolvedVisChanges.scale * 100)}%
+                </span>
+              </div>
+              <input
+                id="visualizer-scale-slider"
+                data-testid="visualizer-scale-slider"
+                type="range"
+                min={VISUALIZER_CHANGES_LIMITS.minScale}
+                max={VISUALIZER_CHANGES_LIMITS.maxScale}
+                step={VISUALIZER_CHANGES_LIMITS.scaleStep}
+                value={resolvedVisChanges.scale}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    visualizerChanges: {
+                      ...resolvedVisChanges,
+                      scale: clampVisualizerScale(Number(e.target.value)),
+                    },
+                  })
+                }
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1">
+                <label htmlFor="visualizer-rotation-slider" className="text-neutral-300">
+                  Rotation
+                </label>
+                <span
+                  data-testid="visualizer-rotation-readout"
+                  className="font-mono tabular-nums text-[11px] text-neutral-400"
+                >
+                  {resolvedVisChanges.rotationDeg > 0
+                    ? `+${resolvedVisChanges.rotationDeg}°`
+                    : `${resolvedVisChanges.rotationDeg}°`}
+                </span>
+              </div>
+              <input
+                id="visualizer-rotation-slider"
+                data-testid="visualizer-rotation-slider"
+                type="range"
+                min={VISUALIZER_CHANGES_LIMITS.minRotationDeg}
+                max={VISUALIZER_CHANGES_LIMITS.maxRotationDeg}
+                step={VISUALIZER_CHANGES_LIMITS.rotationStep}
+                value={resolvedVisChanges.rotationDeg}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    visualizerChanges: {
+                      ...resolvedVisChanges,
+                      rotationDeg: clampVisualizerRotation(Number(e.target.value)),
+                    },
+                  })
+                }
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1">
+                <label htmlFor="visualizer-opacity-slider" className="text-neutral-300">
+                  Opacity
+                </label>
+                <span
+                  data-testid="visualizer-opacity-readout"
+                  className="font-mono tabular-nums text-[11px] text-neutral-400"
+                >
+                  {Math.round(resolvedVisChanges.opacity * 100)}%
+                </span>
+              </div>
+              <input
+                id="visualizer-opacity-slider"
+                data-testid="visualizer-opacity-slider"
+                type="range"
+                min={VISUALIZER_CHANGES_LIMITS.minOpacity}
+                max={VISUALIZER_CHANGES_LIMITS.maxOpacity}
+                step={VISUALIZER_CHANGES_LIMITS.opacityStep}
+                value={resolvedVisChanges.opacity}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    visualizerChanges: {
+                      ...resolvedVisChanges,
+                      opacity: clampVisualizerOpacity(Number(e.target.value)),
+                    },
+                  })
+                }
+                className="w-full studio-slider"
+              />
             </div>
           </div>
 

@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState, type RefObject } from 'react';
 import {
+  Move,
   PanelLeft,
   PanelRight,
   Pause,
   Play,
+  RotateCcw,
   SkipBack,
   Volume2,
   VolumeX,
@@ -11,9 +13,16 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { ASPECT_RATIOS } from '../constants/presets';
-import type { AspectRatioId, ExportResolutionId } from '../types';
+import type { AspectRatioId, ExportResolutionId, VisualizerOffset } from '../types';
 import { getResolutionDimensions } from '../utils/exportResolution';
 import { formatTimecode } from '../utils/lyrics';
+import {
+  applyCanvasDragDelta,
+  DEFAULT_VISUALIZER_OFFSET,
+  formatVisualizerOffsetPct,
+  isDefaultVisualizerOffset,
+  normalizeVisualizerOffset,
+} from '../utils/visualizerPosition';
 import {
   WAVEFORM_ZOOM_LEVELS,
   getPlayheadPctInWindow,
@@ -35,6 +44,8 @@ interface StagePreviewProps {
   isMuted: boolean;
   waveformPeaks: number[];
   templateName: string;
+  visualizerOffset?: VisualizerOffset;
+  onChangeVisualizerOffset?: (next: VisualizerOffset) => void;
   trimWindow?: { startSec: number; endSec: number } | null;
   showInspector?: boolean;
   showLyricsPanel?: boolean;
@@ -60,6 +71,8 @@ export function StagePreview({
   isMuted,
   waveformPeaks,
   templateName,
+  visualizerOffset = DEFAULT_VISUALIZER_OFFSET,
+  onChangeVisualizerOffset,
   trimWindow = null,
   showInspector = true,
   showLyricsPanel = true,
@@ -73,8 +86,17 @@ export function StagePreview({
   onToggleMute,
 }: StagePreviewProps) {
   const scrubberRef = useRef<HTMLDivElement>(null);
+  const dragOriginRef = useRef<{
+    clientX: number;
+    clientY: number;
+    startOffset: VisualizerOffset;
+  } | null>(null);
+  const [isDraggingCanvas, setIsDraggingCanvas] = useState(false);
   const [zoomIdx, setZoomIdx] = useState<number>(0);
   const zoomLevel = WAVEFORM_ZOOM_LEVELS[zoomIdx] ?? 1;
+
+  const normalizedOffset = normalizeVisualizerOffset(visualizerOffset);
+  const offsetIsCentered = isDefaultVisualizerOffset(normalizedOffset);
 
   const ratioMeta = ASPECT_RATIOS.find((r) => r.id === aspectRatio) ?? ASPECT_RATIOS[0];
   const dimensions = getResolutionDimensions(aspectRatio, exportResolution);
@@ -145,6 +167,26 @@ export function StagePreview({
           </span>
         </div>
         <div className="flex items-center gap-2.5 font-mono tabular-nums shrink-0" data-testid="stage-bpm-readout">
+          {!offsetIsCentered && (
+            <div className="hidden lg:inline-flex items-center gap-1.5 text-[11px] text-[#00d8ff] bg-[#00d8ff]/8 border border-[#00d8ff]/25 px-2 py-0.5 rounded">
+              <Move className="w-3 h-3" aria-hidden="true" />
+              <span data-testid="stage-offset-readout">
+                X {formatVisualizerOffsetPct(normalizedOffset.x)} · Y {formatVisualizerOffsetPct(normalizedOffset.y)}
+              </span>
+              {onChangeVisualizerOffset && (
+                <button
+                  type="button"
+                  data-testid="stage-offset-reset"
+                  onClick={() => onChangeVisualizerOffset(DEFAULT_VISUALIZER_OFFSET)}
+                  aria-label="Center visualizer position"
+                  title="Reset visualizer to center"
+                  className="text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
           <span>
             {estimatedBpm} BPM{isManualBpm ? ' · Manual' : ''}
           </span>
@@ -174,15 +216,8 @@ export function StagePreview({
           className="relative flex items-center justify-center w-full h-full"
           style={{ containerType: 'size' }}
         >
-          <canvas
-            ref={canvasRef}
-            data-testid="visualizer-canvas"
-            data-is-beat="false"
-            data-beat-pulse="0.000"
-            data-pulse-intensity="1.00"
-            width={dimensions.width}
-            height={dimensions.height}
-            className="rounded-lg border border-[rgba(234,241,255,0.12)] shadow-2xl bg-[#07090e]"
+          <div
+            className="relative flex items-center justify-center"
             style={{
               aspectRatio: `${dimensions.width} / ${dimensions.height}`,
               width: `min(100cqw, calc(100cqh * (${dimensions.width} / ${dimensions.height})))`,
@@ -190,7 +225,73 @@ export function StagePreview({
               maxWidth: '100%',
               maxHeight: '100%',
             }}
-          />
+          >
+            <canvas
+              ref={canvasRef}
+              data-testid="visualizer-canvas"
+              data-is-beat="false"
+              data-beat-pulse="0.000"
+              data-pulse-intensity="1.00"
+              data-offset-x={normalizedOffset.x.toFixed(2)}
+              data-offset-y={normalizedOffset.y.toFixed(2)}
+              width={dimensions.width}
+              height={dimensions.height}
+              title="Drag to move visualizer position"
+              onPointerDown={(e) => {
+                if (!onChangeVisualizerOffset || e.button !== 0) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                dragOriginRef.current = {
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                  startOffset: normalizedOffset,
+                };
+                setIsDraggingCanvas(true);
+              }}
+              onPointerMove={(e) => {
+                const origin = dragOriginRef.current;
+                if (!origin || !onChangeVisualizerOffset) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const next = applyCanvasDragDelta(
+                  origin.startOffset,
+                  e.clientX - origin.clientX,
+                  e.clientY - origin.clientY,
+                  rect.width,
+                  rect.height
+                );
+                onChangeVisualizerOffset(next);
+              }}
+              onPointerUp={(e) => {
+                if (dragOriginRef.current) {
+                  dragOriginRef.current = null;
+                  setIsDraggingCanvas(false);
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                }
+              }}
+              onPointerCancel={() => {
+                dragOriginRef.current = null;
+                setIsDraggingCanvas(false);
+              }}
+              className={`w-full h-full rounded-lg border border-[rgba(234,241,255,0.12)] shadow-2xl bg-[#07090e] touch-none select-none ${
+                onChangeVisualizerOffset
+                  ? isDraggingCanvas
+                    ? 'cursor-grabbing'
+                    : 'cursor-grab'
+                  : ''
+              }`}
+            />
+
+            {isDraggingCanvas && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-lg overflow-hidden"
+              >
+                <div className="absolute inset-y-0 left-1/2 w-px bg-[#00d8ff]/35" />
+                <div className="absolute inset-x-0 top-1/2 h-px bg-[#00d8ff]/35" />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

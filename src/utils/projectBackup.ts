@@ -11,7 +11,13 @@ import { clampBeatPhaseOffsetMs } from './beatAlignment';
 import { clampPulseIntensity } from './beatPulseEffect';
 import { clampBpm } from './bpmAnalyzer';
 import { normalizeExportResolution } from './exportResolution';
+import { normalizeExportAudioQuality, normalizeExportFps } from './hevcExport';
 import type { StorageLike } from './presetStorage';
+import {
+  DEFAULT_VISUALIZER_CHANGES,
+  normalizeVisualizerChanges,
+} from './visualizerChanges';
+import { normalizeVisualizerOffset } from './visualizerPosition';
 
 export const PROJECT_BACKUP_STORAGE_KEY = 'trgvc:project-config-backup:v1';
 
@@ -54,6 +60,8 @@ export function sanitizeProjectConfig(
       audioEffects: { ...fallback.audioEffects },
       audioTrim: { ...fallback.audioTrim },
       backgroundImage: { ...fallback.backgroundImage },
+      visualizerOffset: normalizeVisualizerOffset(fallback.visualizerOffset),
+      visualizerChanges: normalizeVisualizerChanges(fallback.visualizerChanges),
     };
   }
 
@@ -70,6 +78,14 @@ export function sanitizeProjectConfig(
         ? (candidate.aspectRatio as AspectRatioId)
         : fallback.aspectRatio,
     exportResolution: normalizeExportResolution(candidate.exportResolution ?? fallback.exportResolution),
+    exportFps: normalizeExportFps(candidate.exportFps ?? fallback.exportFps),
+    exportAudioQuality: normalizeExportAudioQuality(
+      candidate.exportAudioQuality ?? fallback.exportAudioQuality
+    ),
+    exportGpuAcceleration:
+      typeof candidate.exportGpuAcceleration === 'boolean'
+        ? candidate.exportGpuAcceleration
+        : fallback.exportGpuAcceleration,
     paletteId:
       typeof candidate.paletteId === 'string' && VALID_PALETTES.has(candidate.paletteId)
         ? candidate.paletteId
@@ -130,6 +146,14 @@ export function sanitizeProjectConfig(
     backgroundImage: normalizeBackgroundImageSettings(
       DEFAULT_BACKGROUND_IMAGE_SETTINGS,
       candidate.backgroundImage ?? fallback.backgroundImage
+    ),
+    visualizerOffset: normalizeVisualizerOffset(
+      candidate.visualizerOffset,
+      fallback.visualizerOffset
+    ),
+    visualizerChanges: normalizeVisualizerChanges(
+      candidate.visualizerChanges ?? DEFAULT_VISUALIZER_CHANGES,
+      fallback.visualizerChanges
     ),
     trackTitle:
       typeof candidate.trackTitle === 'string' ? candidate.trackTitle : fallback.trackTitle,

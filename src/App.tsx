@@ -9,6 +9,7 @@ import { VISUALIZER_TEMPLATES } from './constants/presets';
 import type { AudioMetrics, LyricCue, VisualizerConfig } from './types';
 import { extractPaletteFromImage, resolveActivePalette } from './utils/albumArtPalette';
 import { DEFAULT_AUDIO_EFFECTS } from './utils/audioEffects';
+import { prepareAudioForTranscription } from './utils/audioTranscribePrep';
 import {
   clampAudioTimeToTrim,
   DEFAULT_AUDIO_TRIM,
@@ -31,15 +32,24 @@ import {
 } from './utils/bpmAnalyzer';
 import { createDemoWavBlob, DEMO_LYRICS, DEMO_TRACK_META } from './utils/demoAudio';
 import { DEFAULT_EXPORT_RESOLUTION } from './utils/exportResolution';
+import { DEFAULT_EXPORT_AUDIO_QUALITY, DEFAULT_EXPORT_FPS } from './utils/hevcExport';
 import { clampSeekTime, resolvePlaybackShortcut } from './utils/keyboard';
 import { createPanelContainerVariants } from './utils/motionPresets';
-import { loadProjectBackup, saveProjectBackup } from './utils/projectBackup';
+import { saveProjectBackup, loadProjectBackup } from './utils/projectBackup';
+import {
+  DEFAULT_VISUALIZER_CHANGES,
+  resolveActiveVisualizerTemplate,
+} from './utils/visualizerChanges';
+import { DEFAULT_VISUALIZER_OFFSET } from './utils/visualizerPosition';
 import { renderLyricsOverlay, renderVisualizerFrame } from './utils/visualizerRenderer';
 
 const INITIAL_CONFIG: VisualizerConfig = {
   template: 'radial-pulse',
   aspectRatio: '16:9',
   exportResolution: DEFAULT_EXPORT_RESOLUTION,
+  exportFps: DEFAULT_EXPORT_FPS,
+  exportAudioQuality: DEFAULT_EXPORT_AUDIO_QUALITY,
+  exportGpuAcceleration: true,
   paletteId: 'trgvc-nocturne',
   syncWithAlbumArt: false,
   customPalette: null,
@@ -55,6 +65,8 @@ const INITIAL_CONFIG: VisualizerConfig = {
   audioEffects: DEFAULT_AUDIO_EFFECTS,
   audioTrim: DEFAULT_AUDIO_TRIM,
   backgroundImage: DEFAULT_BACKGROUND_IMAGE_SETTINGS,
+  visualizerOffset: DEFAULT_VISUALIZER_OFFSET,
+  visualizerChanges: DEFAULT_VISUALIZER_CHANGES,
   trackTitle: DEMO_TRACK_META.title,
   artistName: DEMO_TRACK_META.artist,
 };
@@ -693,8 +705,9 @@ export default function App() {
     setTranscriptionError(null);
 
     try {
+      const prepared = prepareAudioForTranscription(audioBlob, fileName, decodedAudio);
       const formData = new FormData();
-      formData.append('audio', audioBlob, fileName);
+      formData.append('audio', prepared.blob, prepared.fileName);
       formData.append('duration', String(duration));
 
       const response = await fetch('/api/lyrics/transcribe', {
@@ -754,8 +767,19 @@ export default function App() {
     }, 60);
   };
 
+  const activeTemplateId = resolveActiveVisualizerTemplate(
+    config.template,
+    config.visualizerChanges.autoChangeMode,
+    currentTime,
+    config.bpmOverride ?? estimatedBpm,
+    config.beatPhaseOffsetMs
+  );
   const activeTemplate =
-    VISUALIZER_TEMPLATES.find((t) => t.id === config.template) ?? VISUALIZER_TEMPLATES[0];
+    VISUALIZER_TEMPLATES.find((t) => t.id === activeTemplateId) ?? VISUALIZER_TEMPLATES[0];
+  const stageTemplateLabel =
+    config.visualizerChanges.autoChangeMode === 'off'
+      ? activeTemplate.name
+      : `${activeTemplate.name} · Auto`;
   const activePalette = resolveActivePalette(config);
 
   const isInspectorVisible = isDesktop ? showInspector : mobilePane === 'customize';
@@ -861,7 +885,11 @@ export default function App() {
               isManualBpm={config.bpmOverride !== null}
               isMuted={isMuted}
               waveformPeaks={waveformPeaks}
-              templateName={activeTemplate.name}
+              templateName={stageTemplateLabel}
+              visualizerOffset={config.visualizerOffset}
+              onChangeVisualizerOffset={(visualizerOffset) =>
+                setConfig((prev) => ({ ...prev, visualizerOffset }))
+              }
               showInspector={showInspector}
               showLyricsPanel={showLyricsPanel}
               isShortcutsOpen={isShortcutsOpen}
@@ -919,6 +947,15 @@ export default function App() {
           backgroundImage={bgImageEl}
           onChangeResolution={(exportResolution) =>
             setConfig((prev) => ({ ...prev, exportResolution }))
+          }
+          onChangeFps={(exportFps) =>
+            setConfig((prev) => ({ ...prev, exportFps }))
+          }
+          onChangeAudioQuality={(exportAudioQuality) =>
+            setConfig((prev) => ({ ...prev, exportAudioQuality }))
+          }
+          onChangeGpuAcceleration={(exportGpuAcceleration) =>
+            setConfig((prev) => ({ ...prev, exportGpuAcceleration }))
           }
           onPausePlayback={handlePause}
         />

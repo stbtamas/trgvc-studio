@@ -8,6 +8,11 @@ import {
 } from './beatPulseEffect';
 import { computeSpectrumFloor, hzToLogPosition } from './frequencyFloor';
 import { getActiveLyricState } from './lyrics';
+import {
+  normalizeVisualizerChanges,
+  resolveActiveVisualizerTemplate,
+} from './visualizerChanges';
+import { normalizeVisualizerOffset } from './visualizerPosition';
 
 export interface RenderFrameParams {
   ctx: CanvasRenderingContext2D;
@@ -83,6 +88,9 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   } = params;
 
   const minDim = Math.min(width, height);
+  const offset = normalizeVisualizerOffset(config.visualizerOffset);
+  const offsetPxX = offset.x * width;
+  const offsetPxY = offset.y * height;
   const cx = width / 2;
   const cy =
     config.lyricPosition === 'center'
@@ -90,6 +98,8 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       : config.lyricPosition === 'top'
         ? height * 0.56
         : height * 0.45;
+  const visCx = cx + offsetPxX;
+  const visCy = cy + offsetPxY;
 
   // 1. Background Canvas + Optional Uploaded Picture + Subtle Beat-Reactive Ambient Glow
   ctx.fillStyle = palette.background;
@@ -142,7 +152,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
 
   const pulseIntensity = clampPulseIntensity(config.pulseIntensity);
   const glowRadius = minDim * (0.48 + metrics.bass * 0.16 + metrics.beatPulse * 0.08 * pulseIntensity);
-  const bgGrad = ctx.createRadialGradient(cx, cy, minDim * 0.04, cx, cy, glowRadius);
+  const bgGrad = ctx.createRadialGradient(visCx, visCy, minDim * 0.04, visCx, visCy, glowRadius);
   bgGrad.addColorStop(
     0,
     hexToRgba(palette.primary, (hasLoadedImage ? 0.18 : 0.14) + metrics.beatPulse * 0.14 * pulseIntensity)
@@ -173,11 +183,30 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   // Beat pulse computed directly from AudioMetrics (isBeat / beatPulse) & Pulse Intensity
   const beatPulseVisuals = computeBeatPulseVisuals(metrics, pulseIntensity);
   if (beatPulseVisuals.active) {
-    drawBeatPulseBloom(ctx, width, height, cx, cy, minDim, beatPulseVisuals, palette);
+    drawBeatPulseBloom(ctx, width, height, visCx, visCy, minDim, beatPulseVisuals, palette);
   }
 
-  // 2. Render Selected Audio Visualizer Template
-  switch (config.template) {
+  const visChanges = normalizeVisualizerChanges(config.visualizerChanges);
+  const activeTemplate = resolveActiveVisualizerTemplate(
+    config.template,
+    visChanges.autoChangeMode,
+    currentTime,
+    config.bpmOverride ?? metrics.estimatedBpm,
+    config.beatPhaseOffsetMs
+  );
+
+  // 2. Render Audio Visualizer Template (with auto-switch, offset, scale, rotation & opacity)
+  ctx.save();
+  ctx.globalAlpha = visChanges.opacity;
+  ctx.translate(visCx, visCy);
+  if (visChanges.rotationDeg !== 0) {
+    ctx.rotate((visChanges.rotationDeg * Math.PI) / 180);
+  }
+  if (visChanges.scale !== 1) {
+    ctx.scale(visChanges.scale, visChanges.scale);
+  }
+  ctx.translate(-cx, -cy);
+  switch (activeTemplate) {
     case 'radial-pulse':
       drawRadialPulse(ctx, cx, cy, minDim, frequencyData, metrics, palette, idleWave);
       break;
@@ -219,9 +248,10 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       );
       break;
   }
+  ctx.restore();
 
   if (beatPulseVisuals.active) {
-    drawBeatPulseOverlay(ctx, width, height, cx, cy, minDim, beatPulseVisuals, palette);
+    drawBeatPulseOverlay(ctx, width, height, visCx, visCy, minDim, beatPulseVisuals, palette);
   }
 
   // 3. Track Title & Artist Label
@@ -270,12 +300,20 @@ export function renderLyricsOverlay(
 
   const minDim = Math.min(width, height);
   const maxWidth = width * 0.82;
+  const visChanges = normalizeVisualizerChanges(config.visualizerChanges);
+  const effectiveTemplate = resolveActiveVisualizerTemplate(
+    config.template,
+    visChanges.autoChangeMode,
+    currentTime,
+    config.bpmOverride ?? metrics.estimatedBpm,
+    config.beatPhaseOffsetMs
+  );
   const anchorY =
     config.lyricPosition === 'top'
       ? height * 0.16
       : config.lyricPosition === 'center'
         ? height * 0.46
-        : config.template === 'filter-floor'
+        : effectiveTemplate === 'filter-floor'
           ? height * 0.44
           : height * 0.81;
 

@@ -28,6 +28,9 @@ const FALLBACK_CONFIG: VisualizerConfig = {
   template: 'radial-pulse',
   aspectRatio: '16:9',
   exportResolution: 'fhd',
+  exportFps: 30,
+  exportAudioQuality: 'original',
+  exportGpuAcceleration: true,
   paletteId: 'trgvc-nocturne',
   syncWithAlbumArt: false,
   customPalette: null,
@@ -43,6 +46,8 @@ const FALLBACK_CONFIG: VisualizerConfig = {
   audioEffects: DEFAULT_AUDIO_EFFECTS,
   audioTrim: { startSec: 0, endSec: null },
   backgroundImage: DEFAULT_BACKGROUND_IMAGE_SETTINGS,
+  visualizerOffset: { x: 0, y: 0 },
+  visualizerChanges: { autoChangeMode: 'off', scale: 1, rotationDeg: 0, opacity: 1 },
   trackTitle: "When the Lights Don't Lie",
   artistName: 'TRGVC · 120 BPM',
 };
@@ -69,8 +74,18 @@ test('saveProjectBackup and loadProjectBackup persist colors, template, BPM, and
     beatPhaseOffsetMs: 25,
     aspectRatio: '9:16',
     exportResolution: '2k',
+    exportFps: 60,
+    exportAudioQuality: 'aac-320',
+    exportGpuAcceleration: false,
     lyricStyle: 'neon-outline',
     audioTrim: { startSec: 3.5, endSec: 12.0 },
+    visualizerOffset: { x: -0.18, y: 0.22 },
+    visualizerChanges: {
+      autoChangeMode: 'every-15s',
+      scale: 1.25,
+      rotationDeg: 30,
+      opacity: 0.8,
+    },
   };
 
   assert.equal(saveProjectBackup(customized, store, 123456), true);

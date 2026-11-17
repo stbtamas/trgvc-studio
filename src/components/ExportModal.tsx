@@ -2,16 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Cpu,
   Download,
   Eye,
   Film,
   Loader2,
   Pause,
   Play,
+  Volume2,
   X,
 } from 'lucide-react';
 import { ASPECT_RATIOS, VISUALIZER_TEMPLATES } from '../constants/presets';
-import type { ExportResolutionId, LyricCue, VisualizerConfig } from '../types';
+import type {
+  ExportAudioQuality,
+  ExportFps,
+  ExportResolutionId,
+  LyricCue,
+  VisualizerConfig,
+} from '../types';
 import { resolveActivePalette } from '../utils/albumArtPalette';
 import { resolveAudioTrimRange } from '../utils/audioTrim';
 import { createBeatDetectorState, stepBeatDetector } from '../utils/beatDetector';
@@ -22,9 +30,16 @@ import {
 } from '../utils/exportPreview';
 import { EXPORT_RESOLUTIONS, getResolutionDimensions } from '../utils/exportResolution';
 import {
+  createExportCanvasSurface,
+  detectClientGpuStatus,
+  encodeSurfaceToJpegBlob,
+} from '../utils/gpuAcceleration';
+import {
   buildMp4DownloadFilename,
+  EXPORT_FPS_OPTIONS,
   formatExportFileSize,
   HEVC_EXPORT_SPEC,
+  type ExportCapabilities,
 } from '../utils/hevcExport';
 import { formatTimecode } from '../utils/lyrics';
 import {
@@ -43,23 +58,10 @@ interface ExportModalProps {
   audioFileName: string;
   backgroundImage: HTMLImageElement | null;
   onChangeResolution: (resolution: ExportResolutionId) => void;
+  onChangeFps: (fps: ExportFps) => void;
+  onChangeAudioQuality: (quality: ExportAudioQuality) => void;
+  onChangeGpuAcceleration: (enabled: boolean) => void;
   onPausePlayback: () => void;
-}
-
-function canvasToJpegBlob(canvas: HTMLCanvasElement, quality = 0.9): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (blob && blob.size > 0) {
-          resolve(blob);
-        } else {
-          reject(new Error('Canvas frame encoder returned an empty frame.'));
-        }
-      },
-      'image/jpeg',
-      quality
-    );
-  });
 }
 
 export function ExportModal({
@@ -72,6 +74,9 @@ export function ExportModal({
   audioFileName,
   backgroundImage,
   onChangeResolution,
+  onChangeFps,
+  onChangeAudioQuality,
+  onChangeGpuAcceleration,
   onPausePlayback,
 }: ExportModalProps) {
   const [rangeMode, setRangeMode] = useState<'full' | 'custom'>('full');
@@ -85,12 +90,20 @@ export function ExportModal({
   });
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [exportedBytes, setExportedBytes] = useState<number>(0);
+  const [exportedSummary, setExportedSummary] = useState<{
+    fps: number;
+    encoder: string;
+    gpuUsed: boolean;
+    audioMode: string;
+  } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showFastPreview, setShowFastPreview] = useState<boolean>(false);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState<boolean>(true);
   const [isPreviewPreparing, setIsPreviewPreparing] = useState<boolean>(false);
   const [previewTimeSec, setPreviewTimeSec] = useState<number>(0);
   const [previewProgress, setPreviewProgress] = useState<number>(0);
+  const [capabilities, setCapabilities] = useState<ExportCapabilities | null>(null);
+  const [clientGpu] = useState(() => detectClientGpuStatus());
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const cancelledRef = useRef<boolean>(false);
@@ -105,6 +118,20 @@ export function ExportModal({
   const resolvedTrim = resolveAudioTrimRange(config.audioTrim, duration);
 
   useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    fetch('/api/export/capabilities')
+      .then((r) => (r.ok ? (r.json() as Promise<ExportCapabilities>) : null))
+      .then((caps) => {
+        if (active && caps) setCapabilities(caps);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
     if (isOpen) {
       cancelledRef.current = false;
       setStartSec(resolvedTrim.startSec);
@@ -113,6 +140,7 @@ export function ExportModal({
       setProgress(0);
       setFrameProgress({ current: 0, total: 0 });
       setExportedBytes(0);
+      setExportedSummary(null);
       setErrorMessage(null);
       setShowFastPreview(false);
       setIsPreviewPlaying(true);
@@ -139,7 +167,14 @@ export function ExportModal({
     };
   }, [downloadUrl]);
 
-  const { aspectRatio, exportResolution, trackTitle } = config;
+  const {
+    aspectRatio,
+    exportResolution,
+    exportFps,
+    exportAudioQuality,
+    exportGpuAcceleration,
+    trackTitle,
+  } = config;
   const ratioMeta = ASPECT_RATIOS.find((r) => r.id === aspectRatio) ?? ASPECT_RATIOS[0];
   const templateMeta =
     VISUALIZER_TEMPLATES.find((t) => t.id === config.template) ?? VISUALIZER_TEMPLATES[0];
@@ -364,6 +399,7 @@ export function ExportModal({
     setStatus('rendering');
     setProgress(0);
     setExportedBytes(0);
+    setExportedSummary(null);
     setErrorMessage(null);
     setDownloadUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
@@ -371,25 +407,27 @@ export function ExportModal({
     });
 
     try {
-      const fps = HEVC_EXPORT_SPEC.fps;
+      const fps = exportFps;
       const totalFrames = Math.max(1, Math.round(clipDuration * fps));
       setFrameProgress({ current: 0, total: totalFrames });
 
-      // 1. Decode and apply user's High-Pass / Low-Pass / Gain Audio Effects offline
+      // 1. Decode and apply user's High-Pass / Low-Pass / Gain Audio Effects offline for visualizer analysis
       const { samples, sampleRate } = await renderFilteredPcmForExport(
         audioBlob,
         config.audioEffects
       );
       if (cancelledRef.current) return;
 
-      // 2. Render deterministic visualizer + lyrics frames onto an offscreen canvas
-      const offscreen = document.createElement('canvas');
-      offscreen.width = dimensions.width;
-      offscreen.height = dimensions.height;
-      const ctx = offscreen.getContext('2d');
-      if (!ctx) {
-        throw new Error('Could not initialize 2D rendering canvas for export.');
-      }
+      // 2. Render deterministic visualizer + lyrics frames using GPU-backed double-buffered surfaces
+      const surfaceA = createExportCanvasSurface(
+        dimensions.width,
+        dimensions.height,
+        exportGpuAcceleration
+      );
+      const surfaceB = exportGpuAcceleration
+        ? createExportCanvasSurface(dimensions.width, dimensions.height, true)
+        : null;
+      const surfaces = surfaceB ? [surfaceA, surfaceB] : [surfaceA];
 
       const palette = resolveActivePalette(config);
       const beatState = createBeatDetectorState();
@@ -397,7 +435,7 @@ export function ExportModal({
       const freqBuffer = new Uint8Array(512);
       const timeBuffer = new Uint8Array(512);
       let prevMagnitudes: Float32Array | null = null;
-      const jpegFrames: Blob[] = [];
+      const jpegFrames: Blob[] = new Array<Blob>(totalFrames);
 
       // Warm up beat detector up to clipStart when exporting a custom mid-track window
       const warmUpStart = Math.max(0, clipStart - 2.0);
@@ -426,6 +464,9 @@ export function ExportModal({
         }
       }
 
+      // Pipeline up to 2 async JPEG encodes across double-buffered GPU OffscreenCanvases
+      let pendingEncode: Promise<void> | null = null;
+
       for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
         if (cancelledRef.current) return;
 
@@ -452,8 +493,10 @@ export function ExportModal({
           tMs
         );
 
+        const activeSurface = surfaces[frameIdx % surfaces.length];
+
         renderVisualizerFrame({
-          ctx,
+          ctx: activeSurface.ctx,
           width: dimensions.width,
           height: dimensions.height,
           currentTime: tSec,
@@ -470,7 +513,7 @@ export function ExportModal({
         });
 
         renderLyricsOverlay(
-          ctx,
+          activeSurface.ctx,
           dimensions.width,
           dimensions.height,
           tSec,
@@ -480,10 +523,16 @@ export function ExportModal({
           palette
         );
 
-        const frameBlob = await canvasToJpegBlob(offscreen, 0.9);
-        jpegFrames.push(frameBlob);
+        if (pendingEncode) {
+          await pendingEncode;
+        }
 
-        if (frameIdx % 4 === 0 || frameIdx === totalFrames - 1) {
+        const targetIdx = frameIdx;
+        pendingEncode = encodeSurfaceToJpegBlob(activeSurface.surface, 0.92).then((blob) => {
+          jpegFrames[targetIdx] = blob;
+        });
+
+        if (frameIdx % (fps === 60 ? 8 : 4) === 0 || frameIdx === totalFrames - 1) {
           const doneCount = frameIdx + 1;
           setFrameProgress({ current: doneCount, total: totalFrames });
           setProgress(Math.round((doneCount / totalFrames) * 100));
@@ -491,9 +540,13 @@ export function ExportModal({
         }
       }
 
+      if (pendingEncode) {
+        await pendingEncode;
+      }
+
       if (cancelledRef.current) return;
 
-      // 3. Transcode concatenated MJPEG frames + pristine audio window into .mp4 H.265 (HEVC)
+      // 3. Transcode concatenated MJPEG frames + pristine original audio window into .mp4 H.265 (HEVC)
       setStatus('encoding');
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -505,6 +558,8 @@ export function ExportModal({
       formData.append('width', String(dimensions.width));
       formData.append('height', String(dimensions.height));
       formData.append('fps', String(fps));
+      formData.append('audioQuality', exportAudioQuality);
+      formData.append('gpuAcceleration', exportGpuAcceleration ? 'true' : 'false');
       formData.append('clipStart', String(clipStart));
       formData.append('clipDuration', String(clipDuration));
       formData.append('filename', trackTitle || 'trgvc-clip');
@@ -526,6 +581,11 @@ export function ExportModal({
         throw new Error(message);
       }
 
+      const encoderUsed = response.headers.get('X-Video-Encoder') ?? 'libx265';
+      const gpuUsed = response.headers.get('X-Gpu-Accelerated') === 'true';
+      const audioMode = response.headers.get('X-Audio-Mode') ?? exportAudioQuality;
+      const exportedFps = Number(response.headers.get('X-Export-Fps')) || fps;
+
       const mp4Blob = await response.blob();
       if (cancelledRef.current) return;
 
@@ -536,6 +596,12 @@ export function ExportModal({
 
       const url = URL.createObjectURL(typedMp4Blob);
       setExportedBytes(typedMp4Blob.size);
+      setExportedSummary({
+        fps: exportedFps,
+        encoder: encoderUsed,
+        gpuUsed,
+        audioMode,
+      });
       setDownloadUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return url;
@@ -553,6 +619,9 @@ export function ExportModal({
       abortControllerRef.current = null;
     }
   };
+
+  const audioModeText =
+    exportAudioQuality === 'original' ? 'Original Audio (Lossless)' : 'AAC 320 kbps';
 
   return (
     <div
@@ -583,6 +652,7 @@ export function ExportModal({
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto studio-scroll">
+          {/* Resolution */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3 text-xs text-[#a0a5b4]">
               <span className="font-medium text-[#f5f5f8] whitespace-nowrap">Export Resolution</span>
@@ -590,7 +660,7 @@ export function ExportModal({
                 data-testid="export-modal-resolution"
                 className="font-mono tabular-nums text-[#f5f5f8] text-right whitespace-nowrap"
               >
-                {dimensions.width} × {dimensions.height} ({ratioMeta.label}) · {HEVC_EXPORT_SPEC.fps} fps · {HEVC_EXPORT_SPEC.displayLabel}
+                {dimensions.width} × {dimensions.height} ({ratioMeta.label}) · {exportFps} fps · {HEVC_EXPORT_SPEC.displayLabel}
               </span>
             </div>
             <div className="grid grid-cols-4 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
@@ -618,7 +688,134 @@ export function ExportModal({
               })}
             </div>
             <p className="text-[11px] font-mono tabular-nums text-[#a0a5b4]">
-              {dimensions.label} ({dimensions.qualityTag}) · {dimensions.totalPixels.toLocaleString()} px ({dimensions.megapixelsLabel}) · H.265 / HEVC + AAC
+              {dimensions.label} ({dimensions.qualityTag}) · {dimensions.totalPixels.toLocaleString()} px ({dimensions.megapixelsLabel}) · {audioModeText}
+            </p>
+          </div>
+
+          {/* Frame Rate (30 / 60 FPS) & Audio Quality */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-[#f5f5f8]">Frame Rate</span>
+              <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
+                {EXPORT_FPS_OPTIONS.map((fpsOption) => {
+                  const active = exportFps === fpsOption;
+                  return (
+                    <button
+                      key={fpsOption}
+                      type="button"
+                      disabled={isBusy}
+                      data-testid={`export-fps-${fpsOption}`}
+                      aria-pressed={active}
+                      onClick={() => onChangeFps(fpsOption)}
+                      className={`py-1.5 px-2 rounded-md text-xs font-mono tabular-nums font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                          : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                      }`}
+                    >
+                      {fpsOption} FPS
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
+                <Volume2 className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                <span>Audio Quality</span>
+              </span>
+              <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
+                {(
+                  [
+                    {
+                      id: 'original',
+                      label: 'Original',
+                      title: 'Preserve original audio quality (direct stream copy or bit-exact lossless ALAC)',
+                    },
+                    {
+                      id: 'aac-320',
+                      label: 'AAC 320k',
+                      title: 'High-bitrate AAC 320 kbps for maximum social/mobile compatibility',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = exportAudioQuality === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isBusy}
+                      data-testid={`export-audio-${opt.id}`}
+                      title={opt.title}
+                      aria-pressed={active}
+                      onClick={() => onChangeAudioQuality(opt.id)}
+                      className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                          : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* GPU Acceleration */}
+          <div className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.11)] space-y-1.5">
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="export-gpu-switch"
+                className="inline-flex items-center gap-2 text-xs font-medium text-[#f5f5f8] cursor-pointer select-none"
+              >
+                <Cpu
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    exportGpuAcceleration ? 'text-[#00d8ff]' : 'text-[#a0a5b4]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>GPU Acceleration</span>
+              </label>
+
+              <button
+                id="export-gpu-switch"
+                type="button"
+                role="switch"
+                aria-checked={exportGpuAcceleration}
+                data-testid="export-gpu-toggle"
+                disabled={isBusy}
+                onClick={() => onChangeGpuAcceleration(!exportGpuAcceleration)}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] disabled:opacity-40 ${
+                  exportGpuAcceleration
+                    ? 'bg-[#00d8ff]/25 border-[#00d8ff]'
+                    : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                    exportGpuAcceleration
+                      ? 'translate-x-4 bg-[#00d8ff]'
+                      : 'translate-x-0.5 bg-[#a0a5b4]'
+                  }`}
+                />
+              </button>
+            </div>
+            <p
+              data-testid="export-gpu-status"
+              className="text-[11px] text-[#a0a5b4] leading-snug"
+            >
+              {exportGpuAcceleration
+                ? `${
+                    clientGpu.hasOffscreenCanvas ? 'GPU OffscreenCanvas' : 'GPU 2D Canvas'
+                  } · Encoder: ${
+                    capabilities
+                      ? capabilities.label
+                      : 'Detecting hardware encoder...'
+                  }`
+                : 'CPU rendering & multi-core libx265 software encoding.'}
             </p>
           </div>
 
@@ -789,7 +986,7 @@ export function ExportModal({
             <div className="space-y-2 pt-1" data-testid="rendering-status">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#a0a5b4]">
-                  Rendering frames ({frameProgress.current} / {frameProgress.total})...
+                  Rendering {exportFps} fps frames ({frameProgress.current} / {frameProgress.total})...
                 </span>
                 <span className="font-mono tabular-nums text-[#00d8ff]">
                   {Math.round(progress)}%
@@ -809,7 +1006,7 @@ export function ExportModal({
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-1.5 text-[#f5f5f8]">
                   <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin" aria-hidden="true" />
-                  Encoding .mp4 (H.265 / HEVC)...
+                  Encoding .mp4 (H.265 / HEVC · {exportFps} fps)...
                 </span>
                 <span className="font-mono tabular-nums text-[#00d8ff]">HEVC</span>
               </div>
@@ -836,7 +1033,14 @@ export function ExportModal({
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
               <span>
-                Clip encoded as .mp4 H.265 (HEVC) ({clipDuration.toFixed(1)}s · {formatExportFileSize(exportedBytes)}). Ready to download.
+                Encoded .mp4 H.265 ({exportedSummary?.fps ?? exportFps} fps · {exportedSummary?.encoder ?? 'hevc'}
+                {exportedSummary?.gpuUsed ? ' GPU' : ''} ·{' '}
+                {exportedSummary?.audioMode === 'stream-copy'
+                  ? 'Original Copy Audio'
+                  : exportedSummary?.audioMode === 'lossless-alac'
+                    ? 'Lossless ALAC Audio'
+                    : 'AAC 320k'}{' '}
+                · {clipDuration.toFixed(1)}s · {formatExportFileSize(exportedBytes)}). Ready to download.
               </span>
             </div>
           )}
@@ -889,7 +1093,7 @@ export function ExportModal({
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors"
               >
                 <Film className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Export .MP4 ({clipDuration.toFixed(0)}s)</span>
+                <span>Export {exportFps} FPS .MP4 ({clipDuration.toFixed(0)}s)</span>
               </button>
             </>
           )}

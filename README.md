@@ -53,7 +53,7 @@ Beat-reactive audio visualizer and synced lyric video studio with harmonic key d
 
 ## 2. How to Get & Use the Lyrics API (Gemini)
 
-The **Auto-Generate Lyrics from Audio** button sends your uploaded track (up to **20 MB**: `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.webm`) to `/api/lyrics/transcribe`, which calls the **Google Gemini API** (`@google/genai`) to transcribe vocals and generate timed lyric cues.
+The **Auto-Generate Lyrics from Audio** button sends your uploaded track (up to **500 MB**: `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.webm`) to `/api/lyrics/transcribe`, which calls the **Google Gemini API** (`@google/genai`) to transcribe vocals and generate timed lyric cues. Large files are automatically compacted or uploaded via the Gemini Files API.
 
 ### Getting a Gemini API Key
 1. Go to **[Google AI Studio — API Keys](https://aistudio.google.com/apikey)** and sign in with your Google account.
@@ -75,7 +75,8 @@ Even without `GEMINI_API_KEY`, the **Synced Lyrics** panel on the right gives yo
 - **Audio Source & Trim**: Upload any audio file (or use the built-in demo loop). Drag **Start / End** trim handles to focus playback, waveform peaks, BPM/key analysis, fast preview, and `.mp4` export on a specific section of your song.
 - **BPM & Harmonic Key Detection**: Automatically estimates tempo (with Manual BPM override and `±10 ms` beat-phase alignment) and detects the musical key of the active/trimmed audio.
 - **Background Picture & Sync with Album Art**: Upload a cover image (`Fill Frame` / `Fit Inside`, opacity, and blur). Toggle **Sync with Album Art** under **Color Palette** to extract matching colors from your cover art automatically.
+- **Visualizer Position & Changes**: Drag the visualizer directly on the stage canvas (or use **Left/Right X** & **Up/Down Y** sliders), and use **Visualizer Changes** for **Auto-Switch Template** (`Fixed`, `15s`, `30s`, `16 Beats`, `32 Beats`), **Scale**, **Rotation**, and **Opacity**.
 - **Templates & Resolutions**: Switch between 9 beat-reactive templates, `16:9` / `9:16` / `1:1` aspect ratios, and `HD (720p)`, `Full HD (1080p)`, `2K (1440p)`, or `4K (2160p)` resolutions.
 - **Audio Effects**: Shape the visualizer's response with **High-Pass**, **Low-Pass**, and **Input Gain** controls (without altering your exported audio track).
-- **Export `.mp4` (H.265 / HEVC)**: Click **Export Clip**, toggle **Fast Render Preview** (`15 fps` low-res preview) to verify timing and visuals before rendering, then click **Export .mp4 (H.265)** to encode via FFmpeg (`libx265`).
+- **Export `.mp4` (H.265 / HEVC)**: Choose **30 FPS** or **60 FPS**, **Original Quality** audio (stream-copied original or bit-exact lossless ALAC) or **AAC 320 kbps**, and **GPU Acceleration** (uses double-buffered GPU OffscreenCanvas + hardware `hevc_nvenc` / `hevc_amf` / `hevc_qsv` when available on your GPU, with automatic `libx265` fallback).
 - **Keyboard Shortcuts**: Press **`?`** (or click **Shortcuts** on the timeline bar) — `Space` Play/Pause, `←` / `→` Seek `5s`, `Shift + ←` / `→` Fine seek `1s`, `Scroll` Zoom timeline.

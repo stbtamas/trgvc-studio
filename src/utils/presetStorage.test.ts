@@ -25,6 +25,9 @@ const SAMPLE_CONFIG: VisualizerConfig = {
   template: 'neon-wave',
   aspectRatio: '9:16',
   exportResolution: '4k',
+  exportFps: 60,
+  exportAudioQuality: 'original',
+  exportGpuAcceleration: true,
   paletteId: 'nordic-ice',
   syncWithAlbumArt: false,
   customPalette: null,
@@ -40,6 +43,8 @@ const SAMPLE_CONFIG: VisualizerConfig = {
   audioEffects: { highPassHz: 120, lowPassHz: 9000, gain: 1.4 },
   audioTrim: { startSec: 2, endSec: 14 },
   backgroundImage: { opacity: 0.65, blurPx: 4, fit: 'cover' },
+  visualizerOffset: { x: 0.12, y: -0.15 },
+  visualizerChanges: { autoChangeMode: 'every-16-beats', scale: 1.15, rotationDeg: -15, opacity: 0.9 },
   trackTitle: 'Night Drive',
   artistName: 'Synth Unit',
 };

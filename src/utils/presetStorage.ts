@@ -10,6 +10,12 @@ import { clampBeatPhaseOffsetMs } from './beatAlignment';
 import { clampPulseIntensity, PULSE_INTENSITY_LIMITS } from './beatPulseEffect';
 import { clampBpm } from './bpmAnalyzer';
 import { normalizeExportResolution } from './exportResolution';
+import { normalizeExportAudioQuality, normalizeExportFps } from './hevcExport';
+import {
+  DEFAULT_VISUALIZER_CHANGES,
+  normalizeVisualizerChanges,
+} from './visualizerChanges';
+import { normalizeVisualizerOffset } from './visualizerPosition';
 
 export const PRESET_STORAGE_KEY = 'pulseframe:visualizer-presets:v1';
 
@@ -44,6 +50,10 @@ export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfi
       ? { ...config.customPalette }
       : null,
     exportResolution: normalizeExportResolution(config.exportResolution),
+    exportFps: normalizeExportFps(config.exportFps),
+    exportAudioQuality: normalizeExportAudioQuality(config.exportAudioQuality),
+    exportGpuAcceleration:
+      typeof config.exportGpuAcceleration === 'boolean' ? config.exportGpuAcceleration : true,
     pulseIntensity:
       typeof config.pulseIntensity === 'number' && Number.isFinite(config.pulseIntensity)
         ? clampPulseIntensity(config.pulseIntensity)
@@ -64,6 +74,10 @@ export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfi
     backgroundImage: normalizeBackgroundImageSettings(
       DEFAULT_BACKGROUND_IMAGE_SETTINGS,
       config.backgroundImage ?? DEFAULT_BACKGROUND_IMAGE_SETTINGS
+    ),
+    visualizerOffset: normalizeVisualizerOffset(config.visualizerOffset),
+    visualizerChanges: normalizeVisualizerChanges(
+      config.visualizerChanges ?? DEFAULT_VISUALIZER_CHANGES
     ),
   };
 }

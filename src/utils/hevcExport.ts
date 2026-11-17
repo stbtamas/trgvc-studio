@@ -1,9 +1,28 @@
+import type { ExportAudioQuality, ExportFps } from '../types';
+
+export type GpuEncoderBackend = 'nvenc' | 'amf' | 'qsv' | 'videotoolbox' | 'vaapi' | 'cpu';
+
+export interface ExportCapabilities {
+  gpuAvailable: boolean;
+  activeBackend: GpuEncoderBackend;
+  encoder: string;
+  label: string;
+  detectedEncoders: string[];
+  maxUploadMb: number;
+  maxTranscribeMb: number;
+}
+
+export const EXPORT_FPS_OPTIONS: readonly ExportFps[] = [30, 60] as const;
+
+export const DEFAULT_EXPORT_FPS: ExportFps = 30;
+export const DEFAULT_EXPORT_AUDIO_QUALITY: ExportAudioQuality = 'original';
+
 export const HEVC_EXPORT_SPEC = {
   extension: 'mp4',
   containerMimeType: 'video/mp4',
   videoCodec: 'hevc',
   codecTag: 'hvc1',
-  audioCodec: 'aac',
+  audioCodec: 'original',
   fps: 30,
   displayLabel: '.mp4 · H.265 (HEVC)',
 } as const;
@@ -14,6 +33,15 @@ export const CAPTURE_MIME_CANDIDATES = [
   'video/webm',
   'video/mp4',
 ] as const;
+
+export function normalizeExportFps(value: unknown): ExportFps {
+  const num = typeof value === 'number' ? value : Number(value);
+  return num === 60 ? 60 : 30;
+}
+
+export function normalizeExportAudioQuality(value: unknown): ExportAudioQuality {
+  return value === 'aac-320' ? 'aac-320' : 'original';
+}
 
 export function pickCaptureMimeType(
   isTypeSupported: (mimeType: string) => boolean
@@ -41,6 +69,200 @@ export function normalizeEvenDimension(value: unknown, fallback: number): number
   return clamped % 2 === 0 ? clamped : clamped - 1;
 }
 
+const MP4_STREAM_COPY_AUDIO_CODECS = new Set([
+  'aac',
+  'mp3',
+  'alac',
+  'flac',
+  'opus',
+]);
+
+export type AudioEncodeModeLabel = 'stream-copy' | 'lossless-alac' | 'aac-320';
+
+export function resolveMp4AudioEncodeArgs(
+  audioQuality: ExportAudioQuality = 'original',
+  sourceCodecName: string | null = null
+): { args: string[]; modeLabel: AudioEncodeModeLabel } {
+  const normalizedQuality = normalizeExportAudioQuality(audioQuality);
+  if (normalizedQuality === 'aac-320') {
+    return {
+      args: ['-c:a', 'aac', '-b:a', '320k'],
+      modeLabel: 'aac-320',
+    };
+  }
+
+  const codec = (sourceCodecName ?? '').trim().toLowerCase();
+  if (codec && MP4_STREAM_COPY_AUDIO_CODECS.has(codec)) {
+    const args = ['-c:a', 'copy'];
+    if (codec === 'flac' || codec === 'opus') {
+      args.push('-strict', '-2');
+    }
+    return {
+      args,
+      modeLabel: 'stream-copy',
+    };
+  }
+
+  // Uncompressed WAV/PCM/AIFF or non-MP4 audio: encode bit-exact Apple Lossless (ALAC)
+  return {
+    args: ['-c:a', 'alac'],
+    modeLabel: 'lossless-alac',
+  };
+}
+
+export function getEncoderNameForBackend(backend: GpuEncoderBackend): string {
+  switch (backend) {
+    case 'nvenc':
+      return 'hevc_nvenc';
+    case 'amf':
+      return 'hevc_amf';
+    case 'qsv':
+      return 'hevc_qsv';
+    case 'videotoolbox':
+      return 'hevc_videotoolbox';
+    case 'vaapi':
+      return 'hevc_vaapi';
+    case 'cpu':
+    default:
+      return 'libx265';
+  }
+}
+
+function buildVideoCodecArgsForBackend(
+  backend: GpuEncoderBackend,
+  width: number | undefined,
+  height: number | undefined,
+  fps: number,
+  crf: number,
+  preset: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium'
+): { preInputArgs: string[]; outputArgs: string[] } {
+  const hasDims = Boolean(width && height);
+  const evenW = normalizeEvenDimension(width, 1920);
+  const evenH = normalizeEvenDimension(height, 1080);
+  const scaleFilter = hasDims ? `scale=${evenW}:${evenH}:flags=lanczos` : null;
+
+  switch (backend) {
+    case 'nvenc': {
+      const out = [
+        '-c:v',
+        'hevc_nvenc',
+        '-preset',
+        'p4',
+        '-tune',
+        'hq',
+        '-rc',
+        'vbr',
+        '-cq',
+        String(crf),
+        '-b:v',
+        '0',
+        '-pix_fmt',
+        'yuv420p',
+        '-tag:v',
+        HEVC_EXPORT_SPEC.codecTag,
+      ];
+      if (scaleFilter) out.push('-vf', scaleFilter);
+      out.push('-r', String(fps));
+      return { preInputArgs: ['-hwaccel', 'auto'], outputArgs: out };
+    }
+    case 'amf': {
+      const out = [
+        '-c:v',
+        'hevc_amf',
+        '-quality',
+        'quality',
+        '-rc',
+        'cqp',
+        '-qp_i',
+        String(crf),
+        '-qp_p',
+        String(crf),
+        '-pix_fmt',
+        'yuv420p',
+        '-tag:v',
+        HEVC_EXPORT_SPEC.codecTag,
+      ];
+      if (scaleFilter) out.push('-vf', scaleFilter);
+      out.push('-r', String(fps));
+      return { preInputArgs: [], outputArgs: out };
+    }
+    case 'qsv': {
+      const out = [
+        '-c:v',
+        'hevc_qsv',
+        '-preset',
+        'medium',
+        '-global_quality',
+        String(crf),
+        '-pix_fmt',
+        'yuv420p',
+        '-tag:v',
+        HEVC_EXPORT_SPEC.codecTag,
+      ];
+      if (scaleFilter) out.push('-vf', scaleFilter);
+      out.push('-r', String(fps));
+      return { preInputArgs: [], outputArgs: out };
+    }
+    case 'videotoolbox': {
+      const out = [
+        '-c:v',
+        'hevc_videotoolbox',
+        '-q:v',
+        '68',
+        '-pix_fmt',
+        'yuv420p',
+        '-tag:v',
+        HEVC_EXPORT_SPEC.codecTag,
+      ];
+      if (scaleFilter) out.push('-vf', scaleFilter);
+      out.push('-r', String(fps));
+      return { preInputArgs: [], outputArgs: out };
+    }
+    case 'vaapi': {
+      const vaapiFilter = scaleFilter
+        ? `${scaleFilter},format=nv12,hwupload`
+        : 'format=nv12,hwupload';
+      return {
+        preInputArgs: ['-vaapi_device', '/dev/dri/renderD128'],
+        outputArgs: [
+          '-vf',
+          vaapiFilter,
+          '-c:v',
+          'hevc_vaapi',
+          '-qp',
+          String(crf),
+          '-tag:v',
+          HEVC_EXPORT_SPEC.codecTag,
+          '-r',
+          String(fps),
+        ],
+      };
+    }
+    case 'cpu':
+    default: {
+      const out = [
+        '-c:v',
+        'libx265',
+        '-threads',
+        '0',
+        '-preset',
+        preset,
+        '-crf',
+        String(crf),
+        '-pix_fmt',
+        'yuv420p',
+        '-tag:v',
+        HEVC_EXPORT_SPEC.codecTag,
+        '-x265-params',
+        'log-level=error',
+      ];
+      if (scaleFilter) out.push('-vf', scaleFilter);
+      out.push('-r', String(fps));
+      return { preInputArgs: [], outputArgs: out };
+    }
+  }
+}
+
 export interface HevcFfmpegOptions {
   inputPath: string;
   outputPath: string;
@@ -49,6 +271,9 @@ export interface HevcFfmpegOptions {
   fps?: number;
   crf?: number;
   preset?: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium';
+  audioQuality?: ExportAudioQuality;
+  sourceAudioCodec?: string | null;
+  gpuBackend?: GpuEncoderBackend;
 }
 
 export function buildHevcFfmpegArgs(options: HevcFfmpegOptions): string[] {
@@ -61,48 +286,36 @@ export function buildHevcFfmpegArgs(options: HevcFfmpegOptions): string[] {
       ? Math.min(34, Math.max(14, Math.round(options.crf)))
       : 22;
   const preset = options.preset ?? 'fast';
+  const backend = options.gpuBackend ?? 'cpu';
 
-  const args: string[] = [
+  const videoArgs = buildVideoCodecArgsForBackend(
+    backend,
+    options.width,
+    options.height,
+    fps,
+    crf,
+    preset
+  );
+  const audioSpec = resolveMp4AudioEncodeArgs(
+    options.audioQuality ?? 'original',
+    options.sourceAudioCodec ?? null
+  );
+
+  return [
     '-y',
+    ...videoArgs.preInputArgs,
     '-i',
     options.inputPath,
     '-map',
     '0:v:0',
     '-map',
     '0:a?',
-    '-c:v',
-    'libx265',
-    '-preset',
-    preset,
-    '-crf',
-    String(crf),
-    '-pix_fmt',
-    'yuv420p',
-    '-tag:v',
-    HEVC_EXPORT_SPEC.codecTag,
-    '-x265-params',
-    'log-level=error',
-  ];
-
-  if (options.width && options.height) {
-    const evenW = normalizeEvenDimension(options.width, 1920);
-    const evenH = normalizeEvenDimension(options.height, 1080);
-    args.push('-vf', `scale=${evenW}:${evenH}:flags=lanczos`);
-  }
-
-  args.push(
-    '-r',
-    String(fps),
-    '-c:a',
-    'aac',
-    '-b:a',
-    '192k',
+    ...videoArgs.outputArgs,
+    ...audioSpec.args,
     '-movflags',
     '+faststart',
-    options.outputPath
-  );
-
-  return args;
+    options.outputPath,
+  ];
 }
 
 export interface HevcMjpegFfmpegOptions {
@@ -116,6 +329,9 @@ export interface HevcMjpegFfmpegOptions {
   clipDurationSec?: number;
   crf?: number;
   preset?: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium';
+  audioQuality?: ExportAudioQuality;
+  sourceAudioCodec?: string | null;
+  gpuBackend?: GpuEncoderBackend;
 }
 
 export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): string[] {
@@ -128,11 +344,15 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
       ? Math.min(34, Math.max(14, Math.round(options.crf)))
       : 21;
   const preset = options.preset ?? 'veryfast';
+  const backend = options.gpuBackend ?? 'cpu';
   const evenW = normalizeEvenDimension(options.width, 1920);
   const evenH = normalizeEvenDimension(options.height, 1080);
 
+  const videoArgs = buildVideoCodecArgsForBackend(backend, evenW, evenH, fps, crf, preset);
+
   const args: string[] = [
     '-y',
+    ...videoArgs.preInputArgs,
     '-f',
     'mjpeg',
     '-framerate',
@@ -143,7 +363,11 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
 
   const hasAudio = Boolean(options.audioPath);
   if (hasAudio && options.audioPath) {
-    if (typeof options.clipStartSec === 'number' && Number.isFinite(options.clipStartSec) && options.clipStartSec > 0) {
+    if (
+      typeof options.clipStartSec === 'number' &&
+      Number.isFinite(options.clipStartSec) &&
+      options.clipStartSec > 0
+    ) {
       args.push('-ss', options.clipStartSec.toFixed(3));
     }
     if (
@@ -158,27 +382,14 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
     args.push('-map', '0:v:0');
   }
 
-  args.push(
-    '-c:v',
-    'libx265',
-    '-preset',
-    preset,
-    '-crf',
-    String(crf),
-    '-pix_fmt',
-    'yuv420p',
-    '-tag:v',
-    HEVC_EXPORT_SPEC.codecTag,
-    '-x265-params',
-    'log-level=error',
-    '-vf',
-    `scale=${evenW}:${evenH}:flags=lanczos`,
-    '-r',
-    String(fps)
-  );
+  args.push(...videoArgs.outputArgs);
 
   if (hasAudio) {
-    args.push('-c:a', 'aac', '-b:a', '192k', '-shortest');
+    const audioSpec = resolveMp4AudioEncodeArgs(
+      options.audioQuality ?? 'original',
+      options.sourceAudioCodec ?? null
+    );
+    args.push(...audioSpec.args, '-shortest');
   }
 
   args.push('-movflags', '+faststart', options.outputPath);
