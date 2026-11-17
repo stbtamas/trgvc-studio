@@ -10,8 +10,9 @@ import {
   Play,
   X,
 } from 'lucide-react';
-import { ASPECT_RATIOS, PALETTE_PRESETS, VISUALIZER_TEMPLATES } from '../constants/presets';
+import { ASPECT_RATIOS, VISUALIZER_TEMPLATES } from '../constants/presets';
 import type { ExportResolutionId, LyricCue, VisualizerConfig } from '../types';
+import { resolveActivePalette } from '../utils/albumArtPalette';
 import { resolveAudioTrimRange } from '../utils/audioTrim';
 import { createBeatDetectorState, stepBeatDetector } from '../utils/beatDetector';
 import {
@@ -199,8 +200,7 @@ export function ExportModal({
       const ctx = previewCanvas.getContext('2d');
       if (!ctx) return;
 
-      const palette =
-        PALETTE_PRESETS.find((p) => p.id === config.paletteId) ?? PALETTE_PRESETS[0];
+      const palette = resolveActivePalette(config);
       const fps = FAST_PREVIEW_SPEC.fps;
       const frameIntervalMs = 1000 / fps;
       const freqBuffer = new Uint8Array(512);
@@ -391,8 +391,7 @@ export function ExportModal({
         throw new Error('Could not initialize 2D rendering canvas for export.');
       }
 
-      const palette =
-        PALETTE_PRESETS.find((p) => p.id === config.paletteId) ?? PALETTE_PRESETS[0];
+      const palette = resolveActivePalette(config);
       const beatState = createBeatDetectorState();
       const peakCaps = new Float32Array(64);
       const freqBuffer = new Uint8Array(512);

@@ -64,6 +64,8 @@ export interface VisualizerConfig {
   aspectRatio: AspectRatioId;
   exportResolution: ExportResolutionId;
   paletteId: string;
+  syncWithAlbumArt: boolean;
+  customPalette: PalettePreset | null;
   lyricStyle: LyricStyleId;
   lyricPosition: LyricPositionId;
   showLyrics: boolean;

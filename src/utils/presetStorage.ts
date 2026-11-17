@@ -1,4 +1,5 @@
 import type { VisualizerConfig } from '../types';
+import { isValidPalettePreset } from './albumArtPalette';
 import { DEFAULT_AUDIO_EFFECTS, normalizeAudioEffects } from './audioEffects';
 import { DEFAULT_AUDIO_TRIM, normalizeAudioTrimRange } from './audioTrim';
 import {
@@ -38,6 +39,10 @@ function getBrowserStorage(): StorageLike | null {
 export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfig {
   return {
     ...config,
+    syncWithAlbumArt: Boolean(config.syncWithAlbumArt),
+    customPalette: isValidPalettePreset(config.customPalette)
+      ? { ...config.customPalette }
+      : null,
     exportResolution: normalizeExportResolution(config.exportResolution),
     pulseIntensity:
       typeof config.pulseIntensity === 'number' && Number.isFinite(config.pulseIntensity)

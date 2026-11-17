@@ -1,5 +1,6 @@
 import { LYRIC_TEMPLATES, PALETTE_PRESETS, VISUALIZER_TEMPLATES } from '../constants/presets';
 import type { AspectRatioId, LyricPositionId, VisualizerConfig } from '../types';
+import { isValidPalettePreset } from './albumArtPalette';
 import { DEFAULT_AUDIO_EFFECTS, normalizeAudioEffects } from './audioEffects';
 import { DEFAULT_AUDIO_TRIM, normalizeAudioTrimRange } from './audioTrim';
 import {
@@ -49,6 +50,7 @@ export function sanitizeProjectConfig(
   if (!raw || typeof raw !== 'object') {
     return {
       ...fallback,
+      customPalette: fallback.customPalette ? { ...fallback.customPalette } : null,
       audioEffects: { ...fallback.audioEffects },
       audioTrim: { ...fallback.audioTrim },
       backgroundImage: { ...fallback.backgroundImage },
@@ -72,6 +74,18 @@ export function sanitizeProjectConfig(
       typeof candidate.paletteId === 'string' && VALID_PALETTES.has(candidate.paletteId)
         ? candidate.paletteId
         : fallback.paletteId,
+    syncWithAlbumArt:
+      typeof candidate.syncWithAlbumArt === 'boolean'
+        ? candidate.syncWithAlbumArt
+        : fallback.syncWithAlbumArt,
+    customPalette:
+      candidate.customPalette === null
+        ? null
+        : isValidPalettePreset(candidate.customPalette)
+          ? { ...candidate.customPalette }
+          : fallback.customPalette
+            ? { ...fallback.customPalette }
+            : null,
     lyricStyle:
       typeof candidate.lyricStyle === 'string' &&
       VALID_LYRIC_STYLES.has(candidate.lyricStyle as VisualizerConfig['lyricStyle'])

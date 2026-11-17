@@ -5,8 +5,9 @@ import { InspectorSidebar } from './components/InspectorSidebar';
 import { LyricsPanel } from './components/LyricsPanel';
 import { StagePreview } from './components/StagePreview';
 import { TopHeader, type MobilePaneId } from './components/TopHeader';
-import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
+import { VISUALIZER_TEMPLATES } from './constants/presets';
 import type { AudioMetrics, LyricCue, VisualizerConfig } from './types';
+import { extractPaletteFromImage, resolveActivePalette } from './utils/albumArtPalette';
 import { DEFAULT_AUDIO_EFFECTS } from './utils/audioEffects';
 import {
   clampAudioTimeToTrim,
@@ -40,6 +41,8 @@ const INITIAL_CONFIG: VisualizerConfig = {
   aspectRatio: '16:9',
   exportResolution: DEFAULT_EXPORT_RESOLUTION,
   paletteId: 'trgvc-nocturne',
+  syncWithAlbumArt: false,
+  customPalette: null,
   lyricStyle: 'karaoke-glow',
   lyricPosition: 'bottom',
   showLyrics: true,
@@ -99,6 +102,7 @@ export default function App() {
   const [bgImageDimensions, setBgImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [bgImageError, setBgImageError] = useState<string | null>(null);
   const [bgImageEl, setBgImageEl] = useState<HTMLImageElement | null>(null);
+  const [isSyncingAlbumArt, setIsSyncingAlbumArt] = useState<boolean>(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -358,8 +362,7 @@ export default function App() {
     }
 
     const activeConfig = configRef.current;
-    const palette =
-      PALETTE_PRESETS.find((p) => p.id === activeConfig.paletteId) ?? PALETTE_PRESETS[0];
+    const palette = resolveActivePalette(activeConfig);
 
     const playhead = audioRef.current ? audioRef.current.currentTime : 0;
 
@@ -630,6 +633,8 @@ export default function App() {
     const nextUrl = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
+      if (!img.width && img.naturalWidth > 0) img.width = img.naturalWidth;
+      if (!img.height && img.naturalHeight > 0) img.height = img.naturalHeight;
       setBgImageUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return nextUrl;
@@ -655,7 +660,32 @@ export default function App() {
     setBgImageDimensions(null);
     setBgImageError(null);
     setBgImageEl(null);
+    setConfig((prev) => ({ ...prev, customPalette: null }));
   }, []);
+
+  // Extract album art palette via node-vibrant whenever Sync with Album Art is enabled or image changes
+  useEffect(() => {
+    if (!config.syncWithAlbumArt || !bgImageEl) {
+      setIsSyncingAlbumArt(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSyncingAlbumArt(true);
+
+    void extractPaletteFromImage(bgImageEl).then((extracted) => {
+      if (cancelled) return;
+      setConfig((prev) => {
+        if (!prev.syncWithAlbumArt) return prev;
+        return { ...prev, customPalette: extracted };
+      });
+      setIsSyncingAlbumArt(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [config.syncWithAlbumArt, bgImageEl]);
 
   const handleAutoGenerateLyrics = async () => {
     if (!audioBlob || isTranscribing) return;
@@ -726,8 +756,7 @@ export default function App() {
 
   const activeTemplate =
     VISUALIZER_TEMPLATES.find((t) => t.id === config.template) ?? VISUALIZER_TEMPLATES[0];
-  const activePalette =
-    PALETTE_PRESETS.find((p) => p.id === config.paletteId) ?? PALETTE_PRESETS[0];
+  const activePalette = resolveActivePalette(config);
 
   const isInspectorVisible = isDesktop ? showInspector : mobilePane === 'customize';
   const isLyricsVisible = isDesktop ? showLyricsPanel : mobilePane === 'lyrics';
@@ -806,6 +835,7 @@ export default function App() {
                   backgroundImageName={bgImageName}
                   backgroundImageDimensions={bgImageDimensions}
                   backgroundImageError={bgImageError}
+                  isSyncingAlbumArt={isSyncingAlbumArt}
                   onUploadBackgroundImage={handleUploadBackgroundImage}
                   onRemoveBackgroundImage={handleRemoveBackgroundImage}
                 />

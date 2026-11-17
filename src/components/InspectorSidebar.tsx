@@ -16,6 +16,7 @@ import {
   Trash2,
   ImagePlus,
   Music2,
+  Pipette,
   Scissors,
   X,
 } from 'lucide-react';
@@ -88,6 +89,7 @@ interface InspectorSidebarProps {
   backgroundImageName: string | null;
   backgroundImageDimensions: { width: number; height: number } | null;
   backgroundImageError: string | null;
+  isSyncingAlbumArt?: boolean;
   onUploadBackgroundImage: (file: File) => void;
   onRemoveBackgroundImage: () => void;
 }
@@ -133,6 +135,7 @@ export function InspectorSidebar({
   backgroundImageName,
   backgroundImageDimensions,
   backgroundImageError,
+  isSyncingAlbumArt = false,
   onUploadBackgroundImage,
   onRemoveBackgroundImage,
 }: InspectorSidebarProps) {
@@ -926,18 +929,19 @@ export function InspectorSidebar({
             </p>
           </div>
 
-          <div>
-            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide mb-2">
+          <div className="space-y-2.5">
+            <h2 className="text-xs font-semibold text-neutral-300 tracking-wide">
               Color Palette
             </h2>
             <div className="grid grid-cols-5 gap-2">
               {PALETTE_PRESETS.map((pal) => {
-                const active = config.paletteId === pal.id;
+                const active = !config.syncWithAlbumArt && config.paletteId === pal.id;
                 return (
                   <button
                     key={pal.id}
                     type="button"
-                    onClick={() => onUpdateConfig({ paletteId: pal.id })}
+                    data-testid={`palette-preset-${pal.id}`}
+                    onClick={() => onUpdateConfig({ paletteId: pal.id, syncWithAlbumArt: false })}
                     aria-label={`Select ${pal.name} palette`}
                     aria-pressed={active}
                     title={pal.name}
@@ -957,6 +961,89 @@ export function InspectorSidebar({
                   </button>
                 );
               })}
+            </div>
+
+            {/* Sync with Album Art Toggle */}
+            <div className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="sync-album-art-switch"
+                  className="inline-flex items-center gap-2 text-xs font-medium text-[#f5f5f8] cursor-pointer select-none"
+                >
+                  <Pipette
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      config.syncWithAlbumArt ? 'text-[#00d8ff]' : 'text-[#a0a5b4]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>Sync with Album Art</span>
+                </label>
+
+                <button
+                  id="sync-album-art-switch"
+                  type="button"
+                  role="switch"
+                  aria-checked={config.syncWithAlbumArt}
+                  data-testid="sync-album-art-toggle"
+                  onClick={() => onUpdateConfig({ syncWithAlbumArt: !config.syncWithAlbumArt })}
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] ${
+                    config.syncWithAlbumArt
+                      ? 'bg-[#00d8ff]/25 border-[#00d8ff]'
+                      : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                      config.syncWithAlbumArt
+                        ? 'translate-x-4 bg-[#00d8ff]'
+                        : 'translate-x-0.5 bg-[#a0a5b4]'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {config.syncWithAlbumArt && (
+                <>
+                  {isSyncingAlbumArt ? (
+                    <p className="text-[11px] text-[#a0a5b4]">Extracting palette from image...</p>
+                  ) : backgroundImageUrl && config.customPalette ? (
+                    <div
+                      data-testid="album-art-palette-preview"
+                      className="pt-1.5 border-t border-[rgba(234,241,255,0.08)] grid grid-cols-4 gap-1.5"
+                    >
+                      {(
+                        [
+                          { label: 'Pri', hex: config.customPalette.primary },
+                          { label: 'Sec', hex: config.customPalette.secondary },
+                          { label: 'Bg', hex: config.customPalette.background },
+                          { label: 'Surf', hex: config.customPalette.surface },
+                        ] as const
+                      ).map((swatch) => (
+                        <div
+                          key={swatch.label}
+                          title={`${swatch.label}: ${swatch.hex}`}
+                          className="flex flex-col items-center gap-1 p-1 rounded bg-[#0c1018] border border-[rgba(234,241,255,0.08)]"
+                        >
+                          <span
+                            className="w-full h-3 rounded-sm border border-white/10"
+                            style={{ backgroundColor: swatch.hex }}
+                          />
+                          <span className="text-[10px] font-mono tabular-nums text-[#a0a5b4]">
+                            {swatch.hex}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p
+                      data-testid="album-art-sync-hint"
+                      className="text-[11px] text-[#a0a5b4] leading-snug"
+                    >
+                      Upload a Background Picture above to extract its palette automatically.
+                    </p>
+                  )}
+                </>
+              )}
             </div>
           </div>
 

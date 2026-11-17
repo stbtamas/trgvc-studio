@@ -26,6 +26,8 @@ const SAMPLE_CONFIG: VisualizerConfig = {
   aspectRatio: '9:16',
   exportResolution: '4k',
   paletteId: 'nordic-ice',
+  syncWithAlbumArt: false,
+  customPalette: null,
   lyricStyle: 'bold-impact',
   lyricPosition: 'center',
   showLyrics: true,
