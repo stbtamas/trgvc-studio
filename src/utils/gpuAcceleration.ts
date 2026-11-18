@@ -3,7 +3,47 @@ export type ExportCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
 export interface ClientGpuStatus {
   hasOffscreenCanvas: boolean;
   hasWebGpu: boolean;
+  hasWebCodecsVideoEncoder: boolean;
   webglRenderer: string | null;
+  adapterName: string | null;
+  isHardwareGpu: boolean;
+}
+
+const SOFTWARE_RENDERER_PATTERN = /swiftshader|llvmpipe|softpipe|microsoft basic render/i;
+
+export function isLikelyHardwareWebGl(renderer: string | null): boolean {
+  if (!renderer || !renderer.trim()) return false;
+  return !SOFTWARE_RENDERER_PATTERN.test(renderer);
+}
+
+/**
+ * Extracts a human-readable GPU name from WebGL UNMASKED_RENDERER strings such as:
+ * "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti (0x00002803) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+ */
+export function extractGpuAdapterName(renderer: string | null): string | null {
+  if (!renderer) return null;
+  const trimmed = renderer.trim();
+  if (!trimmed) return null;
+
+  const angleMatch = trimmed.match(/^ANGLE\s*\((.*)\)\s*$/i);
+  if (angleMatch) {
+    const parts = angleMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
+    const gpuPart =
+      parts.find((p) => /geforce|rtx|gtx|quadro|radeon|rx\s*\d|arc\s|iris|uhd|apple\s*m/i.test(p)) ??
+      parts.find((p) => /direct3d|d3d|opengl|vulkan|metal/i.test(p)) ??
+      parts[1] ??
+      parts[0];
+    if (gpuPart) {
+      return gpuPart
+        .replace(/\s*\(0x[0-9a-f]+\)/gi, '')
+        .replace(/\s*(Direct3D11|Direct3D9|OpenGL|Vulkan|Metal|D3D11).*$/i, '')
+        .trim();
+    }
+  }
+
+  return trimmed
+    .replace(/\s*\(0x[0-9a-f]+\)/gi, '')
+    .trim();
 }
 
 export function detectClientGpuStatus(): ClientGpuStatus {
@@ -11,12 +51,17 @@ export function detectClientGpuStatus(): ClientGpuStatus {
     return {
       hasOffscreenCanvas: false,
       hasWebGpu: false,
+      hasWebCodecsVideoEncoder: false,
       webglRenderer: null,
+      adapterName: null,
+      isHardwareGpu: false,
     };
   }
 
   const hasOffscreenCanvas = typeof OffscreenCanvas !== 'undefined';
   const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+  const hasWebCodecsVideoEncoder =
+    typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined';
   let webglRenderer: string | null = null;
 
   try {
@@ -40,7 +85,10 @@ export function detectClientGpuStatus(): ClientGpuStatus {
   return {
     hasOffscreenCanvas,
     hasWebGpu,
+    hasWebCodecsVideoEncoder,
     webglRenderer,
+    adapterName: extractGpuAdapterName(webglRenderer),
+    isHardwareGpu: isLikelyHardwareWebGl(webglRenderer),
   };
 }
 
@@ -108,3 +156,246 @@ export function encodeSurfaceToJpegBlob(
     );
   });
 }
+
+export function yieldToEventLoop(): Promise<void> {
+  if (typeof MessageChannel !== 'undefined') {
+    return new Promise((resolve) => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => {
+        ch.port1.close();
+        ch.port2.close();
+        resolve();
+      };
+      ch.port2.postMessage(null);
+    });
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+export type ClientWebCodecsCodec = 'hevc' | 'h264';
+
+export const WEBCODECS_HEVC_PROFILES = [
+  'hev1.1.6.L153.B0',
+  'hev1.1.6.L150.B0',
+  'hev1.1.6.L123.B0',
+  'hev1.1.6.L120.90',
+  'hvc1.1.6.L153.B0',
+  'hvc1.1.6.L120.90',
+] as const;
+
+export const WEBCODECS_H264_PROFILES = [
+  'avc1.640033', // High L5.1 (up to 4K 60fps)
+  'avc1.640032', // High L5.0 (4K 30fps)
+  'avc1.64002a', // High L4.2 (1080p 60fps)
+  'avc1.4d0032', // Main L5.0
+  'avc1.4d002a', // Main L4.2
+] as const;
+
+export function computeTargetVideoBitrate(
+  width: number,
+  height: number,
+  fps: number,
+  codec: ClientWebCodecsCodec
+): number {
+  const safeW = Math.max(320, Math.round(width || 1920));
+  const safeH = Math.max(240, Math.round(height || 1080));
+  const safeFps = fps >= 50 ? 60 : 30;
+  const bpp = codec === 'hevc' ? 0.13 : 0.18;
+  const raw = Math.round(safeW * safeH * safeFps * bpp);
+  const minRate = 4_000_000;
+  const maxRate = codec === 'hevc' ? 45_000_000 : 55_000_000;
+  return Math.min(maxRate, Math.max(minRate, raw));
+}
+
+export interface WebCodecsProbeResult {
+  codec: ClientWebCodecsCodec;
+  codecString: string;
+  bitrate: number;
+  config: Record<string, unknown>;
+}
+
+export type VideoEncoderSupportChecker = (
+  config: Record<string, unknown>
+) => Promise<{ supported?: boolean }>;
+
+export async function probeClientWebCodecsEncoder(options: {
+  width: number;
+  height: number;
+  fps: number;
+  preferHevc?: boolean;
+  isHardwareGpu?: boolean;
+  checkSupported?: VideoEncoderSupportChecker;
+}): Promise<WebCodecsProbeResult | null> {
+  const checker =
+    options.checkSupported ??
+    (typeof VideoEncoder !== 'undefined' && typeof VideoEncoder.isConfigSupported === 'function'
+      ? (cfg) => VideoEncoder.isConfigSupported(cfg as unknown as VideoEncoderConfig)
+      : null);
+
+  if (!checker) {
+    return null;
+  }
+
+  // Without a hardware GPU adapter, Chromium's software OpenH264 encoder is slower than
+  // pipelined JPEG -> server NVENC / libx265; require a hardware GPU when using default browser check.
+  const requireHardware =
+    options.isHardwareGpu ?? (typeof window !== 'undefined' ? detectClientGpuStatus().isHardwareGpu : true);
+  if (!options.checkSupported && !requireHardware) {
+    return null;
+  }
+
+  const preferHevc = options.preferHevc !== false;
+  const candidates: Array<{ codec: ClientWebCodecsCodec; profile: string }> = [
+    ...(preferHevc
+      ? WEBCODECS_HEVC_PROFILES.map((profile) => ({ codec: 'hevc' as const, profile }))
+      : []),
+    ...WEBCODECS_H264_PROFILES.map((profile) => ({ codec: 'h264' as const, profile })),
+  ];
+
+  for (const candidate of candidates) {
+    const bitrate = computeTargetVideoBitrate(
+      options.width,
+      options.height,
+      options.fps,
+      candidate.codec
+    );
+    const baseConfig: Record<string, unknown> = {
+      codec: candidate.profile,
+      width: options.width,
+      height: options.height,
+      bitrate,
+      framerate: options.fps,
+      hardwareAcceleration: 'prefer-hardware',
+      latencyMode: 'quality',
+    };
+    if (candidate.codec === 'h264') {
+      baseConfig.avc = { format: 'annexb' };
+    } else {
+      baseConfig.hevc = { format: 'annexb' };
+    }
+
+    try {
+      const support = await checker(baseConfig);
+      if (support?.supported) {
+        return {
+          codec: candidate.codec,
+          codecString: candidate.profile,
+          bitrate,
+          config: baseConfig,
+        };
+      }
+    } catch {
+      // Try next profile
+    }
+  }
+
+  return null;
+}
+
+export interface WebCodecsFramePipeline {
+  codec: ClientWebCodecsCodec;
+  encodeFrame: (surface: ExportCanvasSurface, frameIndex: number) => Promise<void>;
+  finish: () => Promise<{ blob: Blob; codec: ClientWebCodecsCodec }>;
+  abort: () => void;
+}
+
+export function createWebCodecsFramePipeline(options: {
+  probe: WebCodecsProbeResult;
+  fps: number;
+}): WebCodecsFramePipeline {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
+    throw new Error('WebCodecs hardware video encoding is unavailable in this browser.');
+  }
+
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let fatalError: Error | null = null;
+  let closed = false;
+  let dequeueResolver: (() => void) | null = null;
+
+  const encoder = new VideoEncoder({
+    output: (chunk) => {
+      const copy = new Uint8Array(new ArrayBuffer(chunk.byteLength));
+      chunk.copyTo(copy);
+      chunks.push(copy);
+    },
+    error: (err) => {
+      fatalError = err instanceof Error ? err : new Error(String(err));
+      dequeueResolver?.();
+      dequeueResolver = null;
+    },
+  });
+
+  encoder.ondequeue = () => {
+    if (encoder.encodeQueueSize < 4 && dequeueResolver) {
+      const fn = dequeueResolver;
+      dequeueResolver = null;
+      fn();
+    }
+  };
+
+  encoder.configure(options.probe.config as unknown as VideoEncoderConfig);
+
+  const frameDurationUs = Math.round(1_000_000 / Math.max(15, options.fps));
+  const keyFrameEvery = Math.max(15, Math.round(options.fps * 2));
+
+  return {
+    codec: options.probe.codec,
+
+    async encodeFrame(surface: ExportCanvasSurface, frameIndex: number): Promise<void> {
+      if (fatalError) throw fatalError;
+      if (closed) throw new Error('VideoEncoder pipeline is already closed.');
+
+      while (encoder.encodeQueueSize >= 6 && !fatalError && !closed) {
+        await new Promise<void>((resolve) => {
+          dequeueResolver = resolve;
+          setTimeout(resolve, 25);
+        });
+      }
+
+      if (fatalError) throw fatalError;
+
+      const timestampUs = Math.round(frameIndex * (1_000_000 / options.fps));
+      const frame = new VideoFrame(surface, {
+        timestamp: timestampUs,
+        duration: frameDurationUs,
+      });
+
+      try {
+        encoder.encode(frame, { keyFrame: frameIndex % keyFrameEvery === 0 });
+      } finally {
+        frame.close();
+      }
+    },
+
+    async finish(): Promise<{ blob: Blob; codec: ClientWebCodecsCodec }> {
+      if (fatalError) throw fatalError;
+      await encoder.flush();
+      if (fatalError) throw fatalError;
+      if (!closed) {
+        closed = true;
+        encoder.close();
+      }
+      if (chunks.length === 0) {
+        throw new Error('Hardware VideoEncoder produced an empty bitstream.');
+      }
+      return {
+        blob: new Blob(chunks, { type: 'application/octet-stream' }),
+        codec: options.probe.codec,
+      };
+    },
+
+    abort(): void {
+      if (!closed) {
+        closed = true;
+        try {
+          encoder.close();
+        } catch {
+          // Ignore close error on abort
+        }
+      }
+      dequeueResolver?.();
+      dequeueResolver = null;
+    },
+  };
+}
+

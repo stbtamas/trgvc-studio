@@ -5,6 +5,7 @@ import {
   Plus,
   Trash2,
   Clock,
+  Copy,
   Download,
   FileText,
   Loader2,
@@ -13,11 +14,13 @@ import {
 } from 'lucide-react';
 import type { LyricCue } from '../types';
 import {
+  duplicateLyricCue,
   formatSrt,
   formatTimecode,
   getActiveLyricState,
   parseLyricsText,
   parseTimecode,
+  shiftLyricCues,
 } from '../utils/lyrics';
 import { createSectionEntryVariants, STUDIO_EASE } from '../utils/motionPresets';
 
@@ -31,6 +34,7 @@ interface LyricsPanelProps {
   hasAudio: boolean;
   isDemoTrack?: boolean;
   canResetLyrics?: boolean;
+  trimmedWindowLabel?: string | null;
   revealTick?: number;
   onAutoGenerateLyrics: () => void;
   onUpdateCues: (cues: LyricCue[]) => void;
@@ -48,6 +52,7 @@ export function LyricsPanel({
   hasAudio,
   isDemoTrack = false,
   canResetLyrics = false,
+  trimmedWindowLabel = null,
   revealTick = 0,
   onAutoGenerateLyrics,
   onUpdateCues,
@@ -118,6 +123,15 @@ export function LyricsPanel({
     onUpdateCues(cues.filter((c) => c.id !== id));
   };
 
+  const handleDuplicateCue = (id: string) => {
+    onUpdateCues(duplicateLyricCue(cues, id, duration));
+  };
+
+  const handleShiftAllCues = (deltaSec: number) => {
+    if (cues.length === 0) return;
+    onUpdateCues(shiftLyricCues(cues, deltaSec, duration));
+  };
+
   const handleImportSubmit = () => {
     const parsed = parseLyricsText(importDraft, Math.max(10, duration));
     if (parsed.length > 0) {
@@ -139,7 +153,7 @@ export function LyricsPanel({
     URL.revokeObjectURL(url);
   };
 
-  const liveBannerText = activeLyricState.current?.text ?? activeLyricState.next?.text ?? '';
+  const activeBannerCue = activeLyricState.current;
 
   return (
     <aside
@@ -203,34 +217,76 @@ export function LyricsPanel({
             {isTranscribing ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#00d8ff]" aria-hidden="true" />
-                <span>Transcribing Song Lyrics...</span>
+                <span>
+                  {trimmedWindowLabel
+                    ? 'Transcribing Trimmed Section...'
+                    : 'Transcribing Song Lyrics...'}
+                </span>
               </>
             ) : (
               <>
                 <Wand2 className="w-3.5 h-3.5 text-[#e273ee]" aria-hidden="true" />
-                <span>Auto-Generate Lyrics from Audio</span>
+                <span>
+                  {trimmedWindowLabel
+                    ? 'Auto-Generate Lyrics (Trimmed Clip)'
+                    : 'Auto-Generate Lyrics from Audio'}
+                </span>
               </>
             )}
           </button>
 
-          <div className="flex items-center justify-between gap-2 text-xs">
+          {trimmedWindowLabel && (
+            <p
+              data-testid="lyrics-trim-scope-hint"
+              className="text-[11px] text-[#00d8ff] font-mono tabular-nums"
+            >
+              Trim active · Generates lyrics only for {trimmedWindowLabel}
+            </p>
+          )}
+
+          <div className="flex items-center justify-between gap-2 text-xs flex-wrap">
             <button
               type="button"
               onClick={() => setShowImportBox((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors"
+              className="inline-flex items-center gap-1.5 text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
             >
               <FileText className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{showImportBox ? 'Cancel Import' : 'Paste .LRC / Text'}</span>
             </button>
-            <button
-              type="button"
-              onClick={handleExportSrt}
-              disabled={cues.length === 0}
-              className="inline-flex items-center gap-1.5 text-[#a0a5b4] hover:text-[#f5f5f8] disabled:opacity-40 disabled:pointer-events-none transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export .SRT</span>
-            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {cues.length > 0 && (
+                <div className="inline-flex items-center gap-1 text-[10px] font-mono tabular-nums">
+                  <button
+                    type="button"
+                    data-testid="shift-lyrics-back-btn"
+                    onClick={() => handleShiftAllCues(-0.2)}
+                    title="Shift all lyric timestamps 0.2s earlier"
+                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors"
+                  >
+                    -0.2s
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="shift-lyrics-fwd-btn"
+                    onClick={() => handleShiftAllCues(0.2)}
+                    title="Shift all lyric timestamps 0.2s later"
+                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors"
+                  >
+                    +0.2s
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={handleExportSrt}
+                disabled={cues.length === 0}
+                className="inline-flex items-center gap-1.5 text-[#a0a5b4] hover:text-[#f5f5f8] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Export .SRT</span>
+              </button>
+            </div>
           </div>
 
           {transcriptionError && (
@@ -273,28 +329,24 @@ export function LyricsPanel({
           </AnimatePresence>
         </motion.section>
 
-        {/* Steady, Clearly Readable Active Lyric Strip */}
-        {cues.length > 0 && liveBannerText && (
+        {/* Steady, Synchronized Active Lyric Strip (only visible when a lyric is active) */}
+        {cues.length > 0 && activeBannerCue && (
           <div
             aria-live="off"
             className="px-4 py-2.5 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13] overflow-hidden"
           >
             <div className="flex items-center justify-between gap-2 text-[11px] text-[#a0a5b4] mb-1">
-              <span>{activeLyricState.current ? 'Live Lyric' : 'Up Next'}</span>
-              {activeLyricState.current && (
-                <span className="font-mono tabular-nums text-[#7b8394]">
-                  {formatTimecode(activeLyricState.current.startTime)}
-                </span>
-              )}
+              <span>Live Lyric</span>
+              <span className="font-mono tabular-nums text-[#7b8394]">
+                {formatTimecode(activeBannerCue.startTime)}
+              </span>
             </div>
             <p
               data-testid="lyrics-active-line"
-              data-active={activeLyricState.current ? 'true' : 'false'}
-              className={`font-display text-sm leading-snug tracking-tight truncate ${
-                activeLyricState.current ? 'font-semibold text-[#f5f5f8]' : 'font-normal text-[#a0a5b4]'
-              }`}
+              data-active="true"
+              className="font-display text-sm leading-snug tracking-tight truncate font-semibold text-[#f5f5f8]"
             >
-              {liveBannerText}
+              {activeBannerCue.text}
             </p>
           </div>
         )}
@@ -376,6 +428,16 @@ export function LyricsPanel({
                           className="p-1 text-[#a0a5b4] hover:text-[#f5f5f8] rounded hover:bg-white/8 transition-colors"
                         >
                           <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`duplicate-cue-${index}`}
+                          onClick={() => handleDuplicateCue(cue.id)}
+                          aria-label={`Duplicate lyric line ${index + 1}`}
+                          title="Duplicate line after current end time"
+                          className="p-1 text-[#a0a5b4] hover:text-[#00d8ff] rounded hover:bg-white/8 transition-colors"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                         <button
                           type="button"

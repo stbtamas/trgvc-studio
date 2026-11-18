@@ -71,10 +71,21 @@ test('getSectionResetPatch restores only the targeted section without affecting 
     template: 'mirror-matrix',
     aspectRatio: '1:1',
     beatSensitivity: 1.9,
+    strobeEnabled: true,
+    strobeIntensity: 0.45,
     bpmOverride: 140,
     visualizerOffset: { x: -0.3, y: 0.2 },
     audioEffects: { highPassHz: 500, lowPassHz: 8000, gain: 2.0 },
   };
+
+  assert.equal(
+    isSectionModified(
+      'beat',
+      { ...DEFAULT_STUDIO_CONFIG, strobeEnabled: true },
+      { duration: 20, isDemoTrack: true, hasBackgroundImage: false }
+    ),
+    true
+  );
 
   const resetBeat: VisualizerConfig = {
     ...modified,
@@ -82,6 +93,8 @@ test('getSectionResetPatch restores only the targeted section without affecting 
   };
 
   assert.equal(resetBeat.beatSensitivity, DEFAULT_STUDIO_CONFIG.beatSensitivity);
+  assert.equal(resetBeat.strobeEnabled, false);
+  assert.equal(resetBeat.strobeIntensity, DEFAULT_STUDIO_CONFIG.strobeIntensity);
   assert.equal(resetBeat.bpmOverride, null);
   // Other sections stay untouched
   assert.equal(resetBeat.template, 'mirror-matrix');

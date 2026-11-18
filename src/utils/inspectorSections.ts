@@ -5,7 +5,7 @@ import { DEFAULT_AUDIO_TRIM, resolveAudioTrimRange } from './audioTrim';
 import {
   DEFAULT_BACKGROUND_IMAGE_SETTINGS,
 } from './backgroundImage';
-import { PULSE_INTENSITY_LIMITS } from './beatPulseEffect';
+import { PULSE_INTENSITY_LIMITS, STROBE_EFFECT_LIMITS } from './beatPulseEffect';
 import { DEMO_TRACK_META } from './demoAudio';
 import { DEFAULT_EXPORT_RESOLUTION } from './exportResolution';
 import { DEFAULT_EXPORT_AUDIO_QUALITY, DEFAULT_EXPORT_FPS } from './hevcExport';
@@ -19,6 +19,7 @@ import {
   isDefaultVisualizerOffset,
   normalizeVisualizerOffset,
 } from './visualizerPosition';
+import { DEFAULT_LYRIC_OFFSET, isDefaultLyricPlacement } from './lyricPosition';
 
 export type InspectorSectionId =
   | 'audio'
@@ -85,7 +86,7 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
     id: 'lyrics-style',
     domId: 'section-lyric-overlay',
     title: 'Lyrics & Title Display',
-    description: 'Show or hide on-screen lyrics, choose caption style, screen position, and title label.',
+    description: 'Show or hide on-screen lyrics, choose caption style, freely set screen location, and title label.',
   },
   {
     id: 'presets',
@@ -107,11 +108,14 @@ export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   customPalette: null,
   lyricStyle: 'karaoke-glow',
   lyricPosition: 'bottom',
+  lyricOffset: DEFAULT_LYRIC_OFFSET,
   showLyrics: true,
   showTrackMeta: true,
   beatSensitivity: 1.1,
   motionSmoothing: 0.6,
   pulseIntensity: PULSE_INTENSITY_LIMITS.default,
+  strobeEnabled: false,
+  strobeIntensity: STROBE_EFFECT_LIMITS.default,
   bpmOverride: null,
   beatPhaseOffsetMs: 0,
   audioEffects: DEFAULT_AUDIO_EFFECTS,
@@ -185,6 +189,8 @@ export function isSectionModified(
         Math.abs(config.beatSensitivity - DEFAULT_STUDIO_CONFIG.beatSensitivity) > 0.001 ||
         Math.abs(config.motionSmoothing - DEFAULT_STUDIO_CONFIG.motionSmoothing) > 0.001 ||
         Math.abs(config.pulseIntensity - DEFAULT_STUDIO_CONFIG.pulseIntensity) > 0.001 ||
+        config.strobeEnabled !== DEFAULT_STUDIO_CONFIG.strobeEnabled ||
+        Math.abs(config.strobeIntensity - DEFAULT_STUDIO_CONFIG.strobeIntensity) > 0.001 ||
         config.bpmOverride !== DEFAULT_STUDIO_CONFIG.bpmOverride ||
         config.beatPhaseOffsetMs !== DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs
       );
@@ -194,7 +200,7 @@ export function isSectionModified(
       return (
         config.showLyrics !== DEFAULT_STUDIO_CONFIG.showLyrics ||
         config.lyricStyle !== DEFAULT_STUDIO_CONFIG.lyricStyle ||
-        config.lyricPosition !== DEFAULT_STUDIO_CONFIG.lyricPosition ||
+        !isDefaultLyricPlacement(config) ||
         config.showTrackMeta !== DEFAULT_STUDIO_CONFIG.showTrackMeta
       );
     case 'presets':
@@ -247,6 +253,8 @@ export function getSectionResetPatch(
         beatSensitivity: DEFAULT_STUDIO_CONFIG.beatSensitivity,
         motionSmoothing: DEFAULT_STUDIO_CONFIG.motionSmoothing,
         pulseIntensity: DEFAULT_STUDIO_CONFIG.pulseIntensity,
+        strobeEnabled: DEFAULT_STUDIO_CONFIG.strobeEnabled,
+        strobeIntensity: DEFAULT_STUDIO_CONFIG.strobeIntensity,
         bpmOverride: DEFAULT_STUDIO_CONFIG.bpmOverride,
         beatPhaseOffsetMs: DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs,
       };
@@ -259,6 +267,7 @@ export function getSectionResetPatch(
         showLyrics: DEFAULT_STUDIO_CONFIG.showLyrics,
         lyricStyle: DEFAULT_STUDIO_CONFIG.lyricStyle,
         lyricPosition: DEFAULT_STUDIO_CONFIG.lyricPosition,
+        lyricOffset: { ...DEFAULT_LYRIC_OFFSET },
         showTrackMeta: DEFAULT_STUDIO_CONFIG.showTrackMeta,
       };
     case 'presets':
@@ -278,11 +287,14 @@ export function getFullStudioResetPatch(options?: {
     customPalette: null,
     lyricStyle: DEFAULT_STUDIO_CONFIG.lyricStyle,
     lyricPosition: DEFAULT_STUDIO_CONFIG.lyricPosition,
+    lyricOffset: { ...DEFAULT_LYRIC_OFFSET },
     showLyrics: DEFAULT_STUDIO_CONFIG.showLyrics,
     showTrackMeta: DEFAULT_STUDIO_CONFIG.showTrackMeta,
     beatSensitivity: DEFAULT_STUDIO_CONFIG.beatSensitivity,
     motionSmoothing: DEFAULT_STUDIO_CONFIG.motionSmoothing,
     pulseIntensity: DEFAULT_STUDIO_CONFIG.pulseIntensity,
+    strobeEnabled: DEFAULT_STUDIO_CONFIG.strobeEnabled,
+    strobeIntensity: DEFAULT_STUDIO_CONFIG.strobeIntensity,
     bpmOverride: DEFAULT_STUDIO_CONFIG.bpmOverride,
     beatPhaseOffsetMs: DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs,
     audioEffects: { ...DEFAULT_AUDIO_EFFECTS },

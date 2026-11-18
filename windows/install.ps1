@@ -260,6 +260,13 @@ New-ShortcutFile `
   -Description 'Stop the background SIGNAL server'
 
 New-ShortcutFile `
+  -ShortcutPath (Join-Path $startMenuDir 'Check for SIGNAL Updates.lnk') `
+  -TargetPath 'powershell.exe' `
+  -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\update.ps1')`" -Force" `
+  -WorkingDirectory $InstallDir `
+  -Description 'Check for and install SIGNAL — TRGVC Studio updates'
+
+New-ShortcutFile `
   -ShortcutPath (Join-Path $startMenuDir 'Uninstall SIGNAL.lnk') `
   -TargetPath 'powershell.exe' `
   -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\uninstall.ps1')`"" `
@@ -267,11 +274,20 @@ New-ShortcutFile `
   -Description 'Uninstall SIGNAL — TRGVC Studio'
 
 # 8. Register in Windows Installed Apps (per-user, no Admin prompt required)
+$pkgVersion = '1.4.0'
+$pkgJsonPath = Join-Path $InstallDir 'package.json'
+if (Test-Path $pkgJsonPath) {
+  try {
+    $pkgMeta = Get-Content -Path $pkgJsonPath -Raw | ConvertFrom-Json
+    if ($pkgMeta.version) { $pkgVersion = [string]$pkgMeta.version }
+  } catch {}
+}
+
 $uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SIGNAL-TRGVC'
 New-Item -Path $uninstallRegPath -Force | Out-Null
 Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'SIGNAL — TRGVC Audio Visualizer Studio'
 Set-ItemProperty -Path $uninstallRegPath -Name 'Publisher' -Value 'TRGVC'
-Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value '1.0.0'
+Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value $pkgVersion
 Set-ItemProperty -Path $uninstallRegPath -Name 'InstallLocation' -Value $InstallDir
 if ($hasIco -and (Test-Path $iconIco)) {
   Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayIcon' -Value $iconIco

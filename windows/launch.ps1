@@ -20,6 +20,12 @@ function Test-ServerHealthy {
 if (-not (Test-ServerHealthy -Url $HealthUrl)) {
   Push-Location $InstallDir
   try {
+    # Ensure freshly installed tools (WinGet FFmpeg, Node.js) are on PATH even from Explorer shortcuts
+    $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $winGetLinks = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
+    $env:Path = "$winGetLinks;$machinePath;$userPath;$env:Path"
+
     $hasDist = Test-Path (Join-Path $InstallDir 'dist\index.html')
     if ($hasDist) {
       $env:NODE_ENV = 'production'
@@ -74,4 +80,12 @@ if ($appBrowser) {
   Start-Process -FilePath $appBrowser -ArgumentList @("--app=$AppUrl", "--user-data-dir=`"$profileDir`"")
 } else {
   Start-Process $AppUrl
+}
+
+# Trigger non-blocking background auto-update check (rate-limited inside update.ps1)
+$updateScript = Join-Path $PSScriptRoot 'update.ps1'
+if (Test-Path $updateScript) {
+  try {
+    Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$updateScript`"", '-BackgroundCheck') -WorkingDirectory $InstallDir -WindowStyle Hidden | Out-Null
+  } catch {}
 }

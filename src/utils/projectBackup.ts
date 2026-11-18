@@ -8,7 +8,7 @@ import {
   normalizeBackgroundImageSettings,
 } from './backgroundImage';
 import { clampBeatPhaseOffsetMs } from './beatAlignment';
-import { clampPulseIntensity } from './beatPulseEffect';
+import { clampPulseIntensity, clampStrobeIntensity } from './beatPulseEffect';
 import { clampBpm } from './bpmAnalyzer';
 import { normalizeExportResolution } from './exportResolution';
 import { normalizeExportAudioQuality, normalizeExportFps } from './hevcExport';
@@ -18,6 +18,7 @@ import {
   normalizeVisualizerChanges,
 } from './visualizerChanges';
 import { normalizeVisualizerOffset } from './visualizerPosition';
+import { getPresetLyricOffset, normalizeLyricOffset } from './lyricPosition';
 
 export const PROJECT_BACKUP_STORAGE_KEY = 'trgvc:project-config-backup:v1';
 
@@ -31,7 +32,7 @@ const VALID_TEMPLATES = new Set(VISUALIZER_TEMPLATES.map((t) => t.id));
 const VALID_PALETTES = new Set(PALETTE_PRESETS.map((p) => p.id));
 const VALID_LYRIC_STYLES = new Set(LYRIC_TEMPLATES.map((s) => s.id));
 const VALID_ASPECT_RATIOS = new Set<AspectRatioId>(['16:9', '9:16', '1:1']);
-const VALID_LYRIC_POSITIONS = new Set<LyricPositionId>(['bottom', 'center', 'top']);
+const VALID_LYRIC_POSITIONS = new Set<LyricPositionId>(['bottom', 'center', 'top', 'custom']);
 
 function getBrowserLocalStorage(): StorageLike | null {
   try {
@@ -112,6 +113,16 @@ export function sanitizeProjectConfig(
       VALID_LYRIC_POSITIONS.has(candidate.lyricPosition as LyricPositionId)
         ? (candidate.lyricPosition as LyricPositionId)
         : fallback.lyricPosition,
+    lyricOffset: normalizeLyricOffset(
+      candidate.lyricOffset,
+      fallback.lyricOffset ??
+        getPresetLyricOffset(
+          typeof candidate.lyricPosition === 'string' &&
+            VALID_LYRIC_POSITIONS.has(candidate.lyricPosition as LyricPositionId)
+            ? (candidate.lyricPosition as LyricPositionId)
+            : fallback.lyricPosition
+        )
+    ),
     showLyrics: typeof candidate.showLyrics === 'boolean' ? candidate.showLyrics : fallback.showLyrics,
     showTrackMeta:
       typeof candidate.showTrackMeta === 'boolean' ? candidate.showTrackMeta : fallback.showTrackMeta,
@@ -125,6 +136,14 @@ export function sanitizeProjectConfig(
       typeof candidate.pulseIntensity === 'number' && Number.isFinite(candidate.pulseIntensity)
         ? clampPulseIntensity(candidate.pulseIntensity)
         : fallback.pulseIntensity,
+    strobeEnabled:
+      typeof candidate.strobeEnabled === 'boolean'
+        ? candidate.strobeEnabled
+        : fallback.strobeEnabled,
+    strobeIntensity:
+      typeof candidate.strobeIntensity === 'number' && Number.isFinite(candidate.strobeIntensity)
+        ? clampStrobeIntensity(candidate.strobeIntensity)
+        : fallback.strobeIntensity,
     bpmOverride:
       candidate.bpmOverride === null
         ? null

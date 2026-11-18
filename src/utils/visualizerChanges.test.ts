@@ -8,12 +8,21 @@ import {
   isDefaultVisualizerChanges,
   normalizeVisualizerChanges,
   resolveActiveVisualizerTemplate,
+  stepVisualizerScale,
+  VISUALIZER_SCALE_PRESETS,
 } from './visualizerChanges';
 
-test('clamps visualizer scale, rotation, and opacity within safe studio bounds', () => {
+test('clamps visualizer scale up to 300%, rotation, and opacity within safe studio bounds', () => {
   assert.equal(clampVisualizerScale(0.1), 0.5);
-  assert.equal(clampVisualizerScale(2.5), 1.5);
+  assert.equal(clampVisualizerScale(2.5), 2.5);
+  assert.equal(clampVisualizerScale(3.0), 3.0);
+  assert.equal(clampVisualizerScale(4.2), 3.0);
   assert.equal(clampVisualizerScale(1.25), 1.25);
+
+  assert.equal(stepVisualizerScale(1.0, 0.25), 1.25);
+  assert.equal(stepVisualizerScale(2.95, 0.2), 3.0);
+  assert.equal(stepVisualizerScale(0.55, -0.2), 0.5);
+  assert.ok(VISUALIZER_SCALE_PRESETS.includes(3.0));
 
   assert.equal(clampVisualizerRotation(-240), -180);
   assert.equal(clampVisualizerRotation(360), 180);

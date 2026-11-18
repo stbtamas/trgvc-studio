@@ -4,15 +4,17 @@ import { computeBackgroundDrawRect } from './backgroundImage';
 import {
   clampPulseIntensity,
   computeBeatPulseVisuals,
+  computeStrobeFlashVisuals,
   type BeatPulseVisuals,
 } from './beatPulseEffect';
 import { computeSpectrumFloor, hzToLogPosition } from './frequencyFloor';
-import { getActiveLyricState } from './lyrics';
+import { getLyricRenderTransitions } from './lyrics';
 import {
   normalizeVisualizerChanges,
   resolveActiveVisualizerTemplate,
 } from './visualizerChanges';
 import { normalizeVisualizerOffset } from './visualizerPosition';
+import { resolveLyricAnchorCoords } from './lyricPosition';
 
 export interface RenderFrameParams {
   ctx: CanvasRenderingContext2D;
@@ -92,12 +94,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   const offsetPxX = offset.x * width;
   const offsetPxY = offset.y * height;
   const cx = width / 2;
-  const cy =
-    config.lyricPosition === 'center'
-      ? height * 0.44
-      : config.lyricPosition === 'top'
-        ? height * 0.56
-        : height * 0.45;
+  const cy = config.lyricPosition === 'top' ? height * 0.54 : height * 0.47;
   const visCx = cx + offsetPxX;
   const visCy = cy + offsetPxY;
 
@@ -280,6 +277,19 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     ctx.restore();
   }
 
+  // 3b. Optional Beat-Synced Full-Opacity Strobe Flash
+  const strobeVisuals = computeStrobeFlashVisuals(
+    metrics,
+    Boolean(config.strobeEnabled),
+    config.strobeIntensity
+  );
+  if (strobeVisuals.active) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 255, 255, ${strobeVisuals.alpha})`;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+
   // 4. Synced Lyric Overlay (passed via params inside renderLyricsOverlay)
 }
 
@@ -295,11 +305,12 @@ export function renderLyricsOverlay(
 ): void {
   if (!config.showLyrics || cues.length === 0) return;
 
-  const active = getActiveLyricState(cues, currentTime);
-  if (!active.current && !active.next) return;
+  const transitions = getLyricRenderTransitions(cues, currentTime).filter(
+    (item) => item.opacity > 0.01
+  );
+  if (transitions.length === 0) return;
 
   const minDim = Math.min(width, height);
-  const maxWidth = width * 0.82;
   const visChanges = normalizeVisualizerChanges(config.visualizerChanges);
   const effectiveTemplate = resolveActiveVisualizerTemplate(
     config.template,
@@ -308,16 +319,15 @@ export function renderLyricsOverlay(
     config.bpmOverride ?? metrics.estimatedBpm,
     config.beatPhaseOffsetMs
   );
-  const anchorY =
-    config.lyricPosition === 'top'
-      ? height * 0.16
-      : config.lyricPosition === 'center'
-        ? height * 0.46
-        : effectiveTemplate === 'filter-floor'
-          ? height * 0.44
-          : height * 0.81;
+  const { anchorX, anchorY, maxWidth } = resolveLyricAnchorCoords(
+    config,
+    effectiveTemplate,
+    width,
+    height
+  );
 
   ctx.save();
+  const prevAlpha = typeof ctx.globalAlpha === 'number' ? ctx.globalAlpha : 1;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -327,31 +337,48 @@ export function renderLyricsOverlay(
       : Math.max(18, Math.round(minDim * 0.044));
 
   const lineHeight = baseSize * 1.28;
+  const slideDistancePx = Math.max(8, Math.round(baseSize * 0.42));
+  const scale = minDim / 720;
 
-  if (active.current) {
-    ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
-    const lines = wrapTextLines(ctx, active.current.text, maxWidth);
+  ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
+  const wrappedItems = transitions.map((item) => ({
+    item,
+    lines: wrapTextLines(ctx, item.cue.text, maxWidth),
+  }));
+  const maxLinesCount = Math.max(1, ...wrappedItems.map((w) => w.lines.length));
+  const scrimTotalH = maxLinesCount * lineHeight;
+  const maxOpacity = Math.max(...transitions.map((item) => item.opacity));
+
+  // Unified contrast scrim scaled by active transition opacity to prevent double-darkening during cross-fades
+  ctx.globalAlpha = prevAlpha * maxOpacity;
+  const scrimGrad = ctx.createRadialGradient(
+    anchorX,
+    anchorY,
+    10,
+    anchorX,
+    anchorY,
+    maxWidth * 0.68
+  );
+  scrimGrad.addColorStop(0, hexToRgba(palette.background, 0.78));
+  scrimGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = scrimGrad;
+  ctx.fillRect(
+    Math.max(0, anchorX - maxWidth * 0.75),
+    Math.max(0, anchorY - scrimTotalH - 24),
+    Math.min(width, maxWidth * 1.5),
+    scrimTotalH * 2 + 48
+  );
+
+  for (const { item, lines } of wrappedItems) {
+    const itemAnchorY = anchorY + item.slideOffsetNorm * slideDistancePx;
     const totalH = lines.length * lineHeight;
-    const startY = anchorY - totalH / 2 + lineHeight / 2;
+    const startY = itemAnchorY - totalH / 2 + lineHeight / 2;
 
-    // Measured contrast scrim behind lyrics for clear readability across bright frames
-    const scrimGrad = ctx.createRadialGradient(
-      width / 2,
-      anchorY,
-      10,
-      width / 2,
-      anchorY,
-      maxWidth * 0.68
-    );
-    scrimGrad.addColorStop(0, hexToRgba(palette.background, 0.78));
-    scrimGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = scrimGrad;
-    ctx.fillRect(0, anchorY - totalH - 24, width, totalH * 2 + 48);
-
-    const scale = minDim / 720;
+    ctx.globalAlpha = prevAlpha * item.opacity;
 
     if (config.lyricStyle === 'karaoke-glow') {
-      const words = active.current.text.split(/\s+/).filter(Boolean);
+      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      const words = item.cue.text.split(/\s+/).filter(Boolean);
       const totalChars = Math.max(1, words.join(' ').length);
       let consumedChars = 0;
 
@@ -360,13 +387,13 @@ export function renderLyricsOverlay(
         const lineWords = line.split(/\s+/).filter(Boolean);
         const spaceW = ctx.measureText(' ').width;
         const lineWidth = ctx.measureText(line).width;
-        let cursorX = width / 2 - lineWidth / 2;
+        let cursorX = anchorX - lineWidth / 2;
 
         ctx.textAlign = 'left';
         lineWords.forEach((word, wIdx) => {
           const wordMidChar = consumedChars + word.length * 0.5;
           const threshold = wordMidChar / totalChars;
-          const isLit = active.progress >= threshold;
+          const isLit = item.progress >= threshold;
 
           if (isLit) {
             ctx.fillStyle = palette.primary;
@@ -386,38 +413,40 @@ export function renderLyricsOverlay(
       ctx.shadowBlur = 0;
       ctx.textAlign = 'center';
     } else if (config.lyricStyle === 'bold-impact') {
+      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
         ctx.fillStyle = palette.text;
         ctx.strokeStyle = hexToRgba(palette.background, 0.9);
         ctx.lineWidth = Math.max(4, Math.round(baseSize * 0.14));
         ctx.lineJoin = 'round';
-        ctx.strokeText(line, width / 2, y);
-        ctx.fillText(line, width / 2, y);
+        ctx.strokeText(line, anchorX, y);
+        ctx.fillText(line, anchorX, y);
       });
     } else if (config.lyricStyle === 'typewriter-mono') {
       const monoSize = Math.round(baseSize * 0.84);
       ctx.font = `500 ${monoSize}px "JetBrains Mono", monospace`;
-      const fullText = active.current.text;
+      const fullText = item.cue.text;
       const revealCount = Math.max(
         1,
-        Math.ceil(fullText.length * Math.min(1, active.progress * 1.18))
+        Math.ceil(fullText.length * Math.min(1, item.progress * 1.18))
       );
       const visibleText = fullText.slice(0, revealCount);
-      const showCursor = active.progress < 0.96;
+      const showCursor = item.progress < 0.96 && item.phase !== 'exiting';
       const monoLines = wrapTextLines(ctx, visibleText + (showCursor ? '_' : ''), maxWidth);
       const monoLineH = monoSize * 1.32;
-      const monoStartY = anchorY - (monoLines.length * monoLineH) / 2 + monoLineH / 2;
+      const monoStartY = itemAnchorY - (monoLines.length * monoLineH) / 2 + monoLineH / 2;
 
       ctx.shadowColor = hexToRgba(palette.background, 0.85);
       ctx.shadowBlur = 6 * scale;
       monoLines.forEach((line, idx) => {
         const y = monoStartY + idx * monoLineH;
         ctx.fillStyle = palette.text;
-        ctx.fillText(line, width / 2, y);
+        ctx.fillText(line, anchorX, y);
       });
       ctx.shadowBlur = 0;
     } else if (config.lyricStyle === 'box-highlight') {
+      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
       const padX = 18 * scale;
       const padY = 8 * scale;
       const boxRadius = 8 * scale;
@@ -428,13 +457,14 @@ export function renderLyricsOverlay(
         const boxH = baseSize + padY * 1.6;
         ctx.fillStyle = palette.primary;
         ctx.beginPath();
-        ctx.roundRect(width / 2 - boxW / 2, y - boxH / 2, boxW, boxH, boxRadius);
+        ctx.roundRect(anchorX - boxW / 2, y - boxH / 2, boxW, boxH, boxRadius);
         ctx.fill();
 
         ctx.fillStyle = palette.background;
-        ctx.fillText(line, width / 2, y);
+        ctx.fillText(line, anchorX, y);
       });
     } else if (config.lyricStyle === 'neon-outline') {
+      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
         ctx.shadowColor = hexToRgba(palette.primary, 0.65);
@@ -442,41 +472,27 @@ export function renderLyricsOverlay(
         ctx.strokeStyle = palette.primary;
         ctx.lineWidth = Math.max(2, Math.round(baseSize * 0.06));
         ctx.lineJoin = 'round';
-        ctx.strokeText(line, width / 2, y);
+        ctx.strokeText(line, anchorX, y);
 
         ctx.shadowBlur = 0;
         ctx.fillStyle = hexToRgba(palette.text, 0.94);
-        ctx.fillText(line, width / 2, y);
+        ctx.fillText(line, anchorX, y);
       });
     } else {
       // editorial-fade: steady high-legibility caption without pulsing
+      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
       ctx.shadowColor = hexToRgba(palette.background, 0.85);
       ctx.shadowBlur = 6 * scale;
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
         ctx.fillStyle = hexToRgba(palette.text, 0.96);
-        ctx.fillText(line, width / 2, y);
+        ctx.fillText(line, anchorX, y);
       });
       ctx.shadowBlur = 0;
     }
-
-    // Upcoming lyric preview line
-    if (active.next && config.lyricStyle === 'editorial-fade') {
-      const nextSize = Math.max(13, Math.round(baseSize * 0.58));
-      ctx.font = `500 ${nextSize}px "DM Sans", sans-serif`;
-      ctx.fillStyle = hexToRgba(palette.text, 0.52);
-      const nextLine = wrapTextLines(ctx, active.next.text, maxWidth)[0] ?? '';
-      ctx.fillText(nextLine, width / 2, startY + totalH + nextSize * 0.8);
-    }
-  } else if (active.next) {
-    // Between lyric lines: subtle upcoming preview
-    const previewSize = Math.max(13, Math.round(baseSize * 0.6));
-    ctx.font = `500 ${previewSize}px "DM Sans", sans-serif`;
-    ctx.fillStyle = hexToRgba(palette.text, 0.35);
-    const nextLine = wrapTextLines(ctx, active.next.text, maxWidth)[0] ?? '';
-    ctx.fillText(nextLine, width / 2, anchorY);
   }
 
+  ctx.globalAlpha = prevAlpha;
   ctx.restore();
 }
 

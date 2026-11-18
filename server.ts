@@ -9,6 +9,7 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel, createPartFromUri } from '@google/genai';
 import {
+  buildBitstreamRemuxFfmpegArgs,
   buildHevcFfmpegArgs,
   buildHevcMjpegFfmpegArgs,
   buildMp4DownloadFilename,
@@ -17,14 +18,21 @@ import {
   normalizeExportAudioQuality,
   normalizeExportFps,
   resolveMp4AudioEncodeArgs,
+  type BitstreamVideoCodec,
   type ExportCapabilities,
   type GpuEncoderBackend,
+  type NvencPreset,
 } from './src/utils/hevcExport';
 import { createZipBuffer, type ZipEntryInput } from './src/utils/zipBuilder';
 import {
   shouldIncludeInWindowsInstallerKit,
   WINDOWS_INSTALLER_ARCHIVE_NAME,
 } from './src/utils/windowsInstallerKit';
+import {
+  APP_VERSION,
+  isNewerVersion,
+  normalizeUpdateManifest,
+} from './src/utils/appVersion';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,6 +84,46 @@ const exportUpload = multer({
     fieldSize: 50 * 1024 * 1024,
   },
 });
+
+function findWindowsBinary(exeName: 'ffmpeg.exe' | 'ffprobe.exe'): string | null {
+  if (process.platform !== 'win32') return null;
+  const candidates: string[] = [];
+  const localAppData = process.env.LOCALAPPDATA;
+  if (localAppData) {
+    candidates.push(path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exeName));
+    const pkgDir = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages');
+    try {
+      for (const entry of fs.readdirSync(pkgDir)) {
+        if (!entry.toLowerCase().includes('ffmpeg')) continue;
+        const root = path.join(pkgDir, entry);
+        for (const sub of fs.readdirSync(root)) {
+          candidates.push(path.join(root, sub, 'bin', exeName));
+        }
+      }
+    } catch {
+      // Directory may not exist
+    }
+  }
+  candidates.push(path.join('C:\\ffmpeg\\bin', exeName));
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {
+      // Ignore permission errors
+    }
+  }
+  return null;
+}
+
+const FFMPEG_BIN =
+  process.env.FFMPEG_PATH ||
+  (process.platform === 'win32' ? findWindowsBinary('ffmpeg.exe') : null) ||
+  'ffmpeg';
+
+const FFPROBE_BIN =
+  process.env.FFPROBE_PATH ||
+  (process.platform === 'win32' ? findWindowsBinary('ffprobe.exe') : null) ||
+  'ffprobe';
 
 function runProcessCapture(
   cmd: string,
@@ -138,31 +186,45 @@ function getBackendLabel(backend: GpuEncoderBackend): string {
 }
 
 let cachedCapabilitiesPromise: Promise<ExportCapabilities> | null = null;
+let detectedNvencPreset: NvencPreset = 'p4';
 
 async function probeGpuCapabilities(): Promise<ExportCapabilities> {
-  const encodersRes = await runProcessCapture('ffmpeg', ['-hide_banner', '-encoders'], 4000);
+  const encodersRes = await runProcessCapture(FFMPEG_BIN, ['-hide_banner', '-encoders'], 5000);
   const encoderText = encodersRes.stdout;
 
-  const candidates: Array<{ backend: GpuEncoderBackend; encoder: string; probeArgs: string[] }> = [
+  // Use 256x256 yuv420p for probes: RTX 40-series NVENC & several HW encoders reject <144px inputs.
+  const candidates: Array<{
+    backend: GpuEncoderBackend;
+    encoder: string;
+    probeArgs: string[];
+    nvencPreset?: NvencPreset;
+  }> = [
     {
       backend: 'nvenc',
       encoder: 'hevc_nvenc',
-      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=128x128:d=0.1', '-frames:v', '1', '-c:v', 'hevc_nvenc', '-f', 'null', '-'],
+      nvencPreset: 'p4',
+      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-pix_fmt', 'yuv420p', '-frames:v', '1', '-c:v', 'hevc_nvenc', '-preset', 'p4', '-f', 'null', '-'],
+    },
+    {
+      backend: 'nvenc',
+      encoder: 'hevc_nvenc',
+      nvencPreset: 'fast',
+      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-pix_fmt', 'yuv420p', '-frames:v', '1', '-c:v', 'hevc_nvenc', '-preset', 'fast', '-f', 'null', '-'],
     },
     {
       backend: 'amf',
       encoder: 'hevc_amf',
-      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=128x128:d=0.1', '-frames:v', '1', '-c:v', 'hevc_amf', '-f', 'null', '-'],
+      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-pix_fmt', 'yuv420p', '-frames:v', '1', '-c:v', 'hevc_amf', '-f', 'null', '-'],
     },
     {
       backend: 'qsv',
       encoder: 'hevc_qsv',
-      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=128x128:d=0.1', '-frames:v', '1', '-c:v', 'hevc_qsv', '-f', 'null', '-'],
+      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-pix_fmt', 'yuv420p', '-frames:v', '1', '-c:v', 'hevc_qsv', '-f', 'null', '-'],
     },
     {
       backend: 'videotoolbox',
       encoder: 'hevc_videotoolbox',
-      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=128x128:d=0.1', '-frames:v', '1', '-c:v', 'hevc_videotoolbox', '-f', 'null', '-'],
+      probeArgs: ['-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-pix_fmt', 'yuv420p', '-frames:v', '1', '-c:v', 'hevc_videotoolbox', '-f', 'null', '-'],
     },
     {
       backend: 'vaapi',
@@ -173,7 +235,7 @@ async function probeGpuCapabilities(): Promise<ExportCapabilities> {
         '-f',
         'lavfi',
         '-i',
-        'color=c=black:s=128x128:d=0.1',
+        'color=c=black:s=256x256:d=0.1',
         '-vf',
         'format=nv12,hwupload',
         '-frames:v',
@@ -192,11 +254,15 @@ async function probeGpuCapabilities(): Promise<ExportCapabilities> {
 
   let activeBackend: GpuEncoderBackend = 'cpu';
   for (const candidate of compiledCandidates) {
-    const probe = await runProcessCapture('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...candidate.probeArgs], 4000);
+    if (detectedEncoders.includes(candidate.encoder)) continue;
+    const probe = await runProcessCapture(FFMPEG_BIN, ['-hide_banner', '-loglevel', 'error', ...candidate.probeArgs], 5000);
     if (probe.code === 0) {
       detectedEncoders.push(candidate.encoder);
       if (activeBackend === 'cpu') {
         activeBackend = candidate.backend;
+        if (candidate.nvencPreset) {
+          detectedNvencPreset = candidate.nvencPreset;
+        }
       }
     }
   }
@@ -212,8 +278,8 @@ async function probeGpuCapabilities(): Promise<ExportCapabilities> {
   };
 }
 
-function getExportCapabilities(): Promise<ExportCapabilities> {
-  if (!cachedCapabilitiesPromise) {
+function getExportCapabilities(forceRefresh = false): Promise<ExportCapabilities> {
+  if (forceRefresh || !cachedCapabilitiesPromise) {
     cachedCapabilitiesPromise = probeGpuCapabilities().catch(() => ({
       gpuAvailable: false,
       activeBackend: 'cpu',
@@ -229,7 +295,7 @@ function getExportCapabilities(): Promise<ExportCapabilities> {
 
 async function probeSourceAudioCodec(audioPath: string): Promise<string | null> {
   const res = await runProcessCapture(
-    'ffprobe',
+    FFPROBE_BIN,
     [
       '-v',
       'error',
@@ -280,11 +346,120 @@ function normalizeAudioMimeType(mimeType: string, originalName: string): string 
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true });
+  res.json({ ok: true, version: APP_VERSION });
 });
 
-app.get('/api/export/capabilities', async (_req, res) => {
-  const caps = await getExportCapabilities();
+app.get('/api/app/version', (_req, res) => {
+  res.json({
+    version: APP_VERSION,
+    autoUpdateEnabled: process.env.SIGNAL_AUTO_UPDATE !== 'false',
+  });
+});
+
+app.get('/api/app/update-manifest', (req, res) => {
+  const host = req.get('host');
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+  const baseUrl =
+    process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL'
+      ? process.env.APP_URL.replace(/\/+$/, '')
+      : host
+        ? `${proto}://${host}`
+        : `http://localhost:${PORT}`;
+
+  res.json({
+    version: APP_VERSION,
+    releasedAt: new Date().toISOString(),
+    downloadUrl: `${baseUrl}/api/installer/windows-kit.zip`,
+    notes: 'SIGNAL — TRGVC Audio Visualizer & Lyric Video Studio update package.',
+  });
+});
+
+app.get('/api/app/update-check', async (_req, res) => {
+  const autoUpdateEnabled = process.env.SIGNAL_AUTO_UPDATE !== 'false';
+  const manifestUrl = (process.env.SIGNAL_UPDATE_MANIFEST_URL || '').trim();
+
+  if (!manifestUrl) {
+    // Check local update-state.json written by windows/update.ps1 if present
+    const statePath = path.join(__dirname, 'logs', 'update-state.json');
+    try {
+      const raw = await fs.promises.readFile(statePath, 'utf8');
+      const localState = JSON.parse(raw) as Record<string, unknown>;
+      const latestVersion =
+        typeof localState.latestVersion === 'string' ? localState.latestVersion : APP_VERSION;
+      res.json({
+        currentVersion: APP_VERSION,
+        latestVersion,
+        updateAvailable: isNewerVersion(latestVersion, APP_VERSION),
+        autoUpdateEnabled,
+        manifestConfigured: false,
+        checkedAt: typeof localState.checkedAt === 'string' ? localState.checkedAt : undefined,
+        downloadUrl:
+          typeof localState.downloadUrl === 'string' ? localState.downloadUrl : undefined,
+        message: 'Automatic PWA updates active; configure SIGNAL_UPDATE_MANIFEST_URL for remote Windows ZIP updates.',
+      });
+      return;
+    } catch {
+      res.json({
+        currentVersion: APP_VERSION,
+        latestVersion: APP_VERSION,
+        updateAvailable: false,
+        autoUpdateEnabled,
+        manifestConfigured: false,
+        checkedAt: new Date().toISOString(),
+        message: 'Up to date (PWA auto-update active).',
+      });
+      return;
+    }
+  }
+
+  try {
+    const response = await fetch(manifestUrl, {
+      headers: { 'User-Agent': 'SIGNAL-TRGVC-Studio' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) {
+      throw new Error(`Manifest server returned ${response.status}`);
+    }
+    const rawManifest: unknown = await response.json();
+    const manifest = normalizeUpdateManifest(rawManifest);
+    if (!manifest) {
+      throw new Error('Remote manifest did not include a valid semantic version.');
+    }
+
+    const updateAvailable = isNewerVersion(manifest.version, APP_VERSION);
+    res.json({
+      currentVersion: APP_VERSION,
+      latestVersion: manifest.version,
+      updateAvailable,
+      autoUpdateEnabled,
+      manifestConfigured: true,
+      downloadUrl: manifest.downloadUrl,
+      changelogUrl: manifest.changelogUrl,
+      notes: manifest.notes,
+      checkedAt: new Date().toISOString(),
+      message: updateAvailable
+        ? `Update v${manifest.version} is available.`
+        : `SIGNAL v${APP_VERSION} is up to date.`,
+    });
+  } catch (err) {
+    res.json({
+      currentVersion: APP_VERSION,
+      latestVersion: APP_VERSION,
+      updateAvailable: false,
+      autoUpdateEnabled,
+      manifestConfigured: true,
+      checkedAt: new Date().toISOString(),
+      message:
+        err instanceof Error
+          ? `Update check deferred: ${err.message}`
+          : 'Could not reach update manifest.',
+    });
+  }
+});
+
+app.get('/api/export/capabilities', async (req, res) => {
+  const forceRefresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
+  const caps = await getExportCapabilities(forceRefresh);
   res.json(caps);
 });
 
@@ -512,21 +687,24 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
 app.post(
   '/api/export/mp4',
   exportUpload.fields([
+    { name: 'bitstream', maxCount: 1 },
     { name: 'frames', maxCount: 1 },
     { name: 'audio', maxCount: 1 },
     { name: 'video', maxCount: 1 },
   ]),
   async (req, res) => {
     const files = (req.files ?? {}) as Record<string, Express.Multer.File[]>;
+    const bitstreamFile = files.bitstream?.[0];
     const framesFile = files.frames?.[0];
     const audioFile = files.audio?.[0];
     const videoFile = files.video?.[0];
 
+    const bitstreamPath = bitstreamFile?.path;
     const framesPath = framesFile?.path;
     const audioPath = audioFile?.path;
     const videoPath = videoFile?.path;
 
-    if (!framesPath && !videoPath) {
+    if (!bitstreamPath && !framesPath && !videoPath) {
       res.status(400).json({ error: 'No rendered frames or video stream uploaded for MP4 export.' });
       return;
     }
@@ -539,6 +717,7 @@ app.post(
     const cleanupFiles = () => {
       if (cleaned) return;
       cleaned = true;
+      if (bitstreamPath) void fs.promises.unlink(bitstreamPath).catch(() => undefined);
       if (framesPath) void fs.promises.unlink(framesPath).catch(() => undefined);
       if (audioPath) void fs.promises.unlink(audioPath).catch(() => undefined);
       if (videoPath) void fs.promises.unlink(videoPath).catch(() => undefined);
@@ -564,6 +743,8 @@ app.post(
     const audioQuality = normalizeExportAudioQuality(req.body?.audioQuality);
     const gpuRequested =
       req.body?.gpuAcceleration !== 'false' && req.body?.gpuAcceleration !== 'off';
+    const bitstreamCodec: BitstreamVideoCodec =
+      req.body?.bitstreamCodec === 'h264' ? 'h264' : 'hevc';
 
     const downloadFilename = buildMp4DownloadFilename(
       typeof req.body?.filename === 'string' ? req.body.filename : 'trgvc-clip'
@@ -575,12 +756,47 @@ app.post(
 
     const sourceAudioCodec = audioPath ? await probeSourceAudioCodec(audioPath) : null;
 
-    const runFfmpegEncode = (
-      backend: GpuEncoderBackend,
-      codecForAudio: string | null
+    const spawnFfmpeg = (
+      ffmpegArgs: string[]
     ): Promise<{ code: number | null; stderr: string; spawnErr?: Error }> => {
       return new Promise((resolve) => {
-        const ffmpegArgs = framesPath
+        const proc = spawn(FFMPEG_BIN, ffmpegArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+        activeFfmpeg = proc;
+        let stderrTail = '';
+        proc.stderr?.on('data', (chunk: Buffer) => {
+          stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2500);
+        });
+        proc.on('error', (err) => {
+          resolve({ code: -1, stderr: stderrTail, spawnErr: err });
+        });
+        proc.on('close', (code) => {
+          resolve({ code, stderr: stderrTail });
+        });
+      });
+    };
+
+    const runFfmpegEncode = (
+      backend: GpuEncoderBackend,
+      codecForAudio: string | null,
+      nvencPreset: NvencPreset = detectedNvencPreset
+    ): Promise<{ code: number | null; stderr: string; spawnErr?: Error }> => {
+      const ffmpegArgs = bitstreamPath
+        ? buildBitstreamRemuxFfmpegArgs({
+            bitstreamPath,
+            codec: bitstreamCodec,
+            audioPath: audioPath ?? null,
+            outputPath,
+            fps: targetFps,
+            clipStartSec:
+              Number.isFinite(clipStartRaw) && clipStartRaw >= 0 ? clipStartRaw : 0,
+            clipDurationSec:
+              Number.isFinite(clipDurationRaw) && clipDurationRaw > 0
+                ? clipDurationRaw
+                : undefined,
+            audioQuality,
+            sourceAudioCodec: codecForAudio,
+          })
+        : framesPath
           ? buildHevcMjpegFfmpegArgs({
               framesPath,
               audioPath: audioPath ?? null,
@@ -599,6 +815,8 @@ app.post(
               audioQuality,
               sourceAudioCodec: codecForAudio,
               gpuBackend: backend,
+              skipScale: true,
+              nvencPreset,
             })
           : buildHevcFfmpegArgs({
               inputPath: videoPath!,
@@ -611,36 +829,38 @@ app.post(
               audioQuality,
               sourceAudioCodec: codecForAudio,
               gpuBackend: backend,
+              nvencPreset,
             });
 
-        const proc = spawn('ffmpeg', ffmpegArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
-        activeFfmpeg = proc;
-        let stderrTail = '';
-        proc.stderr?.on('data', (chunk: Buffer) => {
-          stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2500);
-        });
-        proc.on('error', (err) => {
-          resolve({ code: -1, stderr: stderrTail, spawnErr: err });
-        });
-        proc.on('close', (code) => {
-          resolve({ code, stderr: stderrTail });
-        });
-      });
+      return spawnFfmpeg(ffmpegArgs);
     };
 
     try {
       let usedBackend: GpuEncoderBackend = preferredBackend;
+      let usedNvencPreset: NvencPreset = detectedNvencPreset;
       let usedAudioCodecHint = sourceAudioCodec;
-      let result = await runFfmpegEncode(usedBackend, usedAudioCodecHint);
+      let result = await runFfmpegEncode(usedBackend, usedAudioCodecHint, usedNvencPreset);
+
+      // Automatic fallback 0: if NVENC -preset p4 failed on driver/ffmpeg mismatch, retry legacy -preset fast on NVENC
+      if (
+        !bitstreamPath &&
+        !clientAborted &&
+        result.code !== 0 &&
+        usedBackend === 'nvenc' &&
+        usedNvencPreset === 'p4'
+      ) {
+        usedNvencPreset = 'fast';
+        result = await runFfmpegEncode('nvenc', usedAudioCodecHint, usedNvencPreset);
+      }
 
       // Automatic fallback 1: if hardware GPU encoder failed at runtime, fall back to CPU libx265
-      if (!clientAborted && result.code !== 0 && usedBackend !== 'cpu') {
+      if (!bitstreamPath && !clientAborted && result.code !== 0 && usedBackend !== 'cpu') {
         console.warn(
           `GPU encoder (${getEncoderNameForBackend(usedBackend)}) failed; falling back to libx265:`,
           result.stderr
         );
         usedBackend = 'cpu';
-        result = await runFfmpegEncode(usedBackend, usedAudioCodecHint);
+        result = await runFfmpegEncode(usedBackend, usedAudioCodecHint, usedNvencPreset);
       }
 
       // Automatic fallback 2: if stream-copy failed due to non-MP4 container quirks, fall back to lossless ALAC
@@ -648,7 +868,7 @@ app.post(
       if (!clientAborted && result.code !== 0 && initialAudioMode === 'stream-copy') {
         console.warn('Audio stream-copy fallback to lossless ALAC:', result.stderr);
         usedAudioCodecHint = 'pcm_s16le';
-        result = await runFfmpegEncode(usedBackend, usedAudioCodecHint);
+        result = await runFfmpegEncode(usedBackend, usedAudioCodecHint, usedNvencPreset);
       }
 
       if (clientAborted) {
@@ -668,11 +888,11 @@ app.post(
       }
 
       if (result.code !== 0) {
-        console.error(`FFmpeg H.265 transcode failed (code ${result.code}):`, result.stderr);
+        console.error(`FFmpeg MP4 mux/transcode failed (code ${result.code}):`, result.stderr);
         cleanupFiles();
         if (!res.headersSent) {
           res.status(500).json({
-            error: 'Failed to encode video to .mp4 H.265 (HEVC).',
+            error: 'Failed to encode video to .mp4.',
           });
         }
         return;
@@ -682,12 +902,18 @@ app.post(
         ? resolveMp4AudioEncodeArgs(audioQuality, usedAudioCodecHint).modeLabel
         : 'none';
       const stat = await fs.promises.stat(outputPath);
+      const isWebCodecsGpu = Boolean(bitstreamPath);
+      const videoCodecHeader = isWebCodecsGpu ? bitstreamCodec : 'hevc';
+      const videoEncoderHeader = isWebCodecsGpu
+        ? `webcodecs-${bitstreamCodec}-gpu`
+        : getEncoderNameForBackend(usedBackend);
+
       res.setHeader('Content-Type', 'video/mp4');
       res.setHeader('Content-Disposition', `attachment; filename="${downloadFilename}"`);
       res.setHeader('Content-Length', String(stat.size));
-      res.setHeader('X-Video-Codec', 'hevc');
-      res.setHeader('X-Video-Encoder', getEncoderNameForBackend(usedBackend));
-      res.setHeader('X-Gpu-Accelerated', usedBackend !== 'cpu' ? 'true' : 'false');
+      res.setHeader('X-Video-Codec', videoCodecHeader);
+      res.setHeader('X-Video-Encoder', videoEncoderHeader);
+      res.setHeader('X-Gpu-Accelerated', isWebCodecsGpu || usedBackend !== 'cpu' ? 'true' : 'false');
       res.setHeader('X-Audio-Mode', finalAudioMode);
       res.setHeader('X-Export-Fps', String(targetFps));
 

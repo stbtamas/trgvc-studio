@@ -7,7 +7,12 @@ import {
   normalizeBackgroundImageSettings,
 } from './backgroundImage';
 import { clampBeatPhaseOffsetMs } from './beatAlignment';
-import { clampPulseIntensity, PULSE_INTENSITY_LIMITS } from './beatPulseEffect';
+import {
+  clampPulseIntensity,
+  clampStrobeIntensity,
+  PULSE_INTENSITY_LIMITS,
+  STROBE_EFFECT_LIMITS,
+} from './beatPulseEffect';
 import { clampBpm } from './bpmAnalyzer';
 import { normalizeExportResolution } from './exportResolution';
 import { normalizeExportAudioQuality, normalizeExportFps } from './hevcExport';
@@ -16,6 +21,7 @@ import {
   normalizeVisualizerChanges,
 } from './visualizerChanges';
 import { normalizeVisualizerOffset } from './visualizerPosition';
+import { getPresetLyricOffset, normalizeLyricOffset } from './lyricPosition';
 
 export const PRESET_STORAGE_KEY = 'pulseframe:visualizer-presets:v1';
 
@@ -58,6 +64,11 @@ export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfi
       typeof config.pulseIntensity === 'number' && Number.isFinite(config.pulseIntensity)
         ? clampPulseIntensity(config.pulseIntensity)
         : PULSE_INTENSITY_LIMITS.default,
+    strobeEnabled: Boolean(config.strobeEnabled),
+    strobeIntensity:
+      typeof config.strobeIntensity === 'number' && Number.isFinite(config.strobeIntensity)
+        ? clampStrobeIntensity(config.strobeIntensity)
+        : STROBE_EFFECT_LIMITS.default,
     bpmOverride:
       typeof config.bpmOverride === 'number' && Number.isFinite(config.bpmOverride)
         ? clampBpm(config.bpmOverride)
@@ -74,6 +85,10 @@ export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfi
     backgroundImage: normalizeBackgroundImageSettings(
       DEFAULT_BACKGROUND_IMAGE_SETTINGS,
       config.backgroundImage ?? DEFAULT_BACKGROUND_IMAGE_SETTINGS
+    ),
+    lyricOffset: normalizeLyricOffset(
+      config.lyricOffset,
+      getPresetLyricOffset(config.lyricPosition)
     ),
     visualizerOffset: normalizeVisualizerOffset(config.visualizerOffset),
     visualizerChanges: normalizeVisualizerChanges(

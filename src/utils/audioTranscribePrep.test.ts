@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  alignTranscribedLyricsToTrim,
   chooseTranscriptionSampleRate,
   downsampleMonoPcm,
   encodeMonoWavBuffer,
   prepareAudioForTranscription,
   TRANSCRIBE_COMPACT_THRESHOLD_BYTES,
 } from './audioTranscribePrep';
+import { resolveAudioTrimRange } from './audioTrim';
 
 test('chooseTranscriptionSampleRate keeps 16kHz for normal tracks and lowers rate for long tracks', () => {
   assert.equal(chooseTranscriptionSampleRate(240, 48000), 16000);
@@ -41,6 +43,7 @@ test('prepareAudioForTranscription compacts oversized audio blobs when decoded P
   const smallBlob = new Blob([new Uint8Array(1024)], { type: 'audio/mpeg' });
   const unchanged = prepareAudioForTranscription(smallBlob, 'song.mp3', null);
   assert.equal(unchanged.compacted, false);
+  assert.equal(unchanged.trimmed, false);
   assert.equal(unchanged.blob, smallBlob);
 
   // Simulate a 12 MB WAV upload for a 60s track -> shrinks to ~1.9 MB 16kHz mono WAV
@@ -57,6 +60,42 @@ test('prepareAudioForTranscription compacts oversized audio blobs when decoded P
   });
 
   assert.equal(compacted.compacted, true);
+  assert.equal(compacted.trimmed, false);
   assert.equal(compacted.fileName, 'master-mix-transcribe.wav');
   assert.ok(compacted.blob.size < 2.2 * 1024 * 1024);
+});
+
+test('prepareAudioForTranscription slices only the trimmed audio range and aligns returned cue timestamps', () => {
+  const sampleRate = 16000;
+  const duration = 20;
+  const pcm = new Float32Array(sampleRate * duration);
+  const fullBlob = new Blob([new Uint8Array(4096)], { type: 'audio/wav' });
+  const trim = resolveAudioTrimRange({ startSec: 6.0, endSec: 11.0 }, duration);
+
+  const prepared = prepareAudioForTranscription(fullBlob, 'track.wav', {
+    channelData: pcm,
+    sampleRate,
+    duration,
+  }, trim);
+
+  assert.equal(prepared.trimmed, true);
+  assert.equal(prepared.offsetSec, 6.0);
+  assert.equal(prepared.durationSec, 5.0);
+  assert.equal(prepared.fileName, 'track-trimmed-transcribe.wav');
+  // 5 seconds at 16kHz mono 16-bit PCM = 44 + 160000 bytes
+  assert.equal(prepared.blob.size, 44 + 5 * 16000 * 2);
+
+  const shifted = alignTranscribedLyricsToTrim(
+    [
+      { id: 'c1', startTime: 0.5, endTime: 2.1, text: 'Trimmed lyric line one' },
+      { id: 'c2', startTime: 2.3, endTime: 5.9, text: 'Trimmed lyric line two' },
+    ],
+    trim
+  );
+
+  assert.equal(shifted.length, 2);
+  assert.equal(shifted[0].startTime, 6.5);
+  assert.equal(shifted[0].endTime, 8.1);
+  assert.equal(shifted[1].startTime, 8.3);
+  assert.equal(shifted[1].endTime, 11.0); // Clamped to trim end
 });

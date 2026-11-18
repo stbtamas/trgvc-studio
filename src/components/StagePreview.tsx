@@ -1,52 +1,101 @@
-import { useMemo, useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import {
+  Crosshair,
+  Magnet,
   Move,
   PanelLeft,
   PanelRight,
-  Pause,
-  Play,
   RotateCcw,
-  SkipBack,
-  Volume2,
-  VolumeX,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { ASPECT_RATIOS } from '../constants/presets';
-import type { AspectRatioId, ExportResolutionId, VisualizerOffset } from '../types';
+import type {
+  AspectRatioId,
+  AudioMetrics,
+  AudioTrimRange,
+  ExportResolutionId,
+  LyricCue,
+  LyricPositionId,
+  TimelineMarker,
+  VisualizerOffset,
+  VisualizerTemplateId,
+} from '../types';
+import {
+  BEAT_ALIGNMENT_LIMITS,
+  clampBeatPhaseOffsetMs,
+  formatPhaseOffsetMs,
+} from '../utils/beatAlignment';
 import { getResolutionDimensions } from '../utils/exportResolution';
-import { formatTimecode } from '../utils/lyrics';
+import {
+  applyLyricDragDelta,
+  clampLyricOffsetAxis,
+  DEFAULT_LYRIC_OFFSET,
+  formatLyricOffsetPct,
+  isDefaultLyricPlacement,
+  normalizeLyricOffset,
+  resolveLyricAnchorNorm,
+} from '../utils/lyricPosition';
+import {
+  computeBeatGuideMetrics,
+  getVisualizerCenterNorm,
+  snapOffsetToBeatGrid,
+} from '../utils/snapBeatGuide';
+import type { TimelinePlaybackRate } from '../utils/timelineEditor';
 import {
   applyCanvasDragDelta,
+  clampVisualizerOffsetAxis,
   DEFAULT_VISUALIZER_OFFSET,
   formatVisualizerOffsetPct,
   isDefaultVisualizerOffset,
   normalizeVisualizerOffset,
 } from '../utils/visualizerPosition';
 import {
-  WAVEFORM_ZOOM_LEVELS,
-  getPlayheadPctInWindow,
-  getWaveformWindow,
-  scrubRatioToTime,
-  slicePeaksForWindow,
-} from '../utils/waveformZoom';
-import { KeyboardShortcutsPopover } from './KeyboardShortcutsPopover';
+  clampVisualizerScale,
+  stepVisualizerScale,
+} from '../utils/visualizerChanges';
+import { SnapBeatGuideOverlay, type StageDragTarget } from './SnapBeatGuideOverlay';
+import { StudioTimeline } from './StudioTimeline';
 
 interface StagePreviewProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   aspectRatio: AspectRatioId;
   exportResolution: ExportResolutionId;
+  exportFps: number;
   isPlaying: boolean;
   currentTime: number;
+  rawCurrentTime?: number;
   duration: number;
+  totalDuration: number;
   estimatedBpm: number;
   isManualBpm?: boolean;
+  beatPhaseOffsetMs?: number;
+  onChangeBeatPhaseOffset?: (nextMs: number) => void;
+  subscribeBeatMetrics?: (listener: (metrics: AudioMetrics) => void) => () => void;
   isMuted: boolean;
+  isLooping?: boolean;
+  playbackRate: TimelinePlaybackRate;
+  onChangePlaybackRate: (rate: TimelinePlaybackRate) => void;
+  onToggleLoop?: () => void;
+  showBeatGuide?: boolean;
+  onToggleBeatGuide?: () => void;
+  onDropAudioFile?: (file: File) => void;
+  onDropBackgroundImage?: (file: File) => void;
   waveformPeaks: number[];
+  audioTrim: AudioTrimRange;
+  onChangeAudioTrim: (next: AudioTrimRange) => void;
+  cues: LyricCue[];
+  onUpdateCues: (nextCues: LyricCue[]) => void;
+  timelineMarkers: TimelineMarker[];
+  onUpdateTimelineMarkers: (nextMarkers: TimelineMarker[]) => void;
   templateName: string;
+  activeTemplateId?: VisualizerTemplateId;
   visualizerOffset?: VisualizerOffset;
   onChangeVisualizerOffset?: (next: VisualizerOffset) => void;
-  trimWindow?: { startSec: number; endSec: number } | null;
+  visualizerScale?: number;
+  onChangeVisualizerScale?: (nextScale: number) => void;
+  showLyrics?: boolean;
+  lyricPosition?: LyricPositionId;
+  lyricOffset?: VisualizerOffset;
+  onChangeLyricLocation?: (next: { lyricPosition: LyricPositionId; lyricOffset: VisualizerOffset }) => void;
   showInspector?: boolean;
   showLyricsPanel?: boolean;
   isShortcutsOpen: boolean;
@@ -63,17 +112,42 @@ export function StagePreview({
   canvasRef,
   aspectRatio,
   exportResolution,
+  exportFps,
   isPlaying,
   currentTime,
-  duration,
+  rawCurrentTime,
+  totalDuration,
   estimatedBpm,
   isManualBpm = false,
+  beatPhaseOffsetMs = 0,
+  onChangeBeatPhaseOffset,
+  subscribeBeatMetrics,
   isMuted,
+  isLooping = false,
+  playbackRate,
+  onChangePlaybackRate,
+  onToggleLoop,
+  showBeatGuide: controlledShowBeatGuide,
+  onToggleBeatGuide,
+  onDropAudioFile,
+  onDropBackgroundImage,
   waveformPeaks,
+  audioTrim,
+  onChangeAudioTrim,
+  cues,
+  onUpdateCues,
+  timelineMarkers,
+  onUpdateTimelineMarkers,
   templateName,
+  activeTemplateId = 'radial-pulse',
   visualizerOffset = DEFAULT_VISUALIZER_OFFSET,
   onChangeVisualizerOffset,
-  trimWindow = null,
+  visualizerScale = 1,
+  onChangeVisualizerScale,
+  showLyrics = true,
+  lyricPosition = 'bottom',
+  lyricOffset = DEFAULT_LYRIC_OFFSET,
+  onChangeLyricLocation,
   showInspector = true,
   showLyricsPanel = true,
   isShortcutsOpen,
@@ -85,48 +159,123 @@ export function StagePreview({
   onSeek,
   onToggleMute,
 }: StagePreviewProps) {
-  const scrubberRef = useRef<HTMLDivElement>(null);
+  const stageBoxRef = useRef<HTMLDivElement>(null);
   const dragOriginRef = useRef<{
+    target: StageDragTarget;
     clientX: number;
     clientY: number;
     startOffset: VisualizerOffset;
   } | null>(null);
+
   const [isDraggingCanvas, setIsDraggingCanvas] = useState(false);
-  const [zoomIdx, setZoomIdx] = useState<number>(0);
-  const zoomLevel = WAVEFORM_ZOOM_LEVELS[zoomIdx] ?? 1;
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
+  const [activeDragTarget, setActiveDragTarget] = useState<StageDragTarget>('visualizer');
+  const [dragTargetMode, setDragTargetMode] = useState<StageDragTarget>('visualizer');
+  const [localShowBeatGuide, setLocalShowBeatGuide] = useState<boolean>(true);
+  const showBeatGuide = controlledShowBeatGuide ?? localShowBeatGuide;
+  const toggleBeatGuide = onToggleBeatGuide ?? (() => setLocalShowBeatGuide((v) => !v));
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
+  const [snapState, setSnapState] = useState<{ x: number | null; y: number | null }>({
+    x: null,
+    y: null,
+  });
 
   const normalizedOffset = normalizeVisualizerOffset(visualizerOffset);
   const offsetIsCentered = isDefaultVisualizerOffset(normalizedOffset);
+  const normalizedScale = clampVisualizerScale(visualizerScale);
+  const scaleIsDefault = Math.abs(normalizedScale - 1) < 0.01;
+
+  const normalizedLyricOffset = normalizeLyricOffset(lyricOffset);
+  const lyricAtDefault = isDefaultLyricPlacement({
+    lyricPosition,
+    lyricOffset: normalizedLyricOffset,
+  });
+  const lyricAnchorNorm = resolveLyricAnchorNorm(
+    { lyricPosition, lyricOffset: normalizedLyricOffset },
+    activeTemplateId
+  );
+  const visualizerCenterNorm = getVisualizerCenterNorm({
+    lyricPosition,
+    visualizerOffset: normalizedOffset,
+  });
+
+  const beatClockMs = (rawCurrentTime ?? currentTime) * 1000;
+  const beatGuideMetrics = computeBeatGuideMetrics(beatClockMs, estimatedBpm, beatPhaseOffsetMs);
 
   const ratioMeta = ASPECT_RATIOS.find((r) => r.id === aspectRatio) ?? ASPECT_RATIOS[0];
   const dimensions = getResolutionDimensions(aspectRatio, exportResolution);
 
-  const waveformWindow = useMemo(
-    () => getWaveformWindow(duration, currentTime, zoomLevel),
-    [duration, currentTime, zoomLevel]
-  );
+  const beginDrag = (
+    target: StageDragTarget,
+    e: React.PointerEvent<HTMLElement>
+  ) => {
+    if (e.button !== 0) return;
+    if (target === 'visualizer' && !onChangeVisualizerOffset) return;
+    if (target === 'lyrics' && !onChangeLyricLocation) return;
 
-  const visiblePeaks = useMemo(
-    () => slicePeaksForWindow(waveformPeaks, waveformWindow.startRatio, waveformWindow.endRatio, 120),
-    [waveformPeaks, waveformWindow.startRatio, waveformWindow.endRatio]
-  );
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
 
-  const progressPct = getPlayheadPctInWindow(currentTime, waveformWindow);
+    const startOffset =
+      target === 'lyrics'
+        ? {
+            x: Number((lyricAnchorNorm.xNorm - 0.5).toFixed(2)),
+            y: Number((lyricAnchorNorm.yNorm - 0.5).toFixed(2)),
+          }
+        : normalizedOffset;
 
-  const handleScrubPointer = (clientX: number) => {
-    const el = scrubberRef.current;
-    if (!el || duration <= 0) return;
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    onSeek(scrubRatioToTime(ratio, waveformWindow));
+    dragOriginRef.current = {
+      target,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      startOffset,
+    };
+    setActiveDragTarget(target);
+    setIsDraggingCanvas(true);
+    setSnapState({ x: null, y: null });
   };
 
-  const handleZoomIn = () => {
-    setZoomIdx((prev) => Math.min(WAVEFORM_ZOOM_LEVELS.length - 1, prev + 1));
+  const updateDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const origin = dragOriginRef.current;
+    const box = stageBoxRef.current;
+    if (!origin || !box) return;
+    const rect = box.getBoundingClientRect();
+    const dx = e.clientX - origin.clientX;
+    const dy = e.clientY - origin.clientY;
+
+    if (origin.target === 'lyrics') {
+      if (!onChangeLyricLocation) return;
+      const raw = applyLyricDragDelta(origin.startOffset, dx, dy, rect.width, rect.height);
+      const snapped = snapOffsetToBeatGrid(raw, snapEnabled, undefined, clampLyricOffsetAxis);
+      setSnapState({ x: snapped.snappedX, y: snapped.snappedY });
+      onChangeLyricLocation({
+        lyricPosition: 'custom',
+        lyricOffset: snapped.offset,
+      });
+    } else {
+      if (!onChangeVisualizerOffset) return;
+      const raw = applyCanvasDragDelta(origin.startOffset, dx, dy, rect.width, rect.height);
+      const snapped = snapOffsetToBeatGrid(raw, snapEnabled, undefined, clampVisualizerOffsetAxis);
+      setSnapState({ x: snapped.snappedX, y: snapped.snappedY });
+      onChangeVisualizerOffset(snapped.offset);
+    }
   };
 
-  const handleZoomOut = () => {
-    setZoomIdx((prev) => Math.max(0, prev - 1));
+  const endDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (!dragOriginRef.current) return;
+    dragOriginRef.current = null;
+    setIsDraggingCanvas(false);
+    setSnapState({ x: null, y: null });
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const resetLyricPlacement = () => {
+    onChangeLyricLocation?.({
+      lyricPosition: 'bottom',
+      lyricOffset: { ...DEFAULT_LYRIC_OFFSET },
+    });
   };
 
   return (
@@ -135,7 +284,7 @@ export function StagePreview({
       className="flex-1 flex flex-col min-w-0 bg-[#07090e]"
     >
       {/* Clean unboxed studio status strip */}
-      <div className="px-4 md:px-5 py-2.5 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/80 flex items-center justify-between gap-3 text-xs text-[#a0a5b4]">
+      <div className="px-4 md:px-5 py-2 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/80 flex items-center justify-between gap-3 text-xs text-[#a0a5b4]">
         <div className="flex items-center gap-2 min-w-0 truncate">
           {onToggleInspector && (
             <button
@@ -167,8 +316,20 @@ export function StagePreview({
           </span>
         </div>
         <div className="flex items-center gap-2.5 font-mono tabular-nums shrink-0" data-testid="stage-bpm-readout">
+          {!scaleIsDefault && (
+            <button
+              type="button"
+              data-testid="stage-scale-readout"
+              onClick={() => onChangeVisualizerScale?.(1)}
+              title="Click to reset visualizer scale to 100% (0)"
+              className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#00d8ff]/10 border border-[#00d8ff]/30 text-[11px] text-[#00d8ff] hover:text-[#f5f5f8] transition-colors whitespace-nowrap"
+            >
+              <span>Scale {Math.round(normalizedScale * 100)}%</span>
+              <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+            </button>
+          )}
           {!offsetIsCentered && (
-            <div className="hidden lg:inline-flex items-center gap-1.5 text-[11px] text-[#00d8ff] bg-[#00d8ff]/8 border border-[#00d8ff]/25 px-2 py-0.5 rounded">
+            <div className="hidden lg:inline-flex items-center gap-1.5 text-[11px] text-[#00d8ff]">
               <Move className="w-3 h-3" aria-hidden="true" />
               <span data-testid="stage-offset-readout">
                 X {formatVisualizerOffsetPct(normalizedOffset.x)} · Y {formatVisualizerOffsetPct(normalizedOffset.y)}
@@ -210,13 +371,196 @@ export function StagePreview({
         </div>
       </div>
 
+      {/* Stage Alignment & Beat-Guide Toolbar */}
+      <div className="px-4 md:px-5 py-1.5 border-b border-[rgba(234,241,255,0.08)] bg-[#090b11] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex items-center gap-2">
+          <span className="text-[#8d96aa] whitespace-nowrap">Move on Stage:</span>
+          <div className="inline-flex items-center p-0.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)]">
+            <button
+              type="button"
+              data-testid="drag-target-visualizer"
+              aria-pressed={dragTargetMode === 'visualizer'}
+              onClick={() => setDragTargetMode('visualizer')}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                dragTargetMode === 'visualizer'
+                  ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/35'
+                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+              }`}
+            >
+              Visualizer
+            </button>
+            <button
+              type="button"
+              data-testid="drag-target-lyrics"
+              aria-pressed={dragTargetMode === 'lyrics'}
+              onClick={() => setDragTargetMode('lyrics')}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                dragTargetMode === 'lyrics'
+                  ? 'bg-[#181e2c] text-[#e273ee] border border-[#e273ee]/40'
+                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+              }`}
+            >
+              Lyrics
+            </button>
+          </div>
+
+          {!lyricAtDefault && onChangeLyricLocation && (
+            <button
+              type="button"
+              data-testid="stage-lyric-reset"
+              onClick={resetLyricPlacement}
+              title="Reset lyrics back to bottom margin"
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[#e273ee] hover:text-[#f5f5f8] transition-colors whitespace-nowrap"
+            >
+              <span>
+                Lyrics {formatLyricOffsetPct(normalizedLyricOffset.x)}/{formatLyricOffsetPct(normalizedLyricOffset.y)}
+              </span>
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 font-mono tabular-nums">
+          {/* 4-Beat BPM Measure Meter + Quick Phase Align */}
+          <div className="hidden xl:flex items-center gap-1.5 pr-2 border-r border-[rgba(234,241,255,0.1)]">
+            <div className="flex items-center gap-1" aria-label="Detected 4-beat bar phase">
+              {[1, 2, 3, 4].map((step) => {
+                const active = beatGuideMetrics.beatInMeasure === step;
+                return (
+                  <span
+                    key={step}
+                    data-testid={`stage-beat-step-${step}`}
+                    data-active={active ? 'true' : 'false'}
+                    className={`w-4 h-4 rounded-[3px] inline-flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                      active
+                        ? step === 1
+                          ? 'bg-[#e273ee] text-[#07090e]'
+                          : 'bg-[#00d8ff] text-[#07090e]'
+                        : 'bg-[#141821] text-[#7b8394]'
+                    }`}
+                  >
+                    {step}
+                  </span>
+                );
+              })}
+            </div>
+            {onChangeBeatPhaseOffset && (
+              <div className="inline-flex items-center gap-1 text-[10px]">
+                <button
+                  type="button"
+                  data-testid="stage-phase-nudge-back"
+                  aria-label="Shift beat guide -10ms"
+                  onClick={() =>
+                    onChangeBeatPhaseOffset(
+                      clampBeatPhaseOffsetMs(beatPhaseOffsetMs - BEAT_ALIGNMENT_LIMITS.nudgeMs)
+                    )
+                  }
+                  className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)]"
+                >
+                  -10ms
+                </button>
+                {beatPhaseOffsetMs !== 0 ? (
+                  <button
+                    type="button"
+                    data-testid="stage-phase-readout"
+                    onClick={() => onChangeBeatPhaseOffset(0)}
+                    title="Click to reset beat phase offset to 0 ms"
+                    className="min-w-[46px] text-center text-[#00d8ff] hover:text-[#f5f5f8] underline decoration-dotted underline-offset-2 transition-colors"
+                  >
+                    {formatPhaseOffsetMs(beatPhaseOffsetMs)}
+                  </button>
+                ) : (
+                  <span data-testid="stage-phase-readout" className="min-w-[46px] text-center text-[#82e5ff]">
+                    {formatPhaseOffsetMs(beatPhaseOffsetMs)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid="stage-phase-nudge-fwd"
+                  aria-label="Shift beat guide +10ms"
+                  onClick={() =>
+                    onChangeBeatPhaseOffset(
+                      clampBeatPhaseOffsetMs(beatPhaseOffsetMs + BEAT_ALIGNMENT_LIMITS.nudgeMs)
+                    )
+                  }
+                  className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)]"
+                >
+                  +10ms
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            data-testid="toggle-snap-btn"
+            aria-pressed={snapEnabled}
+            onClick={() => setSnapEnabled((v) => !v)}
+            title="Magnetically snap visualizer and lyrics to center and beat-grid lines"
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              snapEnabled
+                ? 'bg-[#00d8ff]/12 text-[#00d8ff] border-[#00d8ff]/40'
+                : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+            }`}
+          >
+            <Magnet className="w-3 h-3" aria-hidden="true" />
+            <span>Snap</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="toggle-beat-guide-btn"
+            aria-pressed={showBeatGuide}
+            onClick={toggleBeatGuide}
+            title="Show or hide the visual snap-to-beat guide reticle and grid on stage (G)"
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              showBeatGuide
+                ? 'bg-[#00d8ff]/12 text-[#00d8ff] border-[#00d8ff]/40'
+                : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+            }`}
+          >
+            <Crosshair className="w-3 h-3" aria-hidden="true" />
+            <span>Beat Guide</span>
+          </button>
+        </div>
+      </div>
+
       {/* Centered Aspect-Ratio-Locked Canvas Viewport */}
-      <div className="flex-1 min-h-0 p-4 md:p-6 flex items-center justify-center overflow-hidden trgvc-stage-backdrop">
+      <div
+        onDragOver={(e) => {
+          if (e.dataTransfer?.types?.includes('Files')) {
+            e.preventDefault();
+            if (!isFileDragOver) setIsFileDragOver(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setIsFileDragOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsFileDragOver(false);
+          const file = e.dataTransfer?.files?.[0];
+          if (!file) return;
+          const lower = file.name.toLowerCase();
+          if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(lower)) {
+            onDropBackgroundImage?.(file);
+          } else if (
+            file.type.startsWith('audio/') ||
+            /\.(mp3|wav|flac|m4a|ogg|aac|webm)$/i.test(lower)
+          ) {
+            onDropAudioFile?.(file);
+          }
+        }}
+        className="relative flex-1 min-h-0 p-4 md:p-6 flex items-center justify-center overflow-hidden trgvc-stage-backdrop"
+      >
         <div
           className="relative flex items-center justify-center w-full h-full"
           style={{ containerType: 'size' }}
         >
           <div
+            ref={stageBoxRef}
             className="relative flex items-center justify-center"
             style={{
               aspectRatio: `${dimensions.width} / ${dimensions.height}`,
@@ -234,224 +578,94 @@ export function StagePreview({
               data-pulse-intensity="1.00"
               data-offset-x={normalizedOffset.x.toFixed(2)}
               data-offset-y={normalizedOffset.y.toFixed(2)}
+              data-scale={normalizedScale.toFixed(2)}
+              data-lyric-offset-x={normalizedLyricOffset.x.toFixed(2)}
+              data-lyric-offset-y={normalizedLyricOffset.y.toFixed(2)}
+              data-lyric-position={lyricPosition}
               width={dimensions.width}
               height={dimensions.height}
-              title="Drag to move visualizer position"
-              onPointerDown={(e) => {
-                if (!onChangeVisualizerOffset || e.button !== 0) return;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                dragOriginRef.current = {
-                  clientX: e.clientX,
-                  clientY: e.clientY,
-                  startOffset: normalizedOffset,
-                };
-                setIsDraggingCanvas(true);
-              }}
-              onPointerMove={(e) => {
-                const origin = dragOriginRef.current;
-                if (!origin || !onChangeVisualizerOffset) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const next = applyCanvasDragDelta(
-                  origin.startOffset,
-                  e.clientX - origin.clientX,
-                  e.clientY - origin.clientY,
-                  rect.width,
-                  rect.height
-                );
-                onChangeVisualizerOffset(next);
-              }}
-              onPointerUp={(e) => {
-                if (dragOriginRef.current) {
-                  dragOriginRef.current = null;
-                  setIsDraggingCanvas(false);
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                }
-              }}
-              onPointerCancel={() => {
-                dragOriginRef.current = null;
-                setIsDraggingCanvas(false);
+              title={
+                dragTargetMode === 'lyrics'
+                  ? 'Drag anywhere on stage to move lyrics freely'
+                  : 'Drag to move visualizer · Scroll mouse wheel to scale (50%–300%)'
+              }
+              onPointerDown={(e) => beginDrag(dragTargetMode, e)}
+              onPointerMove={updateDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onWheel={(e) => {
+                if (!onChangeVisualizerScale || e.deltaY === 0) return;
+                const delta = e.deltaY < 0 ? 0.1 : -0.1;
+                onChangeVisualizerScale(stepVisualizerScale(normalizedScale, delta));
               }}
               className={`w-full h-full rounded-lg border border-[rgba(234,241,255,0.12)] shadow-2xl bg-[#07090e] touch-none select-none ${
-                onChangeVisualizerOffset
-                  ? isDraggingCanvas
-                    ? 'cursor-grabbing'
-                    : 'cursor-grab'
-                  : ''
+                isDraggingCanvas ? 'cursor-grabbing' : 'cursor-grab'
               }`}
             />
 
-            {isDraggingCanvas && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-lg overflow-hidden"
-              >
-                <div className="absolute inset-y-0 left-1/2 w-px bg-[#00d8ff]/35" />
-                <div className="absolute inset-x-0 top-1/2 h-px bg-[#00d8ff]/35" />
+            <SnapBeatGuideOverlay
+              visible={showBeatGuide}
+              isDragging={isDraggingCanvas}
+              dragTarget={activeDragTarget}
+              snapEnabled={snapEnabled}
+              snappedX={snapState.x}
+              snappedY={snapState.y}
+              visualizerCenterNorm={visualizerCenterNorm}
+              visualizerOffset={normalizedOffset}
+              showLyrics={showLyrics}
+              lyricAnchorNorm={lyricAnchorNorm}
+              lyricOffset={normalizedLyricOffset}
+              currentTime={rawCurrentTime ?? currentTime}
+              bpm={estimatedBpm}
+              beatPhaseOffsetMs={beatPhaseOffsetMs}
+              isPlaying={isPlaying}
+              subscribeBeatMetrics={subscribeBeatMetrics}
+              onStartLyricDrag={(e) => {
+                setDragTargetMode('lyrics');
+                beginDrag('lyrics', e);
+              }}
+              onMoveLyricDrag={updateDrag}
+              onEndLyricDrag={endDrag}
+              onResetLyricPosition={resetLyricPlacement}
+            />
+
+            {isFileDragOver && (
+              <div className="pointer-events-none absolute inset-0 rounded-lg border-2 border-dashed border-[#00d8ff] bg-[#07090e]/80 backdrop-blur-sm flex items-center justify-center z-20">
+                <span className="text-xs font-medium text-[#f5f5f8]">
+                  Drop audio track or cover art image to load
+                </span>
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* Transport & Waveform Scrubber */}
-      <div className="px-5 py-3.5 border-t border-[rgba(234,241,255,0.11)] bg-[#0b0d13] space-y-2.5">
-        {/* Waveform Zoom Header */}
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[#a0a5b4]">
-          <div className="flex items-center gap-2 font-mono tabular-nums min-w-0 truncate">
-            <span>Timeline</span>
-            {trimWindow && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span data-testid="stage-trim-readout" className="text-[#00d8ff]">
-                  Trim {formatTimecode(trimWindow.startSec)}–{formatTimecode(trimWindow.endSec)}
-                </span>
-              </>
-            )}
-            {zoomLevel > 1 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span data-testid="waveform-window-range" className="text-[#f5f5f8]">
-                  {formatTimecode(waveformWindow.startTime)} – {formatTimecode(waveformWindow.endTime)}
-                </span>
-              </>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={handleZoomOut}
-              disabled={zoomIdx === 0}
-              aria-label="Zoom out waveform"
-              data-testid="waveform-zoom-out"
-              className="p-1 rounded text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-            >
-              <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            <span
-              data-testid="waveform-zoom-level"
-              className="w-7 text-center font-mono tabular-nums text-[#f5f5f8]"
-            >
-              {zoomLevel}x
-            </span>
-            <button
-              type="button"
-              onClick={handleZoomIn}
-              disabled={zoomIdx === WAVEFORM_ZOOM_LEVELS.length - 1}
-              aria-label="Zoom in waveform"
-              data-testid="waveform-zoom-in"
-              className="p-1 rounded text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-            >
-              <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        {/* Interactive Waveform Scrub Bar */}
-        <div
-          ref={scrubberRef}
-          role="slider"
-          tabIndex={0}
-          aria-label="Audio playback timeline"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(duration)}
-          aria-valuenow={Math.round(currentTime)}
-          onClick={(e) => handleScrubPointer(e.clientX)}
-          onWheel={(e) => {
-            if (e.deltaY < 0) {
-              handleZoomIn();
-            } else if (e.deltaY > 0) {
-              handleZoomOut();
-            }
-          }}
-          onKeyDown={(e) => {
-            const stepSec = Math.max(0.5, 2 / zoomLevel);
-            if (e.key === 'ArrowRight') onSeek(Math.min(duration, currentTime + stepSec));
-            if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - stepSec));
-          }}
-          className="relative h-12 flex items-center gap-[2px] px-1 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.11)] cursor-pointer select-none overflow-hidden focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-        >
-          {visiblePeaks.map((peak, idx) => {
-            const barPct = (idx / Math.max(1, visiblePeaks.length)) * 100;
-            const passed = barPct <= progressPct;
-            return (
-              <div
-                key={idx}
-                className="flex-1 rounded-full transition-colors duration-75"
-                style={{
-                  height: `${Math.round(peak * 82)}%`,
-                  backgroundColor: passed ? '#00D8FF' : 'rgba(234,241,255,0.16)',
-                }}
-              />
-            );
-          })}
-          {/* Playhead line */}
-          <div
-            className="absolute top-0 bottom-0 w-0.5 bg-[#e273ee] shadow-[0_0_8px_rgba(226,115,238,0.8)] pointer-events-none"
-            style={{ left: `${progressPct}%` }}
-          />
-        </div>
-
-        {/* Transport Buttons + Timecode */}
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onSeek(0)}
-              aria-label="Jump to start"
-              className="p-2 rounded-[5px] text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-            >
-              <SkipBack className="w-4 h-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
-              data-testid="play-toggle-btn"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-bold bg-[#f5f5f8] text-[#07090e] hover:bg-[#82e5ff] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-            >
-              {isPlaying ? (
-                <>
-                  <Pause className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                  <span>Pause</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                  <span>Play</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-              className="p-2 rounded-[5px] text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-            >
-              {isMuted ? (
-                <VolumeX className="w-4 h-4 text-[#a0a5b4]" aria-hidden="true" />
-              ) : (
-                <Volume2 className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <KeyboardShortcutsPopover
-              isOpen={isShortcutsOpen}
-              onToggle={onToggleShortcuts}
-              onClose={onCloseShortcuts}
-            />
-            <div className="font-mono text-xs tabular-nums text-[#a0a5b4]">
-              <span className="text-[#f5f5f8]">{formatTimecode(currentTime)}</span>
-              <span className="text-[#7b8394] mx-1">/</span>
-              <span className="text-[#a0a5b4]">{formatTimecode(duration)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <StudioTimeline
+        currentTime={rawCurrentTime ?? currentTime}
+        duration={totalDuration}
+        waveformPeaks={waveformPeaks}
+        audioTrim={audioTrim}
+        onChangeAudioTrim={onChangeAudioTrim}
+        cues={cues}
+        onUpdateCues={onUpdateCues}
+        markers={timelineMarkers}
+        onUpdateMarkers={onUpdateTimelineMarkers}
+        bpm={estimatedBpm}
+        beatPhaseOffsetMs={beatPhaseOffsetMs}
+        exportFps={exportFps}
+        isPlaying={isPlaying}
+        isMuted={isMuted}
+        isLooping={isLooping}
+        playbackRate={playbackRate}
+        onChangePlaybackRate={onChangePlaybackRate}
+        onTogglePlay={onTogglePlay}
+        onSeek={onSeek}
+        onToggleMute={onToggleMute}
+        onToggleLoop={onToggleLoop}
+        isShortcutsOpen={isShortcutsOpen}
+        onToggleShortcuts={onToggleShortcuts}
+        onCloseShortcuts={onCloseShortcuts}
+      />
     </section>
   );
 }

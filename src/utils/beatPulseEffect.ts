@@ -150,4 +150,60 @@ export function computeBeatFrameHighlight(
   };
 }
 
+export const STROBE_EFFECT_LIMITS = {
+  min: 0.1,
+  max: 1.0,
+  step: 0.05,
+  default: 1.0,
+} as const;
+
+export function clampStrobeIntensity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return STROBE_EFFECT_LIMITS.default;
+  }
+  return Math.min(
+    STROBE_EFFECT_LIMITS.max,
+    Math.max(STROBE_EFFECT_LIMITS.min, Number(value.toFixed(2)))
+  );
+}
+
+export interface StrobeFlashVisuals {
+  active: boolean;
+  alpha: number; // 0..1 strobe overlay opacity (reaches 1.0 on beat onset at 100% intensity)
+}
+
+/**
+ * Computes frame-accurate full-screen strobe opacity from AudioMetrics beat pulses.
+ * When enabled at 100% intensity, flashes at full opacity (alpha = 1) on beat onset
+ * and snaps back sharply during decay.
+ */
+export function computeStrobeFlashVisuals(
+  metrics: AudioMetrics,
+  enabled: boolean,
+  strobeIntensity: number = STROBE_EFFECT_LIMITS.default
+): StrobeFlashVisuals {
+  if (!enabled) {
+    return { active: false, alpha: 0 };
+  }
+
+  const intensity = clampStrobeIntensity(strobeIntensity);
+  const rawPulse = Number.isFinite(metrics.beatPulse) ? metrics.beatPulse : 0;
+  const pulse = Math.min(1, Math.max(0, rawPulse));
+  const effectivePulse = metrics.isBeat ? Math.max(pulse, 1) : pulse;
+
+  if (effectivePulse <= 0.02 || intensity <= 0.001) {
+    return { active: false, alpha: 0 };
+  }
+
+  const alpha = Math.min(1, Math.pow(effectivePulse, 2.2) * intensity);
+  if (alpha <= 0.005) {
+    return { active: false, alpha: 0 };
+  }
+
+  return {
+    active: true,
+    alpha: Number(alpha.toFixed(4)),
+  };
+}
+
 

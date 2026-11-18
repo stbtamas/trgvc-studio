@@ -1,12 +1,28 @@
-import { Check, Download, Monitor, Package, Terminal, X } from 'lucide-react';
+import { Check, Download, Monitor, Package, RefreshCw, Terminal, X } from 'lucide-react';
+import type { ServerUpdateStatus } from '../utils/usePWAInstall';
 import { WINDOWS_INSTALLER_ARCHIVE_NAME } from '../utils/windowsInstallerKit';
 
 interface WindowsInstallerModalProps {
   isOpen: boolean;
   onClose: () => void;
+  appVersion: string;
+  swUpdateReady: boolean;
+  isCheckingUpdate: boolean;
+  serverUpdate: ServerUpdateStatus;
+  onCheckForUpdates: () => void;
+  onApplySwUpdate: () => void;
 }
 
-export function WindowsInstallerModal({ isOpen, onClose }: WindowsInstallerModalProps) {
+export function WindowsInstallerModal({
+  isOpen,
+  onClose,
+  appVersion,
+  swUpdateReady,
+  isCheckingUpdate,
+  serverUpdate,
+  onCheckForUpdates,
+  onApplySwUpdate,
+}: WindowsInstallerModalProps) {
   if (!isOpen) return null;
 
   return (
@@ -21,7 +37,7 @@ export function WindowsInstallerModal({ isOpen, onClose }: WindowsInstallerModal
           <div className="flex items-center gap-2">
             <Monitor className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
             <h2 id="windows-installer-title" className="text-sm font-semibold text-[#f5f5f8]">
-              Windows Desktop Installer
+              Windows Desktop App &amp; Auto-Updates
             </h2>
           </div>
           <button
@@ -37,9 +53,66 @@ export function WindowsInstallerModal({ isOpen, onClose }: WindowsInstallerModal
         <div className="p-5 space-y-4 overflow-y-auto studio-scroll text-xs text-[#a0a5b4]">
           <p className="leading-relaxed text-[#f5f5f8]/90">
             Install <strong className="text-[#f5f5f8]">SIGNAL — TRGVC Studio</strong> as a
-            standalone Windows 10/11 desktop app with a Desktop shortcut, Start Menu entry, and
-            built-in H.265 / GPU .mp4 export.
+            standalone Windows 10/11 desktop app with a Desktop shortcut, Start Menu entry,
+            automatic updates on launch, and built-in H.265 / GPU .mp4 export.
           </p>
+
+          <div
+            data-testid="windows-auto-update-card"
+            className="rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.12)] p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-[#00d8ff] shrink-0 ${
+                    isCheckingUpdate ? 'animate-spin' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Auto-Update Status · v{appVersion}</span>
+              </div>
+              <button
+                type="button"
+                onClick={onCheckForUpdates}
+                disabled={isCheckingUpdate}
+                data-testid="check-updates-btn"
+                className="px-2.5 py-1 rounded bg-[#141821] hover:bg-[#1c2230] border border-[rgba(234,241,255,0.14)] text-[11px] font-medium text-[#f5f5f8] transition-colors disabled:opacity-50"
+              >
+                {isCheckingUpdate ? 'Checking...' : 'Check for Updates'}
+              </button>
+            </div>
+            <p data-testid="auto-update-status-text" className="text-[11px] leading-relaxed">
+              {swUpdateReady
+                ? 'A newer web app bundle has been downloaded and is ready to activate.'
+                : serverUpdate.updateAvailable
+                  ? `Update v${serverUpdate.latestVersion} is ready to install.`
+                  : serverUpdate.message ||
+                    'Auto-updates enabled: installed web apps refresh automatically via Service Worker, and Windows desktop installs check on launch.'}
+            </p>
+            {(swUpdateReady || (serverUpdate.updateAvailable && serverUpdate.downloadUrl)) && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {swUpdateReady && (
+                  <button
+                    type="button"
+                    onClick={onApplySwUpdate}
+                    data-testid="apply-sw-update-btn"
+                    className="px-3 py-1.5 rounded bg-[#00d8ff] hover:bg-[#82e5ff] text-[11px] font-bold text-[#07141d] transition-colors"
+                  >
+                    Reload to Apply Update
+                  </button>
+                )}
+                {serverUpdate.updateAvailable && serverUpdate.downloadUrl && (
+                  <a
+                    href={serverUpdate.downloadUrl}
+                    download={WINDOWS_INSTALLER_ARCHIVE_NAME}
+                    className="px-3 py-1.5 rounded bg-[#181e2c] hover:bg-[#222a3d] border border-[#00d8ff]/40 text-[11px] font-medium text-[#00d8ff] transition-colors"
+                  >
+                    Download v{serverUpdate.latestVersion} Kit
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.11)] p-3.5 space-y-2.5">
             <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
@@ -80,11 +153,11 @@ export function WindowsInstallerModal({ isOpen, onClose }: WindowsInstallerModal
           <ul className="space-y-1.5 text-[11px] pt-1">
             <li className="flex items-center gap-2">
               <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>Includes Windows Installed Apps entry &amp; 1-click uninstaller.</span>
+              <span>Auto-updater preserves your `.env` API keys and runs quietly on launch (`Check for SIGNAL Updates` in Start Menu).</span>
             </li>
             <li className="flex items-center gap-2">
               <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>Optional Gemini API key prompt during setup (works offline without one).</span>
+              <span>Includes Windows Installed Apps entry &amp; 1-click uninstaller.</span>
             </li>
           </ul>
         </div>
@@ -111,3 +184,4 @@ export function WindowsInstallerModal({ isOpen, onClose }: WindowsInstallerModal
     </div>
   );
 }
+

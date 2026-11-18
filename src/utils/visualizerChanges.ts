@@ -8,7 +8,7 @@ import { computeShiftedBeatPhase } from './beatAlignment';
 
 export const VISUALIZER_CHANGES_LIMITS = {
   minScale: 0.5,
-  maxScale: 1.5,
+  maxScale: 3.0,
   scaleStep: 0.05,
   minRotationDeg: -180,
   maxRotationDeg: 180,
@@ -17,6 +17,8 @@ export const VISUALIZER_CHANGES_LIMITS = {
   maxOpacity: 1.0,
   opacityStep: 0.05,
 } as const;
+
+export const VISUALIZER_SCALE_PRESETS: readonly number[] = [0.5, 1.0, 1.5, 2.0, 3.0] as const;
 
 export const DEFAULT_VISUALIZER_CHANGES: VisualizerChangesConfig = {
   autoChangeMode: 'off',
@@ -50,6 +52,11 @@ export function clampVisualizerScale(value: unknown): number {
     Math.max(VISUALIZER_CHANGES_LIMITS.minScale, value)
   );
   return Number(clamped.toFixed(2));
+}
+
+export function stepVisualizerScale(currentScale: unknown, delta: number): number {
+  const base = clampVisualizerScale(currentScale);
+  return clampVisualizerScale(base + (Number.isFinite(delta) ? delta : 0));
 }
 
 export function clampVisualizerRotation(value: unknown): number {

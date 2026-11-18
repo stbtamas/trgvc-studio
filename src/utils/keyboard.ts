@@ -8,6 +8,16 @@ export interface ShortcutTargetInfo {
 
 export type PlaybackShortcutAction =
   | { type: 'toggle-play' }
+  | { type: 'toggle-loop' }
+  | { type: 'toggle-mute' }
+  | { type: 'toggle-beat-guide' }
+  | { type: 'scale-visualizer'; deltaScale: number }
+  | { type: 'reset-visualizer-scale' }
+  | { type: 'set-trim-in' }
+  | { type: 'set-trim-out' }
+  | { type: 'split-cue-at-playhead' }
+  | { type: 'add-timeline-marker' }
+  | { type: 'step-frame'; direction: -1 | 1 }
   | { type: 'seek'; deltaSeconds: number }
   | { type: 'toggle-shortcuts' }
   | null;
@@ -22,6 +32,15 @@ export const KEYBOARD_SHORTCUT_ITEMS: readonly KeyboardShortcutItem[] = [
   { id: 'play-pause', keys: ['Space'], description: 'Play / Pause playback' },
   { id: 'seek-5s', keys: ['←', '→'], description: 'Seek backward / forward 5s' },
   { id: 'seek-1s', keys: ['Shift', '← / →'], description: 'Fine seek 1s' },
+  { id: 'frame-step', keys: [',', '.'], description: 'Step -1 / +1 video frame' },
+  { id: 'trim-in-out', keys: ['I', 'O'], description: 'Set Trim In / Out at playhead' },
+  { id: 'split-cue', keys: ['S'], description: 'Split lyric cue at playhead' },
+  { id: 'add-marker', keys: ['B'], description: 'Add timeline marker at playhead' },
+  { id: 'loop', keys: ['L'], description: 'Toggle clip loop' },
+  { id: 'mute', keys: ['M'], description: 'Mute / Unmute audio' },
+  { id: 'beat-guide', keys: ['G'], description: 'Toggle Beat Guide overlay' },
+  { id: 'scale-step', keys: ['[', ']'], description: 'Scale visualizer (-10% / +10%)' },
+  { id: 'scale-reset', keys: ['0'], description: 'Reset visualizer scale to 100%' },
   { id: 'zoom-wave', keys: ['Scroll'], description: 'Zoom waveform timeline' },
   { id: 'shortcuts', keys: ['?'], description: 'Toggle keyboard shortcuts' },
   { id: 'close-overlay', keys: ['Esc'], description: 'Close active overlay' },
@@ -69,6 +88,44 @@ export function resolvePlaybackShortcut(params: {
 
   if (params.code === 'Space' || params.key === ' ') {
     return { type: 'toggle-play' };
+  }
+
+  const lower = params.key.toLowerCase();
+  if (lower === 'l') {
+    return { type: 'toggle-loop' };
+  }
+  if (lower === 'm') {
+    return { type: 'toggle-mute' };
+  }
+  if (lower === 'g') {
+    return { type: 'toggle-beat-guide' };
+  }
+  if (lower === 'i') {
+    return { type: 'set-trim-in' };
+  }
+  if (lower === 'o') {
+    return { type: 'set-trim-out' };
+  }
+  if (lower === 's') {
+    return { type: 'split-cue-at-playhead' };
+  }
+  if (lower === 'b') {
+    return { type: 'add-timeline-marker' };
+  }
+  if (params.key === ',') {
+    return { type: 'step-frame', direction: -1 };
+  }
+  if (params.key === '.') {
+    return { type: 'step-frame', direction: 1 };
+  }
+  if (params.key === '[') {
+    return { type: 'scale-visualizer', deltaScale: -0.1 };
+  }
+  if (params.key === ']') {
+    return { type: 'scale-visualizer', deltaScale: 0.1 };
+  }
+  if (params.key === '0') {
+    return { type: 'reset-visualizer-scale' };
   }
 
   if (params.key === 'ArrowRight' || params.key === 'ArrowLeft') {

@@ -64,24 +64,19 @@ export function InspectorSectionDropdown({
           </span>
 
           <span className="flex-1 min-w-0">
-            <span className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#f5f5f8] tracking-wide truncate">
+            <span className="flex items-center justify-between gap-1.5">
+              <span className="text-xs font-semibold text-[#f5f5f8] tracking-wide leading-snug">
                 {title}
               </span>
-              <span className="inline-flex items-center gap-1.5 shrink-0">
-                <span
-                  data-testid={`section-summary-${id}`}
-                  className="text-[11px] text-[#a0a5b4] font-mono tabular-nums truncate max-w-[105px]"
-                >
-                  {summary}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-[#8d96aa] transition-transform duration-150 ${
-                    isOpen ? 'rotate-180 text-[#00d8ff]' : ''
-                  }`}
-                  aria-hidden="true"
-                />
-              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 shrink-0 text-[#8d96aa] transition-transform duration-150 ${
+                  isOpen ? 'rotate-180 text-[#00d8ff]' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-[#82e5ff]">
+              <span data-testid={`section-summary-${id}`}>{summary}</span>
             </span>
             <span className="block text-[11px] text-[#8d96aa] leading-snug mt-0.5">
               {description}

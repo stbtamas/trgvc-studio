@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildBitstreamRemuxFfmpegArgs,
   buildHevcFfmpegArgs,
   buildHevcMjpegFfmpegArgs,
   buildMp4DownloadFilename,
@@ -91,7 +92,7 @@ test('buildHevcFfmpegArgs builds valid libx265 hvc1 MP4 args with optional audio
   assert.equal(args[args.length - 1], '/tmp/out.mp4');
 });
 
-test('buildHevcMjpegFfmpegArgs supports 60fps, GPU NVENC encoder, and original lossless ALAC audio', () => {
+test('buildHevcMjpegFfmpegArgs supports 60fps, GPU NVENC encoder without invalid -hwaccel MJPEG flags, and original lossless ALAC audio', () => {
   const args = buildHevcMjpegFfmpegArgs({
     framesPath: '/tmp/frames.mjpeg',
     audioPath: '/tmp/song.wav',
@@ -104,10 +105,12 @@ test('buildHevcMjpegFfmpegArgs supports 60fps, GPU NVENC encoder, and original l
     audioQuality: 'original',
     sourceAudioCodec: 'pcm_s16le',
     gpuBackend: 'nvenc',
+    skipScale: true,
   });
 
   assert.equal(getEncoderNameForBackend('nvenc'), 'hevc_nvenc');
-  assert.ok(args.includes('-hwaccel'));
+  assert.equal(args.includes('-hwaccel'), false);
+  assert.equal(args.includes('-vf'), false);
   assert.ok(args.includes('mjpeg'));
   assert.ok(args.includes('-ss'));
   assert.ok(args.includes('4.500'));
@@ -120,6 +123,56 @@ test('buildHevcMjpegFfmpegArgs supports 60fps, GPU NVENC encoder, and original l
   assert.ok(args.includes('60'));
   assert.ok(args.includes('-shortest'));
   assert.equal(args[args.length - 1], '/tmp/out.mp4');
+});
+
+test('buildHevcMjpegFfmpegArgs supports legacy nvenc fast preset fallback', () => {
+  const args = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    outputPath: '/tmp/out.mp4',
+    width: 1920,
+    height: 1080,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'fast',
+  });
+
+  assert.ok(args.includes('fast'));
+  assert.equal(args.includes('-tune'), false);
+});
+
+test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode copy args for HEVC and H.264 WebCodecs streams', () => {
+  const hevcArgs = buildBitstreamRemuxFfmpegArgs({
+    bitstreamPath: '/tmp/video.h265',
+    codec: 'hevc',
+    audioPath: '/tmp/song.mp3',
+    outputPath: '/tmp/out.mp4',
+    fps: 60,
+    clipStartSec: 12,
+    clipDurationSec: 8,
+    audioQuality: 'original',
+    sourceAudioCodec: 'mp3',
+  });
+
+  assert.ok(hevcArgs.includes('hevc'));
+  assert.ok(hevcArgs.includes('copy'));
+  assert.ok(hevcArgs.includes('hvc1'));
+  assert.ok(hevcArgs.includes('-ss'));
+  assert.ok(hevcArgs.includes('12.000'));
+  assert.ok(hevcArgs.includes('+faststart'));
+
+  const h264Args = buildBitstreamRemuxFfmpegArgs({
+    bitstreamPath: '/tmp/video.h264',
+    codec: 'h264',
+    audioPath: '/tmp/song.wav',
+    outputPath: '/tmp/out2.mp4',
+    fps: 30,
+    audioQuality: 'original',
+    sourceAudioCodec: 'pcm_s16le',
+  });
+
+  assert.ok(h264Args.includes('h264'));
+  assert.ok(h264Args.includes('copy'));
+  assert.equal(h264Args.includes('hvc1'), false);
+  assert.ok(h264Args.includes('alac'));
 });
 
 test('pickCaptureMimeType prefers high-quality supported WebM/MP4 recorder formats', () => {

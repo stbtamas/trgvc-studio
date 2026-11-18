@@ -1,3 +1,5 @@
+import type { LyricCue } from '../types';
+import { slicePcmForTrimRange, type ResolvedAudioTrim } from './audioTrim';
 import type { DecodedAudioData } from './bpmAnalyzer';
 
 export const TRANSCRIBE_COMPACT_THRESHOLD_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -85,19 +87,66 @@ export function encodeMonoWavBuffer(samples: Float32Array, sampleRate: number): 
   return buffer;
 }
 
+export interface PreparedTranscriptionAudio {
+  blob: Blob;
+  fileName: string;
+  compacted: boolean;
+  trimmed: boolean;
+  durationSec: number;
+  offsetSec: number;
+}
+
 export function prepareAudioForTranscription(
   audioBlob: Blob,
   fileName: string,
-  decodedAudio: DecodedAudioData | null
-): { blob: Blob; fileName: string; compacted: boolean } {
-  if (audioBlob.size <= TRANSCRIBE_COMPACT_THRESHOLD_BYTES || !decodedAudio) {
-    return { blob: audioBlob, fileName, compacted: false };
+  decodedAudio: DecodedAudioData | null,
+  trim?: ResolvedAudioTrim | null
+): PreparedTranscriptionAudio {
+  const baseName = fileName.replace(/\.[^/.]+$/, '') || 'audio';
+
+  if (trim?.isTrimmed && decodedAudio && decodedAudio.channelData.length > 0) {
+    const slicedPcm = slicePcmForTrimRange(
+      decodedAudio.channelData,
+      decodedAudio.sampleRate,
+      trim
+    );
+    const clipDuration = Math.max(
+      0.5,
+      trim.trimmedDuration || slicedPcm.length / Math.max(1, decodedAudio.sampleRate)
+    );
+    const targetRate = chooseTranscriptionSampleRate(clipDuration, decodedAudio.sampleRate);
+    const downsampled = downsampleMonoPcm(slicedPcm, decodedAudio.sampleRate, targetRate);
+    const wavBuffer = encodeMonoWavBuffer(downsampled, targetRate);
+    const trimmedBlob = new Blob([wavBuffer], { type: 'audio/wav' });
+
+    return {
+      blob: trimmedBlob,
+      fileName: `${baseName}-trimmed-transcribe.wav`,
+      compacted: true,
+      trimmed: true,
+      durationSec: clipDuration,
+      offsetSec: trim.startSec,
+    };
   }
 
-  const targetRate = chooseTranscriptionSampleRate(
-    decodedAudio.duration || decodedAudio.channelData.length / Math.max(1, decodedAudio.sampleRate),
-    decodedAudio.sampleRate
-  );
+  const fullDuration =
+    decodedAudio?.duration ||
+    (decodedAudio
+      ? decodedAudio.channelData.length / Math.max(1, decodedAudio.sampleRate)
+      : 0);
+
+  if (audioBlob.size <= TRANSCRIBE_COMPACT_THRESHOLD_BYTES || !decodedAudio) {
+    return {
+      blob: audioBlob,
+      fileName,
+      compacted: false,
+      trimmed: false,
+      durationSec: fullDuration,
+      offsetSec: 0,
+    };
+  }
+
+  const targetRate = chooseTranscriptionSampleRate(fullDuration || 60, decodedAudio.sampleRate);
   const downsampled = downsampleMonoPcm(
     decodedAudio.channelData,
     decodedAudio.sampleRate,
@@ -107,13 +156,47 @@ export function prepareAudioForTranscription(
   const compactBlob = new Blob([wavBuffer], { type: 'audio/wav' });
 
   if (compactBlob.size >= audioBlob.size) {
-    return { blob: audioBlob, fileName, compacted: false };
+    return {
+      blob: audioBlob,
+      fileName,
+      compacted: false,
+      trimmed: false,
+      durationSec: fullDuration,
+      offsetSec: 0,
+    };
   }
 
-  const baseName = fileName.replace(/\.[^/.]+$/, '') || 'audio';
   return {
     blob: compactBlob,
     fileName: `${baseName}-transcribe.wav`,
     compacted: true,
+    trimmed: false,
+    durationSec: fullDuration,
+    offsetSec: 0,
   };
+}
+
+export function alignTranscribedLyricsToTrim(
+  cues: LyricCue[],
+  trim?: ResolvedAudioTrim | null
+): LyricCue[] {
+  if (!trim?.isTrimmed) return cues;
+
+  const offset = Math.max(0, trim.startSec);
+  const maxEnd = Math.max(offset + 0.1, trim.endSec);
+
+  return cues
+    .map((cue, idx) => {
+      const startTime = Number(Math.min(maxEnd, Math.max(offset, cue.startTime + offset)).toFixed(2));
+      const endTime = Number(
+        Math.min(maxEnd, Math.max(startTime + 0.2, cue.endTime + offset)).toFixed(2)
+      );
+      return {
+        ...cue,
+        id: cue.id || `cue-trim-${idx + 1}`,
+        startTime,
+        endTime,
+      };
+    })
+    .filter((cue) => cue.text.trim().length > 0 && cue.endTime > cue.startTime);
 }

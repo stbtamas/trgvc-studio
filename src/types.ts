@@ -26,7 +26,7 @@ export type VisualizerAutoChangeMode =
 
 export interface VisualizerChangesConfig {
   autoChangeMode: VisualizerAutoChangeMode;
-  scale: number; // 0.5 to 1.5
+  scale: number; // 0.5 to 3.0
   rotationDeg: number; // -180 to 180
   opacity: number; // 0.25 to 1.0
 }
@@ -47,7 +47,7 @@ export type LyricStyleId =
   | 'box-highlight'
   | 'neon-outline';
 
-export type LyricPositionId = 'bottom' | 'center' | 'top';
+export type LyricPositionId = 'bottom' | 'center' | 'top' | 'custom';
 
 export interface LyricCue {
   id: string;
@@ -94,11 +94,14 @@ export interface VisualizerConfig {
   customPalette: PalettePreset | null;
   lyricStyle: LyricStyleId;
   lyricPosition: LyricPositionId;
+  lyricOffset: VisualizerOffset;
   showLyrics: boolean;
   showTrackMeta: boolean;
   beatSensitivity: number; // 0.5 to 2.0
   motionSmoothing: number; // 0.1 to 0.9
   pulseIntensity: number; // 0 to 2.0 magnitude of StagePreview beat-reactive flashes
+  strobeEnabled: boolean; // Optional full-opacity strobe flash on beat pulses
+  strobeIntensity: number; // 0.1 to 1.0 peak strobe flash opacity
   bpmOverride: number | null; // Manual BPM override (50..210) or null for Auto
   beatPhaseOffsetMs: number; // Beat-matching phase alignment offset (-250..+250 ms)
   audioEffects: AudioEffectsConfig;
@@ -124,4 +127,10 @@ export interface AudioMetrics {
 export interface ClipRange {
   start: number;
   end: number;
+}
+
+export interface TimelineMarker {
+  id: string;
+  timeSec: number;
+  label: string;
 }

@@ -36,11 +36,14 @@ const FALLBACK_CONFIG: VisualizerConfig = {
   customPalette: null,
   lyricStyle: 'karaoke-glow',
   lyricPosition: 'bottom',
+  lyricOffset: { x: 0, y: 0.34 },
   showLyrics: true,
   showTrackMeta: true,
   beatSensitivity: 1.1,
   motionSmoothing: 0.6,
   pulseIntensity: 1.0,
+  strobeEnabled: false,
+  strobeIntensity: 1.0,
   bpmOverride: null,
   beatPhaseOffsetMs: 0,
   audioEffects: DEFAULT_AUDIO_EFFECTS,
@@ -71,6 +74,8 @@ test('saveProjectBackup and loadProjectBackup persist colors, template, BPM, and
     },
     bpmOverride: 148,
     pulseIntensity: 1.6,
+    strobeEnabled: true,
+    strobeIntensity: 0.65,
     beatPhaseOffsetMs: 25,
     aspectRatio: '9:16',
     exportResolution: '2k',
@@ -78,6 +83,8 @@ test('saveProjectBackup and loadProjectBackup persist colors, template, BPM, and
     exportAudioQuality: 'aac-320',
     exportGpuAcceleration: false,
     lyricStyle: 'neon-outline',
+    lyricPosition: 'custom',
+    lyricOffset: { x: 0.2, y: -0.25 },
     audioTrim: { startSec: 3.5, endSec: 12.0 },
     visualizerOffset: { x: -0.18, y: 0.22 },
     visualizerChanges: {
@@ -110,6 +117,8 @@ test('loadProjectBackup falls back cleanly on malformed JSON or invalid enum val
         paletteId: 'deleted-palette',
         bpmOverride: 999,
         pulseIntensity: -5,
+        strobeEnabled: true,
+        strobeIntensity: 5,
         aspectRatio: '4:3',
       },
     })
@@ -120,6 +129,8 @@ test('loadProjectBackup falls back cleanly on malformed JSON or invalid enum val
   assert.equal(sanitized.paletteId, FALLBACK_CONFIG.paletteId);
   assert.equal(sanitized.bpmOverride, 210);
   assert.equal(sanitized.pulseIntensity, 0);
+  assert.equal(sanitized.strobeEnabled, true);
+  assert.equal(sanitized.strobeIntensity, 1);
   assert.equal(sanitized.aspectRatio, FALLBACK_CONFIG.aspectRatio);
 });
 

@@ -65,7 +65,12 @@ import {
   computeShiftedBeatPhase,
   formatPhaseOffsetMs,
 } from '../utils/beatAlignment';
-import { clampPulseIntensity, PULSE_INTENSITY_LIMITS } from '../utils/beatPulseEffect';
+import {
+  clampPulseIntensity,
+  clampStrobeIntensity,
+  PULSE_INTENSITY_LIMITS,
+  STROBE_EFFECT_LIMITS,
+} from '../utils/beatPulseEffect';
 import { BPM_LIMITS, clampBpm, type DetectedMusicalKey } from '../utils/bpmAnalyzer';
 import { EXPORT_RESOLUTIONS, getResolutionDimensions } from '../utils/exportResolution';
 import {
@@ -93,6 +98,7 @@ import {
   normalizeVisualizerChanges,
   VISUALIZER_AUTO_CHANGE_OPTIONS,
   VISUALIZER_CHANGES_LIMITS,
+  VISUALIZER_SCALE_PRESETS,
 } from '../utils/visualizerChanges';
 import {
   clampVisualizerOffsetAxis,
@@ -102,6 +108,16 @@ import {
   normalizeVisualizerOffset,
   VISUALIZER_OFFSET_LIMITS,
 } from '../utils/visualizerPosition';
+import {
+  clampLyricOffsetAxis,
+  DEFAULT_LYRIC_OFFSET,
+  formatLyricOffsetPct,
+  getPresetLyricOffset,
+  isDefaultLyricPlacement,
+  LYRIC_OFFSET_LIMITS,
+  normalizeLyricOffset,
+} from '../utils/lyricPosition';
+import { createTapTempoState, recordTapTempo, type TapTempoState } from '../utils/tapTempo';
 import { FrequencyBarGraph } from './FrequencyBarGraph';
 import { InspectorSectionDropdown } from './InspectorSectionDropdown';
 
@@ -219,6 +235,9 @@ export function InspectorSidebar({
   const [bpmDraft, setBpmDraft] = useState<string | null>(null);
   const [trimStartDraft, setTrimStartDraft] = useState<string | null>(null);
   const [trimEndDraft, setTrimEndDraft] = useState<string | null>(null);
+  const [scaleDraft, setScaleDraft] = useState<string | null>(null);
+  const tapTempoRef = useRef<TapTempoState>(createTapTempoState());
+  const [tapCount, setTapCount] = useState<number>(0);
   const prefersReducedMotion = Boolean(useReducedMotion());
 
   // Automatically expand requested section(s) when user clicks top navigation links
@@ -232,6 +251,14 @@ export function InspectorSidebar({
       return next;
     });
   }, [requestedExpand]);
+
+  useEffect(() => {
+    const refreshPresets = () => {
+      setSavedPresets(readSavedPresets());
+    };
+    window.addEventListener('signal:presets-updated', refreshPresets);
+    return () => window.removeEventListener('signal:presets-updated', refreshPresets);
+  }, []);
 
   const activeDimensions = getResolutionDimensions(config.aspectRatio, config.exportResolution);
   const resolvedTrim = resolveAudioTrimRange(config.audioTrim, duration);
@@ -297,6 +324,9 @@ export function InspectorSidebar({
     if (id === 'beat') {
       setBpmDraft(null);
     }
+    if (id === 'transform') {
+      setScaleDraft(null);
+    }
     const patch = getSectionResetPatch(id, { isDemoTrack });
     if (Object.keys(patch).length > 0) {
       onUpdateConfig(patch);
@@ -310,6 +340,7 @@ export function InspectorSidebar({
     setTrimStartDraft(null);
     setTrimEndDraft(null);
     setBpmDraft(null);
+    setScaleDraft(null);
     onUpdateConfig(
       getFullStudioResetPatch({
         preserveAudioTrackMeta: !isDemoTrack,
@@ -354,18 +385,41 @@ export function InspectorSidebar({
         return `${config.aspectRatio} · ${activeDimensions.label}`;
       case 'background':
         return backgroundImageUrl ? 'Custom image' : 'None';
-      case 'transform':
-        return offsetIsCentered && visChangesAreDefault
-          ? 'Centered'
-          : `${formatVisualizerOffsetPct(resolvedOffset.x)}, ${formatVisualizerOffsetPct(resolvedOffset.y)}`;
-      case 'beat':
-        return config.bpmOverride ? `${config.bpmOverride} BPM` : `${suggestedBpm} Auto`;
+      case 'transform': {
+        if (offsetIsCentered && visChangesAreDefault) return 'Centered';
+        const parts: string[] = [];
+        if (!offsetIsCentered) {
+          parts.push(
+            `${formatVisualizerOffsetPct(resolvedOffset.x)}, ${formatVisualizerOffsetPct(resolvedOffset.y)}`
+          );
+        }
+        if (Math.abs(resolvedVisChanges.scale - 1) >= 0.01) {
+          parts.push(`${Math.round(resolvedVisChanges.scale * 100)}%`);
+        }
+        if (resolvedVisChanges.rotationDeg !== 0) {
+          parts.push(
+            resolvedVisChanges.rotationDeg > 0
+              ? `+${resolvedVisChanges.rotationDeg}°`
+              : `${resolvedVisChanges.rotationDeg}°`
+          );
+        }
+        if (parts.length > 0) return parts.join(' · ');
+        return resolvedVisChanges.autoChangeMode !== 'off' ? 'Auto-Switch' : 'Custom';
+      }
+      case 'beat': {
+        const bpmLabel = config.bpmOverride ? `${config.bpmOverride} BPM` : `${suggestedBpm} Auto`;
+        return config.strobeEnabled ? `${bpmLabel} · Strobe` : bpmLabel;
+      }
       case 'audio-effects':
         return isDefaultAudioEffects(config.audioEffects)
           ? 'Full range'
           : `${formatFrequencyHz(config.audioEffects.highPassHz)}–${formatFrequencyHz(config.audioEffects.lowPassHz)}`;
       case 'lyrics-style':
-        return config.showLyrics ? `${activeLyricStyle.label}` : 'Hidden';
+        return !config.showLyrics
+          ? 'Hidden'
+          : config.lyricPosition === 'custom'
+            ? `${activeLyricStyle.label} · Custom`
+            : activeLyricStyle.label;
       case 'presets':
         return `${savedPresets.length} saved`;
     }
@@ -381,36 +435,36 @@ export function InspectorSidebar({
       className="w-full md:w-[320px] lg:w-[345px] h-full border-r border-[rgba(234,241,255,0.11)] trgvc-panel-surface flex flex-col shrink-0 min-h-0"
     >
       {/* Clean Studio Settings Top Bar */}
-      <div className="px-3.5 py-3 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/75 flex items-center justify-between gap-2 shrink-0">
-        <div className="min-w-0">
+      <div className="px-3.5 py-3 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/75 space-y-1.5 shrink-0">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-semibold text-[#f5f5f8] tracking-wide">
             Studio Settings
           </h2>
-          <p className="text-[11px] text-[#8d96aa] truncate">
-            Open any option to edit or click Reset.
-          </p>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="toggle-all-sections-btn"
+              onClick={handleToggleAllSections}
+              className="px-2 py-1 text-[11px] font-medium text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.11)] rounded transition-colors whitespace-nowrap"
+            >
+              {allOpen ? 'Collapse All' : 'Expand All'}
+            </button>
+            <button
+              type="button"
+              data-testid="reset-all-sections-btn"
+              disabled={!anySectionModified}
+              onClick={handleResetAllSections}
+              title="Reset all studio controls back to default"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#00d8ff] hover:text-[#82e5ff] bg-[#07090e] border border-[#00d8ff]/30 hover:border-[#00d8ff]/60 disabled:opacity-35 disabled:pointer-events-none rounded transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <span>Reset All</span>
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            data-testid="toggle-all-sections-btn"
-            onClick={handleToggleAllSections}
-            className="px-2 py-1 text-[11px] font-medium text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.11)] rounded transition-colors whitespace-nowrap"
-          >
-            {allOpen ? 'Collapse All' : 'Expand All'}
-          </button>
-          <button
-            type="button"
-            data-testid="reset-all-sections-btn"
-            disabled={!anySectionModified}
-            onClick={handleResetAllSections}
-            title="Reset all studio controls back to default"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#00d8ff] hover:text-[#82e5ff] bg-[#07090e] border border-[#00d8ff]/30 hover:border-[#00d8ff]/60 disabled:opacity-35 disabled:pointer-events-none rounded transition-colors whitespace-nowrap"
-          >
-            <RotateCcw className="w-3 h-3" aria-hidden="true" />
-            <span>Reset All</span>
-          </button>
-        </div>
+        <p className="text-[11px] text-[#8d96aa] leading-snug">
+          Open any menu to edit, or click Reset to restore defaults.
+        </p>
       </div>
 
       {/* Scrollable Accordion Dropdown List */}
@@ -1282,7 +1336,7 @@ export function InspectorSidebar({
             </div>
 
             <p className="text-[11px] text-[#8d96aa]">
-              Tip: You can also drag the visualizer directly on the preview stage.
+              Tip: Drag the visualizer on stage with Snap &amp; Beat Guide enabled for BPM grid alignment.
             </p>
           </div>
 
@@ -1327,51 +1381,174 @@ export function InspectorSidebar({
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between text-xs mb-1">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
                 <label htmlFor="visualizer-scale-slider" className="text-neutral-300">
                   Visualizer Size (Scale)
                 </label>
-                <span
-                  data-testid="visualizer-scale-readout"
-                  className="font-mono tabular-nums text-[11px] text-neutral-400"
-                >
-                  {Math.round(resolvedVisChanges.scale * 100)}%
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {Math.abs(resolvedVisChanges.scale - 1) >= 0.01 && (
+                    <button
+                      type="button"
+                      data-testid="reset-visualizer-scale-btn"
+                      onClick={() => {
+                        setScaleDraft(null);
+                        onUpdateConfig({
+                          visualizerChanges: {
+                            ...resolvedVisChanges,
+                            scale: 1,
+                          },
+                        });
+                      }}
+                      className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                    >
+                      100%
+                    </button>
+                  )}
+                  <span
+                    data-testid="visualizer-scale-readout"
+                    className="font-mono tabular-nums text-[11px] text-neutral-400"
+                  >
+                    {Math.round(resolvedVisChanges.scale * 100)}%
+                  </span>
+                </div>
               </div>
-              <input
-                id="visualizer-scale-slider"
-                data-testid="visualizer-scale-slider"
-                type="range"
-                min={VISUALIZER_CHANGES_LIMITS.minScale}
-                max={VISUALIZER_CHANGES_LIMITS.maxScale}
-                step={VISUALIZER_CHANGES_LIMITS.scaleStep}
-                value={resolvedVisChanges.scale}
-                onChange={(e) =>
-                  onUpdateConfig({
-                    visualizerChanges: {
-                      ...resolvedVisChanges,
-                      scale: clampVisualizerScale(Number(e.target.value)),
-                    },
-                  })
-                }
-                className="w-full studio-slider"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  id="visualizer-scale-slider"
+                  data-testid="visualizer-scale-slider"
+                  type="range"
+                  min={VISUALIZER_CHANGES_LIMITS.minScale}
+                  max={VISUALIZER_CHANGES_LIMITS.maxScale}
+                  step={VISUALIZER_CHANGES_LIMITS.scaleStep}
+                  value={resolvedVisChanges.scale}
+                  onChange={(e) => {
+                    setScaleDraft(null);
+                    onUpdateConfig({
+                      visualizerChanges: {
+                        ...resolvedVisChanges,
+                        scale: clampVisualizerScale(Number(e.target.value)),
+                      },
+                    });
+                  }}
+                  className="flex-1 min-w-0 studio-slider"
+                />
+                <div className="relative flex items-center shrink-0">
+                  <input
+                    id="visualizer-scale-input"
+                    data-testid="visualizer-scale-input"
+                    type="number"
+                    aria-label="Visualizer scale percentage"
+                    min={Math.round(VISUALIZER_CHANGES_LIMITS.minScale * 100)}
+                    max={Math.round(VISUALIZER_CHANGES_LIMITS.maxScale * 100)}
+                    step={5}
+                    value={scaleDraft ?? String(Math.round(resolvedVisChanges.scale * 100))}
+                    onFocus={() => setScaleDraft(String(Math.round(resolvedVisChanges.scale * 100)))}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setScaleDraft(raw);
+                      const parsed = Number(raw);
+                      if (Number.isFinite(parsed) && parsed >= 50 && parsed <= 300) {
+                        onUpdateConfig({
+                          visualizerChanges: {
+                            ...resolvedVisChanges,
+                            scale: clampVisualizerScale(parsed / 100),
+                          },
+                        });
+                      }
+                    }}
+                    onBlur={() => {
+                      if (scaleDraft !== null) {
+                        const parsed = Number(scaleDraft);
+                        if (Number.isFinite(parsed) && scaleDraft.trim() !== '') {
+                          onUpdateConfig({
+                            visualizerChanges: {
+                              ...resolvedVisChanges,
+                              scale: clampVisualizerScale(parsed / 100),
+                            },
+                          });
+                        }
+                        setScaleDraft(null);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                    className="w-14 pr-4 pl-1.5 py-1 text-[11px] font-mono tabular-nums text-right bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-1.5 text-[10px] font-mono text-[#7b8394]"
+                  >
+                    %
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.08)]">
+                {VISUALIZER_SCALE_PRESETS.map((presetScale) => {
+                  const pct = Math.round(presetScale * 100);
+                  const active = Math.abs(resolvedVisChanges.scale - presetScale) < 0.01;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      data-testid={`vis-scale-preset-${pct}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        setScaleDraft(null);
+                        onUpdateConfig({
+                          visualizerChanges: {
+                            ...resolvedVisChanges,
+                            scale: presetScale,
+                          },
+                        });
+                      }}
+                      className={`py-1 px-1 rounded text-[10px] font-mono tabular-nums font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
+                          : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div>
-              <div className="flex items-center justify-between text-xs mb-1">
+              <div className="flex items-center justify-between gap-2 text-xs mb-1">
                 <label htmlFor="visualizer-rotation-slider" className="text-neutral-300">
                   Rotation Angle
                 </label>
-                <span
-                  data-testid="visualizer-rotation-readout"
-                  className="font-mono tabular-nums text-[11px] text-neutral-400"
-                >
-                  {resolvedVisChanges.rotationDeg > 0
-                    ? `+${resolvedVisChanges.rotationDeg}°`
-                    : `${resolvedVisChanges.rotationDeg}°`}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {resolvedVisChanges.rotationDeg !== 0 && (
+                    <button
+                      type="button"
+                      data-testid="reset-visualizer-rotation-btn"
+                      onClick={() =>
+                        onUpdateConfig({
+                          visualizerChanges: {
+                            ...resolvedVisChanges,
+                            rotationDeg: 0,
+                          },
+                        })
+                      }
+                      className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                    >
+                      0°
+                    </button>
+                  )}
+                  <span
+                    data-testid="visualizer-rotation-readout"
+                    className="font-mono tabular-nums text-[11px] text-neutral-400"
+                  >
+                    {resolvedVisChanges.rotationDeg > 0
+                      ? `+${resolvedVisChanges.rotationDeg}°`
+                      : `${resolvedVisChanges.rotationDeg}°`}
+                  </span>
+                </div>
               </div>
               <input
                 id="visualizer-rotation-slider"
@@ -1515,18 +1692,124 @@ export function InspectorSidebar({
             />
           </div>
 
-          {/* Beat Timing BPM Suggestion & Manual Override */}
+          {/* Optional Beat-Synced Strobe Flash */}
+          <div
+            data-testid="beat-strobe-panel"
+            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.09)] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <label
+                  htmlFor="strobe-toggle-btn"
+                  className="block text-xs font-medium text-neutral-200 cursor-pointer"
+                >
+                  Beat Strobe Flash
+                </label>
+                <p className="text-[11px] text-[#8d96aa] leading-snug">
+                  Full-frame flash on every beat pulse.
+                </p>
+              </div>
+              <button
+                id="strobe-toggle-btn"
+                type="button"
+                role="switch"
+                data-testid="strobe-toggle-btn"
+                aria-checked={config.strobeEnabled}
+                aria-label="Toggle beat strobe flash"
+                onClick={() => onUpdateConfig({ strobeEnabled: !config.strobeEnabled })}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                  config.strobeEnabled
+                    ? 'bg-[#00d8ff]/25 border-[#00d8ff]/60'
+                    : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                    config.strobeEnabled
+                      ? 'translate-x-4 bg-[#00d8ff]'
+                      : 'translate-x-0.5 bg-[#7b8394]'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {config.strobeEnabled && (
+              <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <label htmlFor="strobe-intensity-slider" className="text-neutral-300">
+                    Strobe Intensity
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {Math.abs(config.strobeIntensity - STROBE_EFFECT_LIMITS.default) >= 0.01 && (
+                      <button
+                        type="button"
+                        data-testid="reset-strobe-intensity-btn"
+                        onClick={() =>
+                          onUpdateConfig({ strobeIntensity: STROBE_EFFECT_LIMITS.default })
+                        }
+                        className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                      >
+                        100%
+                      </button>
+                    )}
+                    <span
+                      data-testid="strobe-intensity-readout"
+                      className="font-mono tabular-nums text-[11px] text-[#00d8ff]"
+                    >
+                      {Math.round(clampStrobeIntensity(config.strobeIntensity) * 100)}%
+                    </span>
+                  </div>
+                </div>
+                <input
+                  id="strobe-intensity-slider"
+                  data-testid="strobe-intensity-slider"
+                  type="range"
+                  aria-label="Strobe flash intensity"
+                  min={STROBE_EFFECT_LIMITS.min}
+                  max={STROBE_EFFECT_LIMITS.max}
+                  step={STROBE_EFFECT_LIMITS.step}
+                  value={clampStrobeIntensity(config.strobeIntensity)}
+                  onChange={(e) =>
+                    onUpdateConfig({ strobeIntensity: clampStrobeIntensity(Number(e.target.value)) })
+                  }
+                  className="w-full studio-slider"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Beat Timing BPM Suggestion, Tap Tempo & Manual Override */}
           <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between gap-2 text-xs">
               <label htmlFor="bpm-override-input" className="text-neutral-200">
                 Tempo (BPM)
               </label>
-              <span
-                data-testid="suggested-bpm-label"
-                className="font-mono tabular-nums text-[11px] text-neutral-400"
-              >
-                Detected: {suggestedBpm}
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="tap-tempo-btn"
+                  title="Tap rhythmically 2+ times to lock manual BPM"
+                  onClick={() => {
+                    const next = recordTapTempo(tapTempoRef.current, performance.now());
+                    tapTempoRef.current = next;
+                    setTapCount(next.timestampsMs.length);
+                    if (next.bpm !== null) {
+                      setBpmDraft(null);
+                      onUpdateConfig({ bpmOverride: next.bpm });
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded bg-[#141821] hover:bg-[#1b2232] border border-[#00d8ff]/35 text-[10px] font-mono tabular-nums text-[#00d8ff] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {tapCount > 1 ? `Tap (${tapCount})` : 'Tap Tempo'}
+                </button>
+                <span
+                  data-testid="suggested-bpm-label"
+                  className="font-mono tabular-nums text-[11px] text-neutral-400"
+                >
+                  Detected: {suggestedBpm}
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
@@ -1856,10 +2139,35 @@ export function InspectorSidebar({
             </div>
           </div>
 
-          <div>
-            <span className="block text-[11px] text-[#8d96aa] mb-1.5">
-              Screen Placement
-            </span>
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#8d96aa]">
+                Screen Location
+              </span>
+              <div className="flex items-center gap-2">
+                {config.lyricPosition === 'custom' && (
+                  <span className="text-[10px] font-mono tabular-nums text-[#e273ee]">
+                    Custom ({formatLyricOffsetPct(normalizeLyricOffset(config.lyricOffset).x)}, {formatLyricOffsetPct(normalizeLyricOffset(config.lyricOffset).y)})
+                  </span>
+                )}
+                {!isDefaultLyricPlacement(config) && (
+                  <button
+                    type="button"
+                    data-testid="reset-lyric-pos-btn"
+                    onClick={() =>
+                      onUpdateConfig({
+                        lyricPosition: 'bottom',
+                        lyricOffset: { ...DEFAULT_LYRIC_OFFSET },
+                      })
+                    }
+                    className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                  >
+                    Default
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
               {(
                 [
@@ -1868,12 +2176,24 @@ export function InspectorSidebar({
                   { id: 'top', label: 'Top' },
                 ] as const
               ).map((pos) => {
-                const active = config.lyricPosition === pos.id;
+                const normLyric = normalizeLyricOffset(config.lyricOffset);
+                const active =
+                  pos.id === 'center'
+                    ? config.lyricPosition === 'custom' &&
+                      Math.abs(normLyric.x) < 0.02 &&
+                      Math.abs(normLyric.y) < 0.02
+                    : config.lyricPosition === pos.id;
                 return (
                   <button
                     key={pos.id}
                     type="button"
-                    onClick={() => onUpdateConfig({ lyricPosition: pos.id as LyricPositionId })}
+                    data-testid={`lyric-pos-${pos.id}`}
+                    onClick={() =>
+                      onUpdateConfig({
+                        lyricPosition: pos.id === 'center' ? 'custom' : (pos.id as LyricPositionId),
+                        lyricOffset: getPresetLyricOffset(pos.id as LyricPositionId),
+                      })
+                    }
                     aria-pressed={active}
                     className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                       active
@@ -1886,6 +2206,86 @@ export function InspectorSidebar({
                 );
               })}
             </div>
+
+            {(() => {
+              const resolvedLyricOffset = normalizeLyricOffset(
+                config.lyricOffset,
+                getPresetLyricOffset(config.lyricPosition)
+              );
+              return (
+                <div className="space-y-2 pt-1">
+                  <div>
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <label htmlFor="lyric-offset-x" className="text-neutral-300">
+                        Left / Right (X)
+                      </label>
+                      <span
+                        data-testid="lyric-offset-x-readout"
+                        className="font-mono tabular-nums text-[11px] text-neutral-400"
+                      >
+                        {formatLyricOffsetPct(resolvedLyricOffset.x)}
+                      </span>
+                    </div>
+                    <input
+                      id="lyric-offset-x"
+                      data-testid="lyric-offset-x-slider"
+                      type="range"
+                      min={LYRIC_OFFSET_LIMITS.min}
+                      max={LYRIC_OFFSET_LIMITS.max}
+                      step={LYRIC_OFFSET_LIMITS.step}
+                      value={resolvedLyricOffset.x}
+                      onChange={(e) =>
+                        onUpdateConfig({
+                          lyricPosition: 'custom',
+                          lyricOffset: {
+                            ...resolvedLyricOffset,
+                            x: clampLyricOffsetAxis(Number(e.target.value)),
+                          },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <label htmlFor="lyric-offset-y" className="text-neutral-300">
+                        Up / Down (Y)
+                      </label>
+                      <span
+                        data-testid="lyric-offset-y-readout"
+                        className="font-mono tabular-nums text-[11px] text-neutral-400"
+                      >
+                        {formatLyricOffsetPct(resolvedLyricOffset.y)}
+                      </span>
+                    </div>
+                    <input
+                      id="lyric-offset-y"
+                      data-testid="lyric-offset-y-slider"
+                      type="range"
+                      min={LYRIC_OFFSET_LIMITS.min}
+                      max={LYRIC_OFFSET_LIMITS.max}
+                      step={LYRIC_OFFSET_LIMITS.step}
+                      value={resolvedLyricOffset.y}
+                      onChange={(e) =>
+                        onUpdateConfig({
+                          lyricPosition: 'custom',
+                          lyricOffset: {
+                            ...resolvedLyricOffset,
+                            y: clampLyricOffsetAxis(Number(e.target.value)),
+                          },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-[#8d96aa]">
+                    Tip: Select Move: Lyrics above the stage to drag lyrics anywhere freely.
+                  </p>
+                </div>
+              );
+            })()}
           </div>
 
           <label className="flex items-center justify-between pt-1 text-xs text-neutral-200 cursor-pointer">

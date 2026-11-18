@@ -3,26 +3,31 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/
 import { ExportModal } from './components/ExportModal';
 import { InspectorSidebar } from './components/InspectorSidebar';
 import { LyricsPanel } from './components/LyricsPanel';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { StagePreview } from './components/StagePreview';
 import { TopHeader, type MobilePaneId } from './components/TopHeader';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { VISUALIZER_TEMPLATES } from './constants/presets';
-import type { AudioMetrics, LyricCue, VisualizerConfig } from './types';
+import type { AudioMetrics, LyricCue, TimelineMarker, VisualizerConfig } from './types';
 import { extractPaletteFromImage, resolveActivePalette } from './utils/albumArtPalette';
 import { DEFAULT_AUDIO_EFFECTS } from './utils/audioEffects';
-import { prepareAudioForTranscription } from './utils/audioTranscribePrep';
+import {
+  alignTranscribedLyricsToTrim,
+  prepareAudioForTranscription,
+} from './utils/audioTranscribePrep';
 import {
   clampAudioTimeToTrim,
   DEFAULT_AUDIO_TRIM,
   resolveAudioTrimRange,
   slicePcmForTrimRange,
+  updateAudioTrimEnd,
+  updateAudioTrimStart,
 } from './utils/audioTrim';
 import {
-  DEFAULT_BACKGROUND_IMAGE_SETTINGS,
   validateBackgroundImageFile,
 } from './utils/backgroundImage';
 import { createBeatDetectorState, stepBeatDetector } from './utils/beatDetector';
-import { computeBeatFrameHighlight, PULSE_INTENSITY_LIMITS } from './utils/beatPulseEffect';
+import { computeBeatFrameHighlight } from './utils/beatPulseEffect';
 import {
   decodeAudioForStudio,
   estimateBpmFromPcm,
@@ -32,48 +37,40 @@ import {
   type DetectedMusicalKey,
 } from './utils/bpmAnalyzer';
 import { createDemoWavBlob, DEMO_LYRICS, DEMO_TRACK_META } from './utils/demoAudio';
-import { DEFAULT_EXPORT_RESOLUTION } from './utils/exportResolution';
-import { DEFAULT_EXPORT_AUDIO_QUALITY, DEFAULT_EXPORT_FPS } from './utils/hevcExport';
+import {
+  DEFAULT_STUDIO_CONFIG,
+  resolveSectionIdFromDomId,
+  type InspectorSectionId,
+} from './utils/inspectorSections';
 import { clampSeekTime, resolvePlaybackShortcut } from './utils/keyboard';
+import { formatTimecode } from './utils/lyrics';
 import { createPanelContainerVariants } from './utils/motionPresets';
+import { readSavedPresets, savePreset } from './utils/presetStorage';
 import { saveProjectBackup, loadProjectBackup } from './utils/projectBackup';
 import {
-  DEFAULT_VISUALIZER_CHANGES,
+  buildProjectJsonFilename,
+  parseProjectImportJson,
+  serializeProjectJson,
+} from './utils/projectFile';
+import {
+  addTimelineMarker,
+  splitLyricCueAtTime,
+  stepFrameTime,
+  type TimelinePlaybackRate,
+} from './utils/timelineEditor';
+import { useAppAutoUpdate } from './utils/usePWAInstall';
+import {
+  clampVisualizerScale,
+  normalizeVisualizerChanges,
   resolveActiveVisualizerTemplate,
+  stepVisualizerScale,
 } from './utils/visualizerChanges';
-import { DEFAULT_VISUALIZER_OFFSET } from './utils/visualizerPosition';
 import { renderLyricsOverlay, renderVisualizerFrame } from './utils/visualizerRenderer';
 
-const INITIAL_CONFIG: VisualizerConfig = {
-  template: 'radial-pulse',
-  aspectRatio: '16:9',
-  exportResolution: DEFAULT_EXPORT_RESOLUTION,
-  exportFps: DEFAULT_EXPORT_FPS,
-  exportAudioQuality: DEFAULT_EXPORT_AUDIO_QUALITY,
-  exportGpuAcceleration: true,
-  paletteId: 'trgvc-nocturne',
-  syncWithAlbumArt: false,
-  customPalette: null,
-  lyricStyle: 'karaoke-glow',
-  lyricPosition: 'bottom',
-  showLyrics: true,
-  showTrackMeta: true,
-  beatSensitivity: 1.1,
-  motionSmoothing: 0.6,
-  pulseIntensity: PULSE_INTENSITY_LIMITS.default,
-  bpmOverride: null,
-  beatPhaseOffsetMs: 0,
-  audioEffects: DEFAULT_AUDIO_EFFECTS,
-  audioTrim: DEFAULT_AUDIO_TRIM,
-  backgroundImage: DEFAULT_BACKGROUND_IMAGE_SETTINGS,
-  visualizerOffset: DEFAULT_VISUALIZER_OFFSET,
-  visualizerChanges: DEFAULT_VISUALIZER_CHANGES,
-  trackTitle: DEMO_TRACK_META.title,
-  artistName: DEMO_TRACK_META.artist,
-};
-
 export default function App() {
-  const [config, setConfig] = useState<VisualizerConfig>(() => loadProjectBackup(INITIAL_CONFIG));
+  const [config, setConfig] = useState<VisualizerConfig>(() =>
+    loadProjectBackup(DEFAULT_STUDIO_CONFIG)
+  );
   const [cues, setCues] = useState<LyricCue[]>(DEMO_LYRICS);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState<string>('');
@@ -83,6 +80,8 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isLooping, setIsLooping] = useState<boolean>(false);
+  const [showBeatGuide, setShowBeatGuide] = useState<boolean>(true);
   const [suggestedBpm, setSuggestedBpm] = useState<number>(120);
   const [estimatedBpm, setEstimatedBpm] = useState<number>(120);
   const [detectedKey, setDetectedKey] = useState<DetectedMusicalKey | null>(null);
@@ -90,9 +89,11 @@ export default function App() {
   const [fullTrackPeaks, setFullTrackPeaks] = useState<number[]>(() =>
     Array.from({ length: 72 }, (_, i) => 0.25 + 0.55 * Math.abs(Math.sin(i * 0.28)))
   );
-  const [waveformPeaks, setWaveformPeaks] = useState<number[]>(() =>
+  const [timelinePeaks, setTimelinePeaks] = useState<number[]>(() =>
     Array.from({ length: 360 }, (_, i) => 0.25 + 0.55 * Math.abs(Math.sin(i * 0.12)))
   );
+  const [timelineMarkers, setTimelineMarkers] = useState<TimelineMarker[]>([]);
+  const [playbackRate, setPlaybackRate] = useState<TimelinePlaybackRate>(1);
 
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const [transcriptionError, setTranscriptionError] = useState<string | null>(null);
@@ -101,13 +102,22 @@ export default function App() {
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
   const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
+  const [projectSyncFeedback, setProjectSyncFeedback] = useState<{
+    kind: 'ok' | 'error';
+    message: string;
+  } | null>(null);
+  const projectFeedbackTimerRef = useRef<number | null>(null);
+  const autoUpdate = useAppAutoUpdate();
   const [mobilePane, setMobilePane] = useState<MobilePaneId>('stage');
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
   const [showInspector, setShowInspector] = useState<boolean>(true);
   const [showLyricsPanel, setShowLyricsPanel] = useState<boolean>(true);
-  const [inspectorRevealTick, setInspectorRevealTick] = useState<number>(0);
+  const [requestedExpand, setRequestedExpand] = useState<{
+    ids: InspectorSectionId[];
+    tick: number;
+  } | null>(null);
   const [lyricsRevealTick, setLyricsRevealTick] = useState<number>(0);
   const prefersReducedMotion = Boolean(useReducedMotion());
 
@@ -145,12 +155,14 @@ export default function App() {
   const configRef = useRef(config);
   const cuesRef = useRef(cues);
   const isPlayingRef = useRef(isPlaying);
+  const isLoopingRef = useRef(isLooping);
   const durationRef = useRef(duration);
   const resolvedTrimRef = useRef(resolvedTrim);
   const bgImageElRef = useRef(bgImageEl);
   configRef.current = config;
   cuesRef.current = cues;
   isPlayingRef.current = isPlaying;
+  isLoopingRef.current = isLooping;
   durationRef.current = duration;
   resolvedTrimRef.current = resolvedTrim;
   bgImageElRef.current = bgImageEl;
@@ -225,6 +237,9 @@ export default function App() {
         setCues([]);
         setTranscriptionMeta(null);
       }
+      if (!preserveSavedFields) {
+        setTimelineMarkers([]);
+      }
 
       const decoded = await decodeAudioForStudio(blob);
       setDecodedAudio(decoded);
@@ -233,6 +248,7 @@ export default function App() {
           setDuration(decoded.duration);
         }
         setFullTrackPeaks(extractWaveformPeaksFromPcm(decoded.channelData, 72));
+        setTimelinePeaks(extractWaveformPeaksFromPcm(decoded.channelData, 360));
         const activeDuration = meta.demo
           ? DEMO_TRACK_META.duration
           : decoded.duration > 0
@@ -243,7 +259,6 @@ export default function App() {
           activeDuration
         );
         const slicedPcm = slicePcmForTrimRange(decoded.channelData, decoded.sampleRate, activeTrim);
-        setWaveformPeaks(extractWaveformPeaksFromPcm(slicedPcm, 360));
         const nextSuggested = estimateBpmFromPcm(slicedPcm, decoded.sampleRate);
         setSuggestedBpm(nextSuggested);
         setDetectedKey(estimateKeyFromPcm(slicedPcm, decoded.sampleRate));
@@ -472,7 +487,6 @@ export default function App() {
       decodedAudio.sampleRate,
       resolvedTrim
     );
-    setWaveformPeaks(extractWaveformPeaksFromPcm(slicedPcm, 360));
     const nextSuggested = estimateBpmFromPcm(slicedPcm, decodedAudio.sampleRate);
     setSuggestedBpm(nextSuggested);
     setDetectedKey(estimateKeyFromPcm(slicedPcm, decodedAudio.sampleRate));
@@ -482,7 +496,7 @@ export default function App() {
     }
 
     const audioEl = audioRef.current;
-    if (audioEl) {
+    if (audioEl && isPlayingRef.current) {
       const clamped = clampAudioTimeToTrim(audioEl.currentTime, resolvedTrim);
       if (Math.abs(clamped - audioEl.currentTime) > 0.05) {
         audioEl.currentTime = clamped;
@@ -490,6 +504,12 @@ export default function App() {
       }
     }
   }, [decodedAudio, resolvedTrim.startSec, resolvedTrim.endSec]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate]);
 
   // Run 60fps Canvas Render Loop only while audio is actively playing
   useEffect(() => {
@@ -501,11 +521,16 @@ export default function App() {
       const audioEl = audioRef.current;
       const activeTrim = resolvedTrimRef.current;
       if (audioEl && activeTrim.endSec > 0 && audioEl.currentTime >= activeTrim.endSec) {
-        audioEl.pause();
-        audioEl.currentTime = activeTrim.endSec;
-        setCurrentTime(activeTrim.endSec);
-        setIsPlaying(false);
-        return;
+        if (isLoopingRef.current) {
+          audioEl.currentTime = activeTrim.startSec;
+          setCurrentTime(activeTrim.startSec);
+        } else {
+          audioEl.pause();
+          audioEl.currentTime = activeTrim.endSec;
+          setCurrentTime(activeTrim.endSec);
+          setIsPlaying(false);
+          return;
+        }
       }
 
       const bpm = drawSingleFrame(nowMs);
@@ -547,16 +572,8 @@ export default function App() {
   const handleSeek = useCallback((timeSec: number) => {
     const audioEl = audioRef.current;
     if (!audioEl) return;
-    const clamped = clampAudioTimeToTrim(timeSec, resolvedTrimRef.current);
-    audioEl.currentTime = clamped;
-    setCurrentTime(clamped);
-  }, []);
-
-  const handleSeekFromStage = useCallback((relativeTimeSec: number) => {
-    const audioEl = audioRef.current;
-    if (!audioEl) return;
-    const activeTrim = resolvedTrimRef.current;
-    const clamped = clampAudioTimeToTrim(activeTrim.startSec + relativeTimeSec, activeTrim);
+    const max = Math.max(0, durationRef.current);
+    const clamped = Math.max(0, Math.min(max, Number.isFinite(timeSec) ? timeSec : 0));
     audioEl.currentTime = clamped;
     setCurrentTime(clamped);
   }, []);
@@ -565,6 +582,13 @@ export default function App() {
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (isExportOpen) return;
+
+      if (e.key === 'Escape' && isWindowsInstallerOpen) {
+        e.preventDefault();
+        setIsWindowsInstallerOpen(false);
+        return;
+      }
+      if (isWindowsInstallerOpen) return;
 
       if (e.key === 'Escape' && isShortcutsOpen) {
         e.preventDefault();
@@ -599,21 +623,82 @@ export default function App() {
       } else if (action.type === 'toggle-play') {
         e.preventDefault();
         void handleTogglePlay();
+      } else if (action.type === 'toggle-loop') {
+        e.preventDefault();
+        setIsLooping((prev) => !prev);
+      } else if (action.type === 'toggle-mute') {
+        e.preventDefault();
+        const audioEl = audioRef.current;
+        if (audioEl) {
+          audioEl.muted = !audioEl.muted;
+          setIsMuted(audioEl.muted);
+        }
+      } else if (action.type === 'toggle-beat-guide') {
+        e.preventDefault();
+        setShowBeatGuide((prev) => !prev);
+      } else if (action.type === 'scale-visualizer') {
+        e.preventDefault();
+        setConfig((prev) => {
+          const normalized = normalizeVisualizerChanges(prev.visualizerChanges);
+          return {
+            ...prev,
+            visualizerChanges: {
+              ...normalized,
+              scale: stepVisualizerScale(normalized.scale, action.deltaScale),
+            },
+          };
+        });
+      } else if (action.type === 'reset-visualizer-scale') {
+        e.preventDefault();
+        setConfig((prev) => {
+          const normalized = normalizeVisualizerChanges(prev.visualizerChanges);
+          return {
+            ...prev,
+            visualizerChanges: {
+              ...normalized,
+              scale: 1,
+            },
+          };
+        });
+      } else if (action.type === 'set-trim-in') {
+        e.preventDefault();
+        const current = audioRef.current ? audioRef.current.currentTime : 0;
+        setConfig((prev) => ({
+          ...prev,
+          audioTrim: updateAudioTrimStart(prev.audioTrim, current, durationRef.current),
+        }));
+      } else if (action.type === 'set-trim-out') {
+        e.preventDefault();
+        const current = audioRef.current ? audioRef.current.currentTime : durationRef.current;
+        setConfig((prev) => ({
+          ...prev,
+          audioTrim: updateAudioTrimEnd(prev.audioTrim, current, durationRef.current),
+        }));
+      } else if (action.type === 'split-cue-at-playhead') {
+        e.preventDefault();
+        const current = audioRef.current ? audioRef.current.currentTime : 0;
+        setCues((prev) => splitLyricCueAtTime(prev, current).cues);
+      } else if (action.type === 'add-timeline-marker') {
+        e.preventDefault();
+        const current = audioRef.current ? audioRef.current.currentTime : 0;
+        setTimelineMarkers((prev) => addTimelineMarker(prev, current, durationRef.current));
+      } else if (action.type === 'step-frame') {
+        e.preventDefault();
+        const current = audioRef.current ? audioRef.current.currentTime : 0;
+        handleSeek(
+          stepFrameTime(current, action.direction, configRef.current.exportFps, durationRef.current)
+        );
       } else if (action.type === 'seek') {
         e.preventDefault();
-        const current = audioRef.current ? audioRef.current.currentTime : resolvedTrimRef.current.startSec;
-        const nextTime = clampSeekTime(
-          current - resolvedTrimRef.current.startSec,
-          action.deltaSeconds,
-          resolvedTrimRef.current.trimmedDuration
-        );
-        handleSeekFromStage(nextTime);
+        const current = audioRef.current ? audioRef.current.currentTime : 0;
+        const nextTime = clampSeekTime(current, action.deltaSeconds, durationRef.current);
+        handleSeek(nextTime);
       }
     };
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [isExportOpen, isShortcutsOpen, handleTogglePlay, handleSeekFromStage]);
+  }, [isExportOpen, isWindowsInstallerOpen, isShortcutsOpen, handleTogglePlay, handleSeek]);
 
   const handleSeekAndPlay = async (startSec: number) => {
     const audioEl = audioRef.current;
@@ -637,6 +722,10 @@ export default function App() {
     if (!audioEl) return;
     audioEl.muted = !audioEl.muted;
     setIsMuted(audioEl.muted);
+  };
+
+  const handleToggleLoop = () => {
+    setIsLooping((prev) => !prev);
   };
 
   const handleUploadFile = async (file: File) => {
@@ -727,10 +816,25 @@ export default function App() {
     setTranscriptionError(null);
 
     try {
-      const prepared = prepareAudioForTranscription(audioBlob, fileName, decodedAudio);
+      const activeTrim = resolvedTrimRef.current;
+      let activeDecoded = decodedAudio;
+      if (!activeDecoded && activeTrim.isTrimmed) {
+        activeDecoded = await decodeAudioForStudio(audioBlob);
+        if (activeDecoded) setDecodedAudio(activeDecoded);
+      }
+
+      const prepared = prepareAudioForTranscription(
+        audioBlob,
+        fileName,
+        activeDecoded,
+        activeTrim
+      );
       const formData = new FormData();
       formData.append('audio', prepared.blob, prepared.fileName);
-      formData.append('duration', String(duration));
+      formData.append(
+        'duration',
+        String(prepared.durationSec > 0 ? prepared.durationSec : activeTrim.trimmedDuration || duration)
+      );
 
       const response = await fetch('/api/lyrics/transcribe', {
         method: 'POST',
@@ -750,11 +854,20 @@ export default function App() {
 
       if (payload.isInstrumental && (!payload.lyrics || payload.lyrics.length === 0)) {
         setCues([]);
-        setTranscriptionMeta('Instrumental Track');
-      } else {
-        setCues(payload.lyrics ?? []);
         setTranscriptionMeta(
-          payload.detectedLanguage ? `Auto · ${payload.detectedLanguage}` : 'Auto-Transcribed'
+          prepared.trimmed ? 'Instrumental · Trimmed' : 'Instrumental Track'
+        );
+      } else {
+        const alignedCues = alignTranscribedLyricsToTrim(
+          payload.lyrics ?? [],
+          prepared.trimmed ? activeTrim : null
+        );
+        setCues(alignedCues);
+        const langLabel = payload.detectedLanguage ? `Auto · ${payload.detectedLanguage}` : 'Auto-Transcribed';
+        setTranscriptionMeta(
+          prepared.trimmed
+            ? `${langLabel} · Trim ${formatTimecode(activeTrim.startSec)}–${formatTimecode(activeTrim.endSec)}`
+            : langLabel
         );
       }
     } catch (err) {
@@ -766,11 +879,94 @@ export default function App() {
     }
   };
 
+  const handleResetLyrics = useCallback(() => {
+    setTranscriptionError(null);
+    if (isDemoTrack) {
+      setCues(DEMO_LYRICS);
+      setTranscriptionMeta('Demo Sync');
+    } else {
+      setCues([]);
+      setTranscriptionMeta(null);
+    }
+  }, [isDemoTrack]);
+
+  const showTemporaryProjectFeedback = useCallback(
+    (kind: 'ok' | 'error', message: string) => {
+      if (projectFeedbackTimerRef.current !== null) {
+        window.clearTimeout(projectFeedbackTimerRef.current);
+      }
+      setProjectSyncFeedback({ kind, message });
+      projectFeedbackTimerRef.current = window.setTimeout(() => {
+        setProjectSyncFeedback(null);
+        projectFeedbackTimerRef.current = null;
+      }, 2800);
+    },
+    []
+  );
+
+  const handleExportProjectJson = useCallback(() => {
+    const jsonText = serializeProjectJson({
+      config: configRef.current,
+      cues: cuesRef.current,
+      timelineMarkers,
+      savedPresets: readSavedPresets(),
+      showBeatGuide,
+      isLooping,
+      fileName,
+      durationSec: durationRef.current,
+      isDemoTrack,
+    });
+
+    const blob = new Blob([jsonText], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = buildProjectJsonFilename(configRef.current.trackTitle);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showTemporaryProjectFeedback('ok', 'Saved .json');
+  }, [timelineMarkers, showBeatGuide, isLooping, fileName, isDemoTrack, showTemporaryProjectFeedback]);
+
+  const handleImportProjectJson = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const restored = parseProjectImportJson(text, DEFAULT_STUDIO_CONFIG);
+        setConfig(restored.config);
+        if (restored.cues !== null) {
+          setCues(restored.cues);
+          setTranscriptionError(null);
+          setTranscriptionMeta(`${restored.cues.length} lines · Imported JSON`);
+        }
+        setTimelineMarkers(restored.timelineMarkers);
+        if (restored.uiPreferences.showBeatGuide !== undefined) {
+          setShowBeatGuide(restored.uiPreferences.showBeatGuide);
+        }
+        if (restored.uiPreferences.isLooping !== undefined) {
+          setIsLooping(restored.uiPreferences.isLooping);
+        }
+        for (const preset of restored.savedPresets) {
+          savePreset(preset.name, preset.config);
+        }
+        if (restored.savedPresets.length > 0) {
+          window.dispatchEvent(new Event('signal:presets-updated'));
+        }
+        showTemporaryProjectFeedback('ok', 'Loaded .json');
+      } catch (err) {
+        showTemporaryProjectFeedback(
+          'error',
+          err instanceof Error ? 'Invalid .json' : 'Import failed'
+        );
+      }
+    },
+    [showTemporaryProjectFeedback]
+  );
+
   const handleSelectMobilePane = useCallback((pane: MobilePaneId) => {
     setMobilePane(pane);
-    if (pane === 'customize') {
-      setInspectorRevealTick((t) => t + 1);
-    } else if (pane === 'lyrics') {
+    if (pane === 'lyrics') {
       setLyricsRevealTick((t) => t + 1);
     }
   }, []);
@@ -783,6 +979,12 @@ export default function App() {
       } else if (pane === 'lyrics' && !showLyricsPanel) {
         setShowLyricsPanel(true);
       }
+    }
+    const resolvedSection = resolveSectionIdFromDomId(sectionId);
+    if (resolvedSection) {
+      const expandIds: InspectorSectionId[] =
+        sectionId === 'section-style' ? ['appearance', 'beat'] : [resolvedSection];
+      setRequestedExpand({ ids: expandIds, tick: Date.now() });
     }
     window.setTimeout(() => {
       document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -824,11 +1026,17 @@ export default function App() {
           onLoadedMetadata={(e) => {
             const d = e.currentTarget.duration;
             if (Number.isFinite(d) && d > 0) setDuration(d);
+            e.currentTarget.playbackRate = playbackRate;
           }}
           onTimeUpdate={(e) => {
             const activeTrim = resolvedTrimRef.current;
             const t = e.currentTarget.currentTime;
             if (isPlayingRef.current && activeTrim.endSec > 0 && t >= activeTrim.endSec) {
+              if (isLoopingRef.current) {
+                e.currentTarget.currentTime = activeTrim.startSec;
+                setCurrentTime(activeTrim.startSec);
+                return;
+              }
               e.currentTarget.pause();
               e.currentTarget.currentTime = activeTrim.endSec;
               setCurrentTime(activeTrim.endSec);
@@ -837,7 +1045,16 @@ export default function App() {
             }
             setCurrentTime(t);
           }}
-          onEnded={() => setIsPlaying(false)}
+          onEnded={(e) => {
+            if (isLoopingRef.current) {
+              const activeTrim = resolvedTrimRef.current;
+              e.currentTarget.currentTime = activeTrim.startSec;
+              setCurrentTime(activeTrim.startSec);
+              void e.currentTarget.play().catch(() => setIsPlaying(false));
+              return;
+            }
+            setIsPlaying(false);
+          }}
         />
 
         <TopHeader
@@ -853,7 +1070,13 @@ export default function App() {
             setIsShortcutsOpen(false);
             setIsExportOpen(false);
             setIsWindowsInstallerOpen(true);
+            void autoUpdate.checkForUpdates();
           }}
+          onExportProjectJson={handleExportProjectJson}
+          onImportProjectJson={(file) => {
+            void handleImportProjectJson(file);
+          }}
+          projectSyncFeedback={projectSyncFeedback}
           hasAudio={Boolean(audioUrl)}
         />
 
@@ -881,7 +1104,7 @@ export default function App() {
                   palettePrimary={activePalette.primary}
                   paletteSecondary={activePalette.secondary}
                   subscribeFrequencyData={subscribeFrequencyData}
-                  revealTick={inspectorRevealTick}
+                  requestedExpand={requestedExpand}
                   onUpdateConfig={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
                   onUploadFile={handleUploadFile}
                   onLoadDemo={handleLoadDemo}
@@ -905,22 +1128,58 @@ export default function App() {
               canvasRef={canvasRef}
               aspectRatio={config.aspectRatio}
               exportResolution={config.exportResolution}
+              exportFps={config.exportFps}
               isPlaying={isPlaying}
               currentTime={Math.max(0, currentTime - resolvedTrim.startSec)}
+              rawCurrentTime={currentTime}
               duration={resolvedTrim.trimmedDuration}
-              trimWindow={
-                resolvedTrim.isTrimmed
-                  ? { startSec: resolvedTrim.startSec, endSec: resolvedTrim.endSec }
-                  : null
-              }
+              totalDuration={duration}
               estimatedBpm={config.bpmOverride ?? estimatedBpm}
               isManualBpm={config.bpmOverride !== null}
+              beatPhaseOffsetMs={config.beatPhaseOffsetMs}
+              onChangeBeatPhaseOffset={(beatPhaseOffsetMs) =>
+                setConfig((prev) => ({ ...prev, beatPhaseOffsetMs }))
+              }
+              subscribeBeatMetrics={subscribeBeatMetrics}
               isMuted={isMuted}
-              waveformPeaks={waveformPeaks}
+              isLooping={isLooping}
+              playbackRate={playbackRate}
+              onChangePlaybackRate={setPlaybackRate}
+              onToggleLoop={handleToggleLoop}
+              showBeatGuide={showBeatGuide}
+              onToggleBeatGuide={() => setShowBeatGuide((prev) => !prev)}
+              onDropAudioFile={handleUploadFile}
+              onDropBackgroundImage={handleUploadBackgroundImage}
+              waveformPeaks={timelinePeaks}
+              audioTrim={config.audioTrim}
+              onChangeAudioTrim={(audioTrim) =>
+                setConfig((prev) => ({ ...prev, audioTrim }))
+              }
+              cues={cues}
+              onUpdateCues={setCues}
+              timelineMarkers={timelineMarkers}
+              onUpdateTimelineMarkers={setTimelineMarkers}
               templateName={stageTemplateLabel}
+              activeTemplateId={activeTemplateId}
               visualizerOffset={config.visualizerOffset}
               onChangeVisualizerOffset={(visualizerOffset) =>
                 setConfig((prev) => ({ ...prev, visualizerOffset }))
+              }
+              visualizerScale={config.visualizerChanges.scale}
+              onChangeVisualizerScale={(scale) =>
+                setConfig((prev) => ({
+                  ...prev,
+                  visualizerChanges: {
+                    ...normalizeVisualizerChanges(prev.visualizerChanges),
+                    scale: clampVisualizerScale(scale),
+                  },
+                }))
+              }
+              showLyrics={config.showLyrics}
+              lyricPosition={config.lyricPosition}
+              lyricOffset={config.lyricOffset}
+              onChangeLyricLocation={({ lyricPosition, lyricOffset }) =>
+                setConfig((prev) => ({ ...prev, lyricPosition, lyricOffset }))
               }
               showInspector={showInspector}
               showLyricsPanel={showLyricsPanel}
@@ -930,7 +1189,7 @@ export default function App() {
               onToggleInspector={() => setShowInspector((v) => !v)}
               onToggleLyricsPanel={() => setShowLyricsPanel((v) => !v)}
               onTogglePlay={handleTogglePlay}
-              onSeek={handleSeekFromStage}
+              onSeek={handleSeek}
               onToggleMute={handleToggleMute}
             />
           </div>
@@ -950,17 +1209,25 @@ export default function App() {
                   cues={cues}
                   currentTime={currentTime}
                   duration={duration}
-                  isPlaying={isPlaying}
                   isTranscribing={isTranscribing}
                   transcriptionError={transcriptionError}
                   transcriptionMeta={transcriptionMeta}
                   hasAudio={Boolean(audioBlob)}
+                  isDemoTrack={isDemoTrack}
+                  canResetLyrics={
+                    isDemoTrack
+                      ? JSON.stringify(cues) !== JSON.stringify(DEMO_LYRICS)
+                      : cues.length > 0
+                  }
+                  trimmedWindowLabel={
+                    resolvedTrim.isTrimmed
+                      ? `${formatTimecode(resolvedTrim.startSec)} – ${formatTimecode(resolvedTrim.endSec)}`
+                      : null
+                  }
                   revealTick={lyricsRevealTick}
-                  palettePrimary={activePalette.primary}
-                  paletteSecondary={activePalette.secondary}
-                  subscribeBeatMetrics={subscribeBeatMetrics}
                   onAutoGenerateLyrics={handleAutoGenerateLyrics}
                   onUpdateCues={setCues}
+                  onResetLyrics={handleResetLyrics}
                   onSeek={handleSeek}
                 />
               </motion.div>
@@ -995,7 +1262,50 @@ export default function App() {
         <WindowsInstallerModal
           isOpen={isWindowsInstallerOpen}
           onClose={() => setIsWindowsInstallerOpen(false)}
+          appVersion={autoUpdate.appVersion}
+          swUpdateReady={autoUpdate.swUpdateReady}
+          isCheckingUpdate={autoUpdate.isChecking}
+          serverUpdate={autoUpdate.serverUpdate}
+          onCheckForUpdates={() => {
+            void autoUpdate.checkForUpdates();
+          }}
+          onApplySwUpdate={() => {
+            void autoUpdate.applySwUpdate();
+          }}
         />
+
+        {(autoUpdate.swUpdateReady || autoUpdate.serverUpdate.updateAvailable) && (
+          <div
+            role="status"
+            data-testid="app-update-banner"
+            className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-lg bg-[#10131b] border border-[#00d8ff]/50 px-3.5 py-2 text-xs text-[#f5f5f8] shadow-2xl"
+          >
+            <span>
+              {autoUpdate.swUpdateReady
+                ? 'New SIGNAL update ready.'
+                : `SIGNAL v${autoUpdate.serverUpdate.latestVersion} available.`}
+            </span>
+            {autoUpdate.swUpdateReady ? (
+              <button
+                type="button"
+                onClick={() => void autoUpdate.applySwUpdate()}
+                className="px-2.5 py-1 rounded bg-[#00d8ff] hover:bg-[#82e5ff] text-[11px] font-bold text-[#07141d] transition-colors"
+              >
+                Reload
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsWindowsInstallerOpen(true)}
+                className="px-2.5 py-1 rounded bg-[#00d8ff] hover:bg-[#82e5ff] text-[11px] font-bold text-[#07141d] transition-colors"
+              >
+                Update
+              </button>
+            )}
+          </div>
+        )}
+
+        <OfflineIndicator />
       </div>
     </MotionConfig>
   );

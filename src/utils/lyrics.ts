@@ -2,9 +2,10 @@ import type { LyricCue } from '../types';
 
 export function formatTimecode(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00.0';
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  const tenths = Math.floor((seconds % 1) * 10);
+  const totalTenths = Math.floor(seconds * 10 + 1e-6);
+  const mins = Math.floor(totalTenths / 600);
+  const secs = Math.floor((totalTenths % 600) / 10);
+  const tenths = totalTenths % 10;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
 
@@ -94,6 +95,79 @@ export function getActiveLyricState(cues: LyricCue[], currentTime: number): Acti
   return { current: null, previous, next, progress: 0 };
 }
 
+export const LYRIC_TRANSITION_TIMING = {
+  enterSec: 0.24,
+  exitSec: 0.22,
+} as const;
+
+export interface LyricTransitionItem {
+  cue: LyricCue;
+  progress: number;
+  opacity: number;
+  slideOffsetNorm: number;
+  phase: 'entering' | 'steady' | 'exiting';
+}
+
+/**
+ * Computes active and transitioning lyric cues at `currentTime` for smooth
+ * cross-fade and vertical slide rendering without pulse or pre-cue spoilers.
+ */
+export function getLyricRenderTransitions(
+  cues: LyricCue[],
+  currentTime: number
+): LyricTransitionItem[] {
+  if (cues.length === 0 || !Number.isFinite(currentTime)) return [];
+
+  const sorted = sortLyricCues(cues);
+  const items: LyricTransitionItem[] = [];
+
+  for (const cue of sorted) {
+    const duration = Math.max(0.1, cue.endTime - cue.startTime);
+    const enterDur = Math.min(LYRIC_TRANSITION_TIMING.enterSec, duration * 0.35);
+    const exitDur = Math.min(LYRIC_TRANSITION_TIMING.exitSec, duration * 0.45);
+
+    if (currentTime >= cue.startTime && currentTime <= cue.endTime) {
+      const elapsed = currentTime - cue.startTime;
+      const progress = Math.min(1, Math.max(0, elapsed / duration));
+      if (elapsed < enterDur && enterDur > 0) {
+        const raw = Math.min(1, Math.max(0, elapsed / enterDur));
+        const eased = 1 - Math.pow(1 - raw, 3);
+        items.push({
+          cue,
+          progress,
+          opacity: Number(eased.toFixed(4)),
+          slideOffsetNorm: Number((1 - eased).toFixed(4)),
+          phase: 'entering',
+        });
+      } else {
+        items.push({
+          cue,
+          progress,
+          opacity: 1,
+          slideOffsetNorm: 0,
+          phase: 'steady',
+        });
+      }
+    } else if (currentTime > cue.endTime && currentTime < cue.endTime + exitDur && exitDur > 0) {
+      const outRaw = Math.min(1, Math.max(0, (currentTime - cue.endTime) / exitDur));
+      const opacity = 0.5 * (1 + Math.cos(Math.PI * outRaw));
+      if (opacity > 0.01) {
+        items.push({
+          cue,
+          progress: 1,
+          opacity: Number(opacity.toFixed(4)),
+          slideOffsetNorm: Number((-(1 - opacity)).toFixed(4)),
+          phase: 'exiting',
+        });
+      }
+    }
+  }
+
+  if (items.length <= 2) return items;
+  // Cap simultaneous layers to avoid multi-cue clutter on tightly overlapping edits
+  return items.slice(-2);
+}
+
 export function sortLyricCues(cues: LyricCue[]): LyricCue[] {
   return [...cues].sort((a, b) => a.startTime - b.startTime || a.endTime - b.endTime);
 }
@@ -149,8 +223,9 @@ export function parseLyricsText(raw: string, fallbackDuration = 30): LyricCue[] 
 export function formatSrt(cues: LyricCue[]): string {
   const sorted = sortLyricCues(cues);
   const toSrtTimestamp = (sec: number): string => {
-    const ms = Math.round((sec % 1) * 1000);
-    const totalSec = Math.floor(sec);
+    const totalMs = Math.max(0, Math.round(sec * 1000));
+    const ms = totalMs % 1000;
+    const totalSec = Math.floor(totalMs / 1000);
     const hrs = Math.floor(totalSec / 3600);
     const mins = Math.floor((totalSec % 3600) / 60);
     const s = totalSec % 60;
@@ -161,3 +236,59 @@ export function formatSrt(cues: LyricCue[]): string {
     .map((cue, idx) => `${idx + 1}\n${toSrtTimestamp(cue.startTime)} --> ${toSrtTimestamp(cue.endTime)}\n${cue.text}`)
     .join('\n\n');
 }
+
+/**
+ * Shifts all lyric cue timestamps by `deltaSec`, preserving minimum 0.3s duration
+ * and clamping start times to >= 0 (and within `maxDuration` when provided).
+ */
+export function shiftLyricCues(
+  cues: LyricCue[],
+  deltaSec: number,
+  maxDuration?: number
+): LyricCue[] {
+  if (!Number.isFinite(deltaSec) || deltaSec === 0) return cues;
+  const cap = Number.isFinite(maxDuration) && (maxDuration ?? 0) > 0 ? (maxDuration as number) : null;
+
+  return cues.map((cue) => {
+    const duration = Math.max(0.3, cue.endTime - cue.startTime);
+    let nextStart = Number(Math.max(0, cue.startTime + deltaSec).toFixed(2));
+    if (cap !== null) {
+      nextStart = Number(Math.min(Math.max(0, cap - 0.3), nextStart).toFixed(2));
+    }
+    const rawEnd = Number((nextStart + duration).toFixed(2));
+    const nextEnd = cap !== null ? Number(Math.min(cap, Math.max(nextStart + 0.3, rawEnd)).toFixed(2)) : rawEnd;
+    return {
+      ...cue,
+      startTime: nextStart,
+      endTime: nextEnd,
+    };
+  });
+}
+
+/**
+ * Duplicates a single lyric cue immediately after its end time.
+ */
+export function duplicateLyricCue(
+  cues: LyricCue[],
+  targetId: string,
+  maxDuration?: number
+): LyricCue[] {
+  const source = cues.find((c) => c.id === targetId);
+  if (!source) return cues;
+  const span = Math.max(0.5, source.endTime - source.startTime);
+  const cap = Number.isFinite(maxDuration) && (maxDuration ?? 0) > 0 ? (maxDuration as number) : null;
+  let nextStart = Number((source.endTime + 0.2).toFixed(2));
+  if (cap !== null && nextStart + 0.4 > cap) {
+    nextStart = Number(Math.max(0, cap - Math.min(span, 1.5)).toFixed(2));
+  }
+  const rawEnd = Number((nextStart + span).toFixed(2));
+  const nextEnd = cap !== null ? Number(Math.min(cap, Math.max(nextStart + 0.3, rawEnd)).toFixed(2)) : rawEnd;
+  const copy: LyricCue = {
+    id: `cue-copy-${Date.now()}-${Math.round(nextStart * 100)}`,
+    startTime: nextStart,
+    endTime: nextEnd,
+    text: source.text,
+  };
+  return sortLyricCues([...cues, copy]);
+}
+

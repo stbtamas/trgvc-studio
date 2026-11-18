@@ -1,0 +1,1095 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  BookmarkPlus,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Crop,
+  Maximize2,
+  Minimize2,
+  Magnet,
+  Pause,
+  Play,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Scissors,
+  SkipBack,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type { AudioTrimRange, LyricCue, TimelineMarker } from '../types';
+import {
+  DEFAULT_AUDIO_TRIM,
+  resolveAudioTrimRange,
+  updateAudioTrimEnd,
+  updateAudioTrimStart,
+} from '../utils/audioTrim';
+import { formatTimecode } from '../utils/lyrics';
+import {
+  TIMELINE_PLAYBACK_RATES,
+  addLyricCueAtTime,
+  addTimelineMarker,
+  findCueAtTime,
+  generateTimelineBeatMarkers,
+  generateTimelineRulerTicks,
+  getWindowPercentForTime,
+  moveLyricCue,
+  resizeLyricCueEdge,
+  snapTimeToTimelineTargets,
+  splitLyricCueAtTime,
+  stepBeatTime,
+  stepFrameTime,
+  type SnapTargetCandidate,
+  type TimelinePlaybackRate,
+} from '../utils/timelineEditor';
+import {
+  WAVEFORM_ZOOM_LEVELS,
+  getPlayheadPctInWindow,
+  getWaveformWindow,
+  scrubRatioToTime,
+  slicePeaksForWindow,
+} from '../utils/waveformZoom';
+import { KeyboardShortcutsPopover } from './KeyboardShortcutsPopover';
+
+interface StudioTimelineProps {
+  currentTime: number;
+  duration: number;
+  waveformPeaks: number[];
+  audioTrim: AudioTrimRange;
+  onChangeAudioTrim: (next: AudioTrimRange) => void;
+  cues: LyricCue[];
+  onUpdateCues: (nextCues: LyricCue[]) => void;
+  markers: TimelineMarker[];
+  onUpdateMarkers: (nextMarkers: TimelineMarker[]) => void;
+  bpm: number;
+  beatPhaseOffsetMs: number;
+  exportFps: number;
+  isPlaying: boolean;
+  isMuted: boolean;
+  isLooping: boolean;
+  playbackRate: TimelinePlaybackRate;
+  onChangePlaybackRate: (rate: TimelinePlaybackRate) => void;
+  onTogglePlay: () => void;
+  onSeek: (rawTimeSec: number) => void;
+  onToggleMute: () => void;
+  onToggleLoop?: () => void;
+  isShortcutsOpen: boolean;
+  onToggleShortcuts: () => void;
+  onCloseShortcuts: () => void;
+}
+
+type DragSession =
+  | { kind: 'scrub' }
+  | { kind: 'trim-start' }
+  | { kind: 'trim-end' }
+  | { kind: 'cue-move'; cueId: string; grabOffsetSec: number; cueSpanSec: number }
+  | { kind: 'cue-start'; cueId: string }
+  | { kind: 'cue-end'; cueId: string };
+
+export function StudioTimeline({
+  currentTime,
+  duration,
+  waveformPeaks,
+  audioTrim,
+  onChangeAudioTrim,
+  cues,
+  onUpdateCues,
+  markers,
+  onUpdateMarkers,
+  bpm,
+  beatPhaseOffsetMs,
+  exportFps,
+  isPlaying,
+  isMuted,
+  isLooping,
+  playbackRate,
+  onChangePlaybackRate,
+  onTogglePlay,
+  onSeek,
+  onToggleMute,
+  onToggleLoop,
+  isShortcutsOpen,
+  onToggleShortcuts,
+  onCloseShortcuts,
+}: StudioTimelineProps) {
+  const lanesRef = useRef<HTMLDivElement>(null);
+  const dragSessionRef = useRef<DragSession | null>(null);
+  const dragStartXRef = useRef<number>(0);
+  const dragMovedRef = useRef<boolean>(false);
+
+  const [zoomIdx, setZoomIdx] = useState<number>(0);
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
+  const [showBeatGrid, setShowBeatGrid] = useState<boolean>(true);
+  const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [selectedCueId, setSelectedCueId] = useState<string | null>(null);
+  const [snapBadge, setSnapBadge] = useState<string | null>(null);
+
+  const zoomLevel = WAVEFORM_ZOOM_LEVELS[zoomIdx] ?? 1;
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const resolvedTrim = useMemo(
+    () => resolveAudioTrimRange(audioTrim, safeDuration),
+    [audioTrim, safeDuration]
+  );
+
+  const waveformWindow = useMemo(
+    () => getWaveformWindow(safeDuration, currentTime, zoomLevel),
+    [safeDuration, currentTime, zoomLevel]
+  );
+
+  const visiblePeaks = useMemo(
+    () => slicePeaksForWindow(waveformPeaks, waveformWindow.startRatio, waveformWindow.endRatio, 140),
+    [waveformPeaks, waveformWindow.startRatio, waveformWindow.endRatio]
+  );
+
+  const rulerTicks = useMemo(() => generateTimelineRulerTicks(waveformWindow), [waveformWindow]);
+  const beatMarkers = useMemo(
+    () =>
+      showBeatGrid
+        ? generateTimelineBeatMarkers(waveformWindow, bpm, beatPhaseOffsetMs)
+        : [],
+    [showBeatGrid, waveformWindow, bpm, beatPhaseOffsetMs]
+  );
+
+  const progressPct = getPlayheadPctInWindow(currentTime, waveformWindow);
+  const trimStartPct = getWindowPercentForTime(resolvedTrim.startSec, waveformWindow);
+  const trimEndPct = getWindowPercentForTime(resolvedTrim.endSec, waveformWindow);
+  const clampedTrimStartPct = Math.max(0, Math.min(100, trimStartPct));
+  const clampedTrimEndPct = Math.max(clampedTrimStartPct, Math.min(100, trimEndPct));
+
+  const activeCueUnderPlayhead = useMemo(
+    () => findCueAtTime(cues, currentTime),
+    [cues, currentTime]
+  );
+  const selectedCue = useMemo(
+    () => cues.find((c) => c.id === selectedCueId) ?? null,
+    [cues, selectedCueId]
+  );
+
+  const canSplitAtPlayhead = useMemo(
+    () =>
+      cues.some(
+        (c) => currentTime > c.startTime + 0.15 && currentTime < c.endTime - 0.15
+      ),
+    [cues, currentTime]
+  );
+
+  const buildSnapTargets = (excludeCueId?: string): SnapTargetCandidate[] => {
+    const targets: SnapTargetCandidate[] = [
+      { timeSec: resolvedTrim.startSec, kind: 'trim' },
+      { timeSec: resolvedTrim.endSec, kind: 'trim' },
+    ];
+    for (const marker of markers) {
+      targets.push({ timeSec: marker.timeSec, kind: 'marker' });
+    }
+    for (const cue of cues) {
+      if (cue.id === excludeCueId) continue;
+      targets.push({ timeSec: cue.startTime, kind: 'cue' });
+      targets.push({ timeSec: cue.endTime, kind: 'cue' });
+    }
+    return targets;
+  };
+
+  const clientXToTimelineTime = (
+    clientX: number,
+    options?: { allowSnap?: boolean; excludeCueId?: string }
+  ): number => {
+    const el = lanesRef.current;
+    if (!el || safeDuration <= 0) return 0;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    const rawTime = scrubRatioToTime(ratio, waveformWindow);
+    if (!options?.allowSnap) return rawTime;
+
+    const snapped = snapTimeToTimelineTargets({
+      rawTime,
+      duration: safeDuration,
+      windowDuration: waveformWindow.windowDuration,
+      bpm,
+      phaseOffsetMs: beatPhaseOffsetMs,
+      snapEnabled,
+      extraTargets: buildSnapTargets(options.excludeCueId),
+      trackWidthPx: rect.width,
+      thresholdPx: 9,
+    });
+    setSnapBadge(snapped.snapped ? `Snapped (${snapped.snappedKind})` : null);
+    return snapped.timeSec;
+  };
+
+  const startDrag = (session: DragSession, e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || safeDuration <= 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragSessionRef.current = session;
+    dragStartXRef.current = e.clientX;
+    dragMovedRef.current = false;
+
+    if (session.kind === 'scrub') {
+      onSeek(clientXToTimelineTime(e.clientX, { allowSnap: false }));
+    }
+  };
+
+  const moveDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const session = dragSessionRef.current;
+    if (!session || safeDuration <= 0) return;
+    if (Math.abs(e.clientX - dragStartXRef.current) > 3) {
+      dragMovedRef.current = true;
+    }
+
+    if (session.kind === 'scrub') {
+      onSeek(clientXToTimelineTime(e.clientX, { allowSnap: false }));
+      return;
+    }
+
+    if (session.kind === 'trim-start') {
+      const targetTime = clientXToTimelineTime(e.clientX, { allowSnap: true });
+      onChangeAudioTrim(updateAudioTrimStart(audioTrim, targetTime, safeDuration));
+      return;
+    }
+
+    if (session.kind === 'trim-end') {
+      const targetTime = clientXToTimelineTime(e.clientX, { allowSnap: true });
+      onChangeAudioTrim(updateAudioTrimEnd(audioTrim, targetTime, safeDuration));
+      return;
+    }
+
+    if (session.kind === 'cue-move') {
+      const rawPointerTime = clientXToTimelineTime(e.clientX, { allowSnap: false });
+      const proposedStart = rawPointerTime - session.grabOffsetSec;
+      const el = lanesRef.current;
+      const snapped = snapTimeToTimelineTargets({
+        rawTime: proposedStart,
+        duration: Math.max(0, safeDuration - session.cueSpanSec),
+        windowDuration: waveformWindow.windowDuration,
+        bpm,
+        phaseOffsetMs: beatPhaseOffsetMs,
+        snapEnabled,
+        extraTargets: buildSnapTargets(session.cueId),
+        trackWidthPx: el?.getBoundingClientRect().width ?? 640,
+        thresholdPx: 9,
+      });
+      setSnapBadge(snapped.snapped ? `Snapped (${snapped.snappedKind})` : null);
+      onUpdateCues(moveLyricCue(cues, session.cueId, snapped.timeSec, safeDuration));
+      return;
+    }
+
+    if (session.kind === 'cue-start') {
+      const targetTime = clientXToTimelineTime(e.clientX, {
+        allowSnap: true,
+        excludeCueId: session.cueId,
+      });
+      onUpdateCues(resizeLyricCueEdge(cues, session.cueId, 'start', targetTime, safeDuration));
+      return;
+    }
+
+    if (session.kind === 'cue-end') {
+      const targetTime = clientXToTimelineTime(e.clientX, {
+        allowSnap: true,
+        excludeCueId: session.cueId,
+      });
+      onUpdateCues(resizeLyricCueEdge(cues, session.cueId, 'end', targetTime, safeDuration));
+    }
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (!dragSessionRef.current) return;
+    dragSessionRef.current = null;
+    setSnapBadge(null);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const handleSetInAtPlayhead = () => {
+    if (safeDuration <= 0) return;
+    onChangeAudioTrim(updateAudioTrimStart(audioTrim, currentTime, safeDuration));
+  };
+
+  const handleSetOutAtPlayhead = () => {
+    if (safeDuration <= 0) return;
+    onChangeAudioTrim(updateAudioTrimEnd(audioTrim, currentTime, safeDuration));
+  };
+
+  const handleTrimToCue = (cue: LyricCue) => {
+    if (safeDuration <= 0) return;
+    const withStart = updateAudioTrimStart(audioTrim, cue.startTime, safeDuration);
+    onChangeAudioTrim(updateAudioTrimEnd(withStart, cue.endTime, safeDuration));
+    onSeek(cue.startTime);
+  };
+
+  const handleSplitCue = () => {
+    const res = splitLyricCueAtTime(cues, currentTime);
+    if (res.splitCueId) {
+      onUpdateCues(res.cues);
+      setSelectedCueId(res.splitCueId);
+    }
+  };
+
+  const handleAddCue = () => {
+    const res = addLyricCueAtTime(cues, currentTime, safeDuration);
+    onUpdateCues(res.cues);
+    setSelectedCueId(res.createdId);
+  };
+
+  const handleAddMarker = () => {
+    onUpdateMarkers(addTimelineMarker(markers, currentTime, safeDuration));
+  };
+
+  const handleDeleteSelectedCue = () => {
+    if (!selectedCue) return;
+    onUpdateCues(cues.filter((c) => c.id !== selectedCue.id));
+    setSelectedCueId(null);
+  };
+
+  const handleZoomIn = () => {
+    setZoomIdx((prev) => Math.min(WAVEFORM_ZOOM_LEVELS.length - 1, prev + 1));
+  };
+
+  const handleZoomOut = () => {
+    setZoomIdx((prev) => Math.max(0, prev - 1));
+  };
+
+  const trimCueTarget = selectedCue ?? activeCueUnderPlayhead;
+
+  return (
+    <div
+      data-testid="studio-timeline"
+      className="px-4 md:px-5 py-2.5 border-t border-[rgba(234,241,255,0.11)] bg-[#0b0d13] space-y-2 select-none"
+    >
+      {/* Top NLE Timeline Toolbar: Row 1 (Info + View), Row 2 (Edit Tools + Markers) */}
+      <div className="space-y-1.5 text-[11px] text-[#a0a5b4]">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 truncate">
+            <span className="font-semibold text-[#f5f5f8] shrink-0">Timeline</span>
+            {resolvedTrim.isTrimmed && (
+              <span
+                data-testid="stage-trim-readout"
+                className="font-mono tabular-nums text-[#00d8ff] truncate"
+              >
+                Trim {formatTimecode(resolvedTrim.startSec)}–{formatTimecode(resolvedTrim.endSec)} (
+                {resolvedTrim.trimmedDuration.toFixed(1)}s)
+              </span>
+            )}
+            {zoomLevel > 1 && (
+              <span
+                data-testid="waveform-window-range"
+                className="font-mono tabular-nums text-[#8d96aa] hidden sm:inline shrink-0"
+              >
+                · {formatTimecode(waveformWindow.startTime)}–{formatTimecode(waveformWindow.endTime)}
+              </span>
+            )}
+            {snapBadge && (
+              <span className="font-mono text-[10px] text-[#00d8ff] shrink-0">{snapBadge}</span>
+            )}
+          </div>
+
+          {/* Right Timeline View Controls: Snap, Beat Grid, Zoom, Expand */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="timeline-snap-btn"
+              aria-pressed={snapEnabled}
+              onClick={() => setSnapEnabled((v) => !v)}
+              title="Snap trim handles and cue edges to beats, cues, and markers"
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                snapEnabled
+                  ? 'bg-[#00d8ff]/12 text-[#00d8ff] border-[#00d8ff]/40'
+                  : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.11)] hover:text-[#f5f5f8]'
+              }`}
+            >
+              <Magnet className="w-3 h-3" aria-hidden="true" />
+              <span>Snap</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="timeline-beat-grid-btn"
+              aria-pressed={showBeatGrid}
+              onClick={() => setShowBeatGrid((v) => !v)}
+              title="Show or hide BPM beat grid markers on timeline"
+              className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                showBeatGrid
+                  ? 'bg-[#e273ee]/12 text-[#e273ee] border-[#e273ee]/40'
+                  : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.11)] hover:text-[#f5f5f8]'
+              }`}
+            >
+              Beats
+            </button>
+
+            <div className="flex items-center gap-0.5 pl-1 border-l border-[rgba(234,241,255,0.1)]">
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={zoomIdx === 0}
+                aria-label="Zoom out waveform"
+                data-testid="waveform-zoom-out"
+                className="p-1 rounded text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+              >
+                <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <span
+                data-testid="waveform-zoom-level"
+                className="w-8 text-center font-mono tabular-nums text-[#f5f5f8]"
+              >
+                {zoomLevel}x
+              </span>
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={zoomIdx === WAVEFORM_ZOOM_LEVELS.length - 1}
+                aria-label="Zoom in waveform"
+                data-testid="waveform-zoom-in"
+                className="p-1 rounded text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 disabled:opacity-35 disabled:pointer-events-none transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+              >
+                <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              {zoomIdx > 0 && (
+                <button
+                  type="button"
+                  data-testid="timeline-zoom-fit-btn"
+                  onClick={() => setZoomIdx(0)}
+                  title="Reset timeline zoom to full track (1x)"
+                  className="px-1.5 py-0.5 rounded text-[10px] font-mono text-[#00d8ff] hover:bg-[#00d8ff]/12 transition-colors"
+                >
+                  Fit
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              data-testid="timeline-expand-btn"
+              aria-pressed={isExpanded}
+              aria-label={isExpanded ? 'Compact timeline tracks' : 'Expand timeline tracks'}
+              title={isExpanded ? 'Compact timeline height' : 'Expand timeline tracks for fine editing'}
+              onClick={() => setIsExpanded((v) => !v)}
+              className="p-1 rounded text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 transition-colors"
+            >
+              {isExpanded ? (
+                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Direct NLE Edit Tools + Quick Marker Jumps */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              data-testid="timeline-set-in-btn"
+              onClick={handleSetInAtPlayhead}
+              title="Set Trim In point to playhead (I)"
+              className="px-2 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] transition-colors whitespace-nowrap"
+            >
+              Set In <kbd className="font-mono text-[9px] text-[#7b8394] ml-0.5">I</kbd>
+            </button>
+            <button
+              type="button"
+              data-testid="timeline-set-out-btn"
+              onClick={handleSetOutAtPlayhead}
+              title="Set Trim Out point to playhead (O)"
+              className="px-2 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] transition-colors whitespace-nowrap"
+            >
+              Set Out <kbd className="font-mono text-[9px] text-[#7b8394] ml-0.5">O</kbd>
+            </button>
+            {resolvedTrim.isTrimmed && (
+              <button
+                type="button"
+                data-testid="timeline-trim-reset-btn"
+                onClick={() => onChangeAudioTrim(DEFAULT_AUDIO_TRIM)}
+                title="Reset audio trim to full song"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#00d8ff] border border-[#00d8ff]/35 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>Reset Trim</span>
+              </button>
+            )}
+
+            <span className="h-3.5 w-px bg-[rgba(234,241,255,0.1)] mx-0.5" aria-hidden="true" />
+
+            <button
+              type="button"
+              data-testid="timeline-split-cue-btn"
+              disabled={!canSplitAtPlayhead}
+              onClick={handleSplitCue}
+              title="Split lyric cue at playhead (S)"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.12)] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap"
+            >
+              <Scissors className="w-3 h-3 text-[#e273ee]" aria-hidden="true" />
+              <span>Split Cue</span>
+            </button>
+            <button
+              type="button"
+              data-testid="timeline-add-cue-btn"
+              onClick={handleAddCue}
+              title="Insert new lyric cue block at playhead"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.12)] transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+              <span>Cue</span>
+            </button>
+            <button
+              type="button"
+              data-testid="timeline-add-marker-btn"
+              onClick={handleAddMarker}
+              title="Drop timeline bookmark marker at playhead (B)"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.12)] transition-colors whitespace-nowrap"
+            >
+              <BookmarkPlus className="w-3 h-3 text-[#facc15]" aria-hidden="true" />
+              <span>Marker</span>
+            </button>
+            {trimCueTarget && (
+              <button
+                type="button"
+                data-testid="timeline-trim-to-cue-btn"
+                onClick={() => handleTrimToCue(trimCueTarget)}
+                title="Trim audio clip to selected/active lyric cue range"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] transition-colors whitespace-nowrap"
+              >
+                <Crop className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                <span>Trim to Cue</span>
+              </button>
+            )}
+            {selectedCue && (
+              <button
+                type="button"
+                data-testid="timeline-delete-cue-btn"
+                onClick={handleDeleteSelectedCue}
+                aria-label="Delete selected lyric cue"
+                title="Delete selected cue"
+                className="inline-flex items-center justify-center p-1 rounded bg-[#07090e] hover:bg-rose-500/15 text-[#a0a5b4] hover:text-rose-300 border border-[rgba(234,241,255,0.12)] transition-colors"
+              >
+                <Trash2 className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          {markers.length > 0 && (
+            <div className="flex items-center gap-1 font-mono text-[10px] shrink-0">
+              {markers.slice(0, 4).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onSeek(m.timeSec)}
+                  title={`Jump to ${m.label} (${formatTimecode(m.timeSec)})`}
+                  className="px-1.5 py-0.5 rounded bg-[#facc15]/12 text-[#facc15] border border-[#facc15]/30 hover:bg-[#facc15]/22 transition-colors whitespace-nowrap"
+                >
+                  {m.label} · {formatTimecode(m.timeSec)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Multi-Track NLE Workspace */}
+      <div className="rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.12)] overflow-hidden">
+        <div className="flex">
+          {/* Left Track Headers */}
+          <div className="w-12 sm:w-14 shrink-0 border-r border-[rgba(234,241,255,0.1)] bg-[#090c12] flex flex-col text-[10px] font-mono text-[#7b8394]">
+            <div className="h-5 px-1.5 flex items-center border-b border-[rgba(234,241,255,0.08)]">
+              Time
+            </div>
+            <div
+              className={`${
+                isExpanded ? 'h-16' : 'h-11'
+              } px-1.5 flex items-center border-b border-[rgba(234,241,255,0.08)] text-[#00d8ff] transition-all`}
+            >
+              Audio
+            </div>
+            <div
+              className={`${
+                isExpanded ? 'h-10' : 'h-7'
+              } px-1.5 flex items-center text-[#e273ee] transition-all`}
+            >
+              Lyrics
+            </div>
+          </div>
+
+          {/* Right Scroll/Scrub Track Canvas */}
+          <div
+            ref={lanesRef}
+            onWheel={(e) => {
+              if (e.deltaY < 0) handleZoomIn();
+              else if (e.deltaY > 0) handleZoomOut();
+            }}
+            className="relative flex-1 min-w-0 overflow-hidden"
+          >
+            {/* Track 0: Time Ruler + Markers */}
+            <div
+              data-testid="timeline-ruler"
+              onPointerDown={(e) => startDrag({ kind: 'scrub' }, e)}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              className="relative h-5 border-b border-[rgba(234,241,255,0.08)] bg-[#090c12] cursor-ew-resize"
+            >
+              {rulerTicks.map((tick, idx) => (
+                <div
+                  key={`${tick.timeSec}-${idx}`}
+                  className="absolute bottom-0 pointer-events-none"
+                  style={{ left: `${tick.pct}%` }}
+                >
+                  <div
+                    className={`w-px ${
+                      tick.major ? 'h-2.5 bg-[rgba(234,241,255,0.32)]' : 'h-1.5 bg-[rgba(234,241,255,0.12)]'
+                    }`}
+                  />
+                  {tick.major && tick.pct < 94 && (
+                    <span
+                      className={`absolute bottom-2 ${
+                        tick.pct < 2 ? 'left-2' : 'left-1'
+                      } font-mono text-[9px] tabular-nums text-[#8d96aa] whitespace-nowrap`}
+                    >
+                      {tick.label}
+                    </span>
+                  )}
+                </div>
+              ))}
+
+              {/* Dropped Timeline Bookmark Markers */}
+              {markers.map((marker) => {
+                const pct = getWindowPercentForTime(marker.timeSec, waveformWindow);
+                if (pct < 0 || pct > 100) return null;
+                return (
+                  <div
+                    key={marker.id}
+                    data-testid={`timeline-marker-${marker.id}`}
+                    className="group absolute top-0 bottom-0 z-20 hover:z-30 focus-within:z-30 -translate-x-1/2 flex items-center"
+                    style={{ left: `${pct}%` }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    <div className="inline-flex items-center rounded-[3px] bg-[#facc15] text-[#07090e] font-mono text-[9px] font-bold leading-tight shadow overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => onSeek(marker.timeSec)}
+                        title={`Jump to ${marker.label} (${formatTimecode(marker.timeSec)})`}
+                        className="px-1 py-0.5 hover:bg-[#fde047] transition-colors"
+                      >
+                        {marker.label}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove marker ${marker.label}`}
+                        title={`Remove ${marker.label}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          onUpdateMarkers(markers.filter((m) => m.id !== marker.id));
+                        }}
+                        className="px-0.5 py-0.5 opacity-75 hover:opacity-100 hover:bg-[#eab308] transition-colors"
+                      >
+                        <X className="w-2.5 h-2.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Track 1: Audio Waveform + Draggable In/Out Trim Brackets */}
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label="Audio playback timeline"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(safeDuration)}
+              aria-valuenow={Math.round(currentTime)}
+              data-testid="timeline-audio-lane"
+              onPointerDown={(e) => startDrag({ kind: 'scrub' }, e)}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={(e) => {
+                const stepSec = Math.max(0.25, 2 / zoomLevel);
+                if (e.key === 'ArrowRight') onSeek(Math.min(safeDuration, currentTime + stepSec));
+                if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - stepSec));
+              }}
+              className={`relative ${
+                isExpanded ? 'h-16' : 'h-11'
+              } flex items-center gap-[2px] px-0.5 border-b border-[rgba(234,241,255,0.08)] cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-[#00d8ff]`}
+            >
+              {/* Beat Grid Overlay Lines */}
+              {beatMarkers.map((beat, idx) => (
+                <div
+                  key={`beat-${idx}`}
+                  aria-hidden="true"
+                  className={`absolute top-0 bottom-0 w-px pointer-events-none ${
+                    beat.isDownbeat ? 'bg-[#e273ee]/30' : 'bg-[#00d8ff]/12'
+                  }`}
+                  style={{ left: `${beat.pct}%` }}
+                />
+              ))}
+
+              {/* Waveform Bars */}
+              {visiblePeaks.map((peak, idx) => {
+                const barPct = (idx / Math.max(1, visiblePeaks.length - 1)) * 100;
+                const insideTrim = barPct >= trimStartPct && barPct <= trimEndPct;
+                const passed = barPct <= progressPct;
+                return (
+                  <div
+                    key={idx}
+                    className="flex-1 rounded-full pointer-events-none"
+                    style={{
+                      height: `${Math.round(peak * 82)}%`,
+                      backgroundColor: !insideTrim
+                        ? 'rgba(234,241,255,0.10)'
+                        : passed
+                          ? '#00D8FF'
+                          : 'rgba(234,241,255,0.28)',
+                    }}
+                  />
+                );
+              })}
+
+              {/* Dimmed Trimmed-Out Regions */}
+              {clampedTrimStartPct > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="absolute top-0 bottom-0 left-0 bg-[#05070b]/65 pointer-events-none"
+                  style={{ width: `${clampedTrimStartPct}%` }}
+                />
+              )}
+              {clampedTrimEndPct < 100 && (
+                <div
+                  aria-hidden="true"
+                  className="absolute top-0 bottom-0 right-0 bg-[#05070b]/65 pointer-events-none"
+                  style={{ left: `${clampedTrimEndPct}%` }}
+                />
+              )}
+
+              {/* Active Trim Selection Range Highlight */}
+              <div
+                aria-hidden="true"
+                className="absolute top-0 bottom-0 border-y border-[#00d8ff]/45 pointer-events-none"
+                style={{
+                  left: `${clampedTrimStartPct}%`,
+                  width: `${Math.max(0, clampedTrimEndPct - clampedTrimStartPct)}%`,
+                }}
+              />
+
+              {/* Draggable Trim In Handle */}
+              {trimStartPct >= -2 && trimStartPct <= 102 && (
+                <button
+                  type="button"
+                  data-testid="timeline-trim-start-handle"
+                  aria-label="Drag trim start handle"
+                  title={`Trim Start: ${formatTimecode(resolvedTrim.startSec)}`}
+                  onPointerDown={(e) => startDrag({ kind: 'trim-start' }, e)}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute top-0 bottom-0 z-20 -translate-x-1/2 w-2.5 flex items-center justify-center cursor-ew-resize group"
+                  style={{ left: `${Math.max(0, Math.min(100, trimStartPct))}%` }}
+                >
+                  <span className="w-1 h-full bg-[#00d8ff] group-hover:w-1.5 transition-all rounded-r-sm shadow-[0_0_6px_rgba(0,216,255,0.7)]" />
+                </button>
+              )}
+
+              {/* Draggable Trim Out Handle */}
+              {trimEndPct >= -2 && trimEndPct <= 102 && (
+                <button
+                  type="button"
+                  data-testid="timeline-trim-end-handle"
+                  aria-label="Drag trim end handle"
+                  title={`Trim End: ${formatTimecode(resolvedTrim.endSec)}`}
+                  onPointerDown={(e) => startDrag({ kind: 'trim-end' }, e)}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute top-0 bottom-0 z-20 -translate-x-1/2 w-2.5 flex items-center justify-center cursor-ew-resize group"
+                  style={{ left: `${Math.max(0, Math.min(100, trimEndPct))}%` }}
+                >
+                  <span className="w-1 h-full bg-[#00d8ff] group-hover:w-1.5 transition-all rounded-l-sm shadow-[0_0_6px_rgba(0,216,255,0.7)]" />
+                </button>
+              )}
+            </div>
+
+            {/* Track 2: Synced Lyric Cue Clips (Draggable & Edge-Resizable) */}
+            <div
+              data-testid="timeline-lyrics-lane"
+              onPointerDown={(e) => {
+                setSelectedCueId(null);
+                startDrag({ kind: 'scrub' }, e);
+              }}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              className={`relative ${
+                isExpanded ? 'h-10' : 'h-7'
+              } bg-[#06080d] transition-all overflow-hidden`}
+            >
+              {cues.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-[10px] text-[#7b8394]">
+                  No lyric cues — click + Cue to add at playhead
+                </div>
+              ) : (
+                cues.map((cue) => {
+                  const leftPct = getWindowPercentForTime(cue.startTime, waveformWindow);
+                  const rightPct = getWindowPercentForTime(cue.endTime, waveformWindow);
+                  if (rightPct < 0 || leftPct > 100) return null;
+
+                  const clampedLeft = Math.max(0, leftPct);
+                  const clampedRight = Math.min(100, rightPct);
+                  const widthPct = Math.max(1.2, clampedRight - clampedLeft);
+                  const isActive =
+                    currentTime >= cue.startTime && currentTime <= cue.endTime;
+                  const isSelected = selectedCueId === cue.id;
+
+                  return (
+                    <div
+                      key={cue.id}
+                      data-testid={`timeline-cue-block-${cue.id}`}
+                      onPointerDown={(e) => {
+                        setSelectedCueId(cue.id);
+                        const grabTime = clientXToTimelineTime(e.clientX, { allowSnap: false });
+                        startDrag(
+                          {
+                            kind: 'cue-move',
+                            cueId: cue.id,
+                            grabOffsetSec: grabTime - cue.startTime,
+                            cueSpanSec: Math.max(0.3, cue.endTime - cue.startTime),
+                          },
+                          e
+                        );
+                      }}
+                      onPointerMove={moveDrag}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedCueId(cue.id);
+                        if (!dragMovedRef.current) {
+                          onSeek(cue.startTime);
+                        }
+                      }}
+                      title={`${cue.text} (${formatTimecode(cue.startTime)} → ${formatTimecode(
+                        cue.endTime
+                      )})`}
+                      className={`group absolute top-1 bottom-1 rounded-[4px] border px-1.5 flex items-center overflow-hidden cursor-grab active:cursor-grabbing transition-colors ${
+                        isSelected
+                          ? 'bg-[#e273ee]/25 border-[#e273ee] text-[#f5f5f8] z-10'
+                          : isActive
+                            ? 'bg-[#00d8ff]/22 border-[#00d8ff]/70 text-[#f5f5f8]'
+                            : 'bg-[#141925] hover:bg-[#1a2030] border-[rgba(234,241,255,0.18)] text-[#cbd3e3]'
+                      }`}
+                      style={{
+                        left: `${clampedLeft}%`,
+                        width: `${widthPct}%`,
+                      }}
+                    >
+                      {/* Left Edge Resize Handle */}
+                      <span
+                        data-testid={`timeline-cue-resize-start-${cue.id}`}
+                        onPointerDown={(e) => {
+                          setSelectedCueId(cue.id);
+                          startDrag({ kind: 'cue-start', cueId: cue.id }, e);
+                        }}
+                        onPointerMove={moveDrag}
+                        onPointerUp={endDrag}
+                        onPointerCancel={endDrag}
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-[#00d8ff]/60"
+                      />
+
+                      <span className="truncate text-[10px] font-medium px-0.5 pointer-events-none">
+                        {cue.text || 'Empty cue'}
+                      </span>
+
+                      {/* Right Edge Resize Handle */}
+                      <span
+                        data-testid={`timeline-cue-resize-end-${cue.id}`}
+                        onPointerDown={(e) => {
+                          setSelectedCueId(cue.id);
+                          startDrag({ kind: 'cue-end', cueId: cue.id }, e);
+                        }}
+                        onPointerMove={moveDrag}
+                        onPointerUp={endDrag}
+                        onPointerCancel={endDrag}
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-[#00d8ff]/60"
+                      />
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Unified Multi-Track Playhead Needle */}
+            <div
+              aria-hidden="true"
+              className="absolute top-0 bottom-0 w-0.5 bg-[#e273ee] shadow-[0_0_8px_rgba(226,115,238,0.85)] pointer-events-none z-30"
+              style={{ left: `${progressPct}%` }}
+            >
+              <div className="w-2.5 h-2 -translate-x-1 bg-[#e273ee] rounded-b-[2px]" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Transport, Frame/Beat Step, Speed & Timecode Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSeek(resolvedTrim.isTrimmed ? resolvedTrim.startSec : 0)}
+            aria-label="Jump to start"
+            title={resolvedTrim.isTrimmed ? 'Jump to Trim Start' : 'Jump to track start'}
+            className="p-1.5 rounded-[5px] text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+          >
+            <SkipBack className="w-4 h-4" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="timeline-step-beat-back"
+            onClick={() =>
+              onSeek(stepBeatTime(currentTime, -1, bpm, beatPhaseOffsetMs, safeDuration))
+            }
+            aria-label="Previous beat"
+            title="Jump backward 1 beat"
+            className="hidden sm:inline-flex p-1.5 rounded-[5px] text-[#a0a5b4] hover:text-[#00d8ff] hover:bg-white/8 transition-colors"
+          >
+            <ChevronsLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="timeline-step-frame-back"
+            onClick={() => onSeek(stepFrameTime(currentTime, -1, exportFps, safeDuration))}
+            aria-label="Previous frame"
+            title="Step -1 frame (,)"
+            className="hidden md:inline-flex p-1.5 rounded-[5px] text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 transition-colors"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+            data-testid="play-toggle-btn"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] text-xs font-bold bg-[#f5f5f8] text-[#07090e] hover:bg-[#82e5ff] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+          >
+            {isPlaying ? (
+              <>
+                <Pause className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <span>Pause</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <span>Play</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-testid="timeline-step-frame-fwd"
+            onClick={() => onSeek(stepFrameTime(currentTime, 1, exportFps, safeDuration))}
+            aria-label="Next frame"
+            title="Step +1 frame (.)"
+            className="hidden md:inline-flex p-1.5 rounded-[5px] text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 transition-colors"
+          >
+            <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="timeline-step-beat-fwd"
+            onClick={() =>
+              onSeek(stepBeatTime(currentTime, 1, bpm, beatPhaseOffsetMs, safeDuration))
+            }
+            aria-label="Next beat"
+            title="Jump forward 1 beat"
+            className="hidden sm:inline-flex p-1.5 rounded-[5px] text-[#a0a5b4] hover:text-[#00d8ff] hover:bg-white/8 transition-colors"
+          >
+            <ChevronsRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+            data-testid="mute-toggle-btn"
+            title="Mute / Unmute audio (M)"
+            className={`p-1.5 rounded-[5px] transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+              isMuted
+                ? 'text-[#e273ee] bg-[#e273ee]/12 hover:bg-[#e273ee]/20'
+                : 'text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8'
+            }`}
+          >
+            {isMuted ? (
+              <VolumeX className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <Volume2 className="w-4 h-4" aria-hidden="true" />
+            )}
+          </button>
+
+          {onToggleLoop && (
+            <button
+              type="button"
+              onClick={onToggleLoop}
+              aria-label={isLooping ? 'Disable clip loop' : 'Loop trimmed clip'}
+              aria-pressed={isLooping}
+              data-testid="loop-toggle-btn"
+              title="Loop trimmed clip playback (L)"
+              className={`p-1.5 rounded-[5px] transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                isLooping
+                  ? 'text-[#00d8ff] bg-[#00d8ff]/12 hover:bg-[#00d8ff]/20'
+                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8'
+              }`}
+            >
+              <Repeat className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {/* Playback Speed Control */}
+          <label className="hidden lg:inline-flex items-center gap-1 text-[11px] text-[#a0a5b4]">
+            <span>Speed</span>
+            <select
+              data-testid="playback-rate-select"
+              aria-label="Playback speed"
+              value={playbackRate}
+              onChange={(e) => onChangePlaybackRate(Number(e.target.value) as TimelinePlaybackRate)}
+              className="px-1.5 py-1 rounded-[5px] bg-[#07090e] border border-[rgba(234,241,255,0.12)] font-mono text-[11px] text-[#f5f5f8] focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+            >
+              {TIMELINE_PLAYBACK_RATES.map((rate) => (
+                <option key={rate} value={rate}>
+                  {rate}x
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <KeyboardShortcutsPopover
+            isOpen={isShortcutsOpen}
+            onToggle={onToggleShortcuts}
+            onClose={onCloseShortcuts}
+          />
+
+          <div
+            data-testid="timeline-timecode"
+            className="font-mono text-xs tabular-nums text-[#a0a5b4]"
+          >
+            <span className="text-[#f5f5f8]">{formatTimecode(currentTime)}</span>
+            <span className="text-[#7b8394] mx-1">/</span>
+            <span className="text-[#a0a5b4]">{formatTimecode(safeDuration)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

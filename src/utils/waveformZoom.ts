@@ -1,4 +1,4 @@
-export const WAVEFORM_ZOOM_LEVELS = [1, 2, 4, 8] as const;
+export const WAVEFORM_ZOOM_LEVELS = [1, 2, 4, 8, 16] as const;
 export type WaveformZoomLevel = (typeof WAVEFORM_ZOOM_LEVELS)[number];
 
 export interface WaveformWindow {

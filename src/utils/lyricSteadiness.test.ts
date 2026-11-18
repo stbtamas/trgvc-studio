@@ -7,7 +7,8 @@ import { renderLyricsOverlay } from './visualizerRenderer';
 
 function createMockCanvasContext() {
   const calls: Array<{ op: string; args: unknown[] }> = [];
-  const stateSnapshots: Array<{ fillStyle: string; shadowBlur: number }> = [];
+  const stateSnapshots: Array<{ fillStyle: string; shadowBlur: number; globalAlpha: number }> = [];
+  const drawnTexts: Array<{ text: string; x: number; y: number; alpha: number }> = [];
 
   const ctx = {
     textAlign: 'left',
@@ -19,6 +20,7 @@ function createMockCanvasContext() {
     lineJoin: 'miter',
     shadowColor: '',
     shadowBlur: 0,
+    globalAlpha: 1,
     save() {
       calls.push({ op: 'save', args: [] });
     },
@@ -45,9 +47,11 @@ function createMockCanvasContext() {
     },
     fillText(text: string, x: number, y: number) {
       calls.push({ op: 'fillText', args: [text, x, y] });
+      drawnTexts.push({ text, x, y, alpha: Number(ctx.globalAlpha) });
       stateSnapshots.push({
         fillStyle: String(ctx.fillStyle),
         shadowBlur: Number(ctx.shadowBlur),
+        globalAlpha: Number(ctx.globalAlpha),
       });
     },
     strokeText(text: string, x: number, y: number) {
@@ -55,12 +59,12 @@ function createMockCanvasContext() {
     },
   };
 
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, calls, stateSnapshots };
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, calls, stateSnapshots, drawnTexts };
 }
 
 const SAMPLE_CUES: LyricCue[] = [
-  { id: '1', startTime: 0, endTime: 5, text: 'Clear steady lyrics on stage' },
-  { id: '2', startTime: 5.5, endTime: 9, text: 'Next lyric line waiting' },
+  { id: '1', startTime: 2.0, endTime: 5.0, text: 'Clear steady lyrics on stage' },
+  { id: '2', startTime: 7.5, endTime: 10.5, text: 'Next lyric line waiting' },
 ];
 
 const STYLES: LyricStyleId[] = [
@@ -72,6 +76,17 @@ const STYLES: LyricStyleId[] = [
   'neon-outline',
 ];
 
+const IDLE_METRICS: AudioMetrics = {
+  bass: 0,
+  mid: 0,
+  treble: 0,
+  overall: 0,
+  isBeat: false,
+  beatPulse: 0,
+  estimatedBpm: 120,
+  beatPhase: 0,
+};
+
 test('renderLyricsOverlay keeps lyrics steady with zero beat-pulse scaling or flicker across all styles', () => {
   const palette = PALETTE_PRESETS[0];
 
@@ -80,17 +95,6 @@ test('renderLyricsOverlay keeps lyrics steady with zero beat-pulse scaling or fl
       ...DEFAULT_STUDIO_CONFIG,
       lyricStyle,
       showLyrics: true,
-    };
-
-    const idleMetrics: AudioMetrics = {
-      bass: 0,
-      mid: 0,
-      treble: 0,
-      overall: 0,
-      isBeat: false,
-      beatPulse: 0,
-      estimatedBpm: 120,
-      beatPhase: 0,
     };
 
     const heavyBeatMetrics: AudioMetrics = {
@@ -107,8 +111,8 @@ test('renderLyricsOverlay keeps lyrics steady with zero beat-pulse scaling or fl
     const idleMock = createMockCanvasContext();
     const beatMock = createMockCanvasContext();
 
-    renderLyricsOverlay(idleMock.ctx, 1280, 720, 2.0, SAMPLE_CUES, idleMetrics, config, palette);
-    renderLyricsOverlay(beatMock.ctx, 1280, 720, 2.0, SAMPLE_CUES, heavyBeatMetrics, config, palette);
+    renderLyricsOverlay(idleMock.ctx, 1280, 720, 3.2, SAMPLE_CUES, IDLE_METRICS, config, palette);
+    renderLyricsOverlay(beatMock.ctx, 1280, 720, 3.2, SAMPLE_CUES, heavyBeatMetrics, config, palette);
 
     assert.equal(
       beatMock.calls.some((c) => c.op === 'scale'),
@@ -122,3 +126,103 @@ test('renderLyricsOverlay keeps lyrics steady with zero beat-pulse scaling or fl
     );
   }
 });
+
+test('renderLyricsOverlay draws nothing when playback time is outside synchronized lyric cues (no up-next preview)', () => {
+  const palette = PALETTE_PRESETS[0];
+  const config: VisualizerConfig = {
+    ...DEFAULT_STUDIO_CONFIG,
+    lyricStyle: 'editorial-fade',
+    showLyrics: true,
+  };
+
+  // Before first cue (0.5s < 2.0s), between cues (6.0s), and after last cue (12.0s)
+  for (const outOfTimeSec of [0.5, 6.0, 12.0]) {
+    const mock = createMockCanvasContext();
+    renderLyricsOverlay(mock.ctx, 1280, 720, outOfTimeSec, SAMPLE_CUES, IDLE_METRICS, config, palette);
+    assert.equal(
+      mock.drawnTexts.length,
+      0,
+      `Expected zero lyric text drawn at out-of-sync time ${outOfTimeSec}s`
+    );
+  }
+});
+
+test('renderLyricsOverlay never places lyrics in the middle of the screen across positions or templates', () => {
+  const palette = PALETTE_PRESETS[0];
+  const height = 720;
+
+  const cases: Array<Partial<VisualizerConfig>> = [
+    { lyricPosition: 'bottom', template: 'radial-pulse' },
+    { lyricPosition: 'top', template: 'radial-pulse' },
+    { lyricPosition: 'center', template: 'radial-pulse' },
+    { lyricPosition: 'bottom', template: 'filter-floor' },
+  ];
+
+  for (const patch of cases) {
+    const mock = createMockCanvasContext();
+    const config: VisualizerConfig = {
+      ...DEFAULT_STUDIO_CONFIG,
+      ...patch,
+      lyricStyle: 'bold-impact',
+      showLyrics: true,
+    };
+
+    renderLyricsOverlay(mock.ctx, 1280, height, 3.0, SAMPLE_CUES, IDLE_METRICS, config, palette);
+    assert.ok(mock.drawnTexts.length > 0);
+    for (const item of mock.drawnTexts) {
+      const yRatio = item.y / height;
+      assert.ok(
+        yRatio <= 0.25 || yRatio >= 0.75,
+        `Expected lyric Y (${yRatio.toFixed(2)}) to stay outside middle 25%-75% zone for ${JSON.stringify(patch)}`
+      );
+    }
+  }
+});
+
+test('renderLyricsOverlay cross-fades and slides smoothly between adjacent cues without beat flicker', () => {
+  const palette = PALETTE_PRESETS[0];
+  const adjacentCues: LyricCue[] = [
+    { id: '1', startTime: 2.0, endTime: 5.0, text: 'Outgoing lyric line' },
+    { id: '2', startTime: 5.0, endTime: 8.0, text: 'Incoming lyric line' },
+  ];
+  const config: VisualizerConfig = {
+    ...DEFAULT_STUDIO_CONFIG,
+    lyricStyle: 'editorial-fade',
+    showLyrics: true,
+  };
+
+  // Capture steady-state resting Y at t=3.5s
+  const steadyMock = createMockCanvasContext();
+  renderLyricsOverlay(steadyMock.ctx, 1280, 720, 3.5, adjacentCues, IDLE_METRICS, config, palette);
+  assert.equal(steadyMock.drawnTexts.length, 1);
+  assert.equal(steadyMock.drawnTexts[0].alpha, 1);
+  const steadyY = steadyMock.drawnTexts[0].y;
+
+  // At t=5.08s, outgoing cue drifts slightly upward while incoming cue rises from below
+  const crossMock = createMockCanvasContext();
+  renderLyricsOverlay(crossMock.ctx, 1280, 720, 5.08, adjacentCues, IDLE_METRICS, config, palette);
+  assert.equal(crossMock.drawnTexts.length, 2);
+
+  const outgoing = crossMock.drawnTexts.find((d) => d.text === 'Outgoing lyric line');
+  const incoming = crossMock.drawnTexts.find((d) => d.text === 'Incoming lyric line');
+  assert.ok(outgoing && incoming);
+  assert.ok(outgoing.alpha > 0 && outgoing.alpha < 1);
+  assert.ok(incoming.alpha > 0 && incoming.alpha < 1);
+  assert.ok(outgoing.y < steadyY, `Expected outgoing Y (${outgoing.y}) < steadyY (${steadyY})`);
+  assert.ok(incoming.y > steadyY, `Expected incoming Y (${incoming.y}) > steadyY (${steadyY})`);
+
+  // Beat pulse must not change transition opacity or positions
+  const beatCrossMock = createMockCanvasContext();
+  renderLyricsOverlay(
+    beatCrossMock.ctx,
+    1280,
+    720,
+    5.08,
+    adjacentCues,
+    { ...IDLE_METRICS, isBeat: true, beatPulse: 1 },
+    config,
+    palette
+  );
+  assert.deepEqual(beatCrossMock.drawnTexts, crossMock.drawnTexts);
+});
+

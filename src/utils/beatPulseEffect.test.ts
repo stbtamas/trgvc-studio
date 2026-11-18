@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PALETTE_PRESETS } from '../constants/presets';
 import type { AudioMetrics } from '../types';
 import {
   clampPulseIntensity,
+  clampStrobeIntensity,
   computeBeatFrameHighlight,
   computeBeatPulseVisuals,
+  computeStrobeFlashVisuals,
   PULSE_INTENSITY_LIMITS,
+  STROBE_EFFECT_LIMITS,
 } from './beatPulseEffect';
+import { DEFAULT_STUDIO_CONFIG } from './inspectorSections';
+import { renderVisualizerFrame } from './visualizerRenderer';
 
 function makeMetrics(overrides: Partial<AudioMetrics> = {}): AudioMetrics {
   return {
@@ -102,3 +108,115 @@ test('computeBeatFrameHighlight produces rgba frame pulse attributes on beat ons
   assert.ok(onset.borderColor.startsWith('rgba(255, 90, 31,'));
   assert.ok(onset.boxShadow.includes('rgba(255, 90, 31,'));
 });
+
+test('computeStrobeFlashVisuals flashes at full opacity on beat onset when enabled and scales by intensity', () => {
+  assert.equal(clampStrobeIntensity(0), STROBE_EFFECT_LIMITS.min);
+  assert.equal(clampStrobeIntensity(2.5), STROBE_EFFECT_LIMITS.max);
+  assert.equal(clampStrobeIntensity(Number.NaN), STROBE_EFFECT_LIMITS.default);
+
+  const beatOnset = makeMetrics({ isBeat: true, beatPulse: 1.0 });
+  const off = computeStrobeFlashVisuals(beatOnset, false, 1.0);
+  assert.equal(off.active, false);
+  assert.equal(off.alpha, 0);
+
+  const fullStrobe = computeStrobeFlashVisuals(beatOnset, true, 1.0);
+  assert.equal(fullStrobe.active, true);
+  assert.equal(fullStrobe.alpha, 1);
+
+  const halfStrobe = computeStrobeFlashVisuals(beatOnset, true, 0.5);
+  assert.equal(halfStrobe.active, true);
+  assert.equal(halfStrobe.alpha, 0.5);
+
+  const decayed = computeStrobeFlashVisuals(makeMetrics({ isBeat: false, beatPulse: 0.4 }), true, 1.0);
+  assert.equal(decayed.active, true);
+  assert.ok(decayed.alpha > 0 && decayed.alpha < 0.25);
+
+  const idle = computeStrobeFlashVisuals(makeMetrics({ isBeat: false, beatPulse: 0 }), true, 1.0);
+  assert.equal(idle.active, false);
+  assert.equal(idle.alpha, 0);
+});
+
+test('renderVisualizerFrame draws full-opacity strobe fillRect only when strobeEnabled is true on beat', () => {
+  const fillCalls: Array<{ fillStyle: string; w: number; h: number }> = [];
+  const grad = { addColorStop() {} };
+  const ctx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: 'miter',
+    lineCap: 'butt',
+    globalAlpha: 1,
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '',
+    shadowBlur: 0,
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    scale() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    stroke() {},
+    fill() {},
+    roundRect() {},
+    strokeRect() {},
+    fillText() {},
+    createRadialGradient() {
+      return grad;
+    },
+    createLinearGradient() {
+      return grad;
+    },
+    fillRect(_x: number, _y: number, w: number, h: number) {
+      fillCalls.push({ fillStyle: String(ctx.fillStyle), w, h });
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  const freq = new Uint8Array(64).fill(80);
+  const time = new Uint8Array(64).fill(128);
+  const peakCaps = new Float32Array(64);
+  const palette = PALETTE_PRESETS[0];
+  const beatOnset = makeMetrics({ isBeat: true, beatPulse: 1.0 });
+
+  renderVisualizerFrame({
+    ctx,
+    width: 640,
+    height: 360,
+    currentTime: 1.0,
+    duration: 20,
+    isPlaying: true,
+    frequencyData: freq,
+    timeDomainData: time,
+    metrics: beatOnset,
+    config: { ...DEFAULT_STUDIO_CONFIG, strobeEnabled: false, strobeIntensity: 1.0 },
+    palette,
+    peakCaps,
+  });
+  assert.equal(
+    fillCalls.some((c) => c.fillStyle === 'rgba(255, 255, 255, 1)'),
+    false
+  );
+
+  fillCalls.length = 0;
+  renderVisualizerFrame({
+    ctx,
+    width: 640,
+    height: 360,
+    currentTime: 1.0,
+    duration: 20,
+    isPlaying: true,
+    frequencyData: freq,
+    timeDomainData: time,
+    metrics: beatOnset,
+    config: { ...DEFAULT_STUDIO_CONFIG, strobeEnabled: true, strobeIntensity: 1.0 },
+    palette,
+    peakCaps,
+  });
+  const lastFill = fillCalls[fillCalls.length - 1];
+  assert.deepEqual(lastFill, { fillStyle: 'rgba(255, 255, 255, 1)', w: 640, h: 360 });
+});
+

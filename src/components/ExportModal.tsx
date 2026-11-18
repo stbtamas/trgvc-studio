@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Cpu,
   Download,
   Eye,
@@ -28,11 +29,20 @@ import {
   FAST_PREVIEW_SPEC,
   getFastPreviewDimensions,
 } from '../utils/exportPreview';
+import {
+  computeLiveExportProgress,
+  estimateExportTiming,
+  formatEtaDuration,
+} from '../utils/exportEta';
 import { EXPORT_RESOLUTIONS, getResolutionDimensions } from '../utils/exportResolution';
 import {
   createExportCanvasSurface,
+  createWebCodecsFramePipeline,
   detectClientGpuStatus,
   encodeSurfaceToJpegBlob,
+  probeClientWebCodecsEncoder,
+  yieldToEventLoop,
+  type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
 import {
   buildMp4DownloadFilename,
@@ -83,7 +93,9 @@ export function ExportModal({
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(Math.min(15, duration || 15));
   const [status, setStatus] = useState<'idle' | 'rendering' | 'encoding' | 'done' | 'error'>('idle');
-  const [progress, setProgress] = useState(0);
+  const [totalElapsedSec, setTotalElapsedSec] = useState(0);
+  const [elapsedRenderSec, setElapsedRenderSec] = useState(0);
+  const [elapsedEncodeSec, setElapsedEncodeSec] = useState(0);
   const [frameProgress, setFrameProgress] = useState<{ current: number; total: number }>({
     current: 0,
     total: 0,
@@ -92,10 +104,12 @@ export function ExportModal({
   const [exportedBytes, setExportedBytes] = useState<number>(0);
   const [exportedSummary, setExportedSummary] = useState<{
     fps: number;
+    codec: 'hevc' | 'h264';
     encoder: string;
     gpuUsed: boolean;
     audioMode: string;
   } | null>(null);
+  const [activeEncodeCodec, setActiveEncodeCodec] = useState<'hevc' | 'h264'>('hevc');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showFastPreview, setShowFastPreview] = useState<boolean>(false);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState<boolean>(true);
@@ -104,9 +118,13 @@ export function ExportModal({
   const [previewProgress, setPreviewProgress] = useState<number>(0);
   const [capabilities, setCapabilities] = useState<ExportCapabilities | null>(null);
   const [clientGpu] = useState(() => detectClientGpuStatus());
+  const [webCodecsProbe, setWebCodecsProbe] = useState<WebCodecsProbeResult | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const cancelledRef = useRef<boolean>(false);
+  const exportStartMsRef = useRef<number>(0);
+  const renderStartMsRef = useRef<number>(0);
+  const encodeStartMsRef = useRef<number>(0);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const filteredPcmCacheRef = useRef<{
     blob: Blob;
@@ -137,7 +155,12 @@ export function ExportModal({
       setStartSec(resolvedTrim.startSec);
       setEndSec(resolvedTrim.endSec);
       setStatus('idle');
-      setProgress(0);
+      exportStartMsRef.current = 0;
+      renderStartMsRef.current = 0;
+      encodeStartMsRef.current = 0;
+      setTotalElapsedSec(0);
+      setElapsedRenderSec(0);
+      setElapsedEncodeSec(0);
       setFrameProgress({ current: 0, total: 0 });
       setExportedBytes(0);
       setExportedSummary(null);
@@ -192,7 +215,86 @@ export function ExportModal({
       : Math.max(Math.min(maxBound, clipStart + 1), Math.min(endSec, maxBound));
   const clipDuration = Math.max(1, clipEnd - clipStart);
   const isBusy = status === 'rendering' || status === 'encoding';
+  const plannedTotalFrames = Math.max(1, Math.round(clipDuration * exportFps));
+  const activeTotalFrames = frameProgress.total > 0 ? frameProgress.total : plannedTotalFrames;
+  const exportEstimate = estimateExportTiming({
+    totalFrames: activeTotalFrames,
+    width: dimensions.width,
+    height: dimensions.height,
+    gpuAccelerated: exportGpuAcceleration,
+    hasWebCodecs: Boolean(webCodecsProbe),
+    hasServerGpu: Boolean(capabilities?.gpuAvailable),
+  });
+  const liveProgress = computeLiveExportProgress({
+    status,
+    currentFrame: frameProgress.current,
+    totalFrames: activeTotalFrames,
+    elapsedRenderSec,
+    elapsedEncodeSec,
+    estimate: exportEstimate,
+  });
   const downloadFilename = buildMp4DownloadFilename(trackTitle);
+
+  useEffect(() => {
+    if (!isBusy) return;
+    const intervalId = window.setInterval(() => {
+      const now = performance.now();
+      if (exportStartMsRef.current > 0) {
+        setTotalElapsedSec(Math.max(0, (now - exportStartMsRef.current) / 1000));
+      }
+      if (status === 'rendering' && renderStartMsRef.current > 0) {
+        setElapsedRenderSec(Math.max(0, (now - renderStartMsRef.current) / 1000));
+      } else if (status === 'encoding' && encodeStartMsRef.current > 0) {
+        setElapsedEncodeSec(Math.max(0, (now - encodeStartMsRef.current) / 1000));
+      }
+    }, 250);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [isBusy, status]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isBusy) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isBusy, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || !exportGpuAcceleration) {
+      setWebCodecsProbe(null);
+      return;
+    }
+    let active = true;
+    void probeClientWebCodecsEncoder({
+      width: dimensions.width,
+      height: dimensions.height,
+      fps: exportFps,
+      preferHevc: true,
+      isHardwareGpu: clientGpu.isHardwareGpu,
+    })
+      .then((res) => {
+        if (active) setWebCodecsProbe(res);
+      })
+      .catch(() => {
+        if (active) setWebCodecsProbe(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    isOpen,
+    exportGpuAcceleration,
+    dimensions.width,
+    dimensions.height,
+    exportFps,
+    clientGpu.isHardwareGpu,
+  ]);
 
   const isPreviewPlayingRef = useRef(isPreviewPlaying);
   isPreviewPlayingRef.current = isPreviewPlaying;
@@ -396,8 +498,13 @@ export function ExportModal({
 
     onPausePlayback();
     cancelledRef.current = false;
+    exportStartMsRef.current = performance.now();
+    renderStartMsRef.current = 0;
+    encodeStartMsRef.current = 0;
+    setTotalElapsedSec(0);
+    setElapsedRenderSec(0);
+    setElapsedEncodeSec(0);
     setStatus('rendering');
-    setProgress(0);
     setExportedBytes(0);
     setExportedSummary(null);
     setErrorMessage(null);
@@ -418,142 +525,273 @@ export function ExportModal({
       );
       if (cancelledRef.current) return;
 
-      // 2. Render deterministic visualizer + lyrics frames using GPU-backed double-buffered surfaces
-      const surfaceA = createExportCanvasSurface(
-        dimensions.width,
-        dimensions.height,
-        exportGpuAcceleration
-      );
-      const surfaceB = exportGpuAcceleration
-        ? createExportCanvasSurface(dimensions.width, dimensions.height, true)
-        : null;
-      const surfaces = surfaceB ? [surfaceA, surfaceB] : [surfaceA];
+      // Start frame render timer only after one-time offline audio prep completes
+      renderStartMsRef.current = performance.now();
 
       const palette = resolveActivePalette(config);
-      const beatState = createBeatDetectorState();
-      const peakCaps = new Float32Array(64);
-      const freqBuffer = new Uint8Array(512);
-      const timeBuffer = new Uint8Array(512);
-      let prevMagnitudes: Float32Array | null = null;
-      const jpegFrames: Blob[] = new Array<Blob>(totalFrames);
 
-      // Warm up beat detector up to clipStart when exporting a custom mid-track window
-      const warmUpStart = Math.max(0, clipStart - 2.0);
-      if (clipStart > 0.05) {
-        const warmFrames = Math.round((clipStart - warmUpStart) * fps);
-        for (let w = 0; w < warmFrames; w++) {
-          const tSec = warmUpStart + w / fps;
-          prevMagnitudes = computeSpectrumFrameFromPcm(
+      // Warm up beat detector helper (reused if WebCodecs fallback occurs)
+      const createInitializedTracker = () => {
+        const beatState = createBeatDetectorState();
+        const peakCaps = new Float32Array(64);
+        const freqBuffer = new Uint8Array(512);
+        const timeBuffer = new Uint8Array(512);
+        let prevMagnitudes: Float32Array | null = null;
+
+        if (clipStart > 0.05) {
+          const warmUpStart = Math.max(0, clipStart - 2.0);
+          const warmFrames = Math.round((clipStart - warmUpStart) * fps);
+          for (let w = 0; w < warmFrames; w++) {
+            const tSec = warmUpStart + w / fps;
+            prevMagnitudes = computeSpectrumFrameFromPcm(
+              samples,
+              sampleRate,
+              tSec,
+              prevMagnitudes,
+              freqBuffer,
+              timeBuffer
+            );
+            stepBeatDetector(
+              beatState,
+              freqBuffer,
+              tSec * 1000,
+              config.beatSensitivity,
+              config.motionSmoothing,
+              config.bpmOverride,
+              config.beatPhaseOffsetMs,
+              tSec * 1000
+            );
+          }
+        }
+
+        return { beatState, peakCaps, freqBuffer, timeBuffer, prevMagnitudes };
+      };
+
+      let uploadField:
+        | { kind: 'bitstream'; blob: Blob; codec: 'hevc' | 'h264' }
+        | { kind: 'frames'; blob: Blob }
+        | null = null;
+
+      // 2A. Preferred Path: Direct Hardware WebCodecs GPU VideoEncoder (zero JPEG readback, zero server CPU re-encode)
+      const activeProbe = exportGpuAcceleration
+        ? webCodecsProbe ??
+          (await probeClientWebCodecsEncoder({
+            width: dimensions.width,
+            height: dimensions.height,
+            fps,
+            preferHevc: true,
+            isHardwareGpu: clientGpu.isHardwareGpu,
+          }))
+        : null;
+
+      if (activeProbe && !cancelledRef.current) {
+        let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
+        try {
+          setActiveEncodeCodec(activeProbe.codec);
+          pipeline = createWebCodecsFramePipeline({ probe: activeProbe, fps });
+          const gpuSurface = createExportCanvasSurface(dimensions.width, dimensions.height, true);
+          const tracker = createInitializedTracker();
+          const yieldInterval = fps === 60 ? 12 : 6;
+
+          for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+            if (cancelledRef.current) {
+              pipeline.abort();
+              return;
+            }
+
+            const tSec = clipStart + frameIdx / fps;
+            const tMs = tSec * 1000;
+
+            tracker.prevMagnitudes = computeSpectrumFrameFromPcm(
+              samples,
+              sampleRate,
+              tSec,
+              tracker.prevMagnitudes,
+              tracker.freqBuffer,
+              tracker.timeBuffer
+            );
+
+            const metrics = stepBeatDetector(
+              tracker.beatState,
+              tracker.freqBuffer,
+              tMs,
+              config.beatSensitivity,
+              config.motionSmoothing,
+              config.bpmOverride,
+              config.beatPhaseOffsetMs,
+              tMs
+            );
+
+            renderVisualizerFrame({
+              ctx: gpuSurface.ctx,
+              width: dimensions.width,
+              height: dimensions.height,
+              currentTime: tSec,
+              duration,
+              isPlaying: true,
+              frequencyData: tracker.freqBuffer,
+              timeDomainData: tracker.timeBuffer,
+              metrics,
+              config,
+              palette,
+              peakCaps: tracker.peakCaps,
+              sampleRate,
+              backgroundImage,
+            });
+
+            renderLyricsOverlay(
+              gpuSurface.ctx,
+              dimensions.width,
+              dimensions.height,
+              tSec,
+              cues,
+              metrics,
+              config,
+              palette
+            );
+
+            await pipeline.encodeFrame(gpuSurface.surface, frameIdx);
+
+            if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
+              const doneCount = frameIdx + 1;
+              setFrameProgress({ current: doneCount, total: totalFrames });
+              setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
+              await yieldToEventLoop();
+            }
+          }
+
+          if (cancelledRef.current) {
+            pipeline.abort();
+            return;
+          }
+
+          const encoded = await pipeline.finish();
+          uploadField = { kind: 'bitstream', blob: encoded.blob, codec: encoded.codec };
+        } catch (webCodecsErr) {
+          pipeline?.abort();
+          if (cancelledRef.current) return;
+          console.warn('Hardware WebCodecs GPU pipeline fell back to FFmpeg frame stream:', webCodecsErr);
+          uploadField = null;
+        }
+      }
+
+      // 2B. Quad-buffered GPU-rendered frames + Server NVENC/HEVC pipeline fallback
+      if (!uploadField) {
+        setActiveEncodeCodec('hevc');
+        const poolSize = exportGpuAcceleration ? 4 : 2;
+        const surfaces = Array.from({ length: poolSize }, () =>
+          createExportCanvasSurface(dimensions.width, dimensions.height, exportGpuAcceleration)
+        );
+        const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
+        const jpegFrames: Blob[] = new Array<Blob>(totalFrames);
+        const tracker = createInitializedTracker();
+        const yieldInterval = fps === 60 ? 12 : 6;
+
+        for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+          if (cancelledRef.current) return;
+
+          const tSec = clipStart + frameIdx / fps;
+          const tMs = tSec * 1000;
+
+          tracker.prevMagnitudes = computeSpectrumFrameFromPcm(
             samples,
             sampleRate,
             tSec,
-            prevMagnitudes,
-            freqBuffer,
-            timeBuffer
+            tracker.prevMagnitudes,
+            tracker.freqBuffer,
+            tracker.timeBuffer
           );
-          stepBeatDetector(
-            beatState,
-            freqBuffer,
-            tSec * 1000,
+
+          const metrics = stepBeatDetector(
+            tracker.beatState,
+            tracker.freqBuffer,
+            tMs,
             config.beatSensitivity,
             config.motionSmoothing,
             config.bpmOverride,
             config.beatPhaseOffsetMs,
-            tSec * 1000
+            tMs
           );
+
+          const slot = frameIdx % poolSize;
+          if (slotPromises[slot]) {
+            await slotPromises[slot];
+            slotPromises[slot] = null;
+          }
+
+          const activeSurface = surfaces[slot];
+
+          renderVisualizerFrame({
+            ctx: activeSurface.ctx,
+            width: dimensions.width,
+            height: dimensions.height,
+            currentTime: tSec,
+            duration,
+            isPlaying: true,
+            frequencyData: tracker.freqBuffer,
+            timeDomainData: tracker.timeBuffer,
+            metrics,
+            config,
+            palette,
+            peakCaps: tracker.peakCaps,
+            sampleRate,
+            backgroundImage,
+          });
+
+          renderLyricsOverlay(
+            activeSurface.ctx,
+            dimensions.width,
+            dimensions.height,
+            tSec,
+            cues,
+            metrics,
+            config,
+            palette
+          );
+
+          const targetIdx = frameIdx;
+          slotPromises[slot] = encodeSurfaceToJpegBlob(activeSurface.surface, 0.92).then((blob) => {
+            jpegFrames[targetIdx] = blob;
+          });
+
+          if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
+            const doneCount = frameIdx + 1;
+            setFrameProgress({ current: doneCount, total: totalFrames });
+            setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
+            await yieldToEventLoop();
+          }
         }
-      }
 
-      // Pipeline up to 2 async JPEG encodes across double-buffered GPU OffscreenCanvases
-      let pendingEncode: Promise<void> | null = null;
-
-      for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+        await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
         if (cancelledRef.current) return;
 
-        const tSec = clipStart + frameIdx / fps;
-        const tMs = tSec * 1000;
-
-        prevMagnitudes = computeSpectrumFrameFromPcm(
-          samples,
-          sampleRate,
-          tSec,
-          prevMagnitudes,
-          freqBuffer,
-          timeBuffer
-        );
-
-        const metrics = stepBeatDetector(
-          beatState,
-          freqBuffer,
-          tMs,
-          config.beatSensitivity,
-          config.motionSmoothing,
-          config.bpmOverride,
-          config.beatPhaseOffsetMs,
-          tMs
-        );
-
-        const activeSurface = surfaces[frameIdx % surfaces.length];
-
-        renderVisualizerFrame({
-          ctx: activeSurface.ctx,
-          width: dimensions.width,
-          height: dimensions.height,
-          currentTime: tSec,
-          duration,
-          isPlaying: true,
-          frequencyData: freqBuffer,
-          timeDomainData: timeBuffer,
-          metrics,
-          config,
-          palette,
-          peakCaps,
-          sampleRate,
-          backgroundImage,
-        });
-
-        renderLyricsOverlay(
-          activeSurface.ctx,
-          dimensions.width,
-          dimensions.height,
-          tSec,
-          cues,
-          metrics,
-          config,
-          palette
-        );
-
-        if (pendingEncode) {
-          await pendingEncode;
-        }
-
-        const targetIdx = frameIdx;
-        pendingEncode = encodeSurfaceToJpegBlob(activeSurface.surface, 0.92).then((blob) => {
-          jpegFrames[targetIdx] = blob;
-        });
-
-        if (frameIdx % (fps === 60 ? 8 : 4) === 0 || frameIdx === totalFrames - 1) {
-          const doneCount = frameIdx + 1;
-          setFrameProgress({ current: doneCount, total: totalFrames });
-          setProgress(Math.round((doneCount / totalFrames) * 100));
-          await new Promise((r) => window.setTimeout(r, 0));
-        }
-      }
-
-      if (pendingEncode) {
-        await pendingEncode;
+        uploadField = {
+          kind: 'frames',
+          blob: new Blob(jpegFrames, { type: 'application/octet-stream' }),
+        };
       }
 
       if (cancelledRef.current) return;
 
-      // 3. Transcode concatenated MJPEG frames + pristine original audio window into .mp4 H.265 (HEVC)
+      // 3. Mux hardware GPU bitstream (-c:v copy) or transcode frames + pristine audio into .mp4
+      setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
+      encodeStartMsRef.current = performance.now();
+      setElapsedEncodeSec(0);
       setStatus('encoding');
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      const mjpegStreamBlob = new Blob(jpegFrames, { type: 'application/octet-stream' });
       const formData = new FormData();
-      formData.append('frames', mjpegStreamBlob, 'frames.mjpeg');
+      if (uploadField.kind === 'bitstream') {
+        formData.append(
+          'bitstream',
+          uploadField.blob,
+          uploadField.codec === 'hevc' ? 'video.h265' : 'video.h264'
+        );
+        formData.append('bitstreamCodec', uploadField.codec);
+      } else {
+        formData.append('frames', uploadField.blob, 'frames.mjpeg');
+      }
       formData.append('audio', audioBlob, audioFileName || 'audio.wav');
       formData.append('width', String(dimensions.width));
       formData.append('height', String(dimensions.height));
@@ -571,7 +809,7 @@ export function ExportModal({
       });
 
       if (!response.ok) {
-        let message = `MP4 H.265 export failed (${response.status}).`;
+        let message = `MP4 export failed (${response.status}).`;
         try {
           const payload = (await response.json()) as { error?: string };
           if (payload.error) message = payload.error;
@@ -581,6 +819,7 @@ export function ExportModal({
         throw new Error(message);
       }
 
+      const codecHeader = response.headers.get('X-Video-Codec') === 'h264' ? 'h264' : 'hevc';
       const encoderUsed = response.headers.get('X-Video-Encoder') ?? 'libx265';
       const gpuUsed = response.headers.get('X-Gpu-Accelerated') === 'true';
       const audioMode = response.headers.get('X-Audio-Mode') ?? exportAudioQuality;
@@ -598,6 +837,7 @@ export function ExportModal({
       setExportedBytes(typedMp4Blob.size);
       setExportedSummary({
         fps: exportedFps,
+        codec: codecHeader,
         encoder: encoderUsed,
         gpuUsed,
         audioMode,
@@ -613,7 +853,7 @@ export function ExportModal({
       }
       setStatus('error');
       setErrorMessage(
-        err instanceof Error ? err.message : 'Failed to export clip as .mp4 H.265 (HEVC).'
+        err instanceof Error ? err.message : 'Failed to export clip as .mp4.'
       );
     } finally {
       abortControllerRef.current = null;
@@ -809,14 +1049,32 @@ export function ExportModal({
             >
               {exportGpuAcceleration
                 ? `${
-                    clientGpu.hasOffscreenCanvas ? 'GPU OffscreenCanvas' : 'GPU 2D Canvas'
-                  } · Encoder: ${
-                    capabilities
-                      ? capabilities.label
-                      : 'Detecting hardware encoder...'
+                    clientGpu.isHardwareGpu && clientGpu.adapterName
+                      ? clientGpu.adapterName
+                      : clientGpu.hasOffscreenCanvas
+                        ? 'GPU OffscreenCanvas'
+                        : 'GPU 2D Canvas'
+                  } · ${
+                    webCodecsProbe
+                      ? `Direct WebCodecs GPU (${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'}) + Copy Mux`
+                      : capabilities
+                        ? `Encoder: ${capabilities.label}`
+                        : 'Detecting hardware encoder...'
                   }`
                 : 'CPU rendering & multi-core libx265 software encoding.'}
             </p>
+            <div
+              data-testid="export-eta-preview"
+              className="flex items-center justify-between gap-2 pt-1.5 mt-1 border-t border-[rgba(234,241,255,0.08)] text-[11px]"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[#a0a5b4] min-w-0 truncate">
+                <Clock className="w-3 h-3 text-[#00d8ff] shrink-0" aria-hidden="true" />
+                <span className="truncate">Est. Export Time ({exportEstimate.pipelineLabel})</span>
+              </span>
+              <span className="font-mono tabular-nums font-medium text-[#f5f5f8] shrink-0">
+                {formatEtaDuration(exportEstimate.estimatedTotalSec)}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -982,36 +1240,58 @@ export function ExportModal({
             )}
           </div>
 
-          {status === 'rendering' && (
-            <div className="space-y-2 pt-1" data-testid="rendering-status">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#a0a5b4]">
-                  Rendering {exportFps} fps frames ({frameProgress.current} / {frameProgress.total})...
+          {isBusy && (
+            <div
+              className="space-y-2 pt-2 border-t border-[rgba(234,241,255,0.09)]"
+              data-testid={status === 'rendering' ? 'rendering-status' : 'encoding-status'}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-[#f5f5f8] min-w-0">
+                  {status === 'encoding' && (
+                    <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="truncate">
+                    {status === 'rendering'
+                      ? `Rendering ${exportFps} fps frames (${frameProgress.current} / ${activeTotalFrames})...`
+                      : webCodecsProbe && exportGpuAcceleration
+                        ? `Muxing GPU .mp4 (${activeEncodeCodec === 'hevc' ? 'H.265 / HEVC' : 'H.264 GPU'} · ${exportFps} fps)...`
+                        : `Encoding .mp4 (H.265 / HEVC · ${exportFps} fps)...`}
+                  </span>
                 </span>
-                <span className="font-mono tabular-nums text-[#00d8ff]">
-                  {Math.round(progress)}%
-                </span>
+                <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
+                  <span
+                    data-testid="export-eta-remaining"
+                    className="text-[11px] text-[#a0a5b4]"
+                  >
+                    {liveProgress.etaLabel}
+                  </span>
+                  <span
+                    data-testid="export-progress-percent"
+                    className="text-[#00d8ff] font-semibold"
+                  >
+                    {liveProgress.progressPct}%
+                  </span>
+                </div>
               </div>
-              <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+              <div
+                role="progressbar"
+                aria-label="MP4 export progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={liveProgress.progressPct}
+                data-testid="export-progress-bar"
+                className="h-2 rounded-full bg-white/10 overflow-hidden"
+              >
                 <div
-                  className="h-full bg-[#00d8ff] transition-all duration-150"
-                  style={{ width: `${progress}%` }}
+                  className="h-full bg-gradient-to-r from-[#00d8ff] to-[#63e6ff] transition-[width] duration-200"
+                  style={{ width: `${liveProgress.progressPct}%` }}
                 />
               </div>
-            </div>
-          )}
-
-          {status === 'encoding' && (
-            <div className="space-y-2 pt-1" data-testid="encoding-status">
-              <div className="flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 text-[#f5f5f8]">
-                  <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin" aria-hidden="true" />
-                  Encoding .mp4 (H.265 / HEVC · {exportFps} fps)...
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[#a0a5b4] font-mono tabular-nums">
+                <span className="truncate">{exportEstimate.pipelineLabel}</span>
+                <span className="shrink-0">
+                  Elapsed: {Math.floor(totalElapsedSec)}s
                 </span>
-                <span className="font-mono tabular-nums text-[#00d8ff]">HEVC</span>
-              </div>
-              <div className="h-2 rounded-full bg-white/10 overflow-hidden">
-                <div className="h-full w-full bg-gradient-to-r from-[#00d8ff] via-[#e273ee] to-[#00d8ff] animate-pulse" />
               </div>
             </div>
           )}
@@ -1033,7 +1313,7 @@ export function ExportModal({
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
               <span>
-                Encoded .mp4 H.265 ({exportedSummary?.fps ?? exportFps} fps · {exportedSummary?.encoder ?? 'hevc'}
+                Encoded .mp4 {exportedSummary?.codec === 'h264' ? 'H.264' : 'H.265'} ({exportedSummary?.fps ?? exportFps} fps · {exportedSummary?.encoder ?? 'hevc'}
                 {exportedSummary?.gpuUsed ? ' GPU' : ''} ·{' '}
                 {exportedSummary?.audioMode === 'stream-copy'
                   ? 'Original Copy Audio'
@@ -1074,7 +1354,9 @@ export function ExportModal({
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Download .MP4 (H.265)</span>
+                <span>
+                  Download .MP4 ({exportedSummary?.codec === 'h264' ? 'H.264 GPU' : 'H.265'})
+                </span>
               </a>
             </>
           ) : (

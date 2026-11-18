@@ -128,28 +128,34 @@ export function getEncoderNameForBackend(backend: GpuEncoderBackend): string {
   }
 }
 
+export type BitstreamVideoCodec = 'hevc' | 'h264';
+export type NvencPreset = 'p4' | 'fast';
+
 function buildVideoCodecArgsForBackend(
   backend: GpuEncoderBackend,
   width: number | undefined,
   height: number | undefined,
   fps: number,
   crf: number,
-  preset: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium'
+  preset: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium',
+  options?: { skipScale?: boolean; nvencPreset?: NvencPreset }
 ): { preInputArgs: string[]; outputArgs: string[] } {
-  const hasDims = Boolean(width && height);
+  const hasDims = Boolean(width && height) && !options?.skipScale;
   const evenW = normalizeEvenDimension(width, 1920);
   const evenH = normalizeEvenDimension(height, 1080);
   const scaleFilter = hasDims ? `scale=${evenW}:${evenH}:flags=lanczos` : null;
 
   switch (backend) {
     case 'nvenc': {
+      // Avoid -hwaccel auto on raw MJPEG inputs: NVDEC/CUVID MJPEG fails with software scale filters
+      // on many Windows drivers and forces a silent fallback to CPU libx265.
+      const nvPreset = options?.nvencPreset ?? 'p4';
       const out = [
         '-c:v',
         'hevc_nvenc',
         '-preset',
-        'p4',
-        '-tune',
-        'hq',
+        nvPreset,
+        ...(nvPreset === 'p4' ? ['-tune', 'hq'] : []),
         '-rc',
         'vbr',
         '-cq',
@@ -163,7 +169,7 @@ function buildVideoCodecArgsForBackend(
       ];
       if (scaleFilter) out.push('-vf', scaleFilter);
       out.push('-r', String(fps));
-      return { preInputArgs: ['-hwaccel', 'auto'], outputArgs: out };
+      return { preInputArgs: [], outputArgs: out };
     }
     case 'amf': {
       const out = [
@@ -274,6 +280,7 @@ export interface HevcFfmpegOptions {
   audioQuality?: ExportAudioQuality;
   sourceAudioCodec?: string | null;
   gpuBackend?: GpuEncoderBackend;
+  nvencPreset?: NvencPreset;
 }
 
 export function buildHevcFfmpegArgs(options: HevcFfmpegOptions): string[] {
@@ -294,7 +301,8 @@ export function buildHevcFfmpegArgs(options: HevcFfmpegOptions): string[] {
     options.height,
     fps,
     crf,
-    preset
+    preset,
+    { nvencPreset: options.nvencPreset }
   );
   const audioSpec = resolveMp4AudioEncodeArgs(
     options.audioQuality ?? 'original',
@@ -332,6 +340,8 @@ export interface HevcMjpegFfmpegOptions {
   audioQuality?: ExportAudioQuality;
   sourceAudioCodec?: string | null;
   gpuBackend?: GpuEncoderBackend;
+  skipScale?: boolean;
+  nvencPreset?: NvencPreset;
 }
 
 export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): string[] {
@@ -348,7 +358,10 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
   const evenW = normalizeEvenDimension(options.width, 1920);
   const evenH = normalizeEvenDimension(options.height, 1080);
 
-  const videoArgs = buildVideoCodecArgsForBackend(backend, evenW, evenH, fps, crf, preset);
+  const videoArgs = buildVideoCodecArgsForBackend(backend, evenW, evenH, fps, crf, preset, {
+    skipScale: options.skipScale,
+    nvencPreset: options.nvencPreset,
+  });
 
   const args: string[] = [
     '-y',
@@ -383,6 +396,79 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
   }
 
   args.push(...videoArgs.outputArgs);
+
+  if (hasAudio) {
+    const audioSpec = resolveMp4AudioEncodeArgs(
+      options.audioQuality ?? 'original',
+      options.sourceAudioCodec ?? null
+    );
+    args.push(...audioSpec.args, '-shortest');
+  }
+
+  args.push('-movflags', '+faststart', options.outputPath);
+  return args;
+}
+
+export interface BitstreamRemuxFfmpegOptions {
+  bitstreamPath: string;
+  codec: BitstreamVideoCodec;
+  audioPath?: string | null;
+  outputPath: string;
+  fps?: number;
+  clipStartSec?: number;
+  clipDurationSec?: number;
+  audioQuality?: ExportAudioQuality;
+  sourceAudioCodec?: string | null;
+}
+
+/**
+ * Remuxes a client GPU-encoded Annex-B elementary bitstream (H.265 or H.264) directly into
+ * a faststart MP4 without any video re-encoding (-c:v copy).
+ */
+export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptions): string[] {
+  const fps =
+    typeof options.fps === 'number' && Number.isFinite(options.fps)
+      ? Math.min(60, Math.max(15, Math.round(options.fps)))
+      : HEVC_EXPORT_SPEC.fps;
+  const inputFormat = options.codec === 'hevc' ? 'hevc' : 'h264';
+
+  const args: string[] = [
+    '-y',
+    '-fflags',
+    '+genpts',
+    '-r',
+    String(fps),
+    '-f',
+    inputFormat,
+    '-i',
+    options.bitstreamPath,
+  ];
+
+  const hasAudio = Boolean(options.audioPath);
+  if (hasAudio && options.audioPath) {
+    if (
+      typeof options.clipStartSec === 'number' &&
+      Number.isFinite(options.clipStartSec) &&
+      options.clipStartSec > 0
+    ) {
+      args.push('-ss', options.clipStartSec.toFixed(3));
+    }
+    if (
+      typeof options.clipDurationSec === 'number' &&
+      Number.isFinite(options.clipDurationSec) &&
+      options.clipDurationSec > 0
+    ) {
+      args.push('-t', options.clipDurationSec.toFixed(3));
+    }
+    args.push('-i', options.audioPath, '-map', '0:v:0', '-map', '1:a:0?');
+  } else {
+    args.push('-map', '0:v:0');
+  }
+
+  args.push('-c:v', 'copy');
+  if (options.codec === 'hevc') {
+    args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
+  }
 
   if (hasAudio) {
     const audioSpec = resolveMp4AudioEncodeArgs(
