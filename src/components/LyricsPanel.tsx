@@ -11,8 +11,14 @@ import {
   Loader2,
   AlertCircle,
   RotateCcw,
+  AudioLines,
+  CheckCircle2,
+  Sparkles,
+  Undo2,
+  X,
 } from 'lucide-react';
 import type { LyricCue } from '../types';
+import type { LyricAutoSyncAnalysis } from '../utils/lyricAutoSync';
 import {
   duplicateLyricCue,
   formatSrt,
@@ -36,6 +42,15 @@ interface LyricsPanelProps {
   canResetLyrics?: boolean;
   trimmedWindowLabel?: string | null;
   revealTick?: number;
+  autoSyncAnalysis?: LyricAutoSyncAnalysis | null;
+  isAutoSyncSuggestionDismissed?: boolean;
+  autoShiftOnDiverge?: boolean;
+  autoSyncBanner?: { prevCues: LyricCue[] | null; message: string } | null;
+  onToggleAutoShiftOnDiverge?: () => void;
+  onApplyBestFitAutoSync?: () => void;
+  onDismissAutoSyncSuggestion?: () => void;
+  onUndoAutoSync?: () => void;
+  onDismissAutoSyncBanner?: () => void;
   onAutoGenerateLyrics: () => void;
   onUpdateCues: (cues: LyricCue[]) => void;
   onResetLyrics?: () => void;
@@ -54,6 +69,15 @@ export function LyricsPanel({
   canResetLyrics = false,
   trimmedWindowLabel = null,
   revealTick = 0,
+  autoSyncAnalysis = null,
+  isAutoSyncSuggestionDismissed = false,
+  autoShiftOnDiverge = false,
+  autoSyncBanner = null,
+  onToggleAutoShiftOnDiverge,
+  onApplyBestFitAutoSync,
+  onDismissAutoSyncSuggestion,
+  onUndoAutoSync,
+  onDismissAutoSyncBanner,
   onAutoGenerateLyrics,
   onUpdateCues,
   onResetLyrics,
@@ -129,6 +153,7 @@ export function LyricsPanel({
 
   const handleShiftAllCues = (deltaSec: number) => {
     if (cues.length === 0) return;
+    onDismissAutoSyncBanner?.();
     onUpdateCues(shiftLyricCues(cues, deltaSec, duration));
   };
 
@@ -288,6 +313,164 @@ export function LyricsPanel({
               </button>
             </div>
           </div>
+
+          {hasAudio && cues.length > 0 && (
+            <div
+              data-testid="auto-sync-toolbar"
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  data-testid="auto-sync-lyrics-btn"
+                  onClick={onApplyBestFitAutoSync}
+                  disabled={!autoSyncAnalysis || autoSyncAnalysis.status === 'unavailable'}
+                  title="Analyze audio rhythm & snap diverged cues to best-fit beat timing"
+                  className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#f5f5f8] border border-[rgba(234,241,255,0.14)] hover:border-[#00d8ff]/50 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+                >
+                  <AudioLines className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                  <span>Auto-Sync</span>
+                </button>
+                <span
+                  data-testid="auto-sync-status"
+                  className={`text-[11px] font-mono tabular-nums truncate ${
+                    autoSyncAnalysis?.divergesSignificantly
+                      ? 'text-[#fbbf24]'
+                      : autoSyncAnalysis?.status === 'in-sync'
+                        ? 'text-[#34d399]'
+                        : 'text-[#8d96aa]'
+                  }`}
+                >
+                  {autoSyncAnalysis?.divergesSignificantly
+                    ? `~${autoSyncAnalysis.currentAvgDivergenceMs}ms off rhythm`
+                    : autoSyncAnalysis?.status === 'in-sync'
+                      ? `In sync · ±${autoSyncAnalysis.currentAvgDivergenceMs}ms`
+                      : 'Analyzing rhythm...'}
+                </span>
+              </div>
+
+              {onToggleAutoShiftOnDiverge && (
+                <button
+                  type="button"
+                  data-testid="auto-sync-auto-toggle"
+                  aria-pressed={autoShiftOnDiverge}
+                  onClick={onToggleAutoShiftOnDiverge}
+                  title="Automatically shift lyric timestamps when detected audio rhythm diverges"
+                  className={`px-2 py-0.5 text-[10px] font-semibold rounded border transition-colors whitespace-nowrap shrink-0 ${
+                    autoShiftOnDiverge
+                      ? 'bg-[#00d8ff]/18 text-[#82e5ff] border-[#00d8ff]/55'
+                      : 'bg-[#10131b] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.12)]'
+                  }`}
+                >
+                  Auto {autoShiftOnDiverge ? 'On' : 'Off'}
+                </button>
+              )}
+            </div>
+          )}
+
+          <AnimatePresence initial={false}>
+            {autoSyncAnalysis?.divergesSignificantly && !isAutoSyncSuggestionDismissed && (
+              <motion.div
+                key="auto-sync-suggestion-card"
+                data-testid="auto-sync-suggestion"
+                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: STUDIO_EASE }}
+                className="p-2.5 rounded-lg bg-[#00d8ff]/[0.08] border border-[#00d8ff]/35 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <Sparkles
+                      className="w-3.5 h-3.5 text-[#00d8ff] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-[11px] font-semibold text-[#f5f5f8]">
+                        Best-Fit Rhythm Adjustment
+                      </p>
+                      <p className="text-[11px] text-[#cbd3e3] leading-snug">
+                        {autoSyncAnalysis.summary}
+                      </p>
+                      <p className="text-[10px] font-mono tabular-nums text-[#82e5ff]">
+                        Est. error: ±{autoSyncAnalysis.currentAvgDivergenceMs}ms → ±
+                        {autoSyncAnalysis.projectedAvgDivergenceMs}ms ·{' '}
+                        {Math.round(autoSyncAnalysis.confidence * 100)}% fit
+                      </p>
+                    </div>
+                  </div>
+                  {onDismissAutoSyncSuggestion && (
+                    <button
+                      type="button"
+                      data-testid="dismiss-auto-sync-btn"
+                      onClick={onDismissAutoSyncSuggestion}
+                      aria-label="Dismiss rhythm sync suggestion"
+                      className="p-0.5 text-[#8d96aa] hover:text-[#f5f5f8] rounded transition-colors shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="apply-auto-sync-btn"
+                  onClick={onApplyBestFitAutoSync}
+                  className="w-full py-1.5 px-2.5 text-[11px] font-bold bg-[#00d8ff] hover:bg-[#82e5ff] text-[#07141d] rounded-[5px] transition-colors whitespace-nowrap"
+                >
+                  Apply Best-Fit (
+                  {autoSyncAnalysis.suggestedShiftSec >= 0
+                    ? `+${autoSyncAnalysis.suggestedShiftSec.toFixed(2)}s`
+                    : `${autoSyncAnalysis.suggestedShiftSec.toFixed(2)}s`}
+                  )
+                </button>
+              </motion.div>
+            )}
+
+            {autoSyncBanner && (
+              <motion.div
+                key="auto-sync-applied-banner"
+                data-testid="auto-sync-undo-banner"
+                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: STUDIO_EASE }}
+                className="px-2.5 py-2 rounded-md bg-emerald-500/10 border border-emerald-400/35 flex items-center justify-between gap-2 text-[11px] text-emerald-100"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <CheckCircle2
+                    className="w-3.5 h-3.5 text-emerald-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{autoSyncBanner.message}</span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {autoSyncBanner.prevCues && onUndoAutoSync && (
+                    <button
+                      type="button"
+                      data-testid="undo-auto-sync-btn"
+                      onClick={onUndoAutoSync}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[10px] font-semibold text-[#f5f5f8] border border-[rgba(234,241,255,0.16)] transition-colors whitespace-nowrap"
+                    >
+                      <Undo2 className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>Undo</span>
+                    </button>
+                  )}
+                  {onDismissAutoSyncBanner && (
+                    <button
+                      type="button"
+                      data-testid="dismiss-auto-sync-banner-btn"
+                      onClick={onDismissAutoSyncBanner}
+                      aria-label="Close sync notification"
+                      className="p-0.5 text-emerald-200/75 hover:text-emerald-50 rounded transition-colors"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {transcriptionError && (
             <div

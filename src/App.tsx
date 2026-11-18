@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { ExportModal } from './components/ExportModal';
 import { InspectorSidebar } from './components/InspectorSidebar';
@@ -43,6 +43,13 @@ import {
   type InspectorSectionId,
 } from './utils/inspectorSections';
 import { clampSeekTime, resolvePlaybackShortcut } from './utils/keyboard';
+import {
+  analyzeLyricRhythmSync,
+  applyBestFitLyricSync,
+  extractRhythmProfileFromPcm,
+  type AudioRhythmProfile,
+  type LyricAutoSyncAnalysis,
+} from './utils/lyricAutoSync';
 import { formatTimecode } from './utils/lyrics';
 import { createPanelContainerVariants } from './utils/motionPresets';
 import { readSavedPresets, savePreset } from './utils/presetStorage';
@@ -98,6 +105,12 @@ export default function App() {
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const [transcriptionError, setTranscriptionError] = useState<string | null>(null);
   const [transcriptionMeta, setTranscriptionMeta] = useState<string | null>('Demo Sync');
+  const [autoShiftOnDiverge, setAutoShiftOnDiverge] = useState<boolean>(false);
+  const [dismissedAutoSyncSig, setDismissedAutoSyncSig] = useState<string | null>(null);
+  const [autoSyncBanner, setAutoSyncBanner] = useState<{
+    prevCues: LyricCue[] | null;
+    message: string;
+  } | null>(null);
 
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
   const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
@@ -218,6 +231,8 @@ export default function App() {
       setFileName(name);
       setIsDemoTrack(meta.demo);
       setTranscriptionError(null);
+      setAutoSyncBanner(null);
+      setDismissedAutoSyncSig(null);
 
       if (!preserveSavedFields) {
         setConfig((prev) => ({
@@ -879,8 +894,92 @@ export default function App() {
     }
   };
 
+  const rhythmProfile = useMemo<AudioRhythmProfile | null>(() => {
+    if (!decodedAudio) return null;
+    const pcm = resolvedTrim.isTrimmed
+      ? slicePcmForTrimRange(decodedAudio.channelData, decodedAudio.sampleRate, resolvedTrim)
+      : decodedAudio.channelData;
+    return extractRhythmProfileFromPcm(pcm, decodedAudio.sampleRate, {
+      bpmHint: config.bpmOverride ?? estimatedBpm,
+      startOffsetSec: resolvedTrim.isTrimmed ? resolvedTrim.startSec : 0,
+      maxDurationSec: resolvedTrim.isTrimmed ? Math.min(60, resolvedTrim.trimmedDuration) : 60,
+    });
+  }, [
+    decodedAudio,
+    config.bpmOverride,
+    estimatedBpm,
+    resolvedTrim.isTrimmed,
+    resolvedTrim.startSec,
+    resolvedTrim.endSec,
+    resolvedTrim.trimmedDuration,
+  ]);
+
+  const lyricAutoSyncAnalysis = useMemo<LyricAutoSyncAnalysis | null>(() => {
+    if (!rhythmProfile) return null;
+    return analyzeLyricRhythmSync({
+      cues,
+      rhythmProfile,
+      maxDuration: duration,
+      trimWindow: resolvedTrim,
+    });
+  }, [rhythmProfile, cues, duration, resolvedTrim]);
+
+  const autoSyncSignature = useMemo(() => {
+    if (!lyricAutoSyncAnalysis || !lyricAutoSyncAnalysis.divergesSignificantly) return null;
+    return `${cues.map((c) => `${c.id}:${c.startTime}`).join('|')}@${lyricAutoSyncAnalysis.suggestedShiftSec}:${lyricAutoSyncAnalysis.suggestedTempoScale}`;
+  }, [cues, lyricAutoSyncAnalysis]);
+
+  const handleApplyBestFitAutoSync = useCallback(() => {
+    if (!lyricAutoSyncAnalysis) return;
+    if (!lyricAutoSyncAnalysis.divergesSignificantly) {
+      setAutoSyncBanner({
+        prevCues: null,
+        message: lyricAutoSyncAnalysis.summary,
+      });
+      return;
+    }
+    const prevCues = cuesRef.current;
+    const nextCues = applyBestFitLyricSync(prevCues, lyricAutoSyncAnalysis, durationRef.current);
+    const shiftStr =
+      lyricAutoSyncAnalysis.suggestedShiftSec >= 0
+        ? `+${lyricAutoSyncAnalysis.suggestedShiftSec.toFixed(2)}s`
+        : `${lyricAutoSyncAnalysis.suggestedShiftSec.toFixed(2)}s`;
+    const tempoStr =
+      lyricAutoSyncAnalysis.adjustmentMode === 'shift-and-tempo'
+        ? ` & ${(lyricAutoSyncAnalysis.suggestedTempoScale * 100).toFixed(0)}% tempo`
+        : '';
+    setCues(nextCues);
+    setDismissedAutoSyncSig(null);
+    setAutoSyncBanner({
+      prevCues,
+      message: `Auto-synced ${shiftStr}${tempoStr} (±${lyricAutoSyncAnalysis.currentAvgDivergenceMs}ms → ±${lyricAutoSyncAnalysis.projectedAvgDivergenceMs}ms)`,
+    });
+  }, [lyricAutoSyncAnalysis]);
+
+  const handleUndoAutoSync = useCallback(() => {
+    if (!autoSyncBanner?.prevCues) return;
+    setCues(autoSyncBanner.prevCues);
+    setAutoSyncBanner(null);
+  }, [autoSyncBanner]);
+
+  // Automatically shift lyric timestamps when Auto-Shift mode is enabled and rhythm diverges significantly
+  useEffect(() => {
+    if (!autoShiftOnDiverge) return;
+    if (!lyricAutoSyncAnalysis || !lyricAutoSyncAnalysis.divergesSignificantly) return;
+    if (autoSyncSignature && autoSyncSignature === dismissedAutoSyncSig) return;
+    handleApplyBestFitAutoSync();
+  }, [
+    autoShiftOnDiverge,
+    lyricAutoSyncAnalysis,
+    autoSyncSignature,
+    dismissedAutoSyncSig,
+    handleApplyBestFitAutoSync,
+  ]);
+
   const handleResetLyrics = useCallback(() => {
     setTranscriptionError(null);
+    setAutoSyncBanner(null);
+    setDismissedAutoSyncSig(null);
     if (isDemoTrack) {
       setCues(DEMO_LYRICS);
       setTranscriptionMeta('Demo Sync');
@@ -1225,6 +1324,19 @@ export default function App() {
                       : null
                   }
                   revealTick={lyricsRevealTick}
+                  autoSyncAnalysis={lyricAutoSyncAnalysis}
+                  isAutoSyncSuggestionDismissed={
+                    Boolean(autoSyncSignature) && autoSyncSignature === dismissedAutoSyncSig
+                  }
+                  autoShiftOnDiverge={autoShiftOnDiverge}
+                  autoSyncBanner={autoSyncBanner}
+                  onToggleAutoShiftOnDiverge={() => setAutoShiftOnDiverge((v) => !v)}
+                  onApplyBestFitAutoSync={handleApplyBestFitAutoSync}
+                  onDismissAutoSyncSuggestion={() => {
+                    if (autoSyncSignature) setDismissedAutoSyncSig(autoSyncSignature);
+                  }}
+                  onUndoAutoSync={handleUndoAutoSync}
+                  onDismissAutoSyncBanner={() => setAutoSyncBanner(null)}
                   onAutoGenerateLyrics={handleAutoGenerateLyrics}
                   onUpdateCues={setCues}
                   onResetLyrics={handleResetLyrics}
