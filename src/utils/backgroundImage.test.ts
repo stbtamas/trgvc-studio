@@ -1,11 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PALETTE_PRESETS } from '../constants/presets';
+import type { AudioMetrics } from '../types';
 import {
   computeBackgroundDrawRect,
+  computeBeatBackgroundAlpha,
   DEFAULT_BACKGROUND_IMAGE_SETTINGS,
   normalizeBackgroundImageSettings,
   validateBackgroundImageFile,
 } from './backgroundImage';
+import { DEFAULT_STUDIO_CONFIG } from './inspectorSections';
+import { renderVisualizerFrame } from './visualizerRenderer';
+
+function makeMetrics(overrides: Partial<AudioMetrics> = {}): AudioMetrics {
+  return {
+    bass: 0.2,
+    mid: 0.2,
+    treble: 0.15,
+    overall: 0.2,
+    isBeat: false,
+    beatPulse: 0,
+    estimatedBpm: 120,
+    beatPhase: 0,
+    ...overrides,
+  };
+}
 
 test('validateBackgroundImageFile accepts supported images and rejects invalid/oversized files', () => {
   assert.deepEqual(
@@ -73,4 +92,131 @@ test('computeBackgroundDrawRect center-crops in cover mode and preserves aspect 
     dw: 1000,
     dh: 500,
   });
+});
+
+test('computeBeatBackgroundAlpha keeps configured opacity when idle and subtly fades during intense beats', () => {
+  const baseOpacity = 0.6;
+  const idleAlpha = computeBeatBackgroundAlpha(baseOpacity, makeMetrics({ beatPulse: 0, isBeat: false }));
+  assert.equal(idleAlpha, baseOpacity);
+
+  const softDecayAlpha = computeBeatBackgroundAlpha(
+    baseOpacity,
+    makeMetrics({ beatPulse: 0.35, bass: 0.25, overall: 0.2, isBeat: false })
+  );
+  assert.ok(softDecayAlpha < baseOpacity && softDecayAlpha > 0.52);
+
+  const intenseBeatAlpha = computeBeatBackgroundAlpha(
+    baseOpacity,
+    makeMetrics({ beatPulse: 1.0, bass: 0.95, overall: 0.85, isBeat: true })
+  );
+  assert.ok(intenseBeatAlpha < softDecayAlpha);
+  assert.ok(intenseBeatAlpha >= 0.42 && intenseBeatAlpha <= 0.5);
+
+  const disabledPulseAlpha = computeBeatBackgroundAlpha(
+    baseOpacity,
+    makeMetrics({ beatPulse: 1.0, bass: 1.0, isBeat: true }),
+    0
+  );
+  assert.equal(disabledPulseAlpha, baseOpacity);
+});
+
+test('renderVisualizerFrame applies beat-based alpha fade to background imagery without leaking globalAlpha', () => {
+  const drawnAlphas: number[] = [];
+  const alphaStack: number[] = [];
+  const grad = { addColorStop() {} };
+  const ctx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: 'miter',
+    lineCap: 'butt',
+    globalAlpha: 1,
+    filter: 'none',
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '',
+    shadowBlur: 0,
+    save() {
+      alphaStack.push(ctx.globalAlpha);
+    },
+    restore() {
+      ctx.globalAlpha = alphaStack.pop() ?? 1;
+    },
+    translate() {},
+    rotate() {},
+    scale() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    stroke() {},
+    fill() {},
+    roundRect() {},
+    strokeRect() {},
+    fillText() {},
+    fillRect() {},
+    drawImage() {
+      drawnAlphas.push(ctx.globalAlpha);
+    },
+    createRadialGradient() {
+      return grad;
+    },
+    createLinearGradient() {
+      return grad;
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  const mockBgImage = {
+    complete: true,
+    naturalWidth: 1280,
+    naturalHeight: 720,
+  } as unknown as HTMLImageElement;
+
+  const freq = new Uint8Array(64).fill(90);
+  const time = new Uint8Array(64).fill(128);
+  const peakCaps = new Float32Array(64);
+  const palette = PALETTE_PRESETS[0];
+  const config = {
+    ...DEFAULT_STUDIO_CONFIG,
+    backgroundImage: { opacity: 0.7, blurPx: 0, fit: 'cover' as const },
+  };
+
+  renderVisualizerFrame({
+    ctx,
+    width: 640,
+    height: 360,
+    currentTime: 1.0,
+    duration: 20,
+    isPlaying: true,
+    frequencyData: freq,
+    timeDomainData: time,
+    metrics: makeMetrics({ beatPulse: 0, isBeat: false }),
+    config,
+    palette,
+    peakCaps,
+    backgroundImage: mockBgImage,
+  });
+  assert.equal(drawnAlphas[0], 0.7);
+  assert.equal(ctx.globalAlpha, 1);
+
+  drawnAlphas.length = 0;
+  renderVisualizerFrame({
+    ctx,
+    width: 640,
+    height: 360,
+    currentTime: 1.0,
+    duration: 20,
+    isPlaying: true,
+    frequencyData: freq,
+    timeDomainData: time,
+    metrics: makeMetrics({ beatPulse: 1.0, bass: 0.95, overall: 0.85, isBeat: true }),
+    config,
+    palette,
+    peakCaps,
+    backgroundImage: mockBgImage,
+  });
+  assert.equal(drawnAlphas.length, 1);
+  assert.ok(drawnAlphas[0] < 0.7 && drawnAlphas[0] >= 0.48);
+  assert.equal(ctx.globalAlpha, 1);
 });

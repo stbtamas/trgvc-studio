@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useAnimation, useReducedMotion } from 'motion/react';
 import {
   Wand2,
@@ -17,8 +17,9 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import type { LyricCue } from '../types';
+import type { AudioMetrics, LyricCue } from '../types';
 import type { LyricAutoSyncAnalysis } from '../utils/lyricAutoSync';
+import { computeActiveCueBeatHighlight } from '../utils/activeCueHighlight';
 import {
   duplicateLyricCue,
   formatSrt,
@@ -34,6 +35,11 @@ interface LyricsPanelProps {
   cues: LyricCue[];
   currentTime: number;
   duration: number;
+  isPlaying?: boolean;
+  palettePrimary?: string;
+  paletteSecondary?: string;
+  pulseIntensity?: number;
+  subscribeBeatMetrics?: (listener: (metrics: AudioMetrics) => void) => () => void;
   isTranscribing: boolean;
   transcriptionError: string | null;
   transcriptionMeta: string | null;
@@ -61,6 +67,11 @@ export function LyricsPanel({
   cues,
   currentTime,
   duration,
+  isPlaying = false,
+  palettePrimary = '#00D8FF',
+  paletteSecondary = '#E273EE',
+  pulseIntensity = 1,
+  subscribeBeatMetrics,
   isTranscribing,
   transcriptionError,
   transcriptionMeta,
@@ -89,15 +100,139 @@ export function LyricsPanel({
   const sectionVariants = createSectionEntryVariants(prefersReducedMotion);
   const controls = useAnimation();
 
+  const activeBannerBoxRef = useRef<HTMLDivElement | null>(null);
+  const activeBannerLineRef = useRef<HTMLParagraphElement | null>(null);
+  const cueRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const cueInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const cueBadgeRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+
   const activeLyricState = useMemo(
     () => getActiveLyricState(cues, currentTime),
     [cues, currentTime]
   );
 
+  const activeCueIds = useMemo(
+    () =>
+      cues
+        .filter((cue) => currentTime >= cue.startTime && currentTime <= cue.endTime)
+        .map((cue) => cue.id),
+    [cues, currentTime]
+  );
+  const activeCueIdKey = activeCueIds.join('|');
+  const activeCueIdsRef = useRef<string[]>(activeCueIds);
+  activeCueIdsRef.current = activeCueIds;
+
   useEffect(() => {
     controls.set('hidden');
     void controls.start('visible');
   }, [revealTick, controls]);
+
+  // Reset inline beat styles whenever playback stops or active cue selection changes
+  useEffect(() => {
+    const clearBeatStyles = () => {
+      if (activeBannerLineRef.current) {
+        const el = activeBannerLineRef.current;
+        el.style.transform = '';
+        el.style.color = '';
+        el.style.textShadow = '';
+        el.dataset.beatActive = 'false';
+        el.dataset.beatScale = '1';
+        el.dataset.beatIntensity = '0';
+      }
+      if (activeBannerBoxRef.current) {
+        activeBannerBoxRef.current.style.backgroundColor = '';
+        activeBannerBoxRef.current.style.borderBottomColor = '';
+      }
+      cueRowRefs.current.forEach((rowEl) => {
+        rowEl.style.transform = '';
+        rowEl.style.backgroundColor = '';
+        rowEl.style.boxShadow = '';
+        rowEl.dataset.beatActive = 'false';
+        rowEl.dataset.beatScale = '1';
+        rowEl.dataset.beatIntensity = '0';
+      });
+      cueInputRefs.current.forEach((inputEl) => {
+        inputEl.style.color = '';
+        inputEl.style.borderColor = '';
+        inputEl.style.textShadow = '';
+        inputEl.dataset.beatActive = 'false';
+        inputEl.dataset.beatScale = '1';
+      });
+      cueBadgeRefs.current.forEach((badgeEl) => {
+        badgeEl.style.backgroundColor = '';
+      });
+    };
+
+    clearBeatStyles();
+  }, [isPlaying, activeCueIdKey]);
+
+  // Real-time 60Hz beat-reactive scale + color-shift on active cue via direct DOM mutations
+  useEffect(() => {
+    if (!subscribeBeatMetrics || !isPlaying || activeCueIdKey.length === 0) {
+      return;
+    }
+
+    return subscribeBeatMetrics((metrics) => {
+      const highlight = computeActiveCueBeatHighlight({
+        metrics,
+        primaryHex: palettePrimary,
+        secondaryHex: paletteSecondary,
+        pulseIntensity,
+        isPlaying: true,
+        reducedMotion: prefersReducedMotion,
+      });
+
+      const bannerLine = activeBannerLineRef.current;
+      if (bannerLine) {
+        bannerLine.style.transform = highlight.active ? `scale(${highlight.bannerScale})` : '';
+        bannerLine.style.color = highlight.active ? highlight.textColor : '';
+        bannerLine.style.textShadow = highlight.active ? highlight.textShadow : '';
+        bannerLine.dataset.beatActive = highlight.active ? 'true' : 'false';
+        bannerLine.dataset.beatScale = String(highlight.bannerScale);
+        bannerLine.dataset.beatIntensity = String(highlight.intensity);
+      }
+
+      const bannerBox = activeBannerBoxRef.current;
+      if (bannerBox) {
+        bannerBox.style.backgroundColor = highlight.active ? highlight.cardBgColor : '';
+        bannerBox.style.borderBottomColor = highlight.active ? highlight.borderColor : '';
+      }
+
+      for (const cueId of activeCueIdsRef.current) {
+        const rowEl = cueRowRefs.current.get(cueId);
+        if (rowEl) {
+          rowEl.style.transform = highlight.active ? `scale(${highlight.rowScale})` : '';
+          rowEl.style.backgroundColor = highlight.active ? highlight.cardBgColor : '';
+          rowEl.style.boxShadow = highlight.active ? highlight.boxShadow : '';
+          rowEl.dataset.beatActive = highlight.active ? 'true' : 'false';
+          rowEl.dataset.beatScale = String(highlight.rowScale);
+          rowEl.dataset.beatIntensity = String(highlight.intensity);
+        }
+
+        const inputEl = cueInputRefs.current.get(cueId);
+        if (inputEl) {
+          inputEl.style.color = highlight.active ? highlight.textColor : '';
+          inputEl.style.borderColor = highlight.active ? highlight.borderColor : '';
+          inputEl.style.textShadow = highlight.active ? highlight.textShadow : '';
+          inputEl.dataset.beatActive = highlight.active ? 'true' : 'false';
+          inputEl.dataset.beatScale = String(highlight.rowScale);
+        }
+
+        const badgeEl = cueBadgeRefs.current.get(cueId);
+        if (badgeEl) {
+          badgeEl.style.backgroundColor = highlight.active ? highlight.accentColor : '';
+        }
+      }
+    });
+  }, [
+    subscribeBeatMetrics,
+    isPlaying,
+    activeCueIdKey,
+    palettePrimary,
+    paletteSecondary,
+    pulseIntensity,
+    prefersReducedMotion,
+  ]);
 
   const handleAddCue = () => {
     const start = Number(currentTime.toFixed(2));
@@ -512,11 +647,12 @@ export function LyricsPanel({
           </AnimatePresence>
         </motion.section>
 
-        {/* Steady, Synchronized Active Lyric Strip (only visible when a lyric is active) */}
+        {/* Active Lyric Strip (scales & color-shifts with beat metrics during playback) */}
         {cues.length > 0 && activeBannerCue && (
           <div
+            ref={activeBannerBoxRef}
             aria-live="off"
-            className="px-4 py-2.5 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13] overflow-hidden"
+            className="px-4 py-2.5 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13] overflow-hidden transition-colors duration-75"
           >
             <div className="flex items-center justify-between gap-2 text-[11px] text-[#a0a5b4] mb-1">
               <span>Live Lyric</span>
@@ -525,9 +661,14 @@ export function LyricsPanel({
               </span>
             </div>
             <p
+              ref={activeBannerLineRef}
               data-testid="lyrics-active-line"
               data-active="true"
-              className="font-display text-sm leading-snug tracking-tight truncate font-semibold text-[#f5f5f8]"
+              data-beat-active="false"
+              data-beat-scale="1"
+              data-beat-intensity="0"
+              style={{ transformOrigin: 'left center' }}
+              className="font-display text-sm leading-snug tracking-tight truncate font-semibold text-[#f5f5f8] will-change-transform pr-2"
             >
               {activeBannerCue.text}
             </p>
@@ -538,7 +679,7 @@ export function LyricsPanel({
         <motion.section
           custom={1}
           variants={sectionVariants}
-          className="flex-1 overflow-y-auto studio-scroll divide-y divide-[rgba(234,241,255,0.07)]"
+          className="flex-1 overflow-y-auto overflow-x-hidden studio-scroll divide-y divide-[rgba(234,241,255,0.07)]"
         >
           {cues.length === 0 ? (
             <div className="p-6 text-center space-y-2">
@@ -563,88 +704,111 @@ export function LyricsPanel({
                       delay: Math.min(index, 6) * 0.018,
                       ease: STUDIO_EASE,
                     }}
-                    className={`p-3 space-y-2 transition-colors ${
-                      isActive ? 'bg-[#00d8ff]/[0.08]' : 'hover:bg-white/[0.025]'
-                    }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums">
-                        <button
-                          type="button"
-                          onClick={() => onSeek(cue.startTime)}
-                          title="Jump playback to this line"
-                          className={`px-1.5 py-0.5 rounded text-[11px] transition-colors ${
-                            isActive
-                              ? 'bg-[#00d8ff] text-[#07141d] font-bold'
-                              : 'bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.08)]'
-                          }`}
-                        >
-                          #{index + 1}
-                        </button>
-                        <input
-                          type="text"
-                          aria-label={`Line ${index + 1} start time`}
-                          title="Start time (MM:SS.xx)"
-                          defaultValue={formatTimecode(cue.startTime)}
-                          key={`${cue.id}-start-${cue.startTime}`}
-                          onBlur={(e) => handleUpdateCueField(cue.id, 'startTime', e.target.value)}
-                          className="w-16 px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
-                        />
-                        <span className="text-[#7b8394]">→</span>
-                        <input
-                          type="text"
-                          aria-label={`Line ${index + 1} end time`}
-                          title="End time (MM:SS.xx)"
-                          defaultValue={formatTimecode(cue.endTime)}
-                          key={`${cue.id}-end-${cue.endTime}`}
-                          onBlur={(e) => handleUpdateCueField(cue.id, 'endTime', e.target.value)}
-                          className="w-16 px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
-                        />
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleStampCurrentTime(cue.id)}
-                          aria-label={`Set line ${index + 1} start to current time`}
-                          title="Sync start to current playhead"
-                          className="p-1 text-[#a0a5b4] hover:text-[#f5f5f8] rounded hover:bg-white/8 transition-colors"
-                        >
-                          <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`duplicate-cue-${index}`}
-                          onClick={() => handleDuplicateCue(cue.id)}
-                          aria-label={`Duplicate lyric line ${index + 1}`}
-                          title="Duplicate line after current end time"
-                          className="p-1 text-[#a0a5b4] hover:text-[#00d8ff] rounded hover:bg-white/8 transition-colors"
-                        >
-                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCue(cue.id)}
-                          aria-label={`Delete lyric line ${index + 1}`}
-                          title="Delete line"
-                          className="p-1 text-[#a0a5b4] hover:text-red-400 rounded hover:bg-white/8 transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <input
-                      type="text"
-                      aria-label={`Lyric text for line ${index + 1}`}
-                      data-testid={`lyric-cue-input-${index}`}
+                    <div
+                      ref={(el) => {
+                        if (el) cueRowRefs.current.set(cue.id, el);
+                        else cueRowRefs.current.delete(cue.id);
+                      }}
+                      data-testid={`lyric-cue-row-${index}`}
                       data-active={isActive ? 'true' : 'false'}
-                      value={cue.text}
-                      onChange={(e) => handleUpdateCueField(cue.id, 'text', e.target.value)}
-                      className={`w-full px-2.5 py-1.5 text-xs bg-[#07090e] border rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] ${
-                        isActive ? 'border-[#00d8ff]/65 font-medium' : 'border-[rgba(234,241,255,0.1)]'
+                      data-beat-active="false"
+                      data-beat-scale="1"
+                      data-beat-intensity="0"
+                      style={{ transformOrigin: 'center center' }}
+                      className={`p-3 space-y-2 transition-colors will-change-transform ${
+                        isActive ? 'bg-[#00d8ff]/[0.08]' : 'hover:bg-white/[0.025]'
                       }`}
-                    />
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums">
+                          <button
+                            ref={(el) => {
+                              if (el) cueBadgeRefs.current.set(cue.id, el);
+                              else cueBadgeRefs.current.delete(cue.id);
+                            }}
+                            type="button"
+                            onClick={() => onSeek(cue.startTime)}
+                            title="Jump playback to this line"
+                            className={`px-1.5 py-0.5 rounded text-[11px] transition-colors ${
+                              isActive
+                                ? 'bg-[#00d8ff] text-[#07141d] font-bold'
+                                : 'bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.08)]'
+                            }`}
+                          >
+                            #{index + 1}
+                          </button>
+                          <input
+                            type="text"
+                            aria-label={`Line ${index + 1} start time`}
+                            title="Start time (MM:SS.xx)"
+                            defaultValue={formatTimecode(cue.startTime)}
+                            key={`${cue.id}-start-${cue.startTime}`}
+                            onBlur={(e) => handleUpdateCueField(cue.id, 'startTime', e.target.value)}
+                            className="w-16 px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                          />
+                          <span className="text-[#7b8394]">→</span>
+                          <input
+                            type="text"
+                            aria-label={`Line ${index + 1} end time`}
+                            title="End time (MM:SS.xx)"
+                            defaultValue={formatTimecode(cue.endTime)}
+                            key={`${cue.id}-end-${cue.endTime}`}
+                            onBlur={(e) => handleUpdateCueField(cue.id, 'endTime', e.target.value)}
+                            className="w-16 px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleStampCurrentTime(cue.id)}
+                            aria-label={`Set line ${index + 1} start to current time`}
+                            title="Sync start to current playhead"
+                            className="p-1 text-[#a0a5b4] hover:text-[#f5f5f8] rounded hover:bg-white/8 transition-colors"
+                          >
+                            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`duplicate-cue-${index}`}
+                            onClick={() => handleDuplicateCue(cue.id)}
+                            aria-label={`Duplicate lyric line ${index + 1}`}
+                            title="Duplicate line after current end time"
+                            className="p-1 text-[#a0a5b4] hover:text-[#00d8ff] rounded hover:bg-white/8 transition-colors"
+                          >
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCue(cue.id)}
+                            aria-label={`Delete lyric line ${index + 1}`}
+                            title="Delete line"
+                            className="p-1 text-[#a0a5b4] hover:text-red-400 rounded hover:bg-white/8 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <input
+                        ref={(el) => {
+                          if (el) cueInputRefs.current.set(cue.id, el);
+                          else cueInputRefs.current.delete(cue.id);
+                        }}
+                        type="text"
+                        aria-label={`Lyric text for line ${index + 1}`}
+                        data-testid={`lyric-cue-input-${index}`}
+                        data-active={isActive ? 'true' : 'false'}
+                        data-beat-active="false"
+                        data-beat-scale="1"
+                        value={cue.text}
+                        onChange={(e) => handleUpdateCueField(cue.id, 'text', e.target.value)}
+                        className={`w-full px-2.5 py-1.5 text-xs bg-[#07090e] border rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] transition-colors duration-75 ${
+                          isActive ? 'border-[#00d8ff]/65 font-medium' : 'border-[rgba(234,241,255,0.1)]'
+                        }`}
+                      />
+                    </div>
                   </motion.div>
                 );
               })}

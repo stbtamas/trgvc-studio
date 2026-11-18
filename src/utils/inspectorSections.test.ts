@@ -11,8 +11,8 @@ import {
 } from './inspectorSections';
 import type { VisualizerConfig } from '../types';
 
-test('INSPECTOR_SECTIONS defines 9 titled sections with plain-English descriptions', () => {
-  assert.equal(INSPECTOR_SECTIONS.length, 9);
+test('INSPECTOR_SECTIONS defines 10 titled sections with plain-English descriptions', () => {
+  assert.equal(INSPECTOR_SECTIONS.length, 10);
   for (const section of INSPECTOR_SECTIONS) {
     assert.ok(section.title.trim().length > 0);
     assert.ok(section.description.trim().length > 15);
@@ -47,6 +47,7 @@ test('isSectionModified detects changes accurately across sections', () => {
     beatSensitivity: 1.8,
     audioEffects: { highPassHz: 320, lowPassHz: 14000, gain: 1.5 },
     showLyrics: false,
+    textAppearance: { fontWeight: 900, letterSpacingPx: 4, shadowIntensity: 1.5 },
     audioTrim: { startSec: 2, endSec: 15 },
     backgroundImage: { opacity: 0.6, blurPx: 8, fit: 'contain' },
   };
@@ -59,6 +60,7 @@ test('isSectionModified detects changes accurately across sections', () => {
   assert.equal(isSectionModified('beat', modified, baseCtx), true);
   assert.equal(isSectionModified('audio-effects', modified, baseCtx), true);
   assert.equal(isSectionModified('lyrics-style', modified, baseCtx), true);
+  assert.equal(isSectionModified('text-appearance', modified, baseCtx), true);
   assert.equal(
     isSectionModified('presets', modified, { ...baseCtx, hasPresetDraftOrSelection: true }),
     true
@@ -111,6 +113,7 @@ test('getFullStudioResetPatch resets all visual, beat, audio-effect, and lyric s
     exportResolution: '4k',
     syncWithAlbumArt: true,
     showLyrics: false,
+    textAppearance: { fontWeight: 500, letterSpacingPx: 3, shadowIntensity: 0.4 },
     beatSensitivity: 1.9,
     audioTrim: { startSec: 4, endSec: 12 },
     trackTitle: 'Custom Edit',
@@ -126,9 +129,21 @@ test('getFullStudioResetPatch resets all visual, beat, audio-effect, and lyric s
   assert.equal(resetAll.exportResolution, DEFAULT_STUDIO_CONFIG.exportResolution);
   assert.equal(resetAll.syncWithAlbumArt, false);
   assert.equal(resetAll.showLyrics, true);
+  assert.deepEqual(resetAll.textAppearance, DEFAULT_STUDIO_CONFIG.textAppearance);
   assert.equal(resetAll.beatSensitivity, DEFAULT_STUDIO_CONFIG.beatSensitivity);
   assert.equal(resetAll.audioTrim.startSec, 0);
   assert.equal(resetAll.trackTitle, DEFAULT_STUDIO_CONFIG.trackTitle);
+});
+
+test('getSectionResetPatch restores text-appearance defaults without affecting other sections', () => {
+  const modified: VisualizerConfig = {
+    ...DEFAULT_STUDIO_CONFIG,
+    lyricStyle: 'neon-outline',
+    textAppearance: { fontWeight: 900, letterSpacingPx: 5, shadowIntensity: 1.8 },
+  };
+  const reset = { ...modified, ...getSectionResetPatch('text-appearance') };
+  assert.deepEqual(reset.textAppearance, DEFAULT_STUDIO_CONFIG.textAppearance);
+  assert.equal(reset.lyricStyle, 'neon-outline');
 });
 
 test('resolveSectionIdFromDomId maps section DOM ids back to accordion section ids', () => {
@@ -136,5 +151,6 @@ test('resolveSectionIdFromDomId maps section DOM ids back to accordion section i
   assert.equal(resolveSectionIdFromDomId('section-templates'), 'templates');
   assert.equal(resolveSectionIdFromDomId('section-style'), 'appearance');
   assert.equal(resolveSectionIdFromDomId('section-beat'), 'beat');
+  assert.equal(resolveSectionIdFromDomId('section-text-appearance'), 'text-appearance');
   assert.equal(resolveSectionIdFromDomId('unknown-section'), null);
 });

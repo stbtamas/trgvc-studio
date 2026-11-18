@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Activity,
+  ALargeSmall,
   AudioLines,
   Bookmark,
   BookmarkPlus,
@@ -117,6 +118,17 @@ import {
   LYRIC_OFFSET_LIMITS,
   normalizeLyricOffset,
 } from '../utils/lyricPosition';
+import {
+  clampLyricLetterSpacingPx,
+  clampLyricShadowIntensity,
+  formatLyricLetterSpacingPx,
+  formatLyricShadowPct,
+  getLyricFontWeightLabel,
+  isDefaultLyricTextAppearance,
+  LYRIC_FONT_WEIGHT_OPTIONS,
+  LYRIC_TEXT_APPEARANCE_LIMITS,
+  normalizeLyricTextAppearance,
+} from '../utils/lyricTextAppearance';
 import { createTapTempoState, recordTapTempo, type TapTempoState } from '../utils/tapTempo';
 import { FrequencyBarGraph } from './FrequencyBarGraph';
 import { InspectorSectionDropdown } from './InspectorSectionDropdown';
@@ -191,6 +203,8 @@ function SectionIcon({ id }: { id: InspectorSectionId }) {
       return <Sliders className="w-4 h-4" />;
     case 'lyrics-style':
       return <Type className="w-4 h-4" />;
+    case 'text-appearance':
+      return <ALargeSmall className="w-4 h-4" />;
     case 'presets':
       return <Bookmark className="w-4 h-4" />;
   }
@@ -290,6 +304,7 @@ export function InspectorSidebar({
     beat: isSectionModified('beat', config, sectionStateCtx),
     'audio-effects': isSectionModified('audio-effects', config, sectionStateCtx),
     'lyrics-style': isSectionModified('lyrics-style', config, sectionStateCtx),
+    'text-appearance': isSectionModified('text-appearance', config, sectionStateCtx),
     presets: isSectionModified('presets', config, sectionStateCtx),
   };
 
@@ -420,6 +435,15 @@ export function InspectorSidebar({
           : config.lyricPosition === 'custom'
             ? `${activeLyricStyle.label} · Custom`
             : activeLyricStyle.label;
+      case 'text-appearance': {
+        const ta = normalizeLyricTextAppearance(config.textAppearance);
+        if (isDefaultLyricTextAppearance(ta)) {
+          return 'Bold · 0px';
+        }
+        const spacingShort =
+          ta.letterSpacingPx > 0 ? `+${ta.letterSpacingPx}px` : `${ta.letterSpacingPx}px`;
+        return `${getLyricFontWeightLabel(ta.fontWeight)} · ${spacingShort} · ${Math.round(ta.shadowIntensity * 100)}%`;
+      }
       case 'presets':
         return `${savedPresets.length} saved`;
     }
@@ -2299,7 +2323,210 @@ export function InspectorSidebar({
           </label>
         </InspectorSectionDropdown>
 
-        {/* 9. Saved Presets */}
+        {/* 9. Text Appearance */}
+        {(() => {
+          const textAppearance = normalizeLyricTextAppearance(config.textAppearance);
+          return (
+            <InspectorSectionDropdown
+              {...sectionMeta('text-appearance')}
+              icon={<SectionIcon id="text-appearance" />}
+              summary={getSectionSummary('text-appearance')}
+              isOpen={openSections['text-appearance']}
+              isModified={modifiedMap['text-appearance']}
+              onToggle={handleToggleSection}
+              onReset={handleResetSection}
+            >
+              <div data-testid="text-appearance-panel" className="space-y-3">
+                {/* Font Weight */}
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <span className="font-medium text-neutral-200">Font Weight</span>
+                    <span
+                      data-testid="lyric-font-weight-readout"
+                      className="font-mono tabular-nums text-[11px] text-[#00d8ff]"
+                    >
+                      {textAppearance.fontWeight} · {getLyricFontWeightLabel(textAppearance.fontWeight)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+                    {LYRIC_FONT_WEIGHT_OPTIONS.map((opt) => {
+                      const active = textAppearance.fontWeight === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          data-testid={`lyric-weight-${opt.value}`}
+                          aria-pressed={active}
+                          onClick={() =>
+                            onUpdateConfig({
+                              textAppearance: {
+                                ...textAppearance,
+                                fontWeight: opt.value,
+                              },
+                            })
+                          }
+                          className={`py-1.5 px-1.5 rounded-md text-[11px] transition-colors whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40 font-semibold'
+                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent font-medium'
+                          }`}
+                        >
+                          {opt.shortLabel} {opt.label === 'ExtraBold' ? 'Extra' : opt.label === 'SemiBold' ? 'Semi' : opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Letter Spacing */}
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-0.5">
+                    <label
+                      htmlFor="lyric-letter-spacing-slider"
+                      className="text-neutral-200 font-medium"
+                    >
+                      Letter Spacing
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {Math.abs(textAppearance.letterSpacingPx) >= 0.01 && (
+                        <button
+                          type="button"
+                          data-testid="reset-letter-spacing-btn"
+                          onClick={() =>
+                            onUpdateConfig({
+                              textAppearance: {
+                                ...textAppearance,
+                                letterSpacingPx:
+                                  LYRIC_TEXT_APPEARANCE_LIMITS.defaultLetterSpacingPx,
+                              },
+                            })
+                          }
+                          className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                        >
+                          0 px
+                        </button>
+                      )}
+                      <span
+                        data-testid="lyric-letter-spacing-readout"
+                        className="font-mono tabular-nums text-[11px] text-neutral-300"
+                      >
+                        {formatLyricLetterSpacingPx(textAppearance.letterSpacingPx)}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#8d96aa] mb-1.5">
+                    Adjust horizontal tracking between lyric characters.
+                  </p>
+                  <input
+                    id="lyric-letter-spacing-slider"
+                    data-testid="lyric-letter-spacing-slider"
+                    type="range"
+                    aria-label="Lyric letter spacing"
+                    min={LYRIC_TEXT_APPEARANCE_LIMITS.minLetterSpacingPx}
+                    max={LYRIC_TEXT_APPEARANCE_LIMITS.maxLetterSpacingPx}
+                    step={LYRIC_TEXT_APPEARANCE_LIMITS.stepLetterSpacingPx}
+                    value={textAppearance.letterSpacingPx}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        textAppearance: {
+                          ...textAppearance,
+                          letterSpacingPx: clampLyricLetterSpacingPx(Number(e.target.value)),
+                        },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+
+                {/* Text-Shadow Intensity */}
+                <div>
+                  <div className="flex items-center justify-between text-xs mb-0.5">
+                    <label
+                      htmlFor="lyric-shadow-intensity-slider"
+                      className="text-neutral-200 font-medium"
+                    >
+                      Text-Shadow Intensity
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {Math.abs(
+                        textAppearance.shadowIntensity -
+                          LYRIC_TEXT_APPEARANCE_LIMITS.defaultShadowIntensity
+                      ) >= 0.01 && (
+                        <button
+                          type="button"
+                          data-testid="reset-shadow-intensity-btn"
+                          onClick={() =>
+                            onUpdateConfig({
+                              textAppearance: {
+                                ...textAppearance,
+                                shadowIntensity:
+                                  LYRIC_TEXT_APPEARANCE_LIMITS.defaultShadowIntensity,
+                              },
+                            })
+                          }
+                          className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                        >
+                          100%
+                        </button>
+                      )}
+                      <span
+                        data-testid="lyric-shadow-intensity-readout"
+                        className="font-mono tabular-nums text-[11px] text-neutral-300"
+                      >
+                        {formatLyricShadowPct(textAppearance.shadowIntensity)}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#8d96aa] mb-1.5">
+                    Controls drop-shadow and glow strength behind stage captions.
+                  </p>
+                  <input
+                    id="lyric-shadow-intensity-slider"
+                    data-testid="lyric-shadow-intensity-slider"
+                    type="range"
+                    aria-label="Lyric text-shadow intensity"
+                    min={LYRIC_TEXT_APPEARANCE_LIMITS.minShadowIntensity}
+                    max={LYRIC_TEXT_APPEARANCE_LIMITS.maxShadowIntensity}
+                    step={LYRIC_TEXT_APPEARANCE_LIMITS.stepShadowIntensity}
+                    value={textAppearance.shadowIntensity}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        textAppearance: {
+                          ...textAppearance,
+                          shadowIntensity: clampLyricShadowIntensity(Number(e.target.value)),
+                        },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+
+                {/* Live Typography Specimen Preview */}
+                <div className="p-2.5 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] text-center overflow-hidden">
+                  <span className="block text-[10px] font-mono uppercase tracking-wider text-[#7b8394] mb-1">
+                    Stage Lyric Preview
+                  </span>
+                  <p
+                    data-testid="text-appearance-preview"
+                    className="font-display text-sm text-[#f5f5f8] truncate"
+                    style={{
+                      fontWeight: textAppearance.fontWeight,
+                      letterSpacing: `${(textAppearance.letterSpacingPx * 0.5).toFixed(2)}px`,
+                      textShadow:
+                        textAppearance.shadowIntensity <= 0.001
+                          ? 'none'
+                          : `0 0 ${(8 * textAppearance.shadowIntensity).toFixed(1)}px ${palettePrimary}`,
+                    }}
+                  >
+                    Static clears across the midnight dial
+                  </p>
+                </div>
+              </div>
+            </InspectorSectionDropdown>
+          );
+        })()}
+
+        {/* 10. Saved Presets */}
         <InspectorSectionDropdown
           {...sectionMeta('presets')}
           icon={<SectionIcon id="presets" />}

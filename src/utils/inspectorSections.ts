@@ -20,6 +20,10 @@ import {
   normalizeVisualizerOffset,
 } from './visualizerPosition';
 import { DEFAULT_LYRIC_OFFSET, isDefaultLyricPlacement } from './lyricPosition';
+import {
+  DEFAULT_LYRIC_TEXT_APPEARANCE,
+  isDefaultLyricTextAppearance,
+} from './lyricTextAppearance';
 
 export type InspectorSectionId =
   | 'audio'
@@ -30,6 +34,7 @@ export type InspectorSectionId =
   | 'beat'
   | 'audio-effects'
   | 'lyrics-style'
+  | 'text-appearance'
   | 'presets';
 
 export interface InspectorSectionMeta {
@@ -89,6 +94,12 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
     description: 'Show or hide on-screen lyrics, choose caption style, freely set screen location, and title label.',
   },
   {
+    id: 'text-appearance',
+    domId: 'section-text-appearance',
+    title: 'Text Appearance',
+    description: 'Customize lyric font weight, letter spacing, and text-shadow intensity.',
+  },
+  {
     id: 'presets',
     domId: 'section-presets',
     title: 'Saved Presets',
@@ -109,6 +120,7 @@ export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   lyricStyle: 'karaoke-glow',
   lyricPosition: 'bottom',
   lyricOffset: DEFAULT_LYRIC_OFFSET,
+  textAppearance: DEFAULT_LYRIC_TEXT_APPEARANCE,
   showLyrics: true,
   showTrackMeta: true,
   beatSensitivity: 1.1,
@@ -136,6 +148,7 @@ export const DEFAULT_OPEN_INSPECTOR_SECTIONS: Record<InspectorSectionId, boolean
   beat: false,
   'audio-effects': false,
   'lyrics-style': false,
+  'text-appearance': false,
   presets: false,
 };
 
@@ -203,6 +216,8 @@ export function isSectionModified(
         !isDefaultLyricPlacement(config) ||
         config.showTrackMeta !== DEFAULT_STUDIO_CONFIG.showTrackMeta
       );
+    case 'text-appearance':
+      return !isDefaultLyricTextAppearance(config.textAppearance);
     case 'presets':
       return Boolean(context.hasPresetDraftOrSelection);
   }
@@ -270,6 +285,10 @@ export function getSectionResetPatch(
         lyricOffset: { ...DEFAULT_LYRIC_OFFSET },
         showTrackMeta: DEFAULT_STUDIO_CONFIG.showTrackMeta,
       };
+    case 'text-appearance':
+      return {
+        textAppearance: { ...DEFAULT_LYRIC_TEXT_APPEARANCE },
+      };
     case 'presets':
       return {};
   }
@@ -288,6 +307,7 @@ export function getFullStudioResetPatch(options?: {
     lyricStyle: DEFAULT_STUDIO_CONFIG.lyricStyle,
     lyricPosition: DEFAULT_STUDIO_CONFIG.lyricPosition,
     lyricOffset: { ...DEFAULT_LYRIC_OFFSET },
+    textAppearance: { ...DEFAULT_LYRIC_TEXT_APPEARANCE },
     showLyrics: DEFAULT_STUDIO_CONFIG.showLyrics,
     showTrackMeta: DEFAULT_STUDIO_CONFIG.showTrackMeta,
     beatSensitivity: DEFAULT_STUDIO_CONFIG.beatSensitivity,

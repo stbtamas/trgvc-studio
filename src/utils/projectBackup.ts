@@ -19,6 +19,10 @@ import {
 } from './visualizerChanges';
 import { normalizeVisualizerOffset } from './visualizerPosition';
 import { getPresetLyricOffset, normalizeLyricOffset } from './lyricPosition';
+import {
+  DEFAULT_LYRIC_TEXT_APPEARANCE,
+  normalizeLyricTextAppearance,
+} from './lyricTextAppearance';
 
 export const PROJECT_BACKUP_STORAGE_KEY = 'trgvc:project-config-backup:v1';
 
@@ -63,6 +67,10 @@ export function sanitizeProjectConfig(
       backgroundImage: { ...fallback.backgroundImage },
       visualizerOffset: normalizeVisualizerOffset(fallback.visualizerOffset),
       visualizerChanges: normalizeVisualizerChanges(fallback.visualizerChanges),
+      textAppearance: normalizeLyricTextAppearance(
+        fallback.textAppearance,
+        DEFAULT_LYRIC_TEXT_APPEARANCE
+      ),
     };
   }
 
@@ -122,6 +130,10 @@ export function sanitizeProjectConfig(
             ? (candidate.lyricPosition as LyricPositionId)
             : fallback.lyricPosition
         )
+    ),
+    textAppearance: normalizeLyricTextAppearance(
+      candidate.textAppearance,
+      fallback.textAppearance ?? DEFAULT_LYRIC_TEXT_APPEARANCE
     ),
     showLyrics: typeof candidate.showLyrics === 'boolean' ? candidate.showLyrics : fallback.showLyrics,
     showTrackMeta:

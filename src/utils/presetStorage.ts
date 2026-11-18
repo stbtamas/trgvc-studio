@@ -22,6 +22,7 @@ import {
 } from './visualizerChanges';
 import { normalizeVisualizerOffset } from './visualizerPosition';
 import { getPresetLyricOffset, normalizeLyricOffset } from './lyricPosition';
+import { normalizeLyricTextAppearance } from './lyricTextAppearance';
 
 export const PRESET_STORAGE_KEY = 'pulseframe:visualizer-presets:v1';
 
@@ -90,6 +91,7 @@ export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfi
       config.lyricOffset,
       getPresetLyricOffset(config.lyricPosition)
     ),
+    textAppearance: normalizeLyricTextAppearance(config.textAppearance),
     visualizerOffset: normalizeVisualizerOffset(config.visualizerOffset),
     visualizerChanges: normalizeVisualizerChanges(
       config.visualizerChanges ?? DEFAULT_VISUALIZER_CHANGES

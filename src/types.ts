@@ -49,6 +49,14 @@ export type LyricStyleId =
 
 export type LyricPositionId = 'bottom' | 'center' | 'top' | 'custom';
 
+export type LyricFontWeight = 400 | 500 | 600 | 700 | 800 | 900;
+
+export interface LyricTextAppearanceConfig {
+  fontWeight: LyricFontWeight; // 400 to 900 (default 700)
+  letterSpacingPx: number; // -2 to 12 px at 720p reference (default 0)
+  shadowIntensity: number; // 0 to 2.0 (default 1.0)
+}
+
 export interface LyricCue {
   id: string;
   startTime: number;
@@ -95,6 +103,7 @@ export interface VisualizerConfig {
   lyricStyle: LyricStyleId;
   lyricPosition: LyricPositionId;
   lyricOffset: VisualizerOffset;
+  textAppearance: LyricTextAppearanceConfig;
   showLyrics: boolean;
   showTrackMeta: boolean;
   beatSensitivity: number; // 0.5 to 2.0

@@ -7,13 +7,20 @@ import { renderLyricsOverlay } from './visualizerRenderer';
 
 function createMockCanvasContext() {
   const calls: Array<{ op: string; args: unknown[] }> = [];
-  const stateSnapshots: Array<{ fillStyle: string; shadowBlur: number; globalAlpha: number }> = [];
+  const stateSnapshots: Array<{
+    font: string;
+    letterSpacing: string;
+    fillStyle: string;
+    shadowBlur: number;
+    globalAlpha: number;
+  }> = [];
   const drawnTexts: Array<{ text: string; x: number; y: number; alpha: number }> = [];
 
   const ctx = {
     textAlign: 'left',
     textBaseline: 'alphabetic',
     font: '',
+    letterSpacing: '0px',
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
@@ -49,6 +56,8 @@ function createMockCanvasContext() {
       calls.push({ op: 'fillText', args: [text, x, y] });
       drawnTexts.push({ text, x, y, alpha: Number(ctx.globalAlpha) });
       stateSnapshots.push({
+        font: String(ctx.font),
+        letterSpacing: String(ctx.letterSpacing),
         fillStyle: String(ctx.fillStyle),
         shadowBlur: Number(ctx.shadowBlur),
         globalAlpha: Number(ctx.globalAlpha),
@@ -225,4 +234,51 @@ test('renderLyricsOverlay cross-fades and slides smoothly between adjacent cues 
   );
   assert.deepEqual(beatCrossMock.drawnTexts, crossMock.drawnTexts);
 });
+
+test('renderLyricsOverlay applies custom fontWeight, letterSpacingPx, and shadowIntensity across styles', () => {
+  const palette = PALETTE_PRESETS[0];
+  const mockZero = createMockCanvasContext();
+  const mockHeavy = createMockCanvasContext();
+
+  renderLyricsOverlay(
+    mockZero.ctx,
+    1280,
+    720,
+    3.0,
+    SAMPLE_CUES,
+    IDLE_METRICS,
+    {
+      ...DEFAULT_STUDIO_CONFIG,
+      lyricStyle: 'editorial-fade',
+      textAppearance: { fontWeight: 400, letterSpacingPx: -1, shadowIntensity: 0 },
+    },
+    palette
+  );
+
+  renderLyricsOverlay(
+    mockHeavy.ctx,
+    1280,
+    720,
+    3.0,
+    SAMPLE_CUES,
+    IDLE_METRICS,
+    {
+      ...DEFAULT_STUDIO_CONFIG,
+      lyricStyle: 'editorial-fade',
+      textAppearance: { fontWeight: 900, letterSpacingPx: 6, shadowIntensity: 1.8 },
+    },
+    palette
+  );
+
+  assert.ok(mockZero.stateSnapshots.length > 0);
+  assert.ok(mockHeavy.stateSnapshots.length > 0);
+  assert.ok(mockZero.stateSnapshots[0].font.startsWith('400 '));
+  assert.equal(mockZero.stateSnapshots[0].letterSpacing, '-1.00px');
+  assert.equal(mockZero.stateSnapshots[0].shadowBlur, 0);
+
+  assert.ok(mockHeavy.stateSnapshots[0].font.startsWith('900 '));
+  assert.equal(mockHeavy.stateSnapshots[0].letterSpacing, '6.00px');
+  assert.ok(mockHeavy.stateSnapshots[0].shadowBlur > 6);
+});
+
 

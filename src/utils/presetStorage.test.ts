@@ -34,6 +34,7 @@ const SAMPLE_CONFIG: VisualizerConfig = {
   lyricStyle: 'bold-impact',
   lyricPosition: 'center',
   lyricOffset: { x: 0, y: 0 },
+  textAppearance: { fontWeight: 700, letterSpacingPx: 0, shadowIntensity: 1 },
   showLyrics: true,
   showTrackMeta: false,
   beatSensitivity: 1.5,

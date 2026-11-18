@@ -37,6 +37,7 @@ const FALLBACK_CONFIG: VisualizerConfig = {
   lyricStyle: 'karaoke-glow',
   lyricPosition: 'bottom',
   lyricOffset: { x: 0, y: 0.34 },
+  textAppearance: { fontWeight: 700, letterSpacingPx: 0, shadowIntensity: 1 },
   showLyrics: true,
   showTrackMeta: true,
   beatSensitivity: 1.1,
@@ -85,6 +86,7 @@ test('saveProjectBackup and loadProjectBackup persist colors, template, BPM, and
     lyricStyle: 'neon-outline',
     lyricPosition: 'custom',
     lyricOffset: { x: 0.2, y: -0.25 },
+    textAppearance: { fontWeight: 900, letterSpacingPx: 3.5, shadowIntensity: 1.75 },
     audioTrim: { startSec: 3.5, endSec: 12.0 },
     visualizerOffset: { x: -0.18, y: 0.22 },
     visualizerChanges: {

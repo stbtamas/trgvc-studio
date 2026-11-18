@@ -1308,6 +1308,11 @@ export default function App() {
                   cues={cues}
                   currentTime={currentTime}
                   duration={duration}
+                  isPlaying={isPlaying}
+                  palettePrimary={activePalette.primary}
+                  paletteSecondary={activePalette.secondary}
+                  pulseIntensity={config.pulseIntensity}
+                  subscribeBeatMetrics={subscribeBeatMetrics}
                   isTranscribing={isTranscribing}
                   transcriptionError={transcriptionError}
                   transcriptionMeta={transcriptionMeta}

@@ -1,6 +1,6 @@
 import type { AudioMetrics, LyricCue, PalettePreset, VisualizerConfig } from '../types';
 import { formatFrequencyHz } from './audioEffects';
-import { computeBackgroundDrawRect } from './backgroundImage';
+import { computeBackgroundDrawRect, computeBeatBackgroundAlpha } from './backgroundImage';
 import {
   clampPulseIntensity,
   computeBeatPulseVisuals,
@@ -15,6 +15,7 @@ import {
 } from './visualizerChanges';
 import { normalizeVisualizerOffset } from './visualizerPosition';
 import { resolveLyricAnchorCoords } from './lyricPosition';
+import { computeLyricShadowParams, normalizeLyricTextAppearance } from './lyricTextAppearance';
 
 export interface RenderFrameParams {
   ctx: CanvasRenderingContext2D;
@@ -102,6 +103,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   ctx.fillStyle = palette.background;
   ctx.fillRect(0, 0, width, height);
 
+  const pulseIntensity = clampPulseIntensity(config.pulseIntensity);
   const hasLoadedImage = Boolean(
     backgroundImage && backgroundImage.complete && backgroundImage.naturalWidth > 0
   );
@@ -118,7 +120,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
 
     if (drawRect.dw > 0 && drawRect.dh > 0) {
       ctx.save();
-      ctx.globalAlpha = opacity;
+      ctx.globalAlpha = computeBeatBackgroundAlpha(opacity, metrics, pulseIntensity);
       const scaledBlur = blurPx > 0 ? blurPx * (minDim / 720) : 0;
       if (scaledBlur > 0) {
         ctx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
@@ -146,8 +148,6 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       ctx.fillRect(0, 0, width, height);
     }
   }
-
-  const pulseIntensity = clampPulseIntensity(config.pulseIntensity);
   const glowRadius = minDim * (0.48 + metrics.bass * 0.16 + metrics.beatPulse * 0.08 * pulseIntensity);
   const bgGrad = ctx.createRadialGradient(visCx, visCy, minDim * 0.04, visCx, visCy, glowRadius);
   bgGrad.addColorStop(
@@ -331,6 +331,10 @@ export function renderLyricsOverlay(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  const textAppearance = normalizeLyricTextAppearance(config.textAppearance);
+  const fontWeight = textAppearance.fontWeight;
+  const shadowIntensity = textAppearance.shadowIntensity;
+
   const baseSize =
     config.lyricStyle === 'bold-impact'
       ? Math.max(22, Math.round(minDim * 0.056))
@@ -340,7 +344,10 @@ export function renderLyricsOverlay(
   const slideDistancePx = Math.max(8, Math.round(baseSize * 0.42));
   const scale = minDim / 720;
 
-  ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
+  const canvasWithLetterSpacing = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
+  canvasWithLetterSpacing.letterSpacing = `${(textAppearance.letterSpacingPx * scale).toFixed(2)}px`;
+
+  ctx.font = `${fontWeight} ${baseSize}px "Bricolage Grotesque", sans-serif`;
   const wrappedItems = transitions.map((item) => ({
     item,
     lines: wrapTextLines(ctx, item.cue.text, maxWidth),
@@ -377,7 +384,9 @@ export function renderLyricsOverlay(
     ctx.globalAlpha = prevAlpha * item.opacity;
 
     if (config.lyricStyle === 'karaoke-glow') {
-      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `${fontWeight} ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      const litShadow = computeLyricShadowParams(8, 0.35, shadowIntensity, scale);
+      const baseShadow = computeLyricShadowParams(6, 0.85, shadowIntensity, scale);
       const words = item.cue.text.split(/\s+/).filter(Boolean);
       const totalChars = Math.max(1, words.join(' ').length);
       let consumedChars = 0;
@@ -397,12 +406,16 @@ export function renderLyricsOverlay(
 
           if (isLit) {
             ctx.fillStyle = palette.primary;
-            ctx.shadowColor = hexToRgba(palette.primary, 0.35);
-            ctx.shadowBlur = 8 * scale;
+            ctx.shadowColor =
+              litShadow.blur > 0 ? hexToRgba(palette.primary, litShadow.alpha) : 'rgba(0,0,0,0)';
+            ctx.shadowBlur = litShadow.blur;
           } else {
             ctx.fillStyle = hexToRgba(palette.text, 0.94);
-            ctx.shadowColor = hexToRgba(palette.background, 0.85);
-            ctx.shadowBlur = 6 * scale;
+            ctx.shadowColor =
+              baseShadow.blur > 0
+                ? hexToRgba(palette.background, baseShadow.alpha)
+                : 'rgba(0,0,0,0)';
+            ctx.shadowBlur = baseShadow.blur;
           }
           ctx.fillText(word, cursorX, y);
           const wordW = ctx.measureText(word).width;
@@ -413,19 +426,26 @@ export function renderLyricsOverlay(
       ctx.shadowBlur = 0;
       ctx.textAlign = 'center';
     } else if (config.lyricStyle === 'bold-impact') {
-      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `${fontWeight} ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      const impactShadow = computeLyricShadowParams(6, 0.78, shadowIntensity, scale);
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
         ctx.fillStyle = palette.text;
         ctx.strokeStyle = hexToRgba(palette.background, 0.9);
         ctx.lineWidth = Math.max(4, Math.round(baseSize * 0.14));
         ctx.lineJoin = 'round';
+        ctx.shadowColor =
+          impactShadow.blur > 0
+            ? hexToRgba(palette.background, impactShadow.alpha)
+            : 'rgba(0,0,0,0)';
+        ctx.shadowBlur = impactShadow.blur;
         ctx.strokeText(line, anchorX, y);
+        ctx.shadowBlur = 0;
         ctx.fillText(line, anchorX, y);
       });
     } else if (config.lyricStyle === 'typewriter-mono') {
       const monoSize = Math.round(baseSize * 0.84);
-      ctx.font = `500 ${monoSize}px "JetBrains Mono", monospace`;
+      ctx.font = `${fontWeight} ${monoSize}px "JetBrains Mono", monospace`;
       const fullText = item.cue.text;
       const revealCount = Math.max(
         1,
@@ -437,8 +457,10 @@ export function renderLyricsOverlay(
       const monoLineH = monoSize * 1.32;
       const monoStartY = itemAnchorY - (monoLines.length * monoLineH) / 2 + monoLineH / 2;
 
-      ctx.shadowColor = hexToRgba(palette.background, 0.85);
-      ctx.shadowBlur = 6 * scale;
+      const monoShadow = computeLyricShadowParams(6, 0.85, shadowIntensity, scale);
+      ctx.shadowColor =
+        monoShadow.blur > 0 ? hexToRgba(palette.background, monoShadow.alpha) : 'rgba(0,0,0,0)';
+      ctx.shadowBlur = monoShadow.blur;
       monoLines.forEach((line, idx) => {
         const y = monoStartY + idx * monoLineH;
         ctx.fillStyle = palette.text;
@@ -446,29 +468,36 @@ export function renderLyricsOverlay(
       });
       ctx.shadowBlur = 0;
     } else if (config.lyricStyle === 'box-highlight') {
-      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `${fontWeight} ${baseSize}px "Bricolage Grotesque", sans-serif`;
       const padX = 18 * scale;
       const padY = 8 * scale;
       const boxRadius = 8 * scale;
+      const boxShadow = computeLyricShadowParams(8, 0.45, shadowIntensity, scale);
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
         const textW = ctx.measureText(line).width;
         const boxW = textW + padX * 2;
         const boxH = baseSize + padY * 1.6;
+        ctx.shadowColor =
+          boxShadow.blur > 0 ? hexToRgba(palette.primary, boxShadow.alpha) : 'rgba(0,0,0,0)';
+        ctx.shadowBlur = boxShadow.blur;
         ctx.fillStyle = palette.primary;
         ctx.beginPath();
         ctx.roundRect(anchorX - boxW / 2, y - boxH / 2, boxW, boxH, boxRadius);
         ctx.fill();
 
+        ctx.shadowBlur = 0;
         ctx.fillStyle = palette.background;
         ctx.fillText(line, anchorX, y);
       });
     } else if (config.lyricStyle === 'neon-outline') {
-      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      ctx.font = `${fontWeight} ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      const neonShadow = computeLyricShadowParams(8, 0.65, shadowIntensity, scale);
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
-        ctx.shadowColor = hexToRgba(palette.primary, 0.65);
-        ctx.shadowBlur = 8 * scale;
+        ctx.shadowColor =
+          neonShadow.blur > 0 ? hexToRgba(palette.primary, neonShadow.alpha) : 'rgba(0,0,0,0)';
+        ctx.shadowBlur = neonShadow.blur;
         ctx.strokeStyle = palette.primary;
         ctx.lineWidth = Math.max(2, Math.round(baseSize * 0.06));
         ctx.lineJoin = 'round';
@@ -480,9 +509,13 @@ export function renderLyricsOverlay(
       });
     } else {
       // editorial-fade: steady high-legibility caption without pulsing
-      ctx.font = `700 ${baseSize}px "Bricolage Grotesque", sans-serif`;
-      ctx.shadowColor = hexToRgba(palette.background, 0.85);
-      ctx.shadowBlur = 6 * scale;
+      ctx.font = `${fontWeight} ${baseSize}px "Bricolage Grotesque", sans-serif`;
+      const editorialShadow = computeLyricShadowParams(6, 0.85, shadowIntensity, scale);
+      ctx.shadowColor =
+        editorialShadow.blur > 0
+          ? hexToRgba(palette.background, editorialShadow.alpha)
+          : 'rgba(0,0,0,0)';
+      ctx.shadowBlur = editorialShadow.blur;
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
         ctx.fillStyle = hexToRgba(palette.text, 0.96);
@@ -492,6 +525,7 @@ export function renderLyricsOverlay(
     }
   }
 
+  canvasWithLetterSpacing.letterSpacing = '0px';
   ctx.globalAlpha = prevAlpha;
   ctx.restore();
 }
