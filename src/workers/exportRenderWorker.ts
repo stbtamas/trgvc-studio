@@ -3,6 +3,8 @@ import type { LyricCue, PalettePreset, VisualizerConfig } from '../types';
 import { createBeatDetectorState, stepBeatDetector } from '../utils/beatDetector';
 import {
   createWebCodecsFramePipeline,
+  getExportMjpegQuality,
+  getExportRingBufferSize,
   type ClientWebCodecsCodec,
   type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
@@ -138,8 +140,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
         throw new Error('Missing WebCodecs probe configuration for GPU worker.');
       }
 
-      // 4-surface GPU ring buffer avoids single-texture fence stalls during hardware VideoFrame capture
-      const ring = createOffscreenRingBuffer(width, height, 4);
+      // Resolution-aware GPU ring buffer avoids single-texture fence stalls and 4K VRAM thrashing
+      const ringSize = getExportRingBufferSize(width, height, 'webcodecs');
+      const ring = createOffscreenRingBuffer(width, height, ringSize);
       pipeline = createWebCodecsFramePipeline({ probe, fps });
 
       for (let localIdx = 0; localIdx < frameCount; localIdx++) {
@@ -223,8 +226,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
       return;
     }
 
-    // Parallel MJPEG mode: quad-buffered GPU OffscreenCanvas feeding server hevc_nvenc / HW encoder
-    const poolSize = 4;
+    // Parallel MJPEG mode: resolution-tuned GPU OffscreenCanvas feeding server hevc_nvenc / HW encoder
+    const poolSize = getExportRingBufferSize(width, height, 'mjpeg');
+    const jpegQuality = getExportMjpegQuality(width, height);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
     const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
     const jpegChunks: Uint8Array[] = new Array<Uint8Array>(frameCount);
@@ -293,7 +297,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
 
       const targetIdx = localIdx;
       slotPromises[slotIndex] = activeSurface.surface
-        .convertToBlob({ type: 'image/jpeg', quality: 0.92 })
+        .convertToBlob({ type: 'image/jpeg', quality: jpegQuality })
         .then((blob) => blob.arrayBuffer())
         .then((ab) => {
           jpegChunks[targetIdx] = new Uint8Array(ab);

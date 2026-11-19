@@ -1656,48 +1656,71 @@ export function ExportModal({
                         }`
                       : 'CPU rendering & multi-core software encoding.'}
                 </p>
-                {exportGpuAcceleration &&
-                  videoFormat !== 'webm-vp9' &&
-                  (capabilities?.gpuAvailable || webCodecsProbe) && (
-                    <div className="space-y-1.5 pt-1">
-                      {capabilities?.gpuAvailable && webCodecsProbe && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] text-[#8d96aa] shrink-0">GPU Engine</span>
-                          <div className="grid grid-cols-3 gap-1 bg-[#0b0e16] p-0.5 rounded-md border border-[rgba(234,241,255,0.09)]">
-                            {(
-                              [
-                                { id: 'auto', label: 'Auto' },
-                                { id: 'webcodecs', label: 'WebCodecs' },
-                                { id: 'server-nvenc', label: 'Server GPU' },
-                              ] as const
-                            ).map((opt) => {
-                              const active = gpuPipelinePreference === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  disabled={isBusy}
-                                  data-testid={`export-gpu-engine-${opt.id}`}
-                                  aria-pressed={active}
-                                  onClick={() => setGpuPipelinePreference(opt.id)}
-                                  className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
-                                    active
-                                      ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
-                                      : 'text-[#8d96aa] hover:text-[#f5f5f8] border border-transparent'
-                                  }`}
-                                >
-                                  {opt.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                      <p className="text-[10px] text-[#7b8394] leading-snug">
-                        Note: Windows Task Manager reports NVENC hardware load under GPU → Video Encode rather than 3D.
-                      </p>
+                {exportGpuAcceleration && videoFormat !== 'webm-vp9' && (
+                  <div className="space-y-1.5 pt-1">
+                    <div
+                      data-testid="export-gpu-engine-selector"
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="text-[10px] text-[#8d96aa] shrink-0">GPU Engine</span>
+                      <div className="grid grid-cols-3 gap-1 bg-[#0b0e16] p-0.5 rounded-md border border-[rgba(234,241,255,0.09)]">
+                        {(
+                          [
+                            {
+                              id: 'auto',
+                              label: 'Auto',
+                              available: true,
+                              title: 'Automatically pick the fastest available GPU pipeline (WebCodecs GPU or Server NVENC)',
+                            },
+                            {
+                              id: 'webcodecs',
+                              label: 'WebCodecs',
+                              available: Boolean(webCodecsProbe),
+                              title: webCodecsProbe
+                                ? `Direct browser hardware ${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'} VideoEncoder (${webCodecsProbe.codecString})`
+                                : `Hardware WebCodecs unavailable at ${dimensions.width}×${dimensions.height} in this browser — falls back to Server GPU`,
+                            },
+                            {
+                              id: 'server-nvenc',
+                              label: 'Server GPU',
+                              available: Boolean(capabilities?.gpuAvailable),
+                              title: capabilities?.gpuAvailable
+                                ? `Parallel GPU OffscreenCanvas workers feeding ${capabilities.label}`
+                                : 'No server FFmpeg hardware GPU encoder detected — uses parallel GPU canvas + multi-core server encode',
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const active = gpuPipelinePreference === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={isBusy}
+                              data-testid={`export-gpu-engine-${opt.id}`}
+                              aria-pressed={active}
+                              title={opt.title}
+                              onClick={() => setGpuPipelinePreference(opt.id)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
+                                  : opt.available
+                                    ? 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                                    : 'text-[#6a7284] hover:text-[#a0a5b4] border border-transparent'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  )}
+                    <p className="text-[10px] text-[#7b8394] leading-snug">
+                      {gpuPipelinePreference === 'webcodecs' && !webCodecsProbe
+                        ? `WebCodecs hardware encoder not reported for ${dimensions.width}×${dimensions.height} @ ${exportFps}fps in this browser; export will use Server GPU workers.`
+                        : 'Note: Windows Task Manager reports NVENC hardware load under GPU → Video Encode rather than 3D.'}
+                    </p>
+                  </div>
+                )}
               </div>
             </>
           )}

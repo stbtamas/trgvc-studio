@@ -191,9 +191,10 @@ function buildVideoCodecArgsForBackend(
   const evenW = normalizeEvenDimension(width, 1920);
   const evenH = normalizeEvenDimension(height, 1080);
 
-  // Convert full-range JPEG/sRGB canvas frames accurately to BT.709 TV range so blacks & glow stay identical to preview
+  // Convert full-range JPEG/sRGB canvas frames accurately to BT.709 TV range so blacks & glow stay identical to preview.
+  // When skipScale is true (no pixel resize), fast_bilinear avoids expensive software resampling at 4K.
   const colorNormalizeScale = options?.fromMjpeg
-    ? 'scale=in_range=full:out_range=tv:out_color_matrix=bt709'
+    ? 'scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=fast_bilinear'
     : null;
   const scaleFilter = hasDims
     ? options?.fromMjpeg
@@ -512,6 +513,8 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
   const args: string[] = [
     '-y',
     ...videoArgs.preInputArgs,
+    '-threads',
+    '0',
     '-f',
     'mjpeg',
     '-framerate',
@@ -536,7 +539,7 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
     ) {
       args.push('-t', options.clipDurationSec.toFixed(3));
     }
-    args.push('-i', options.audioPath, '-map', '0:v:0', '-map', '1:a:0?');
+    args.push('-i', options.audioPath, '-map', '0:v:0', '-map', '1:a:0');
   } else {
     args.push('-map', '0:v:0');
   }
@@ -577,11 +580,17 @@ export interface BitstreamRemuxFfmpegOptions {
   videoFormat?: ExportVideoFormatId;
   includeAudio?: boolean;
   audioFilter?: string | null;
+  /**
+   * Assigns deterministic 90 kHz CFR PTS/DTS via FFmpeg's `setts` bitstream filter so raw
+   * Annex-B streams never carry unset PTS values that break audio muxing in FFmpeg 6/7/8.
+   */
+  useSetts?: boolean;
 }
 
 /**
  * Remuxes a client GPU-encoded Annex-B elementary bitstream (H.265 or H.264) directly into
- * a faststart MP4/MOV without any video re-encoding (-c:v copy) while tagging BT.709 color.
+ * a faststart MP4/MOV without any video re-encoding (-c:v copy) while synthesizing exact
+ * 90 kHz monotonic PTS/DTS timestamps and preserving full-duration synchronized audio.
  */
 export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptions): string[] {
   const fps =
@@ -590,12 +599,18 @@ export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptio
       : HEVC_EXPORT_SPEC.fps;
   const inputFormat = options.codec === 'hevc' ? 'hevc' : 'h264';
   const videoFormat = options.videoFormat ?? 'mp4-hevc';
+  const useSetts = options.useSetts !== false;
+  const ticksPerFrame = Math.round(90000 / fps);
+  const hasDuration =
+    typeof options.clipDurationSec === 'number' &&
+    Number.isFinite(options.clipDurationSec) &&
+    options.clipDurationSec > 0;
 
   const args: string[] = [
     '-y',
     '-fflags',
     '+genpts',
-    '-r',
+    '-framerate',
     String(fps),
     '-f',
     inputFormat,
@@ -612,19 +627,19 @@ export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptio
     ) {
       args.push('-ss', options.clipStartSec.toFixed(3));
     }
-    if (
-      typeof options.clipDurationSec === 'number' &&
-      Number.isFinite(options.clipDurationSec) &&
-      options.clipDurationSec > 0
-    ) {
+    if (hasDuration && options.clipDurationSec) {
       args.push('-t', options.clipDurationSec.toFixed(3));
     }
-    args.push('-i', options.audioPath, '-map', '0:v:0', '-map', '1:a:0?');
+    args.push('-i', options.audioPath, '-map', '0:v:0', '-map', '1:a:0');
   } else {
     args.push('-map', '0:v:0');
   }
 
-  args.push('-c:v', 'copy', ...BT709_COLOR_METADATA_ARGS);
+  args.push('-c:v', 'copy', '-video_track_timescale', '90000');
+  if (useSetts) {
+    args.push('-bsf:v', `setts=dts=N*${ticksPerFrame}:pts=N*${ticksPerFrame}`);
+  }
+  args.push(...BT709_COLOR_METADATA_ARGS);
   if (options.codec === 'hevc') {
     args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
   }
@@ -638,9 +653,113 @@ export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptio
       options.sourceAudioCodec ?? null,
       { videoFormat, hasAudioFilter: Boolean(options.audioFilter) }
     );
-    args.push(...audioSpec.args, '-shortest');
+    args.push(...audioSpec.args);
+    // Avoid -shortest on raw elementary streams when clipDurationSec is explicitly known:
+    // FFmpeg 6/7/8 can prematurely truncate audio if video packet PTS is synthesized lazily.
+    if (!hasDuration) {
+      args.push('-shortest');
+    }
   } else {
     args.push('-an');
+  }
+
+  args.push('-movflags', '+faststart', options.outputPath);
+  return args;
+}
+
+/**
+ * Step 1 of two-step safe bitstream fallback: wraps a raw Annex-B bitstream into a valid
+ * standalone MP4 video container with explicit 90 kHz timescale and zero re-encoding.
+ */
+export function buildBitstreamVideoWrapArgs(options: {
+  bitstreamPath: string;
+  codec: BitstreamVideoCodec;
+  outputPath: string;
+  fps?: number;
+}): string[] {
+  const fps =
+    typeof options.fps === 'number' && Number.isFinite(options.fps)
+      ? Math.min(60, Math.max(15, Math.round(options.fps)))
+      : HEVC_EXPORT_SPEC.fps;
+  const inputFormat = options.codec === 'hevc' ? 'hevc' : 'h264';
+  const args = [
+    '-y',
+    '-fflags',
+    '+genpts',
+    '-framerate',
+    String(fps),
+    '-f',
+    inputFormat,
+    '-i',
+    options.bitstreamPath,
+    '-map',
+    '0:v:0',
+    '-c:v',
+    'copy',
+    '-video_track_timescale',
+    '90000',
+    ...BT709_COLOR_METADATA_ARGS,
+  ];
+  if (options.codec === 'hevc') {
+    args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
+  }
+  args.push('-an', options.outputPath);
+  return args;
+}
+
+/**
+ * Step 2 of two-step safe bitstream fallback: muxes an already containerized MP4 video
+ * with the audio track using clean container timestamps and explicit audio mapping.
+ */
+export function buildContainerAudioMuxArgs(options: {
+  videoContainerPath: string;
+  codec: BitstreamVideoCodec;
+  audioPath: string;
+  outputPath: string;
+  clipStartSec?: number;
+  clipDurationSec?: number;
+  audioQuality?: ExportAudioQuality;
+  sourceAudioCodec?: string | null;
+  videoFormat?: ExportVideoFormatId;
+  audioFilter?: string | null;
+  forceUniversalAac?: boolean;
+}): string[] {
+  const videoFormat = options.videoFormat ?? 'mp4-hevc';
+  const args: string[] = ['-y', '-i', options.videoContainerPath];
+
+  if (
+    typeof options.clipStartSec === 'number' &&
+    Number.isFinite(options.clipStartSec) &&
+    options.clipStartSec > 0
+  ) {
+    args.push('-ss', options.clipStartSec.toFixed(3));
+  }
+  if (
+    typeof options.clipDurationSec === 'number' &&
+    Number.isFinite(options.clipDurationSec) &&
+    options.clipDurationSec > 0
+  ) {
+    args.push('-t', options.clipDurationSec.toFixed(3));
+  }
+
+  args.push('-i', options.audioPath, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy');
+  args.push(...BT709_COLOR_METADATA_ARGS);
+  if (options.codec === 'hevc') {
+    args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
+  }
+
+  if (options.audioFilter) {
+    args.push('-af', options.audioFilter);
+  }
+  if (options.forceUniversalAac) {
+    args.push('-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-ac', '2');
+  } else {
+    const audioSpec = resolveMp4AudioEncodeArgs(
+      options.audioQuality ?? 'original',
+      options.sourceAudioCodec ?? null,
+      { videoFormat, hasAudioFilter: Boolean(options.audioFilter) }
+    );
+    args.push(...audioSpec.args);
   }
 
   args.push('-movflags', '+faststart', options.outputPath);

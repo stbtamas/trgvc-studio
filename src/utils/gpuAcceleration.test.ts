@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   computeTargetVideoBitrate,
   extractGpuAdapterName,
+  getExportMjpegQuality,
+  getExportRingBufferSize,
   getRecommendedGpuWorkerCount,
   isLikelyHardwareWebGl,
   planParallelGpuExportSegments,
@@ -134,3 +136,52 @@ test('selectExportGpuPipelineMode routes between parallel WebCodecs, Server NVEN
     'server-gpu-parallel'
   );
 });
+
+test('probeClientWebCodecsEncoder succeeds at 4K 16:9 60fps with Level 5.2 profiles, realtime mode, and CBR/bitrate fallback', async () => {
+  // Simulate Windows MFT NVENC at 3840x2160 @ 60fps that rejects L5.1 and variable bitrateMode
+  // and requires L5.2 (avc1.640034) + constant bitrateMode + <= 30 Mbps.
+  const probed4k = await probeClientWebCodecsEncoder({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    preferHevc: true,
+    isHardwareGpu: true,
+    checkSupported: async (cfg) => ({
+      supported:
+        cfg.codec === 'avc1.640034' &&
+        cfg.bitrateMode === 'constant' &&
+        typeof cfg.bitrate === 'number' &&
+        cfg.bitrate <= 30_000_000,
+    }),
+  });
+  assert.ok(probed4k);
+  assert.equal(probed4k.codec, 'h264');
+  assert.equal(probed4k.codecString, 'avc1.640034');
+  assert.equal(probed4k.config.latencyMode, 'realtime');
+  assert.equal(probed4k.config.bitrateMode, 'constant');
+  assert.equal(probed4k.bitrate, 28_000_000);
+
+  // Verify HEVC L5.2 realtime is preferred when supported at 4K 60fps
+  const probed4kHevc = await probeClientWebCodecsEncoder({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    preferHevc: true,
+    isHardwareGpu: true,
+    checkSupported: async (cfg) => ({
+      supported: cfg.codec === 'hev1.1.6.L156.B0',
+    }),
+  });
+  assert.ok(probed4kHevc);
+  assert.equal(probed4kHevc.codec, 'hevc');
+  assert.equal(probed4kHevc.config.latencyMode, 'realtime');
+});
+
+test('getExportRingBufferSize and getExportMjpegQuality tune 4K VRAM & transfer without changing 1080p', () => {
+  assert.equal(getExportRingBufferSize(1080, 1920, 'webcodecs'), 4);
+  assert.equal(getExportRingBufferSize(3840, 2160, 'webcodecs'), 2);
+  assert.equal(getExportRingBufferSize(3840, 2160, 'mjpeg'), 3);
+  assert.equal(getExportMjpegQuality(1080, 1920), 0.92);
+  assert.equal(getExportMjpegQuality(3840, 2160), 0.88);
+});
+

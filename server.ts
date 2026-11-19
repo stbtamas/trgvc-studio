@@ -10,6 +10,8 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel, createPartFromUri } from '@google/genai';
 import {
   buildBitstreamRemuxFfmpegArgs,
+  buildBitstreamVideoWrapArgs,
+  buildContainerAudioMuxArgs,
   buildHevcFfmpegArgs,
   buildHevcMjpegFfmpegArgs,
   EXPORT_MAX_UPLOAD_BYTES,
@@ -92,7 +94,12 @@ const exportUpload = multer({
         path
           .extname(file.originalname || '')
           .replace(/[^a-zA-Z0-9.]/g, '')
-          .slice(0, 8) || (file.fieldname === 'frames' ? '.mjpeg' : '.bin');
+          .slice(0, 8) ||
+        (file.fieldname === 'frames'
+          ? '.mjpeg'
+          : file.fieldname === 'audio'
+            ? '.audio'
+            : '.bin');
       cb(null, `trgvc-src-${crypto.randomUUID()}${ext}`);
     },
   }),
@@ -361,6 +368,92 @@ async function probeSourceAudioCodec(audioPath: string): Promise<string | null> 
   if (res.code !== 0) return null;
   const line = res.stdout.trim().split(/\r?\n/)[0]?.trim().toLowerCase();
   return line || null;
+}
+
+interface ExportedMediaProbe {
+  probeAvailable: boolean;
+  hasVideo: boolean;
+  videoDurationSec: number;
+  videoFrames: number;
+  hasAudio: boolean;
+  audioCodec: string | null;
+  audioDurationSec: number;
+  audioFrames: number;
+}
+
+async function probeExportedMediaStreams(mediaPath: string): Promise<ExportedMediaProbe> {
+  const res = await runProcessCapture(
+    FFPROBE_BIN,
+    [
+      '-v',
+      'error',
+      '-show_entries',
+      'stream=codec_type,codec_name,duration,nb_frames',
+      '-show_entries',
+      'format=duration',
+      '-of',
+      'json',
+      mediaPath,
+    ],
+    6000
+  );
+  if (res.code !== 0 || !res.stdout.trim()) {
+    return {
+      probeAvailable: false,
+      hasVideo: false,
+      videoDurationSec: 0,
+      videoFrames: 0,
+      hasAudio: false,
+      audioCodec: null,
+      audioDurationSec: 0,
+      audioFrames: 0,
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(res.stdout) as {
+      streams?: Array<{
+        codec_type?: string;
+        codec_name?: string;
+        duration?: string | number;
+        nb_frames?: string | number;
+      }>;
+      format?: { duration?: string | number };
+    };
+    const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+    const fmtDur = Number(parsed.format?.duration);
+    const fallbackDur = Number.isFinite(fmtDur) && fmtDur > 0 ? fmtDur : 0;
+
+    const videoStream = streams.find((s) => s.codec_type === 'video');
+    const audioStream = streams.find((s) => s.codec_type === 'audio');
+
+    const vDurRaw = Number(videoStream?.duration);
+    const vFramesRaw = Number(videoStream?.nb_frames);
+    const aDurRaw = Number(audioStream?.duration);
+    const aFramesRaw = Number(audioStream?.nb_frames);
+
+    return {
+      probeAvailable: true,
+      hasVideo: Boolean(videoStream),
+      videoDurationSec: Number.isFinite(vDurRaw) && vDurRaw > 0 ? vDurRaw : videoStream ? fallbackDur : 0,
+      videoFrames: Number.isFinite(vFramesRaw) && vFramesRaw > 0 ? vFramesRaw : 0,
+      hasAudio: Boolean(audioStream),
+      audioCodec: typeof audioStream?.codec_name === 'string' ? audioStream.codec_name : null,
+      audioDurationSec: Number.isFinite(aDurRaw) && aDurRaw > 0 ? aDurRaw : audioStream ? fallbackDur : 0,
+      audioFrames: Number.isFinite(aFramesRaw) && aFramesRaw > 0 ? aFramesRaw : 0,
+    };
+  } catch {
+    return {
+      probeAvailable: false,
+      hasVideo: false,
+      videoDurationSec: 0,
+      videoFrames: 0,
+      hasAudio: false,
+      audioCodec: null,
+      audioDurationSec: 0,
+      audioFrames: 0,
+    };
+  }
 }
 
 function getGeminiClient(): GoogleGenAI {
@@ -798,6 +891,10 @@ app.post(
       os.tmpdir(),
       `trgvc-export-${crypto.randomUUID()}.${videoFormatSpec.extension}`
     );
+    const tempWrappedVideoPath = path.join(
+      os.tmpdir(),
+      `trgvc-wrap-${crypto.randomUUID()}.${videoFormatSpec.extension}`
+    );
     let cleaned = false;
     let activeFfmpeg: ReturnType<typeof spawn> | null = null;
     let clientAborted = false;
@@ -809,6 +906,7 @@ app.post(
       if (framesPath) void fs.promises.unlink(framesPath).catch(() => undefined);
       if (audioPath) void fs.promises.unlink(audioPath).catch(() => undefined);
       if (videoPath) void fs.promises.unlink(videoPath).catch(() => undefined);
+      void fs.promises.unlink(tempWrappedVideoPath).catch(() => undefined);
       void fs.promises.unlink(outputPath).catch(() => undefined);
     };
 
@@ -939,10 +1037,29 @@ app.post(
       return spawnFfmpeg(ffmpegArgs);
     };
 
+    const isProbeHealthy = (probe: ExportedMediaProbe): boolean => {
+      if (!probe.probeAvailable) return true;
+      if (!probe.hasVideo) return false;
+      if (
+        typeof clipDurationSec === 'number' &&
+        clipDurationSec >= 1.5 &&
+        probe.videoDurationSec > 0 &&
+        probe.videoDurationSec < clipDurationSec * 0.45
+      ) {
+        return false;
+      }
+      if (includeAudio) {
+        if (!probe.hasAudio) return false;
+        if (probe.audioDurationSec <= 0.05 && probe.audioFrames <= 0) return false;
+      }
+      return true;
+    };
+
     try {
       let usedBackend: GpuEncoderBackend = preferredBackend;
       let usedNvencPreset: NvencPreset = detectedNvencPreset;
       let usedAudioCodecHint = sourceAudioCodec;
+      let forcedUniversalAac = false;
       let result = await runFfmpegEncode(usedBackend, usedAudioCodecHint, usedNvencPreset);
 
       // Automatic fallback 0a: if NVENC p4-hq lookahead/AQ failed, retry standard -preset p4
@@ -992,6 +1109,141 @@ app.post(
         result = await runFfmpegEncode(usedBackend, usedAudioCodecHint, usedNvencPreset);
       }
 
+      // Automatic fallback 3 (WebCodecs bitstream): verify audio & video timing with ffprobe;
+      // if single-pass setts remux failed OR dropped/truncated audio, perform a zero-reencode
+      // two-step container wrap (raw bitstream -> MP4 container -> mux containerized video + audio).
+      let mediaProbe: ExportedMediaProbe | null = null;
+      if (!clientAborted && result.code === 0) {
+        mediaProbe = await probeExportedMediaStreams(outputPath);
+      }
+
+      if (
+        bitstreamPath &&
+        !clientAborted &&
+        (result.code !== 0 || (mediaProbe !== null && !isProbeHealthy(mediaProbe)))
+      ) {
+        console.warn(
+          'Primary WebCodecs bitstream remux failed verification; running two-step container mux fallback.',
+          { code: result.code, mediaProbe }
+        );
+        const wrapArgs = buildBitstreamVideoWrapArgs({
+          bitstreamPath,
+          codec: bitstreamCodec,
+          outputPath: tempWrappedVideoPath,
+          fps: targetFps,
+        });
+        const wrapRes = await spawnFfmpeg(wrapArgs);
+        if (!clientAborted && wrapRes.code === 0) {
+          if (includeAudio && audioPath) {
+            const muxArgs = buildContainerAudioMuxArgs({
+              videoContainerPath: tempWrappedVideoPath,
+              codec: bitstreamCodec,
+              audioPath,
+              outputPath,
+              clipStartSec,
+              clipDurationSec,
+              audioQuality,
+              sourceAudioCodec: usedAudioCodecHint,
+              videoFormat: videoFormatSpec.id,
+              audioFilter,
+            });
+            result = await spawnFfmpeg(muxArgs);
+            mediaProbe =
+              !clientAborted && result.code === 0
+                ? await probeExportedMediaStreams(outputPath)
+                : null;
+
+            // If requested audio codec still didn't produce a verified audio stream, fall back to universal AAC 320k
+            if (
+              !clientAborted &&
+              (result.code !== 0 || (mediaProbe !== null && !isProbeHealthy(mediaProbe)))
+            ) {
+              console.warn('Two-step mux audio fallback to universal AAC 320k stereo 48kHz.');
+              forcedUniversalAac = true;
+              const universalMuxArgs = buildContainerAudioMuxArgs({
+                videoContainerPath: tempWrappedVideoPath,
+                codec: bitstreamCodec,
+                audioPath,
+                outputPath,
+                clipStartSec,
+                clipDurationSec,
+                audioQuality: 'aac-320',
+                sourceAudioCodec: null,
+                videoFormat: videoFormatSpec.id,
+                audioFilter,
+                forceUniversalAac: true,
+              });
+              result = await spawnFfmpeg(universalMuxArgs);
+              mediaProbe =
+                !clientAborted && result.code === 0
+                  ? await probeExportedMediaStreams(outputPath)
+                  : null;
+            }
+          } else {
+            await fs.promises.copyFile(tempWrappedVideoPath, outputPath);
+            result = wrapRes;
+            mediaProbe = await probeExportedMediaStreams(outputPath);
+          }
+        }
+      }
+
+      // Automatic fallback 4 (MJPEG / video paths): if audio stream verification failed, retry with AAC 320k
+      if (
+        !bitstreamPath &&
+        includeAudio &&
+        !clientAborted &&
+        result.code === 0 &&
+        mediaProbe !== null &&
+        !isProbeHealthy(mediaProbe) &&
+        audioQuality !== 'aac-320'
+      ) {
+        console.warn('Re-encoding audio to AAC 320k after post-export audio verification failure.');
+        forcedUniversalAac = true;
+        const retryArgs = framesPath
+          ? buildHevcMjpegFfmpegArgs({
+              framesPath,
+              audioPath: audioPath ?? null,
+              outputPath,
+              width: targetWidth,
+              height: targetHeight,
+              fps: targetFps,
+              clipStartSec,
+              clipDurationSec,
+              crf: 21,
+              preset: 'veryfast',
+              audioQuality: 'aac-320',
+              sourceAudioCodec: null,
+              gpuBackend: usedBackend,
+              skipScale: true,
+              normalizeColorRange: true,
+              nvencPreset: usedNvencPreset,
+              videoFormat: videoFormatSpec.id,
+              includeAudio: true,
+              audioFilter,
+            })
+          : buildHevcFfmpegArgs({
+              inputPath: videoPath!,
+              outputPath,
+              width: Number.isFinite(widthRaw) && widthRaw > 0 ? targetWidth : undefined,
+              height: Number.isFinite(heightRaw) && heightRaw > 0 ? targetHeight : undefined,
+              fps: targetFps,
+              crf: 21,
+              preset: 'veryfast',
+              audioQuality: 'aac-320',
+              sourceAudioCodec: null,
+              gpuBackend: usedBackend,
+              nvencPreset: usedNvencPreset,
+              videoFormat: videoFormatSpec.id,
+              includeAudio: true,
+              audioFilter,
+            });
+        result = await spawnFfmpeg(retryArgs);
+        mediaProbe =
+          !clientAborted && result.code === 0
+            ? await probeExportedMediaStreams(outputPath)
+            : null;
+      }
+
       if (clientAborted) {
         cleanupFiles();
         return;
@@ -1019,11 +1271,24 @@ app.post(
         return;
       }
 
+      if (includeAudio && mediaProbe && mediaProbe.probeAvailable && !mediaProbe.hasAudio) {
+        console.error('Exported file failed final audio verification:', mediaProbe);
+        cleanupFiles();
+        if (!res.headersSent) {
+          res.status(500).json({
+            error: 'Audio track could not be muxed into the exported video. Please try AAC 320k or re-upload the audio file.',
+          });
+        }
+        return;
+      }
+
       const finalAudioMode = includeAudio
-        ? resolveMp4AudioEncodeArgs(audioQuality, usedAudioCodecHint, {
-            videoFormat: videoFormatSpec.id,
-            hasAudioFilter: Boolean(audioFilter),
-          }).modeLabel
+        ? forcedUniversalAac
+          ? 'aac-320'
+          : resolveMp4AudioEncodeArgs(audioQuality, usedAudioCodecHint, {
+              videoFormat: videoFormatSpec.id,
+              hasAudioFilter: Boolean(audioFilter),
+            }).modeLabel
         : 'none';
       const stat = await fs.promises.stat(outputPath);
       const isWebCodecsGpu = Boolean(bitstreamPath);
@@ -1053,6 +1318,10 @@ app.post(
       res.setHeader('X-Video-Encoder', videoEncoderHeader);
       res.setHeader('X-Gpu-Accelerated', isWebCodecsGpu || usedBackend !== 'cpu' ? 'true' : 'false');
       res.setHeader('X-Audio-Mode', finalAudioMode);
+      res.setHeader(
+        'X-Audio-Verified',
+        includeAudio && mediaProbe?.probeAvailable && mediaProbe.hasAudio ? 'true' : 'false'
+      );
       res.setHeader(
         'X-Audio-Mastered',
         includeAudio && hasActiveAudioMasterProcessing(audioMaster) ? 'true' : 'false'

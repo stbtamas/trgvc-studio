@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildBitstreamRemuxFfmpegArgs,
+  buildBitstreamVideoWrapArgs,
+  buildContainerAudioMuxArgs,
   buildHevcFfmpegArgs,
   buildHevcMjpegFfmpegArgs,
   buildMp4DownloadFilename,
@@ -119,7 +121,9 @@ test('buildHevcMjpegFfmpegArgs supports 60fps, GPU NVENC encoder without invalid
   assert.ok(args.includes('4.500'));
   assert.ok(args.includes('-t'));
   assert.ok(args.includes('3.000'));
-  assert.ok(args.includes('1:a:0?'));
+  assert.ok(args.includes('-threads'));
+  assert.ok(args.includes('1:a:0'));
+  assert.equal(args.includes('1:a:0?'), false);
   assert.ok(args.includes('hevc_nvenc'));
   assert.ok(args.includes('hvc1'));
   assert.ok(args.includes('alac'));
@@ -142,7 +146,7 @@ test('buildHevcMjpegFfmpegArgs supports legacy nvenc fast preset fallback', () =
   assert.equal(args.includes('-tune'), false);
 });
 
-test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode copy args for HEVC and H.264 WebCodecs streams', () => {
+test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode 90kHz setts args with strict audio mapping for HEVC and H.264', () => {
   const hevcArgs = buildBitstreamRemuxFfmpegArgs({
     bitstreamPath: '/tmp/video.h265',
     codec: 'hevc',
@@ -155,9 +159,17 @@ test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode copy args for HEVC and
     sourceAudioCodec: 'mp3',
   });
 
+  assert.ok(hevcArgs.includes('-framerate'));
   assert.ok(hevcArgs.includes('hevc'));
   assert.ok(hevcArgs.includes('copy'));
   assert.ok(hevcArgs.includes('hvc1'));
+  assert.ok(hevcArgs.includes('-video_track_timescale'));
+  assert.ok(hevcArgs.includes('90000'));
+  assert.ok(hevcArgs.includes('setts=dts=N*1500:pts=N*1500'));
+  assert.ok(hevcArgs.includes('1:a:0'));
+  assert.equal(hevcArgs.includes('1:a:0?'), false);
+  // Explicit clipDurationSec avoids FFmpeg 6/7/8 -shortest audio truncation on raw streams
+  assert.equal(hevcArgs.includes('-shortest'), false);
   assert.ok(hevcArgs.includes('-ss'));
   assert.ok(hevcArgs.includes('12.000'));
   assert.ok(hevcArgs.includes('+faststart'));
@@ -174,8 +186,34 @@ test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode copy args for HEVC and
 
   assert.ok(h264Args.includes('h264'));
   assert.ok(h264Args.includes('copy'));
+  assert.ok(h264Args.includes('setts=dts=N*3000:pts=N*3000'));
   assert.equal(h264Args.includes('hvc1'), false);
   assert.ok(h264Args.includes('alac'));
+  assert.ok(h264Args.includes('-shortest'));
+
+  const wrapArgs = buildBitstreamVideoWrapArgs({
+    bitstreamPath: '/tmp/video.h265',
+    codec: 'hevc',
+    outputPath: '/tmp/wrap.mp4',
+    fps: 60,
+  });
+  assert.ok(wrapArgs.includes('-framerate'));
+  assert.ok(wrapArgs.includes('90000'));
+  assert.ok(wrapArgs.includes('-an'));
+
+  const muxArgs = buildContainerAudioMuxArgs({
+    videoContainerPath: '/tmp/wrap.mp4',
+    codec: 'hevc',
+    audioPath: '/tmp/song.wav',
+    outputPath: '/tmp/final.mp4',
+    clipStartSec: 2,
+    clipDurationSec: 5,
+    forceUniversalAac: true,
+  });
+  assert.ok(muxArgs.includes('1:a:0'));
+  assert.ok(muxArgs.includes('aac'));
+  assert.ok(muxArgs.includes('48000'));
+  assert.ok(muxArgs.includes('+faststart'));
 });
 
 test('pickCaptureMimeType prefers high-quality supported WebM/MP4 recorder formats', () => {
@@ -241,7 +279,11 @@ test('buildHevcMjpegFfmpegArgs emits BT.709 color tags, full-to-TV normalization
 
   assert.ok(mjpegNormalized.includes('-colorspace'));
   assert.ok(mjpegNormalized.includes('bt709'));
-  assert.ok(mjpegNormalized.includes('scale=in_range=full:out_range=tv:out_color_matrix=bt709'));
+  assert.ok(
+    mjpegNormalized.includes(
+      'scale=in_range=full:out_range=tv:out_color_matrix=bt709:flags=fast_bilinear'
+    )
+  );
   assert.ok(mjpegNormalized.includes('h264_nvenc'));
   assert.ok(mjpegNormalized.includes('-af'));
   assert.ok(mjpegNormalized.includes('volume=3.00dB'));

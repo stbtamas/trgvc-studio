@@ -267,22 +267,53 @@ export function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+export function getExportRingBufferSize(
+  width: number,
+  height: number,
+  mode: 'webcodecs' | 'mjpeg' = 'webcodecs'
+): number {
+  const pixels = Math.max(1, Math.round(width) * Math.round(height));
+  // At 4K (~8.3 MP), 2 surfaces per WebCodecs worker (8 total across 4 workers) avoids
+  // exhausting browser GPU VRAM while still eliminating single-surface fence stalls.
+  if (pixels >= 6_000_000) {
+    return mode === 'webcodecs' ? 2 : 3;
+  }
+  return 4;
+}
+
+export function getExportMjpegQuality(width: number, height: number): number {
+  const pixels = Math.max(1, Math.round(width) * Math.round(height));
+  return pixels >= 6_000_000 ? 0.88 : 0.92;
+}
+
 export type ClientWebCodecsCodec = 'hevc' | 'h264';
 
 export const WEBCODECS_HEVC_PROFILES = [
-  'hev1.1.6.L153.B0',
-  'hev1.1.6.L150.B0',
-  'hev1.1.6.L123.B0',
-  'hev1.1.6.L120.90',
+  'hev1.1.6.L156.B0', // Main L5.2 (4K 60fps+ high headroom)
+  'hev1.1.6.L153.B0', // Main L5.1 (4K 60fps)
+  'hev1.1.6.L156.90', // Main L5.2 (alt constraint flags)
+  'hev1.1.6.L153.90', // Main L5.1 (alt constraint flags)
+  'hev1.1.6.L180.B0', // Main L6.0 (4K/8K)
+  'hev1.1.6.L150.B0', // Main L5.0 (4K 30fps)
+  'hev1.1.6.L123.B0', // Main L4.1 (1080p 60fps)
+  'hev1.1.6.L120.90', // Main L4.0 (1080p 30fps)
+  'hvc1.1.6.L156.B0',
   'hvc1.1.6.L153.B0',
+  'hvc1.1.6.L156.90',
+  'hvc1.1.6.L153.90',
   'hvc1.1.6.L120.90',
 ] as const;
 
 export const WEBCODECS_H264_PROFILES = [
-  'avc1.640033', // High L5.1 (up to 4K 60fps)
+  'avc1.640034', // High L5.2 (4K 60fps — MaxMBPS 2,073,600)
+  'avc1.4d0034', // Main L5.2 (4K 60fps)
+  'avc1.64003c', // High L6.0 (4K/8K)
+  'avc1.640033', // High L5.1 (4K 30fps)
+  'avc1.4d0033', // Main L5.1 (4K 30fps)
   'avc1.640032', // High L5.0 (4K 30fps)
-  'avc1.64002a', // High L4.2 (1080p 60fps)
   'avc1.4d0032', // Main L5.0
+  'avc1.420034', // Baseline L5.2 (widest MFT fallback)
+  'avc1.64002a', // High L4.2 (1080p 60fps)
   'avc1.4d002a', // Main L4.2
 ] as const;
 
@@ -347,45 +378,66 @@ export async function probeClientWebCodecsEncoder(options: {
     ...WEBCODECS_H264_PROFILES.map((profile) => ({ codec: 'h264' as const, profile })),
   ];
 
-  const latencyModes: Array<'quality' | 'realtime'> = ['quality', 'realtime'];
+  // Prefer 'realtime' first: disables B-frame reordering so raw Annex-B elementary streams
+  // stay strictly monotonic (PTS === DTS) across parallel NVENC/MFT worker segments and
+  // deliver higher GPU encode throughput with zero audio-sync drift.
+  const latencyModes: Array<'realtime' | 'quality'> = ['realtime', 'quality'];
+  // Windows MediaFoundation NVENC at 4K often requires 'constant' or default bitrateMode
+  // even when 'variable' works at 1080p.
+  const bitrateModes: Array<'variable' | 'constant' | undefined> = [
+    'variable',
+    'constant',
+    undefined,
+  ];
+  const isHighRes = options.width * options.height > 2_500_000;
 
   for (const candidate of candidates) {
-    const bitrate = computeTargetVideoBitrate(
+    const primaryBitrate = computeTargetVideoBitrate(
       options.width,
       options.height,
       options.fps,
       candidate.codec
     );
+    const bitrateCandidates =
+      isHighRes && primaryBitrate > 28_000_000
+        ? [primaryBitrate, 28_000_000]
+        : [primaryBitrate];
 
-    for (const latencyMode of latencyModes) {
-      const baseConfig: Record<string, unknown> = {
-        codec: candidate.profile,
-        width: options.width,
-        height: options.height,
-        bitrate,
-        bitrateMode: 'variable',
-        framerate: options.fps,
-        hardwareAcceleration: 'prefer-hardware',
-        latencyMode,
-      };
-      if (candidate.codec === 'h264') {
-        baseConfig.avc = { format: 'annexb' };
-      } else {
-        baseConfig.hevc = { format: 'annexb' };
-      }
-
-      try {
-        const support = await checker(baseConfig);
-        if (support?.supported) {
-          return {
-            codec: candidate.codec,
-            codecString: candidate.profile,
+    for (const bitrate of bitrateCandidates) {
+      for (const latencyMode of latencyModes) {
+        for (const bitrateMode of bitrateModes) {
+          const baseConfig: Record<string, unknown> = {
+            codec: candidate.profile,
+            width: options.width,
+            height: options.height,
             bitrate,
-            config: baseConfig,
+            framerate: options.fps,
+            hardwareAcceleration: 'prefer-hardware',
+            latencyMode,
           };
+          if (bitrateMode) {
+            baseConfig.bitrateMode = bitrateMode;
+          }
+          if (candidate.codec === 'h264') {
+            baseConfig.avc = { format: 'annexb' };
+          } else {
+            baseConfig.hevc = { format: 'annexb' };
+          }
+
+          try {
+            const support = await checker(baseConfig);
+            if (support?.supported) {
+              return {
+                codec: candidate.codec,
+                codecString: candidate.profile,
+                bitrate,
+                config: baseConfig,
+              };
+            }
+          } catch {
+            // Try next bitrateMode, latencyMode, bitrate, or profile
+          }
         }
-      } catch {
-        // Try next latencyMode or profile
       }
     }
   }

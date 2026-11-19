@@ -65,6 +65,8 @@ interface VisualizerEffectBuffers {
   /** Lazily allocated tint buffers for subtle RGB film chromatic aberration */
   chromaRedSlot?: SurfaceSlot;
   chromaCyanSlot?: SurfaceSlot;
+  /** Lazily allocated downscaled buffer for fast 4K/2K outer-glow Gaussian blur passes */
+  outerGlowSlot?: { width: number; height: number; slot: SurfaceSlot };
 }
 
 const effectBuffersByStream = new WeakMap<Float32Array, VisualizerEffectBuffers>();
@@ -215,6 +217,27 @@ function ensureChromaticSlots(buffers: VisualizerEffectBuffers): {
     redSlot: buffers.chromaRedSlot,
     cyanSlot: buffers.chromaCyanSlot,
   };
+}
+
+function ensureOuterGlowSlot(
+  buffers: VisualizerEffectBuffers,
+  width: number,
+  height: number
+): { width: number; height: number; slot: SurfaceSlot } | null {
+  const maxEdge = Math.max(width, height);
+  // Downscale outer glow blur surface above 1280px (e.g. 2K/4K -> 960px long edge):
+  // Gaussian blur removes high-frequency detail anyway, giving 4-8x faster 4K GPU rasterization.
+  const scale = maxEdge > 1280 ? 960 / maxEdge : 1;
+  if (scale >= 0.95) return null;
+  const gw = Math.max(64, Math.round(width * scale));
+  const gh = Math.max(64, Math.round(height * scale));
+  if (buffers.outerGlowSlot && buffers.outerGlowSlot.width === gw && buffers.outerGlowSlot.height === gh) {
+    return buffers.outerGlowSlot;
+  }
+  const slot = createOffscreen2DSurface(gw, gh);
+  if (!slot) return null;
+  buffers.outerGlowSlot = { width: gw, height: gh, slot };
+  return buffers.outerGlowSlot;
 }
 
 /**
@@ -755,21 +778,101 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
 
     // Dynamic beat-reactive breathing outer glow bloom pass
     if (outerGlow.enabled) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = visChanges.opacity * outerGlow.bloomAlpha;
-      ctx.filter = `blur(${outerGlow.bloomBlurPx.toFixed(1)}px)`;
-      ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
-      ctx.restore();
+      const glowProxy = ensureOuterGlowSlot(buffers, width, height);
+      if (glowProxy) {
+        const gScale = glowProxy.width / width;
+        const gCtx = glowProxy.slot.ctx;
+        gCtx.save();
+        gCtx.globalCompositeOperation = 'source-over';
+        gCtx.globalAlpha = 1;
+        gCtx.clearRect(0, 0, glowProxy.width, glowProxy.height);
+        gCtx.filter = `blur(${Math.max(1, outerGlow.bloomBlurPx * gScale).toFixed(1)}px)`;
+        gCtx.drawImage(
+          frameSurface as CanvasImageSource,
+          0,
+          0,
+          width,
+          height,
+          0,
+          0,
+          glowProxy.width,
+          glowProxy.height
+        );
+        gCtx.filter = 'none';
+        gCtx.restore();
 
-      // Secondary wide atmospheric halo at strong beat surges
-      if (outerGlow.effectiveIntensity > 0.85) {
         ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = visChanges.opacity * Math.min(0.45, outerGlow.bloomAlpha * 0.55);
-        ctx.filter = `blur(${Math.min(44 * (minDim / 720), outerGlow.shadowBlurPx * 0.85).toFixed(1)}px)`;
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = visChanges.opacity * outerGlow.bloomAlpha;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(
+          glowProxy.slot.surface as CanvasImageSource,
+          0,
+          0,
+          glowProxy.width,
+          glowProxy.height,
+          0,
+          0,
+          width,
+          height
+        );
+        ctx.restore();
+
+        if (outerGlow.effectiveIntensity > 0.85) {
+          const wideBlurPx = Math.min(44 * (minDim / 720), outerGlow.shadowBlurPx * 0.85);
+          gCtx.save();
+          gCtx.globalCompositeOperation = 'source-over';
+          gCtx.globalAlpha = 1;
+          gCtx.clearRect(0, 0, glowProxy.width, glowProxy.height);
+          gCtx.filter = `blur(${Math.max(1.5, wideBlurPx * gScale).toFixed(1)}px)`;
+          gCtx.drawImage(
+            frameSurface as CanvasImageSource,
+            0,
+            0,
+            width,
+            height,
+            0,
+            0,
+            glowProxy.width,
+            glowProxy.height
+          );
+          gCtx.filter = 'none';
+          gCtx.restore();
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          ctx.globalAlpha = visChanges.opacity * Math.min(0.45, outerGlow.bloomAlpha * 0.55);
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(
+            glowProxy.slot.surface as CanvasImageSource,
+            0,
+            0,
+            glowProxy.width,
+            glowProxy.height,
+            0,
+            0,
+            width,
+            height
+          );
+          ctx.restore();
+        }
+      } else {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = visChanges.opacity * outerGlow.bloomAlpha;
+        ctx.filter = `blur(${outerGlow.bloomBlurPx.toFixed(1)}px)`;
         ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
         ctx.restore();
+
+        // Secondary wide atmospheric halo at strong beat surges
+        if (outerGlow.effectiveIntensity > 0.85) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          ctx.globalAlpha = visChanges.opacity * Math.min(0.45, outerGlow.bloomAlpha * 0.55);
+          ctx.filter = `blur(${Math.min(44 * (minDim / 720), outerGlow.shadowBlurPx * 0.85).toFixed(1)}px)`;
+          ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+          ctx.restore();
+        }
       }
     }
 
