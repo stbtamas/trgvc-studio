@@ -11,12 +11,15 @@ const EXCLUDED_TOP_SEGMENTS = new Set([
 const EXCLUDED_BASENAMES = new Set([
   '.env',
   '.signal-server.pid',
+  '.vexora-server.pid',
   'bun.lock',
 ]);
 
 const EXCLUDED_EXTENSIONS = ['.mp4', '.exe', '.log', '.zip'];
 
-export const WINDOWS_INSTALLER_ARCHIVE_NAME = 'SIGNAL-TRGVC-Windows-Installer-Kit.zip';
+export const WINDOWS_INSTALLER_EXE_NAME = 'install.exe';
+export const WINDOWS_INSTALLER_ARCHIVE_NAME = 'VEXORA-TRGVC-Windows-Installer-Kit.zip';
+export const WINDOWS_INSTALLER_ROOT_DIR = 'VEXORA-TRGVC-Studio';
 
 export function shouldIncludeInWindowsInstallerKit(relativePosixPath: string): boolean {
   const clean = relativePosixPath.replace(/\\/g, '/').replace(/^\/+/, '');

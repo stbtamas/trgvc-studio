@@ -1,6 +1,6 @@
 param(
   [switch]$Unattended,
-  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\SIGNAL-TRGVC')
+  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -8,8 +8,8 @@ $SourceRoot = Split-Path -Parent $PSScriptRoot
 
 Write-Host ''
 Write-Host '============================================================' -ForegroundColor Cyan
-Write-Host '  SIGNAL — TRGVC Audio Visualizer & Lyric Video Studio' -ForegroundColor White
-Write-Host '  Windows Automated Installer' -ForegroundColor Cyan
+Write-Host '  VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio' -ForegroundColor White
+Write-Host '  Windows One-Click Installer' -ForegroundColor Cyan
 Write-Host '============================================================' -ForegroundColor Cyan
 Write-Host ''
 
@@ -44,7 +44,7 @@ function Ensure-WingetPackage {
 
   Refresh-SessionPath
   if (-not (Get-Command $CommandName -ErrorAction SilentlyContinue)) {
-    throw "$DisplayName was installed, but '$CommandName' is not yet visible in PATH. Close this window and double-click Install-SIGNAL-Windows.cmd once more."
+    throw "$DisplayName was installed, but '$CommandName' is not yet visible in PATH. Close this window and double-click install.exe once more."
   }
   Write-Host "[OK] $DisplayName installed successfully." -ForegroundColor Green
 }
@@ -112,15 +112,15 @@ if ($nodeMajor -lt 20) {
 
 Ensure-WingetPackage -CommandName 'ffmpeg' -WingetId 'Gyan.FFmpeg' -DisplayName 'FFmpeg (H.265 / GPU Export)'
 
-# 2. Stop any previously running SIGNAL server before updating files
+# 2. Stop any previously running VEXORA server before updating files
 $stopScript = Join-Path $InstallDir 'windows\stop.ps1'
 if (Test-Path $stopScript) {
-  Write-Host '[..] Stopping existing SIGNAL background server...' -ForegroundColor Yellow
+  Write-Host '[..] Stopping existing VEXORA background server...' -ForegroundColor Yellow
   & powershell -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null
 }
 
 # 3. Copy application files to install directory
-Write-Host "[..] Installing SIGNAL to: $InstallDir" -ForegroundColor Cyan
+Write-Host "[..] Installing VEXORA by TRGVC to: $InstallDir" -ForegroundColor Cyan
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
 $preservedEnv = $null
@@ -134,7 +134,7 @@ $srcNormalized = [System.IO.Path]::GetFullPath($SourceRoot).TrimEnd('\')
 $dstNormalized = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 
 if ($srcNormalized -ne $dstNormalized) {
-  & robocopy $srcNormalized $dstNormalized /E /XD $excludeDirs /XF '*.exe' '*.mp4' '.signal-server.pid' '.env' /NFL /NDL /NJH /NJS /NC /NS | Out-Null
+  & robocopy $srcNormalized $dstNormalized /E /XD $excludeDirs /XF '*.exe' '*.mp4' '.signal-server.pid' '.vexora-server.pid' '.env' /NFL /NDL /NJH /NJS /NC /NS | Out-Null
   if ($LASTEXITCODE -ge 8) {
     throw "File copy failed with robocopy exit code $LASTEXITCODE."
   }
@@ -189,7 +189,7 @@ try {
         Add-Type -AssemblyName Microsoft.VisualBasic
         $apiKey = [Microsoft.VisualBasic.Interaction]::InputBox(
           "Optional: Paste your Google Gemini API key for AI Auto-Lyrics (from aistudio.google.com/apikey).`n`nLeave blank and click OK/Cancel to use all visualizer & MP4 export features offline.",
-          'SIGNAL — TRGVC Setup (Optional Gemini API Key)',
+          'VEXORA by TRGVC Setup (Optional Gemini API Key)',
           ''
         )
         if (-not [string]::IsNullOrWhiteSpace($apiKey)) {
@@ -208,13 +208,13 @@ try {
 
 # 6. Generate Windows .ico from TRGVC Logo
 $logoPng = Join-Path $InstallDir 'public\assets\aistudio\logoback_18eb1053.png'
-$iconIco = Join-Path $InstallDir 'windows\signal-trgvc.ico'
+$iconIco = Join-Path $InstallDir 'windows\vexora-trgvc.ico'
 $hasIco = Convert-PngToIco -PngPath $logoPng -IcoPath $iconIco
 
 # 7. Create Desktop & Start Menu shortcuts
 $wshShell = New-Object -ComObject WScript.Shell
 $desktopDir = [Environment]::GetFolderPath('Desktop')
-$startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'SIGNAL - TRGVC Studio'
+$startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'VEXORA - TRGVC Studio'
 New-Item -ItemType Directory -Path $startMenuDir -Force | Out-Null
 
 $vbsLauncher = Join-Path $InstallDir 'windows\launch-silent.vbs'
@@ -239,39 +239,39 @@ function New-ShortcutFile {
 }
 
 New-ShortcutFile `
-  -ShortcutPath (Join-Path $desktopDir 'SIGNAL - TRGVC Studio.lnk') `
+  -ShortcutPath (Join-Path $desktopDir 'VEXORA - TRGVC Studio.lnk') `
   -TargetPath 'wscript.exe' `
   -Arguments "`"$vbsLauncher`"" `
   -WorkingDirectory $InstallDir `
-  -Description 'Launch SIGNAL — TRGVC Audio Visualizer & Lyric Video Studio'
+  -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
 
 New-ShortcutFile `
-  -ShortcutPath (Join-Path $startMenuDir 'SIGNAL - TRGVC Studio.lnk') `
+  -ShortcutPath (Join-Path $startMenuDir 'VEXORA - TRGVC Studio.lnk') `
   -TargetPath 'wscript.exe' `
   -Arguments "`"$vbsLauncher`"" `
   -WorkingDirectory $InstallDir `
-  -Description 'Launch SIGNAL — TRGVC Audio Visualizer & Lyric Video Studio'
+  -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
 
 New-ShortcutFile `
-  -ShortcutPath (Join-Path $startMenuDir 'Stop SIGNAL Server.lnk') `
+  -ShortcutPath (Join-Path $startMenuDir 'Stop VEXORA Server.lnk') `
   -TargetPath 'powershell.exe' `
   -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\stop.ps1')`"" `
   -WorkingDirectory $InstallDir `
-  -Description 'Stop the background SIGNAL server'
+  -Description 'Stop the background VEXORA server'
 
 New-ShortcutFile `
-  -ShortcutPath (Join-Path $startMenuDir 'Check for SIGNAL Updates.lnk') `
+  -ShortcutPath (Join-Path $startMenuDir 'Check for VEXORA Updates.lnk') `
   -TargetPath 'powershell.exe' `
   -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\update.ps1')`" -Force" `
   -WorkingDirectory $InstallDir `
-  -Description 'Check for and install SIGNAL — TRGVC Studio updates'
+  -Description 'Check for and install VEXORA by TRGVC Studio updates'
 
 New-ShortcutFile `
-  -ShortcutPath (Join-Path $startMenuDir 'Uninstall SIGNAL.lnk') `
+  -ShortcutPath (Join-Path $startMenuDir 'Uninstall VEXORA.lnk') `
   -TargetPath 'powershell.exe' `
   -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\uninstall.ps1')`"" `
   -WorkingDirectory $InstallDir `
-  -Description 'Uninstall SIGNAL — TRGVC Studio'
+  -Description 'Uninstall VEXORA by TRGVC Studio'
 
 # 8. Register in Windows Installed Apps (per-user, no Admin prompt required)
 $pkgVersion = '1.4.0'
@@ -283,9 +283,9 @@ if (Test-Path $pkgJsonPath) {
   } catch {}
 }
 
-$uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SIGNAL-TRGVC'
+$uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VEXORA-TRGVC'
 New-Item -Path $uninstallRegPath -Force | Out-Null
-Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'SIGNAL — TRGVC Audio Visualizer Studio'
+Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'VEXORA by TRGVC — Audio Visualizer Studio'
 Set-ItemProperty -Path $uninstallRegPath -Name 'Publisher' -Value 'TRGVC'
 Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value $pkgVersion
 Set-ItemProperty -Path $uninstallRegPath -Name 'InstallLocation' -Value $InstallDir
@@ -299,9 +299,9 @@ Set-ItemProperty -Path $uninstallRegPath -Name 'NoRepair' -Value 1 -Type DWord
 Write-Host ''
 Write-Host '[OK] Installation complete!' -ForegroundColor Green
 Write-Host "     Installed folder : $InstallDir" -ForegroundColor Gray
-Write-Host '     Desktop shortcut : SIGNAL - TRGVC Studio' -ForegroundColor Gray
-Write-Host '     Start Menu       : SIGNAL - TRGVC Studio' -ForegroundColor Gray
+Write-Host '     Desktop shortcut : VEXORA - TRGVC Studio' -ForegroundColor Gray
+Write-Host '     Start Menu       : VEXORA - TRGVC Studio' -ForegroundColor Gray
 Write-Host ''
-Write-Host '[..] Launching SIGNAL Studio...' -ForegroundColor Cyan
+Write-Host '[..] Launching VEXORA by TRGVC Studio...' -ForegroundColor Cyan
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')

@@ -44,14 +44,24 @@ export function normalizeZipEntryPath(rawPath: string): string {
   return rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
 }
 
+export interface CreateZipOptions {
+  /**
+   * Byte offset prepended before the ZIP archive (e.g., a PE32+ self-extracting stub).
+   * Central Directory and EOCD offsets are shifted by this value so standard ZIP readers
+   * (.NET ZipArchive, Windows Explorer, Python zipfile, 7-Zip) can open the .exe directly.
+   */
+  baseOffset?: number;
+}
+
 /**
  * Creates a standard PKZIP archive buffer using STORED (method 0) entries
  * with valid CRC-32 checksums, UTF-8 filename flags, and central directory records.
  */
-export function createZipBuffer(entries: ZipEntryInput[]): Buffer {
+export function createZipBuffer(entries: ZipEntryInput[], options?: CreateZipOptions): Buffer {
+  const baseOffset = Math.max(0, Math.floor(options?.baseOffset ?? 0));
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
-  let offset = 0;
+  let offset = baseOffset;
 
   for (const entry of entries) {
     const cleanName = normalizeZipEntryPath(entry.name);

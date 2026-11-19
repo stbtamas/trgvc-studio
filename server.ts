@@ -43,7 +43,10 @@ import { createZipBuffer, type ZipEntryInput } from './src/utils/zipBuilder';
 import {
   shouldIncludeInWindowsInstallerKit,
   WINDOWS_INSTALLER_ARCHIVE_NAME,
+  WINDOWS_INSTALLER_EXE_NAME,
+  WINDOWS_INSTALLER_ROOT_DIR,
 } from './src/utils/windowsInstallerKit';
+import { buildWindowsSelfExtractingExe } from './src/utils/windowsExeBuilder';
 import {
   APP_VERSION,
   isNewerVersion,
@@ -529,13 +532,34 @@ async function collectWindowsKitEntries(
         fs.promises.stat(absPath),
       ]);
       out.push({
-        name: `SIGNAL-TRGVC-Studio/${relPosix}`,
+        name: `${WINDOWS_INSTALLER_ROOT_DIR}/${relPosix}`,
         data,
         mtime: stat.mtime,
       });
     }
   }
 }
+
+app.get('/api/installer/install.exe', async (_req, res) => {
+  try {
+    const entries: ZipEntryInput[] = [];
+    await collectWindowsKitEntries(__dirname, __dirname, entries);
+    const exeBuffer = buildWindowsSelfExtractingExe(entries, {
+      rootFolderName: WINDOWS_INSTALLER_ROOT_DIR,
+    });
+    res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${WINDOWS_INSTALLER_EXE_NAME}"`
+    );
+    res.setHeader('Content-Length', String(exeBuffer.length));
+    res.setHeader('X-Installer-Format', 'pe32plus-sfx');
+    res.send(exeBuffer);
+  } catch (err) {
+    console.error('Windows one-click install.exe export failed:', err);
+    res.status(500).json({ error: 'Failed to generate Windows one-click install.exe.' });
+  }
+});
 
 app.get('/api/installer/windows-kit.zip', async (_req, res) => {
   try {

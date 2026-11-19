@@ -22,4 +22,4 @@ try {
   }
 } catch {}
 
-Write-Host '[OK] SIGNAL background server stopped.' -ForegroundColor Green
+Write-Host '[OK] VEXORA background server stopped.' -ForegroundColor Green

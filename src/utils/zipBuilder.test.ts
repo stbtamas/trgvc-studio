@@ -31,3 +31,22 @@ test('createZipBuffer writes valid local headers, central directory, and EOCD si
   assert.ok(zip.includes(payloadA));
   assert.ok(zip.includes(payloadB));
 });
+
+test('createZipBuffer shifts Central Directory and EOCD offsets when baseOffset is provided', () => {
+  const stubPrefix = Buffer.alloc(512, 0x90);
+  const payload = Buffer.from('hello-sfx', 'utf8');
+  const zip = createZipBuffer(
+    [{ name: 'VEXORA-TRGVC-Studio/test.txt', data: payload }],
+    { baseOffset: stubPrefix.length }
+  );
+  const combined = Buffer.concat([stubPrefix, zip]);
+
+  const eocdOffset = combined.length - 22;
+  assert.equal(combined.readUInt32LE(eocdOffset), 0x06054b50);
+  const cdOffset = combined.readUInt32LE(eocdOffset + 16);
+  assert.equal(combined.readUInt32LE(cdOffset), 0x02014b50);
+
+  const localHeaderOffset = combined.readUInt32LE(cdOffset + 42);
+  assert.equal(localHeaderOffset, stubPrefix.length);
+  assert.equal(combined.readUInt32LE(localHeaderOffset), 0x04034b50);
+});

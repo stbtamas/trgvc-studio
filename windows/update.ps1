@@ -179,15 +179,17 @@ try {
     Pop-Location
   }
 
-  $uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SIGNAL-TRGVC'
-  if (Test-Path $uninstallRegPath) {
-    Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value ($remoteVer.ToString())
+  foreach ($regKey in @('VEXORA-TRGVC', 'SIGNAL-TRGVC')) {
+    $uninstallRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$regKey"
+    if (Test-Path $uninstallRegPath) {
+      Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value ($remoteVer.ToString())
+    }
   }
 
-  Write-Host "[OK] Updated SIGNAL to v$($remoteVer.ToString())!" -ForegroundColor Green
+  Write-Host "[OK] Updated VEXORA by TRGVC to v$($remoteVer.ToString())!" -ForegroundColor Green
 
   if (-not $BackgroundCheck) {
-    Write-Host '[..] Relaunching SIGNAL Studio...' -ForegroundColor Cyan
+    Write-Host '[..] Relaunching VEXORA Studio...' -ForegroundColor Cyan
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
   }
 } finally {
