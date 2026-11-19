@@ -51,6 +51,12 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
       textAppearance: { fontWeight: 700, letterSpacingPx: 0, shadowIntensity: 1.0 },
       beatSensitivity: 1.1,
       motionSmoothing: 0.6,
+      outerGlowIntensity: 1.0,
+      motionBlurEnabled: true,
+      motionBlur: 0.25,
+      glowBloomEnabled: true,
+      glowBloomIntensity: 0.6,
+      chromaticAberrationEnabled: false,
       pulseIntensity: 1.0,
       strobeEnabled: false,
       strobeIntensity: 0.45,
@@ -76,6 +82,12 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
       textAppearance: { fontWeight: 800, letterSpacingPx: 2.0, shadowIntensity: 1.6 },
       beatSensitivity: 1.45,
       motionSmoothing: 0.42,
+      outerGlowIntensity: 1.45,
+      motionBlurEnabled: true,
+      motionBlur: 0.35,
+      glowBloomEnabled: true,
+      glowBloomIntensity: 0.9,
+      chromaticAberrationEnabled: false,
       pulseIntensity: 1.6,
       strobeEnabled: true,
       strobeIntensity: 0.55,
@@ -101,6 +113,12 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
       textAppearance: { fontWeight: 900, letterSpacingPx: 3.0, shadowIntensity: 1.8 },
       beatSensitivity: 1.3,
       motionSmoothing: 0.48,
+      outerGlowIntensity: 1.35,
+      motionBlurEnabled: true,
+      motionBlur: 0.55,
+      glowBloomEnabled: true,
+      glowBloomIntensity: 1.0,
+      chromaticAberrationEnabled: true,
       pulseIntensity: 1.35,
       strobeEnabled: false,
       strobeIntensity: 0.45,
@@ -126,6 +144,12 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
       textAppearance: { fontWeight: 500, letterSpacingPx: 1.5, shadowIntensity: 0.6 },
       beatSensitivity: 0.95,
       motionSmoothing: 0.78,
+      outerGlowIntensity: 0.7,
+      motionBlurEnabled: true,
+      motionBlur: 0.2,
+      glowBloomEnabled: true,
+      glowBloomIntensity: 0.35,
+      chromaticAberrationEnabled: false,
       pulseIntensity: 0.65,
       strobeEnabled: false,
       strobeIntensity: 0.35,
@@ -181,6 +205,12 @@ export function doesConfigMatchPreset(
     approxEq(curr.textAppearance.shadowIntensity, target.textAppearance.shadowIntensity, 0.02) &&
     approxEq(curr.beatSensitivity, target.beatSensitivity, 0.02) &&
     approxEq(curr.motionSmoothing, target.motionSmoothing, 0.02) &&
+    approxEq(curr.outerGlowIntensity ?? 1.0, target.outerGlowIntensity ?? 1.0, 0.02) &&
+    (curr.motionBlurEnabled ?? true) === (target.motionBlurEnabled ?? true) &&
+    approxEq(curr.motionBlur ?? 0.25, target.motionBlur ?? 0.25, 0.02) &&
+    (curr.glowBloomEnabled ?? true) === (target.glowBloomEnabled ?? true) &&
+    approxEq(curr.glowBloomIntensity ?? 0.6, target.glowBloomIntensity ?? 0.6, 0.02) &&
+    Boolean(curr.chromaticAberrationEnabled) === Boolean(target.chromaticAberrationEnabled) &&
     approxEq(curr.pulseIntensity, target.pulseIntensity, 0.02) &&
     approxEq(curr.audioEffects.highPassHz, target.audioEffects.highPassHz, 1) &&
     approxEq(curr.audioEffects.lowPassHz, target.audioEffects.lowPassHz, 1) &&

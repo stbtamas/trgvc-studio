@@ -25,7 +25,7 @@ export function computeSpectrumFrameFromPcm(
   prevMagnitudes: Float32Array | null,
   frequencyOut: Uint8Array,
   timeDomainOut: Uint8Array,
-  smoothingTimeConstant = 0.72
+  smoothingTimeConstant = 0.82
 ): Float32Array {
   const safeRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 48000;
   const endSample = Math.max(0, Math.min(samples.length, Math.round(timeSec * safeRate)));

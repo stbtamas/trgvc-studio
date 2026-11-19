@@ -416,7 +416,7 @@ app.get('/api/app/update-manifest', (req, res) => {
     version: APP_VERSION,
     releasedAt: new Date().toISOString(),
     downloadUrl: `${baseUrl}/api/installer/windows-kit.zip`,
-    notes: 'SIGNAL — TRGVC Audio Visualizer & Lyric Video Studio update package.',
+    notes: 'VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio update package.',
   });
 });
 
@@ -485,7 +485,7 @@ app.get('/api/app/update-check', async (_req, res) => {
       checkedAt: new Date().toISOString(),
       message: updateAvailable
         ? `Update v${manifest.version} is available.`
-        : `SIGNAL v${APP_VERSION} is up to date.`,
+        : `VEXORA v${APP_VERSION} is up to date.`,
     });
   } catch (err) {
     res.json({
@@ -1201,8 +1201,67 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+    });
+    // Serve a zero-WebSocket Vite client shim so CSS injection and import.meta.hot
+    // stay functional while HMR/WebSockets are disabled in middleware mode.
+    app.get('/@vite/client', (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(
+        [
+          'const sheetsMap = new Map();',
+          'let lastInsertedStyle;',
+          'export function updateStyle(id, content) {',
+          '  let style = sheetsMap.get(id);',
+          '  if (!style) {',
+          '    style = document.createElement("style");',
+          '    style.setAttribute("type", "text/css");',
+          '    style.setAttribute("data-vite-dev-id", id);',
+          '    style.textContent = content;',
+          '    if (!lastInsertedStyle) {',
+          '      document.head.appendChild(style);',
+          '      setTimeout(() => { lastInsertedStyle = undefined; }, 0);',
+          '    } else {',
+          '      lastInsertedStyle.insertAdjacentElement("afterend", style);',
+          '    }',
+          '    lastInsertedStyle = style;',
+          '  } else if (style.textContent !== content) {',
+          '    style.textContent = content;',
+          '  }',
+          '  sheetsMap.set(id, style);',
+          '}',
+          'export function removeStyle(id) {',
+          '  const style = sheetsMap.get(id);',
+          '  if (style) {',
+          '    document.head.removeChild(style);',
+          '    sheetsMap.delete(id);',
+          '  }',
+          '}',
+          'export function createHotContext() {',
+          '  return {',
+          '    data: {},',
+          '    accept() {},',
+          '    acceptExports() {},',
+          '    dispose() {},',
+          '    prune() {},',
+          '    invalidate() {},',
+          '    on() {},',
+          '    off() {},',
+          '    send() {},',
+          '  };',
+          '}',
+          'export function injectQuery(url, queryToInject) {',
+          '  if (!url.startsWith(".") && !url.startsWith("/")) return url;',
+          '  const pathname = url.replace(/[?#].*$/s, "");',
+          '  const parsed = new URL(url, "http://vite.dev");',
+          '  const search = parsed.search ? "&" + parsed.search.slice(1) : "";',
+          '  return pathname + "?" + queryToInject + search + (parsed.hash || "");',
+          '}',
+          'export class ErrorOverlay extends HTMLElement {}',
+        ].join('\n')
+      );
     });
     app.use(vite.middlewares);
   } else {
@@ -1218,7 +1277,7 @@ async function startServer() {
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(
-      `SIGNAL (TRGVC) server running at http://localhost:${PORT} (listening on 0.0.0.0:${PORT})`
+      `VEXORA by TRGVC server running at http://localhost:${PORT} (listening on 0.0.0.0:${PORT})`
     );
   });
 

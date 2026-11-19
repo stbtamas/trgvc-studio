@@ -11,8 +11,8 @@ export const VISUALIZER_TEMPLATES: TemplateDefinition[] = [
   {
     id: 'radial-pulse',
     name: 'Radial Pulse',
-    description: 'Concentric frequency rings and reactive halo that expand on every kick.',
-    accentLabel: 'Beat Halo',
+    description: 'Smooth open-center frequency halo with layered gradient rays and reactive shockwave rings.',
+    accentLabel: 'Empty Core',
   },
   {
     id: 'spectrum-bars',
@@ -41,8 +41,8 @@ export const VISUALIZER_TEMPLATES: TemplateDefinition[] = [
   {
     id: 'orbit-particles',
     name: 'Orbit Particles',
-    description: 'Beat-driven orbital particle field with dynamic harmonic chord links.',
-    accentLabel: 'Orbital Field',
+    description: 'Open-center orbital constellation with silky motion trails and perimeter harmonic arcs.',
+    accentLabel: 'Empty Core',
   },
   {
     id: 'mirror-matrix',
@@ -53,14 +53,44 @@ export const VISUALIZER_TEMPLATES: TemplateDefinition[] = [
   {
     id: 'tunnel-rings',
     name: 'Depth Tunnel',
-    description: 'Concentric perspective polygons zooming forward on kick transients.',
-    accentLabel: 'Perspective',
+    description: 'Open-portal perspective tunnel expanding outward from a clear central aperture on every beat.',
+    accentLabel: 'Empty Core',
   },
   {
     id: 'filter-floor',
     name: 'Filter Floor',
     description: 'Bottom-docked logarithmic spectrum bar chart shaped by high-pass and low-pass filter nodes.',
     accentLabel: 'EQ Floor',
+  },
+  {
+    id: 'silk-aurora',
+    name: 'Silk Aurora',
+    description: 'Fluid multi-layer northern-lights Bezier ribbons with luminous crests and soft harmonic drift.',
+    accentLabel: 'Silk Flow',
+  },
+  {
+    id: 'halo-eclipse',
+    name: 'Halo Eclipse',
+    description: 'Empty-center liquid corona ring with dual counter-flowing harmonic splines and beat ripples.',
+    accentLabel: 'Empty Core',
+  },
+  {
+    id: 'harmonic-bars',
+    name: 'Harmonic Spectrum',
+    description: 'Broadcast-grade mirrored capsule spectrum with Gaussian smoothing and floating peak beads.',
+    accentLabel: 'Pro Mirror',
+  },
+  {
+    id: 'prism-crest',
+    name: 'Prism Crest',
+    description: 'Layered crystalline frequency horizons with glossy ridge highlights and mirror reflection.',
+    accentLabel: 'Liquid Peaks',
+  },
+  {
+    id: 'starfield-ring',
+    name: 'Celestial Ring',
+    description: 'Open-center orbital arc ring with sweeping comet trails and outward-drifting starlight.',
+    accentLabel: 'Empty Core',
   },
 ];
 

@@ -2,9 +2,26 @@ import type { LyricCue } from '../types';
 
 export const DEMO_TRACK_META = {
   title: "When the Lights Don't Lie",
-  artist: 'TRGVC · 120 BPM',
+  artist: 'TRGVC',
   duration: 20,
 };
+
+const BPM_SEGMENT_PATTERN =
+  /(?:\s*(?:[·•|\-–—/,])\s*)?(?:\(\s*\d+(?:\.\d+)?\s*bpm\s*\)|\[\s*\d+(?:\.\d+)?\s*bpm\s*\]|\b\d+(?:\.\d+)?\s*bpm\b)/gi;
+const EDGE_SEPARATOR_PATTERN = /^[\s·•|\-–—/,]+|[\s·•|\-–—/,]+$/g;
+
+/**
+ * Strips BPM metadata (e.g. "· 120 BPM", "(128 bpm)", "120 BPM") from an artist label
+ * so the stage 2-row overlay displays only the clean artist name.
+ */
+export function formatTrackArtistLabel(artistName: string): string {
+  if (!artistName) return '';
+  return artistName
+    .replace(BPM_SEGMENT_PATTERN, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(EDGE_SEPARATOR_PATTERN, '')
+    .trim();
+}
 
 export const DEMO_LYRICS: LyricCue[] = [
   { id: 'demo-1', startTime: 0.4, endTime: 3.8, text: 'Static clears across the midnight dial' },

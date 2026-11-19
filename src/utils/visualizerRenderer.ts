@@ -7,6 +7,7 @@ import {
   computeStrobeFlashVisuals,
   type BeatPulseVisuals,
 } from './beatPulseEffect';
+import { formatTrackArtistLabel } from './demoAudio';
 import { computeSpectrumFloor, hzToLogPosition } from './frequencyFloor';
 import { getLyricRenderTransitions } from './lyrics';
 import {
@@ -16,6 +17,357 @@ import {
 import { normalizeVisualizerOffset } from './visualizerPosition';
 import { resolveLyricAnchorCoords } from './lyricPosition';
 import { computeLyricShadowParams, normalizeLyricTextAppearance } from './lyricTextAppearance';
+import {
+  buildClosedRadialSplinePoints,
+  computeEmptyCenterApertureRadius,
+  EMPTY_CENTER_TEMPLATES,
+  sampleSmoothSpectrum,
+  traceClosedSmoothLoop,
+} from './visualizerSmoothing';
+import {
+  computeChromaticAberrationPlan,
+  computeDynamicOuterGlow,
+  computeGlowBloomPlan,
+  computeMotionBlurPlan,
+  MOTION_BLUR_LIMITS,
+  type ChromaticAberrationPlan,
+  type DynamicOuterGlowParams,
+  type GlowBloomPlan,
+} from './visualizerEffects';
+
+type RenderSurface = HTMLCanvasElement | OffscreenCanvas;
+
+interface SurfaceSlot {
+  surface: RenderSurface;
+  ctx: CanvasRenderingContext2D;
+}
+
+interface VisualizerEffectBuffers {
+  width: number;
+  height: number;
+  lastTemplate: string;
+  lastTime: number;
+  frameSurface: RenderSurface;
+  frameCtx: CanvasRenderingContext2D;
+  /** Ring buffer storing previously rendered visualizer frames for semi-transparent motion trails */
+  historySlots: SurfaceSlot[];
+  historyHead: number;
+  historyCount: number;
+  /** Lazily allocated tint buffers for subtle RGB film chromatic aberration */
+  chromaRedSlot?: SurfaceSlot;
+  chromaCyanSlot?: SurfaceSlot;
+}
+
+const effectBuffersByStream = new WeakMap<Float32Array, VisualizerEffectBuffers>();
+
+interface BloomPostBuffer {
+  width: number;
+  height: number;
+  slot: SurfaceSlot;
+}
+
+const bloomBufferByStream = new WeakMap<Float32Array, BloomPostBuffer>();
+
+function getOrCreateBloomBuffer(
+  streamKey: Float32Array,
+  width: number,
+  height: number
+): SurfaceSlot | null {
+  const existing = bloomBufferByStream.get(streamKey);
+  if (existing && existing.width === width && existing.height === height) {
+    return existing.slot;
+  }
+  const slot = createOffscreen2DSurface(width, height);
+  if (!slot) return null;
+  bloomBufferByStream.set(streamKey, { width, height, slot });
+  return slot;
+}
+
+function isDrawableCanvasSource(candidate: unknown): candidate is CanvasImageSource {
+  if (!candidate || typeof candidate !== 'object') return false;
+  if (typeof HTMLCanvasElement !== 'undefined' && candidate instanceof HTMLCanvasElement) {
+    return true;
+  }
+  if (typeof OffscreenCanvas !== 'undefined' && candidate instanceof OffscreenCanvas) {
+    return true;
+  }
+  return false;
+}
+
+function createOffscreen2DSurface(
+  width: number,
+  height: number
+): SurfaceSlot | null {
+  try {
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const surface = new OffscreenCanvas(width, height);
+      const ctx = surface.getContext('2d') as unknown as CanvasRenderingContext2D | null;
+      if (ctx) return { surface, ctx };
+    }
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      const surface = document.createElement('canvas');
+      surface.width = width;
+      surface.height = height;
+      const ctx = surface.getContext('2d');
+      if (ctx) return { surface, ctx };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function getOrCreateEffectBuffers(
+  streamKey: Float32Array,
+  width: number,
+  height: number,
+  templateId: string,
+  currentTime: number
+): VisualizerEffectBuffers | null {
+  const existing = effectBuffersByStream.get(streamKey);
+  if (existing && existing.width === width && existing.height === height) {
+    // Clear stale previous frames when switching templates or scrubbing the timeline
+    const timeJump = Math.abs(currentTime - existing.lastTime);
+    if (existing.lastTemplate !== templateId || timeJump > 0.35) {
+      existing.historyHead = 0;
+      existing.historyCount = 0;
+    }
+    existing.lastTemplate = templateId;
+    existing.lastTime = currentTime;
+    return existing;
+  }
+
+  const frame = createOffscreen2DSurface(width, height);
+  if (!frame) return null;
+
+  const created: VisualizerEffectBuffers = {
+    width,
+    height,
+    lastTemplate: templateId,
+    lastTime: currentTime,
+    frameSurface: frame.surface,
+    frameCtx: frame.ctx,
+    historySlots: [],
+    historyHead: 0,
+    historyCount: 0,
+  };
+  effectBuffersByStream.set(streamKey, created);
+  return created;
+}
+
+function ensureHistoryCapacity(buffers: VisualizerEffectBuffers, desiredFrames: number): void {
+  const target = Math.max(0, Math.min(MOTION_BLUR_LIMITS.maxTrailFrames, desiredFrames));
+  while (buffers.historySlots.length < target) {
+    const slot = createOffscreen2DSurface(buffers.width, buffers.height);
+    if (!slot) break;
+    buffers.historySlots.push(slot);
+  }
+}
+
+/**
+ * Draws an ordered list (oldest -> newest) of previous visualizer frame surfaces
+ * onto the target canvas context at semi-transparent alpha levels.
+ */
+export function drawTrailingPreviousFrames(
+  ctx: CanvasRenderingContext2D,
+  previousFramesOldestToNewest: readonly CanvasImageSource[],
+  frameAlphasOldestToNewest: readonly number[],
+  layerOpacity: number
+): number {
+  const count = Math.min(previousFramesOldestToNewest.length, frameAlphasOldestToNewest.length);
+  if (count <= 0 || layerOpacity <= 0.001) return 0;
+
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const alpha = Math.max(0, Math.min(1, frameAlphasOldestToNewest[i] * layerOpacity));
+    if (alpha <= 0.002) continue;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(previousFramesOldestToNewest[i], 0, 0);
+  }
+  ctx.restore();
+  return count;
+}
+
+function ensureChromaticSlots(buffers: VisualizerEffectBuffers): {
+  redSlot: SurfaceSlot;
+  cyanSlot: SurfaceSlot;
+} | null {
+  if (!buffers.chromaRedSlot) {
+    const slot = createOffscreen2DSurface(buffers.width, buffers.height);
+    if (!slot) return null;
+    buffers.chromaRedSlot = slot;
+  }
+  if (!buffers.chromaCyanSlot) {
+    const slot = createOffscreen2DSurface(buffers.width, buffers.height);
+    if (!slot) return null;
+    buffers.chromaCyanSlot = slot;
+  }
+  return {
+    redSlot: buffers.chromaRedSlot,
+    cyanSlot: buffers.chromaCyanSlot,
+  };
+}
+
+/**
+ * Composites subtle cinema-style crimson-red and cyan-blue optical color fringes
+ * slightly offset horizontally around the visualizer frame without affecting background or lyrics.
+ */
+export function drawChromaticAberrationPass(
+  ctx: CanvasRenderingContext2D,
+  frameSurface: CanvasImageSource,
+  width: number,
+  height: number,
+  plan: ChromaticAberrationPlan,
+  layerOpacity: number,
+  redSlot: SurfaceSlot,
+  cyanSlot: SurfaceSlot
+): boolean {
+  if (!plan.enabled || plan.offsetXPx <= 0.05 || layerOpacity <= 0.001) {
+    return false;
+  }
+
+  const alpha = Math.max(0, Math.min(1, plan.fringeAlpha * layerOpacity));
+  if (alpha <= 0.002) return false;
+
+  // Prepare crimson-red optical fringe channel
+  redSlot.ctx.save();
+  redSlot.ctx.globalCompositeOperation = 'source-over';
+  redSlot.ctx.globalAlpha = 1;
+  redSlot.ctx.clearRect(0, 0, width, height);
+  redSlot.ctx.drawImage(frameSurface, 0, 0);
+  redSlot.ctx.globalCompositeOperation = 'source-in';
+  redSlot.ctx.fillStyle = plan.redTint;
+  redSlot.ctx.fillRect(0, 0, width, height);
+  redSlot.ctx.restore();
+
+  // Prepare cyan-blue optical fringe channel
+  cyanSlot.ctx.save();
+  cyanSlot.ctx.globalCompositeOperation = 'source-over';
+  cyanSlot.ctx.globalAlpha = 1;
+  cyanSlot.ctx.clearRect(0, 0, width, height);
+  cyanSlot.ctx.drawImage(frameSurface, 0, 0);
+  cyanSlot.ctx.globalCompositeOperation = 'source-in';
+  cyanSlot.ctx.fillStyle = plan.cyanTint;
+  cyanSlot.ctx.fillRect(0, 0, width, height);
+  cyanSlot.ctx.restore();
+
+  // Composite red shifted left/up and cyan shifted right/down with screen blend for crisp film optics
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(redSlot.surface as CanvasImageSource, -plan.offsetXPx, -plan.offsetYPx);
+  ctx.drawImage(cyanSlot.surface as CanvasImageSource, plan.offsetXPx, plan.offsetYPx);
+  ctx.restore();
+
+  return true;
+}
+
+/**
+ * Post-processing Glow Bloom pass: extracts the brightest frame highlights onto a
+ * downsampled offscreen buffer and composites dual-radius soft additive blurs
+ * ('lighter') back over the frame for an ethereal, cinema-polished glow.
+ */
+export function drawGlowBloomPostPass(
+  ctx: CanvasRenderingContext2D,
+  sourceFrame: CanvasImageSource,
+  width: number,
+  height: number,
+  plan: GlowBloomPlan,
+  bloomSlot: SurfaceSlot
+): boolean {
+  if (!plan.enabled || (plan.coreAlpha <= 0.002 && plan.wideAlpha <= 0.002)) {
+    return false;
+  }
+
+  const bw = plan.bufferWidth;
+  const bh = plan.bufferHeight;
+
+  // 1. Bright-pass highlight extraction on downsampled offscreen buffer
+  bloomSlot.ctx.save();
+  bloomSlot.ctx.globalCompositeOperation = 'source-over';
+  bloomSlot.ctx.globalAlpha = 1;
+  bloomSlot.ctx.clearRect(0, 0, bw, bh);
+  bloomSlot.ctx.imageSmoothingEnabled = true;
+  bloomSlot.ctx.filter = plan.brightPassFilter;
+  bloomSlot.ctx.drawImage(sourceFrame, 0, 0, width, height, 0, 0, bw, bh);
+  bloomSlot.ctx.filter = 'none';
+  bloomSlot.ctx.restore();
+
+  // 2. Dual-stage additive blur compositing (tight high-intensity core + wide ethereal wash)
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalCompositeOperation = 'lighter';
+
+  if (plan.coreAlpha > 0.002) {
+    ctx.globalAlpha = plan.coreAlpha;
+    ctx.filter = `blur(${plan.coreBlurPx.toFixed(1)}px)`;
+    ctx.drawImage(bloomSlot.surface as CanvasImageSource, 0, 0, bw, bh, 0, 0, width, height);
+  }
+
+  if (plan.wideAlpha > 0.002) {
+    ctx.globalAlpha = plan.wideAlpha;
+    ctx.filter = `blur(${plan.wideBlurPx.toFixed(1)}px)`;
+    ctx.drawImage(bloomSlot.surface as CanvasImageSource, 0, 0, bw, bh, 0, 0, width, height);
+  }
+
+  ctx.filter = 'none';
+  ctx.restore();
+
+  return true;
+}
+
+function drawBreathingOuterCorona(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  visCx: number,
+  visCy: number,
+  minDim: number,
+  activeTemplate: VisualizerConfig['template'],
+  outerGlow: DynamicOuterGlowParams,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  scaleFactor: number
+): void {
+  if (!outerGlow.enabled || outerGlow.haloAlpha <= 0.002) return;
+
+  const isEmptyCenter = EMPTY_CENTER_TEMPLATES.has(activeTemplate);
+  const scaledRadius = Math.max(
+    minDim * 0.2,
+    outerGlow.haloRadiusPx * Math.max(0.65, Math.min(1.65, scaleFactor))
+  );
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+
+  if (isEmptyCenter) {
+    // Hollow ring-hugging breathing corona so the empty center stays crystal-clear
+    const aperture =
+      computeEmptyCenterApertureRadius(minDim, activeTemplate, metrics.beatPulse) *
+      Math.max(0.5, scaleFactor);
+    const innerClear = Math.max(2, aperture * 0.78);
+    const outerReach = Math.max(innerClear + minDim * 0.14, scaledRadius * 1.12);
+    const corona = ctx.createRadialGradient(visCx, visCy, innerClear, visCx, visCy, outerReach);
+    const peakStop = Math.min(0.45, Math.max(0.14, (aperture * 0.36) / (outerReach - innerClear)));
+    corona.addColorStop(0, 'rgba(0,0,0,0)');
+    corona.addColorStop(peakStop * 0.55, hexToRgba(palette.primary, outerGlow.haloAlpha * 0.38));
+    corona.addColorStop(peakStop, hexToRgba(palette.primary, outerGlow.haloAlpha * 0.92));
+    corona.addColorStop(Math.min(0.82, peakStop + 0.32), hexToRgba(palette.secondary, outerGlow.haloAlpha * 0.42));
+    corona.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = corona;
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    const corona = ctx.createRadialGradient(visCx, visCy, minDim * 0.03, visCx, visCy, scaledRadius);
+    corona.addColorStop(0, hexToRgba(palette.primary, outerGlow.haloAlpha * 0.85));
+    corona.addColorStop(0.42, hexToRgba(palette.secondary, outerGlow.haloAlpha * 0.48));
+    corona.addColorStop(0.75, hexToRgba(palette.primary, outerGlow.haloAlpha * 0.16));
+    corona.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = corona;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  ctx.restore();
+}
 
 export type RenderBackgroundImage = HTMLImageElement | ImageBitmap;
 
@@ -207,67 +559,245 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     config.beatPhaseOffsetMs
   );
 
-  // 2. Render Audio Visualizer Template (with auto-switch, offset, scale, rotation & opacity)
-  ctx.save();
-  ctx.globalAlpha = visChanges.opacity;
-  ctx.translate(visCx, visCy);
-  if (visChanges.rotationDeg !== 0) {
-    ctx.rotate((visChanges.rotationDeg * Math.PI) / 180);
+  // Beat-reactive breathing outer glow & isolated visualizer motion blur plan
+  const outerGlow = computeDynamicOuterGlow(
+    config.outerGlowIntensity,
+    metrics,
+    minDim,
+    currentTime
+  );
+  const motionBlurPlan = computeMotionBlurPlan(
+    config.motionBlur,
+    metrics,
+    config.motionBlurEnabled !== false
+  );
+  const chromaticPlan = computeChromaticAberrationPlan(
+    Boolean(config.chromaticAberrationEnabled),
+    metrics,
+    minDim
+  );
+
+  // Ambient breathing outer glow corona (respects empty-center aperture)
+  if (outerGlow.enabled) {
+    drawBreathingOuterCorona(
+      ctx,
+      width,
+      height,
+      visCx,
+      visCy,
+      minDim,
+      activeTemplate,
+      outerGlow,
+      metrics,
+      palette,
+      visChanges.scale
+    );
   }
-  if (visChanges.scale !== 1) {
-    ctx.scale(visChanges.scale, visChanges.scale);
+
+  const drawActiveTemplateToContext = (targetCtx: CanvasRenderingContext2D) => {
+    targetCtx.save();
+    targetCtx.translate(visCx, visCy);
+    if (visChanges.rotationDeg !== 0) {
+      targetCtx.rotate((visChanges.rotationDeg * Math.PI) / 180);
+    }
+    if (visChanges.scale !== 1) {
+      targetCtx.scale(visChanges.scale, visChanges.scale);
+    }
+    targetCtx.translate(-cx, -cy);
+    switch (activeTemplate) {
+      case 'radial-pulse':
+        drawRadialPulse(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'spectrum-bars':
+        drawSpectrumBars(targetCtx, width, height, minDim, frequencyData, metrics, palette, peakCaps, idleWave);
+        break;
+      case 'waveform-horizon':
+        drawWaveformHorizon(targetCtx, width, height, cy, minDim, frequencyData, timeDomainData, metrics, palette, idleWave);
+        break;
+      case 'kinetic-vinyl':
+        drawKineticVinyl(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, config, palette, idleWave);
+        break;
+      case 'neon-wave':
+        drawNeonWave(targetCtx, width, height, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'orbit-particles':
+        drawOrbitParticles(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'mirror-matrix':
+        drawMirrorMatrix(targetCtx, width, height, cy, minDim, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'tunnel-rings':
+        drawDepthTunnel(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'filter-floor':
+        drawFilterFloor(
+          targetCtx,
+          width,
+          height,
+          minDim,
+          currentTime,
+          frequencyData,
+          sampleRate,
+          metrics,
+          config,
+          palette,
+          peakCaps,
+          idleWave
+        );
+        break;
+      case 'silk-aurora':
+        drawSilkAurora(targetCtx, width, height, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'halo-eclipse':
+        drawHaloEclipse(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'harmonic-bars':
+        drawHarmonicBars(targetCtx, width, height, cy, minDim, currentTime, frequencyData, metrics, palette, peakCaps, idleWave);
+        break;
+      case 'prism-crest':
+        drawPrismCrest(targetCtx, width, height, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'starfield-ring':
+        drawStarfieldRing(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+    }
+    targetCtx.restore();
+  };
+
+  // 2. Render Audio Visualizer Template with Isolated Motion Blur Trails, Outer Glow & Film Chromatic Aberration
+  const useOffscreenFx =
+    (outerGlow.enabled || motionBlurPlan.enabled || chromaticPlan.enabled) &&
+    typeof ctx.drawImage === 'function';
+  const buffers = useOffscreenFx
+    ? getOrCreateEffectBuffers(peakCaps, width, height, activeTemplate, currentTime)
+    : null;
+
+  if (buffers) {
+    const { frameSurface, frameCtx } = buffers;
+    frameCtx.clearRect(0, 0, width, height);
+    drawActiveTemplateToContext(frameCtx);
+
+    ctx.save();
+    ctx.globalAlpha = visChanges.opacity;
+
+    // Motion Blur trailing frame effect: draw semi-transparent previous frames on the canvas
+    if (motionBlurPlan.enabled && motionBlurPlan.frameCount > 0) {
+      ensureHistoryCapacity(buffers, motionBlurPlan.frameCount);
+      const slotCap = buffers.historySlots.length;
+      const availablePrev = Math.min(buffers.historyCount, motionBlurPlan.frameCount, slotCap);
+
+      if (availablePrev > 0) {
+        // Collect previous frames ordered oldest -> newest so newer trails layer smoothly above older ones
+        const orderedSurfaces: CanvasImageSource[] = [];
+        for (let offsetIdx = availablePrev; offsetIdx >= 1; offsetIdx--) {
+          const slotIdx = (buffers.historyHead - offsetIdx + slotCap) % slotCap;
+          orderedSurfaces.push(buffers.historySlots[slotIdx].surface as CanvasImageSource);
+        }
+        const alignedAlphas = motionBlurPlan.frameAlphas.slice(
+          motionBlurPlan.frameAlphas.length - availablePrev
+        );
+        drawTrailingPreviousFrames(ctx, orderedSurfaces, alignedAlphas, visChanges.opacity);
+      }
+
+      // Record the current visualizer frame into the next ring-buffer slot for subsequent frames
+      if (slotCap > 0) {
+        const writeSlot = buffers.historySlots[buffers.historyHead % slotCap];
+        writeSlot.ctx.clearRect(0, 0, width, height);
+        writeSlot.ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+        buffers.historyHead = (buffers.historyHead + 1) % slotCap;
+        buffers.historyCount = Math.min(slotCap, buffers.historyCount + 1);
+      }
+    } else {
+      // Clear stored history when motion blur is toggled off so re-enabling starts fresh
+      buffers.historyHead = 0;
+      buffers.historyCount = 0;
+    }
+
+    // Dynamic beat-reactive breathing outer glow bloom pass
+    if (outerGlow.enabled) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = visChanges.opacity * outerGlow.bloomAlpha;
+      ctx.filter = `blur(${outerGlow.bloomBlurPx.toFixed(1)}px)`;
+      ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+      ctx.restore();
+
+      // Secondary wide atmospheric halo at strong beat surges
+      if (outerGlow.effectiveIntensity > 0.85) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = visChanges.opacity * Math.min(0.45, outerGlow.bloomAlpha * 0.55);
+        ctx.filter = `blur(${Math.min(44 * (minDim / 720), outerGlow.shadowBlurPx * 0.85).toFixed(1)}px)`;
+        ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // Crisp live foreground visualizer pass
+    ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+
+    // Optional film-aesthetic RGB Chromatic Aberration color-fringe pass
+    if (chromaticPlan.enabled) {
+      const chromaSlots = ensureChromaticSlots(buffers);
+      if (chromaSlots) {
+        drawChromaticAberrationPass(
+          ctx,
+          frameSurface as CanvasImageSource,
+          width,
+          height,
+          chromaticPlan,
+          visChanges.opacity,
+          chromaSlots.redSlot,
+          chromaSlots.cyanSlot
+        );
+      }
+    }
+
+    ctx.restore();
+  } else {
+    // Fallback for minimal headless test contexts without OffscreenCanvas
+    ctx.save();
+    ctx.globalAlpha = visChanges.opacity;
+    if (outerGlow.enabled) {
+      ctx.shadowColor = hexToRgba(palette.primary, Math.min(0.95, 0.45 + outerGlow.beatStrength * 0.45));
+      ctx.shadowBlur = outerGlow.shadowBlurPx;
+    }
+    drawActiveTemplateToContext(ctx);
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.restore();
   }
-  ctx.translate(-cx, -cy);
-  switch (activeTemplate) {
-    case 'radial-pulse':
-      drawRadialPulse(ctx, cx, cy, minDim, frequencyData, metrics, palette, idleWave);
-      break;
-    case 'spectrum-bars':
-      drawSpectrumBars(ctx, width, height, minDim, frequencyData, metrics, palette, peakCaps, idleWave);
-      break;
-    case 'waveform-horizon':
-      drawWaveformHorizon(ctx, width, height, cy, minDim, frequencyData, timeDomainData, metrics, palette, idleWave);
-      break;
-    case 'kinetic-vinyl':
-      drawKineticVinyl(ctx, cx, cy, minDim, currentTime, frequencyData, metrics, config, palette, idleWave);
-      break;
-    case 'neon-wave':
-      drawNeonWave(ctx, width, height, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
-      break;
-    case 'orbit-particles':
-      drawOrbitParticles(ctx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
-      break;
-    case 'mirror-matrix':
-      drawMirrorMatrix(ctx, width, height, cy, minDim, frequencyData, metrics, palette, idleWave);
-      break;
-    case 'tunnel-rings':
-      drawDepthTunnel(ctx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
-      break;
-    case 'filter-floor':
-      drawFilterFloor(
-        ctx,
-        width,
-        height,
-        minDim,
-        currentTime,
-        frequencyData,
-        sampleRate,
-        metrics,
-        config,
-        palette,
-        peakCaps,
-        idleWave
-      );
-      break;
-  }
-  ctx.restore();
 
   if (beatPulseVisuals.active) {
     drawBeatPulseOverlay(ctx, width, height, visCx, visCy, minDim, beatPulseVisuals, palette);
   }
 
-  // 3. Track Title & Artist Label
-  if (config.showTrackMeta && (config.trackTitle || config.artistName)) {
+  // 2b. Glow Bloom Post-Processing Pass (soft high-intensity additive blur on brightest highlights)
+  const glowBloomPlan = computeGlowBloomPlan(
+    config.glowBloomIntensity ?? 0.6,
+    metrics,
+    width,
+    height,
+    config.glowBloomEnabled !== false
+  );
+  if (
+    glowBloomPlan.enabled &&
+    typeof ctx.drawImage === 'function' &&
+    isDrawableCanvasSource(ctx.canvas)
+  ) {
+    const bloomSlot = getOrCreateBloomBuffer(
+      peakCaps,
+      glowBloomPlan.bufferWidth,
+      glowBloomPlan.bufferHeight
+    );
+    if (bloomSlot) {
+      drawGlowBloomPostPass(ctx, ctx.canvas, width, height, glowBloomPlan, bloomSlot);
+    }
+  }
+
+  // 3. Track Title & Artist Label (2-row layout: Song Title + Artist without BPM)
+  const cleanArtistLabel = formatTrackArtistLabel(config.artistName);
+  if (config.showTrackMeta && (config.trackTitle || cleanArtistLabel)) {
     const pad = Math.round(minDim * 0.05);
     ctx.save();
     ctx.textAlign = 'left';
@@ -284,10 +814,10 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     ctx.fillStyle = hexToRgba(palette.text, 0.95);
     ctx.fillText(config.trackTitle || 'Untitled Track', pad, pad);
 
-    if (config.artistName) {
+    if (cleanArtistLabel) {
       ctx.font = `400 ${artistSize}px "DM Sans", sans-serif`;
       ctx.fillStyle = hexToRgba(palette.text, hasLoadedImage ? 0.74 : 0.58);
-      ctx.fillText(config.artistName, pad, pad + titleSize + Math.round(minDim * 0.01));
+      ctx.fillText(cleanArtistLabel, pad, pad + titleSize + Math.round(minDim * 0.01));
     }
     ctx.restore();
   }
@@ -550,55 +1080,130 @@ function drawRadialPulse(
   cx: number,
   cy: number,
   minDim: number,
+  currentTime: number,
   frequencyData: Uint8Array,
   metrics: AudioMetrics,
   palette: PalettePreset,
   idleWave: number
 ): void {
   const scale = minDim / 720;
-  const baseRadius = minDim * (0.16 + metrics.bass * 0.045 + metrics.beatPulse * 0.025);
-  const bars = 72;
+  const apertureRadius = computeEmptyCenterApertureRadius(minDim, 'radial-pulse', metrics.beatPulse);
+  const baseRadius = apertureRadius + metrics.bass * minDim * 0.022;
+  const bars = 96;
+  const phase = currentTime * 1.15 + (idleWave > 0 ? performance.now() * 0.0012 : 0);
 
-  // Outer beat shockwave ring
-  if (metrics.beatPulse > 0.04) {
+  const smoothVals = sampleSmoothSpectrum(frequencyData, bars, {
+    usableFraction: 0.62,
+    smoothingPasses: 2,
+    circular: true,
+    idleWave,
+    phase,
+    curveGamma: 0.84,
+    beatBoost: metrics.beatPulse * 0.24,
+  });
+
+  ctx.save();
+
+  // 1. Expanding open-center beat shockwave rings (strictly outside aperture)
+  if (metrics.beatPulse > 0.03) {
+    const waveR = baseRadius * (1.14 + (1 - metrics.beatPulse) * 0.52);
     ctx.beginPath();
-    ctx.arc(cx, cy, baseRadius * (1.28 + (1 - metrics.beatPulse) * 0.45), 0, Math.PI * 2);
-    ctx.strokeStyle = hexToRgba(palette.primary, metrics.beatPulse * 0.45);
-    ctx.lineWidth = 2.5 * scale;
+    ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(palette.primary, metrics.beatPulse * 0.42);
+    ctx.lineWidth = 2.2 * scale;
+    ctx.stroke();
+
+    const echoR = baseRadius * (1.06 + (1 - metrics.beatPulse) * 0.28);
+    ctx.beginPath();
+    ctx.arc(cx, cy, echoR, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(palette.secondary, metrics.beatPulse * 0.26);
+    ctx.lineWidth = 1.2 * scale;
     ctx.stroke();
   }
 
-  // Inner subtle core circle
+  // 2. Smooth translucent outer aura crown (evenodd path keeps the center 100% empty/transparent)
+  const auraPoints = buildClosedRadialSplinePoints(
+    cx,
+    cy,
+    baseRadius + 3 * scale,
+    smoothVals,
+    minDim * (0.175 + metrics.beatPulse * 0.035),
+    0
+  );
   ctx.beginPath();
-  ctx.arc(cx, cy, baseRadius * 0.86, 0, Math.PI * 2);
-  ctx.fillStyle = hexToRgba(palette.surface, 0.8);
-  ctx.fill();
-  ctx.strokeStyle = hexToRgba(palette.secondary, 0.35 + metrics.beatPulse * 0.4);
-  ctx.lineWidth = 1.5 * scale;
+  traceClosedSmoothLoop(ctx, auraPoints);
+  ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2, true);
+  const auraGrad = ctx.createRadialGradient(
+    cx,
+    cy,
+    baseRadius,
+    cx,
+    cy,
+    baseRadius + minDim * 0.23
+  );
+  auraGrad.addColorStop(0, hexToRgba(palette.primary, 0.26 + metrics.beatPulse * 0.14));
+  auraGrad.addColorStop(0.55, hexToRgba(palette.secondary, 0.14));
+  auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = auraGrad;
+  ctx.fill('evenodd');
+
+  // 3. Crisp hollow aperture perimeter ring (no center fill — middle stays completely open)
+  ctx.beginPath();
+  ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(palette.primary, 0.45 + metrics.beatPulse * 0.35);
+  ctx.lineWidth = 1.6 * scale;
   ctx.stroke();
 
-  // Radial spokes
-  const usableBins = Math.max(1, Math.floor(frequencyData.length * 0.65));
+  // 4. Silky spatially-smoothed radial frequency rays
+  const maxRayLen = minDim * (0.18 + metrics.beatPulse * 0.04);
+  const rayWidth = Math.max(1.8, minDim * 0.0046);
+  ctx.lineCap = 'round';
+  ctx.lineWidth = rayWidth;
+
   for (let i = 0; i < bars; i++) {
     const angle = (i / bars) * Math.PI * 2 - Math.PI / 2;
-    const binIdx = Math.floor((i / bars) * usableBins);
-    const rawVal = frequencyData[binIdx] ? frequencyData[binIdx] / 255 : 0;
-    const val = Math.max(rawVal, idleWave * (0.5 + 0.5 * Math.sin(i * 0.4)));
-    const spokeLen = minDim * 0.02 + val * minDim * (0.19 + metrics.beatPulse * 0.04);
+    const val = smoothVals[i];
+    const rayLen = minDim * 0.014 + val * maxRayLen;
 
-    const x1 = cx + Math.cos(angle) * baseRadius;
-    const y1 = cy + Math.sin(angle) * baseRadius;
-    const x2 = cx + Math.cos(angle) * (baseRadius + spokeLen);
-    const y2 = cy + Math.sin(angle) * (baseRadius + spokeLen);
+    const rStart = baseRadius + 4 * scale;
+    const rEnd = rStart + rayLen;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+
+    const x1 = cx + cos * rStart;
+    const y1 = cy + sin * rStart;
+    const x2 = cx + cos * rEnd;
+    const y2 = cy + sin * rEnd;
+
+    const rayGrad = ctx.createLinearGradient(x1, y1, x2, y2);
+    rayGrad.addColorStop(0, hexToRgba(palette.primary, 0.88));
+    rayGrad.addColorStop(1, hexToRgba(palette.secondary, 0.96));
 
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
-    ctx.strokeStyle = i % 2 === 0 ? palette.primary : hexToRgba(palette.secondary, 0.85);
-    ctx.lineWidth = Math.max(2, minDim * 0.006);
-    ctx.lineCap = 'round';
+    ctx.strokeStyle = rayGrad;
     ctx.stroke();
   }
+
+  // 5. Floating luminous outer spline tracing the smooth envelope tips
+  const tipPoints = buildClosedRadialSplinePoints(
+    cx,
+    cy,
+    baseRadius + 8 * scale + minDim * 0.014,
+    smoothVals,
+    maxRayLen,
+    0
+  );
+  ctx.shadowColor = hexToRgba(palette.secondary, 0.65);
+  ctx.shadowBlur = 10 * scale;
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, tipPoints);
+  ctx.strokeStyle = hexToRgba(palette.text, 0.55 + metrics.beatPulse * 0.3);
+  ctx.lineWidth = Math.max(1.2, 1.5 * scale);
+  ctx.stroke();
+
+  ctx.restore();
 }
 
 function drawSpectrumBars(
@@ -619,7 +1224,14 @@ function drawSpectrumBars(
   const maxBarH = height * 0.42;
   const step = areaWidth / barCount;
   const barW = Math.max(3, step * 0.62);
-  const usableBins = Math.max(1, Math.floor(frequencyData.length * 0.62));
+  const smoothVals = sampleSmoothSpectrum(frequencyData, barCount, {
+    usableFraction: 0.62,
+    smoothingPasses: 1,
+    idleWave,
+    phase: performance.now() * 0.0015,
+    curveGamma: 0.88,
+    beatBoost: metrics.beatPulse * 0.18,
+  });
 
   // Center baseline rule
   ctx.strokeStyle = hexToRgba(palette.text, 0.14);
@@ -630,10 +1242,7 @@ function drawSpectrumBars(
   ctx.stroke();
 
   for (let i = 0; i < barCount; i++) {
-    // Symmetric low-in-middle or left-to-right EQ curve
-    const binIdx = Math.floor((i / barCount) * usableBins);
-    const rawVal = frequencyData[binIdx] ? frequencyData[binIdx] / 255 : 0;
-    const val = Math.min(1, Math.max(rawVal * (1 + metrics.beatPulse * 0.18), idleWave * (0.4 + 0.6 * Math.abs(Math.sin(i * 0.25)))));
+    const val = smoothVals[i];
     const barH = Math.max(4, val * maxBarH);
 
     // Update peak cap hold
@@ -700,8 +1309,8 @@ function drawWaveformHorizon(
   const maxAmp = height * (0.16 + metrics.bass * 0.12 + metrics.beatPulse * 0.05);
 
   layers.forEach((layer, layerIdx) => {
-    ctx.beginPath();
-    const samples = 96;
+    const samples = 88;
+    const pts: Array<{ x: number; y: number }> = [];
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
       const x = marginX + t * spanW;
@@ -714,7 +1323,11 @@ function drawWaveformHorizon(
           timeDomainData.length - 1,
           Math.floor(((t * layer.freqShift) % 1) * timeDomainData.length)
         );
-        sampleVal = (timeDomainData[tdIdx] - 128) / 128;
+        // 3-tap local smoothing on time-domain sample for silky oscilloscope ribbons
+        const tdPrev = timeDomainData[Math.max(0, tdIdx - 1)] ?? 128;
+        const tdCurr = timeDomainData[tdIdx] ?? 128;
+        const tdNext = timeDomainData[Math.min(timeDomainData.length - 1, tdIdx + 1)] ?? 128;
+        sampleVal = ((tdPrev + tdCurr * 2 + tdNext) / 4 - 128) / 128;
       } else {
         const fIdx = Math.floor(t * Math.min(frequencyData.length, 64));
         const fBoost = frequencyData[fIdx] ? frequencyData[fIdx] / 255 : 0;
@@ -723,10 +1336,11 @@ function drawWaveformHorizon(
           (idleWave + fBoost * 0.6);
       }
 
-      const y = cy + sampleVal * maxAmp * layer.ampScale * window;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      pts.push({ x, y: cy + sampleVal * maxAmp * layer.ampScale * window });
     }
+
+    ctx.beginPath();
+    traceSmoothBezierCurve(ctx, pts, true);
 
     const scale = minDim / 720;
     ctx.strokeStyle = hexToRgba(layer.color, layer.alpha);
@@ -975,8 +1589,8 @@ function drawNeonWave(
 }
 
 /**
- * Orbit Particles template: concentric orbiting nodes whose radius, speed,
- * and harmonic connecting chords react to bass, mid, and treble bands.
+ * Orbit Particles template: open-center orbital constellation with silky curved
+ * perimeter arcs, flowing orbital motion trails, and zero center clutter.
  */
 function drawOrbitParticles(
   ctx: CanvasRenderingContext2D,
@@ -990,69 +1604,118 @@ function drawOrbitParticles(
   idleWave: number
 ): void {
   const scale = minDim / 720;
+  const innerAperture = computeEmptyCenterApertureRadius(minDim, 'orbit-particles', metrics.beatPulse);
   const ringConfigs = [
-    { count: 18, baseR: minDim * 0.17, speed: 0.45, color: palette.primary },
-    { count: 28, baseR: minDim * 0.29, speed: -0.28, color: palette.secondary },
+    {
+      count: 24,
+      baseR: innerAperture,
+      speed: 0.36,
+      radialAmp: minDim * 0.055,
+      color: palette.primary,
+      trailArc: 0.14,
+    },
+    {
+      count: 34,
+      baseR: innerAperture + minDim * 0.095,
+      speed: -0.22,
+      radialAmp: minDim * 0.075,
+      color: palette.secondary,
+      trailArc: -0.11,
+    },
+    {
+      count: 42,
+      baseR: innerAperture + minDim * 0.18,
+      speed: 0.14,
+      radialAmp: minDim * 0.055,
+      color: palette.text,
+      trailArc: 0.07,
+    },
   ];
-  const usableBins = Math.max(1, Math.floor(frequencyData.length * 0.6));
-  const phase = currentTime + (idleWave > 0 ? performance.now() * 0.0007 : 0);
+  const phase = currentTime + (idleWave > 0 ? performance.now() * 0.00065 : 0);
 
   ctx.save();
 
   ringConfigs.forEach((ring, ringIdx) => {
-    const coords: Array<{ x: number; y: number; energy: number }> = [];
+    const smoothVals = sampleSmoothSpectrum(frequencyData, ring.count, {
+      usableFraction: 0.58,
+      smoothingPasses: 2,
+      circular: true,
+      idleWave,
+      phase: phase * (1.2 + ringIdx * 0.35),
+      curveGamma: 0.86,
+      beatBoost: metrics.beatPulse * 0.22,
+    });
+
+    // Delicate hollow guide orbit track
+    ctx.beginPath();
+    ctx.arc(cx, cy, ring.baseR, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(ring.color, ringIdx === 2 ? 0.07 : 0.12);
+    ctx.lineWidth = Math.max(0.8, 1 * scale);
+    ctx.stroke();
+
+    const coords: Array<{ x: number; y: number; angle: number; r: number; energy: number }> = [];
 
     for (let i = 0; i < ring.count; i++) {
-      const binIdx = Math.floor(((i + ringIdx * 8) / (ring.count + 8)) * usableBins);
-      const raw = frequencyData[binIdx] ? frequencyData[binIdx] / 255 : 0;
-      const energy = Math.max(
-        raw * (1 + metrics.beatPulse * 0.25),
-        idleWave * (0.5 + 0.5 * Math.sin(i * 0.6 + phase * 2))
-      );
-
+      const energy = smoothVals[i];
       const angle = (i / ring.count) * Math.PI * 2 + phase * ring.speed;
-      const radialBoost = energy * minDim * (0.09 + metrics.bass * 0.04);
-      const r = ring.baseR + radialBoost;
-
+      const r = ring.baseR + energy * (ring.radialAmp + metrics.bass * minDim * 0.025);
       coords.push({
         x: cx + Math.cos(angle) * r,
         y: cy + Math.sin(angle) * r,
+        angle,
+        r,
         energy,
       });
     }
 
-    // Chord links between neighboring nodes
-    ctx.beginPath();
-    for (let i = 0; i < coords.length; i++) {
-      const curr = coords[i];
-      const next = coords[(i + 1) % coords.length];
-      ctx.moveTo(curr.x, curr.y);
-      ctx.lineTo(next.x, next.y);
-      if (ringIdx === 0 && i % 3 === 0) {
-        const opp = coords[(i + Math.floor(coords.length / 2)) % coords.length];
-        ctx.moveTo(curr.x, curr.y);
-        ctx.lineTo(opp.x, opp.y);
-      }
+    // Smooth closed curved harmonic filament along the ring perimeter (never crosses the empty center)
+    if (ringIdx < 2) {
+      ctx.beginPath();
+      traceClosedSmoothLoop(ctx, coords);
+      ctx.strokeStyle = hexToRgba(ring.color, 0.24 + metrics.mid * 0.26);
+      ctx.lineWidth = Math.max(1, (1.5 - ringIdx * 0.25) * scale);
+      ctx.stroke();
     }
-    ctx.strokeStyle = hexToRgba(ring.color, 0.22 + metrics.mid * 0.25);
-    ctx.lineWidth = Math.max(1, 1.4 * scale);
-    ctx.stroke();
 
-    // Glowing particle nodes
-    coords.forEach((pt) => {
-      const radius = (2.5 + pt.energy * 6.5 + metrics.beatPulse * 2.5) * scale;
+    // Silky curved orbital motion trails + luminous layered particle cores
+    coords.forEach((pt, i) => {
+      // Curved motion tail along the orbital path
+      const tailSpan = ring.trailArc * (0.65 + pt.energy * 0.9);
+      const startA = pt.angle - tailSpan;
+      ctx.beginPath();
+      ctx.arc(cx, cy, pt.r, startA, pt.angle, tailSpan < 0);
+      ctx.strokeStyle = hexToRgba(ring.color, (ringIdx === 2 ? 0.2 : 0.32) + pt.energy * 0.35);
+      ctx.lineWidth = Math.max(1, (1.4 + pt.energy * 1.8) * scale);
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      const radius =
+        (ringIdx === 2 ? 1.4 + pt.energy * 2.8 : 2.2 + pt.energy * 4.8 + metrics.beatPulse * 1.8) *
+        scale;
+
+      // Soft outer halo on energetic nodes
+      if (ringIdx < 2 && (pt.energy > 0.22 || i % 2 === 0)) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, radius * 2.1, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(ring.color, 0.14 + pt.energy * 0.16);
+        ctx.fill();
+      }
+
+      // Crisp particle core
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = ring.color;
+      ctx.fillStyle = hexToRgba(ring.color, ringIdx === 2 ? 0.55 + pt.energy * 0.35 : 0.92);
       ctx.fill();
+
+      // Tiny specular highlight dot on inner primary nodes
+      if (ringIdx === 0) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, Math.max(0.8, radius * 0.42), 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(palette.text, 0.85);
+        ctx.fill();
+      }
     });
   });
-
-  // Core beat anchor dot
-  ctx.beginPath();
-  ctx.arc(cx, cy, minDim * (0.035 + metrics.beatPulse * 0.025), 0, Math.PI * 2);
-  ctx.fillStyle = hexToRgba(palette.primary, 0.85);
-  ctx.fill();
 
   ctx.restore();
 }
@@ -1130,7 +1793,8 @@ function drawMirrorMatrix(
 }
 
 /**
- * Depth Tunnel template: concentric rotating perspective polygons zooming toward the viewer.
+ * Depth Tunnel template: concentric smooth beveled perspective rings expanding
+ * smoothly outward from a clean, unobstructed empty central portal.
  */
 function drawDepthTunnel(
   ctx: CanvasRenderingContext2D,
@@ -1144,34 +1808,89 @@ function drawDepthTunnel(
   idleWave: number
 ): void {
   const scale = minDim / 720;
-  const ringCount = 9;
-  const sides = 6;
-  const speed = 0.55 + metrics.bass * 0.45;
-  const travel = (currentTime * speed + (idleWave > 0 ? performance.now() * 0.0004 : 0)) % 1;
+  const portalRadius = computeEmptyCenterApertureRadius(minDim, 'tunnel-rings', metrics.beatPulse);
+  const outerMaxRadius = minDim * (0.56 + metrics.beatPulse * 0.045);
+  const ringCount = 12;
+  const sides = 8;
+  const speed = 0.42 + metrics.bass * 0.28;
+  const phase = currentTime + (idleWave > 0 ? performance.now() * 0.0005 : 0);
+  const travel = (phase * speed) % 1;
+
+  const smoothBands = sampleSmoothSpectrum(frequencyData, ringCount, {
+    usableFraction: 0.48,
+    smoothingPasses: 2,
+    idleWave,
+    phase: phase * 1.6,
+    curveGamma: 0.85,
+  });
 
   ctx.save();
 
+  // 1. Subtle perspective guide rails strictly outside the empty center portal
+  const railRot = phase * 0.16;
+  ctx.strokeStyle = hexToRgba(palette.text, 0.06 + metrics.beatPulse * 0.05);
+  ctx.lineWidth = Math.max(0.8, 1 * scale);
+  ctx.beginPath();
+  for (let s = 0; s < sides; s++) {
+    const a = (s / sides) * Math.PI * 2 + railRot;
+    ctx.moveTo(cx + Math.cos(a) * portalRadius, cy + Math.sin(a) * portalRadius);
+    ctx.lineTo(cx + Math.cos(a) * outerMaxRadius, cy + Math.sin(a) * outerMaxRadius);
+  }
+  ctx.stroke();
+
+  // 2. Clean hollow portal rim (keeps the middle 100% open)
+  ctx.beginPath();
+  ctx.arc(cx, cy, portalRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(palette.primary, 0.34 + metrics.beatPulse * 0.28);
+  ctx.lineWidth = 1.4 * scale;
+  ctx.stroke();
+
+  // 3. Smoothly beveled rotating perspective rings emerging from the portal lip outward
   for (let i = 0; i < ringCount; i++) {
     const depth = (i / ringCount + travel) % 1;
-    const radius = minDim * (0.04 + Math.pow(depth, 1.75) * (0.44 + metrics.beatPulse * 0.06));
-    const binIdx = Math.min(frequencyData.length - 1, Math.floor(depth * frequencyData.length * 0.4));
-    const bandBoost = frequencyData[binIdx] ? (frequencyData[binIdx] / 255) * 0.08 : 0;
-    const rFinal = radius * (1 + bandBoost);
-    const rot = currentTime * 0.3 + depth * 0.9;
-    const alpha = Math.sin(depth * Math.PI) * (0.45 + metrics.overall * 0.55);
+    const easeDepth = Math.pow(depth, 1.8);
+    const bandEnergy = smoothBands[Math.min(ringCount - 1, Math.floor(depth * ringCount))];
+    const radius =
+      portalRadius +
+      easeDepth * (outerMaxRadius - portalRadius) * (1 + bandEnergy * 0.09);
 
-    ctx.beginPath();
-    for (let s = 0; s <= sides; s++) {
+    const rot = railRot + depth * 0.55;
+    // Fade gently at portal emergence (depth ~ 0) and outer screen exit (depth ~ 1)
+    const alpha = Math.pow(Math.sin(depth * Math.PI), 0.75) * (0.42 + metrics.overall * 0.45 + bandEnergy * 0.2);
+
+    const vertices: Array<{ x: number; y: number }> = [];
+    for (let s = 0; s < sides; s++) {
       const a = (s / sides) * Math.PI * 2 + rot;
-      const px = cx + Math.cos(a) * rFinal;
-      const py = cy + Math.sin(a) * rFinal;
-      if (s === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+      vertices.push({
+        x: cx + Math.cos(a) * radius,
+        y: cy + Math.sin(a) * radius,
+      });
+    }
+
+    // Smooth rounded-corner polygon via quadratic Bezier corner blending
+    const cornerBlend = 0.24;
+    ctx.beginPath();
+    for (let s = 0; s < sides; s++) {
+      const prev = vertices[(s - 1 + sides) % sides];
+      const curr = vertices[s];
+      const next = vertices[(s + 1) % sides];
+
+      const inX = curr.x + (prev.x - curr.x) * cornerBlend;
+      const inY = curr.y + (prev.y - curr.y) * cornerBlend;
+      const outX = curr.x + (next.x - curr.x) * cornerBlend;
+      const outY = curr.y + (next.y - curr.y) * cornerBlend;
+
+      if (s === 0) ctx.moveTo(inX, inY);
+      else ctx.lineTo(inX, inY);
+      ctx.quadraticCurveTo(curr.x, curr.y, outX, outY);
     }
     ctx.closePath();
 
-    ctx.strokeStyle = hexToRgba(i % 2 === 0 ? palette.primary : palette.secondary, alpha);
-    ctx.lineWidth = (1.5 + depth * 3.2 + metrics.beatPulse * 1.5) * scale;
+    const strokeColor = i % 2 === 0 ? palette.primary : palette.secondary;
+    ctx.shadowColor = hexToRgba(strokeColor, alpha * 0.55);
+    ctx.shadowBlur = (4 + depth * 10) * scale;
+    ctx.strokeStyle = hexToRgba(strokeColor, Math.min(0.95, alpha));
+    ctx.lineWidth = (1.1 + easeDepth * 2.8 + metrics.beatPulse * 1.1) * scale;
     ctx.stroke();
   }
 
@@ -1326,6 +2045,641 @@ function drawFilterFloor(
   ticks.forEach((tick) => {
     const tx = marginX + hzToLogPosition(tick.hz) * spanW;
     ctx.fillText(tick.label, tx, baselineY + 8 * scale);
+  });
+
+  ctx.restore();
+}
+
+/**
+ * Silk Aurora template: multi-layered fluid northern-lights Bezier ribbons with
+ * Gaussian-smoothed spectrum modulation, soft vertical alpha fades, and drifting motes.
+ */
+function drawSilkAurora(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const nodeCount = 44;
+  const marginX = width * 0.02;
+  const spanW = width - marginX * 2;
+  const phase = currentTime * 1.15 + (idleWave > 0 ? performance.now() * 0.0014 : 0);
+
+  const smoothVals = sampleSmoothSpectrum(frequencyData, nodeCount + 1, {
+    usableFraction: 0.56,
+    smoothingPasses: 3,
+    symmetric: true,
+    idleWave,
+    phase,
+    curveGamma: 0.85,
+    beatBoost: metrics.beatPulse * 0.22,
+  });
+
+  const ribbonLayers = [
+    {
+      offsetY: -minDim * 0.045,
+      ampScale: 1.05,
+      ribbonThickness: minDim * 0.16,
+      waveFreq: 2.4,
+      phaseShift: 0,
+      colorTop: palette.primary,
+      colorBot: palette.secondary,
+      alpha: 0.34,
+      strokeAlpha: 0.92,
+      lineW: 2.4,
+    },
+    {
+      offsetY: 0,
+      ampScale: 0.85,
+      ribbonThickness: minDim * 0.13,
+      waveFreq: 3.1,
+      phaseShift: 1.7,
+      colorTop: palette.secondary,
+      colorBot: palette.primary,
+      alpha: 0.26,
+      strokeAlpha: 0.78,
+      lineW: 1.9,
+    },
+    {
+      offsetY: minDim * 0.055,
+      ampScale: 0.68,
+      ribbonThickness: minDim * 0.11,
+      waveFreq: 1.9,
+      phaseShift: 3.3,
+      colorTop: palette.text,
+      colorBot: palette.primary,
+      alpha: 0.16,
+      strokeAlpha: 0.52,
+      lineW: 1.35,
+    },
+  ];
+
+  const maxAmp = height * (0.165 + metrics.bass * 0.065 + metrics.beatPulse * 0.04);
+
+  ctx.save();
+
+  ribbonLayers.forEach((layer) => {
+    const topPts: Array<{ x: number; y: number }> = [];
+    const botPts: Array<{ x: number; y: number }> = [];
+
+    for (let i = 0; i <= nodeCount; i++) {
+      const t = i / nodeCount;
+      const x = marginX + t * spanW;
+      const edgeTaper = Math.pow(Math.sin(t * Math.PI), 0.7);
+      const val = smoothVals[i];
+
+      const harmonic =
+        Math.sin(t * Math.PI * layer.waveFreq + phase + layer.phaseShift) * 0.55 +
+        Math.cos(t * Math.PI * (layer.waveFreq * 1.65) - phase * 0.8 + layer.phaseShift) * 0.45;
+
+      const lift = (val * maxAmp * layer.ampScale + harmonic * minDim * 0.048) * edgeTaper;
+      const thickness = layer.ribbonThickness * (0.35 + val * 0.85) * edgeTaper;
+
+      const yTop = cy + layer.offsetY - lift;
+      topPts.push({ x, y: yTop });
+      botPts.push({ x, y: yTop + thickness });
+    }
+
+    // Translucent flowing silk body
+    ctx.beginPath();
+    traceSmoothBezierCurve(ctx, topPts, true);
+    traceSmoothBezierCurve(ctx, [...botPts].reverse(), false);
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, cy - maxAmp, 0, cy + maxAmp + layer.ribbonThickness);
+    grad.addColorStop(0, hexToRgba(layer.colorTop, layer.alpha + metrics.beatPulse * 0.12));
+    grad.addColorStop(0.55, hexToRgba(layer.colorBot, layer.alpha * 0.45));
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Luminous top silk crest
+    ctx.shadowColor = hexToRgba(layer.colorTop, 0.65);
+    ctx.shadowBlur = (10 + metrics.beatPulse * 8) * scale;
+    ctx.beginPath();
+    traceSmoothBezierCurve(ctx, topPts, true);
+    ctx.strokeStyle = hexToRgba(layer.colorTop, layer.strokeAlpha);
+    ctx.lineWidth = layer.lineW * scale;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  });
+
+  // Gentle rising harmonic starlight motes
+  const moteCount = 18;
+  for (let i = 0; i < moteCount; i++) {
+    const seed = (i * 0.61803398875) % 1;
+    const x = width * (0.08 + seed * 0.84) + Math.sin(phase * 0.7 + i) * 16 * scale;
+    const rise = ((phase * 0.12 + i * 0.19) % 1);
+    const y = cy + minDim * 0.18 - rise * minDim * 0.42;
+    const alpha = Math.sin(rise * Math.PI) * (0.28 + metrics.treble * 0.45 + metrics.beatPulse * 0.25);
+    const r = (1.2 + (i % 3) * 0.7 + metrics.beatPulse * 1.1) * scale;
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(i % 2 === 0 ? palette.primary : palette.text, alpha);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Halo Eclipse template: completely empty-center liquid corona ring with dual
+ * counter-flowing C1-continuous radial Bezier waves and beat-reactive ripples.
+ */
+function drawHaloEclipse(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const apertureRadius = computeEmptyCenterApertureRadius(minDim, 'halo-eclipse', metrics.beatPulse);
+  const baseRadius = apertureRadius + metrics.bass * minDim * 0.018;
+  const ptsCount = 72;
+  const phase = currentTime * 1.05 + (idleWave > 0 ? performance.now() * 0.0011 : 0);
+
+  const primaryVals = sampleSmoothSpectrum(frequencyData, ptsCount, {
+    usableFraction: 0.54,
+    smoothingPasses: 3,
+    circular: true,
+    idleWave,
+    phase,
+    curveGamma: 0.82,
+    beatBoost: metrics.beatPulse * 0.25,
+  });
+
+  const secondaryVals = sampleSmoothSpectrum(frequencyData, ptsCount, {
+    usableFraction: 0.7,
+    smoothingPasses: 3,
+    circular: true,
+    idleWave,
+    phase: -phase * 1.25,
+    curveGamma: 0.9,
+    beatBoost: metrics.beatPulse * 0.18,
+  });
+
+  ctx.save();
+
+  // 1. Expanding eclipse ripples (strictly outside aperture)
+  if (metrics.beatPulse > 0.03) {
+    const r1 = baseRadius * (1.22 + (1 - metrics.beatPulse) * 0.48);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r1, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(palette.primary, metrics.beatPulse * 0.38);
+    ctx.lineWidth = 1.8 * scale;
+    ctx.stroke();
+  }
+
+  // 2. Secondary counter-rotating translucent corona wave (evenodd keeps middle 100% empty)
+  const secPts = buildClosedRadialSplinePoints(
+    cx,
+    cy,
+    baseRadius + 2 * scale,
+    secondaryVals,
+    minDim * (0.145 + metrics.mid * 0.04),
+    -phase * 0.22
+  );
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, secPts);
+  ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2, true);
+  const secGrad = ctx.createRadialGradient(
+    cx,
+    cy,
+    baseRadius,
+    cx,
+    cy,
+    baseRadius + minDim * 0.19
+  );
+  secGrad.addColorStop(0, hexToRgba(palette.secondary, 0.34 + metrics.beatPulse * 0.14));
+  secGrad.addColorStop(0.65, hexToRgba(palette.secondary, 0.12));
+  secGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = secGrad;
+  ctx.fill('evenodd');
+
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, secPts);
+  ctx.strokeStyle = hexToRgba(palette.secondary, 0.78);
+  ctx.lineWidth = 1.8 * scale;
+  ctx.stroke();
+
+  // 3. Primary luminous liquid corona wave (evenodd keeps middle 100% empty)
+  const priPts = buildClosedRadialSplinePoints(
+    cx,
+    cy,
+    baseRadius + 2 * scale,
+    primaryVals,
+    minDim * (0.175 + metrics.bass * 0.055 + metrics.beatPulse * 0.03),
+    phase * 0.18
+  );
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, priPts);
+  ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2, true);
+  const priGrad = ctx.createRadialGradient(
+    cx,
+    cy,
+    baseRadius,
+    cx,
+    cy,
+    baseRadius + minDim * 0.24
+  );
+  priGrad.addColorStop(0, hexToRgba(palette.primary, 0.42 + metrics.beatPulse * 0.16));
+  priGrad.addColorStop(0.6, hexToRgba(palette.primary, 0.14));
+  priGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = priGrad;
+  ctx.fill('evenodd');
+
+  ctx.shadowColor = hexToRgba(palette.primary, 0.72);
+  ctx.shadowBlur = (12 + metrics.beatPulse * 10) * scale;
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, priPts);
+  ctx.strokeStyle = palette.primary;
+  ctx.lineWidth = 2.4 * scale;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // 4. Precision outer aperture ring + subtle radial compass ticks (never entering center)
+  ctx.beginPath();
+  ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(palette.text, 0.5 + metrics.beatPulse * 0.32);
+  ctx.lineWidth = 1.6 * scale;
+  ctx.stroke();
+
+  const tickCount = 48;
+  ctx.beginPath();
+  for (let i = 0; i < tickCount; i++) {
+    const a = (i / tickCount) * Math.PI * 2 + phase * 0.08;
+    const isMajor = i % 4 === 0;
+    const r0 = baseRadius + 3 * scale;
+    const r1 = r0 + (isMajor ? 7.5 : 4) * scale;
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+  }
+  ctx.strokeStyle = hexToRgba(palette.text, 0.22 + metrics.treble * 0.2);
+  ctx.lineWidth = Math.max(1, 1.1 * scale);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Harmonic Spectrum template: broadcast-grade mirrored capsule spectrum with
+ * Gaussian spatial smoothing, luminous horizon glow, and floating peak beads.
+ */
+function drawHarmonicBars(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  peakCaps: Float32Array,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const barCount = 60;
+  const areaWidth = width * 0.84;
+  const startX = (width - areaWidth) / 2;
+  const maxHalfH = height * (0.22 + metrics.beatPulse * 0.035);
+  const step = areaWidth / barCount;
+  const barW = Math.max(3 * scale, step * 0.56);
+  const radius = barW / 2;
+  const phase = currentTime * 1.45 + (idleWave > 0 ? performance.now() * 0.0018 : 0);
+
+  const smoothVals = sampleSmoothSpectrum(frequencyData, barCount, {
+    usableFraction: 0.6,
+    smoothingPasses: 2,
+    symmetric: true,
+    idleWave,
+    phase,
+    curveGamma: 0.84,
+    beatBoost: metrics.beatPulse * 0.22,
+  });
+
+  ctx.save();
+
+  // 1. Soft glowing horizontal mist ribbon behind mirrored spectrum
+  const hazeGrad = ctx.createLinearGradient(0, cy - maxHalfH * 0.9, 0, cy + maxHalfH * 0.9);
+  hazeGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  hazeGrad.addColorStop(0.5, hexToRgba(palette.primary, 0.11 + metrics.beatPulse * 0.09));
+  hazeGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = hazeGrad;
+  ctx.fillRect(startX, cy - maxHalfH * 0.9, areaWidth, maxHalfH * 1.8);
+
+  // 2. Mirrored smooth capsule bars + floating peak beads
+  for (let i = 0; i < barCount; i++) {
+    const t = barCount > 1 ? i / (barCount - 1) : 0.5;
+    const edgeEnvelope = 0.22 + 0.78 * Math.pow(Math.sin(t * Math.PI), 0.45);
+    const halfH = Math.max(4 * scale, smoothVals[i] * maxHalfH * edgeEnvelope);
+
+    if (i < peakCaps.length) {
+      if (halfH >= peakCaps[i]) {
+        peakCaps[i] = halfH;
+      } else {
+        peakCaps[i] = Math.max(halfH, peakCaps[i] - maxHalfH * 0.014);
+      }
+    }
+
+    const x = startX + i * step + (step - barW) / 2;
+    const totalH = halfH * 2;
+    const topY = cy - halfH;
+
+    const barGrad = ctx.createLinearGradient(x, topY, x, cy + halfH);
+    barGrad.addColorStop(0, palette.secondary);
+    barGrad.addColorStop(0.5, hexToRgba(palette.primary, 0.95));
+    barGrad.addColorStop(1, palette.secondary);
+
+    ctx.fillStyle = barGrad;
+    ctx.beginPath();
+    ctx.roundRect(x, topY, barW, totalH, radius);
+    ctx.fill();
+
+    // Subtle specular floating peak beads above & below
+    if (i < peakCaps.length && peakCaps[i] > 10 * scale) {
+      const beadR = Math.max(1.3, barW * 0.32);
+      const beadX = x + barW / 2;
+      const beadOffset = peakCaps[i] + 7 * scale;
+
+      ctx.fillStyle = hexToRgba(palette.text, 0.76);
+      ctx.beginPath();
+      ctx.arc(beadX, cy - beadOffset, beadR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = hexToRgba(palette.text, 0.42);
+      ctx.beginPath();
+      ctx.arc(beadX, cy + beadOffset, beadR * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 3. Razor-clean luminous center axis spine
+  const spineGrad = ctx.createLinearGradient(startX, cy, startX + areaWidth, cy);
+  spineGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  spineGrad.addColorStop(0.2, hexToRgba(palette.text, 0.35 + metrics.beatPulse * 0.35));
+  spineGrad.addColorStop(0.8, hexToRgba(palette.text, 0.35 + metrics.beatPulse * 0.35));
+  spineGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = spineGrad;
+  ctx.fillRect(startX, cy - 0.8 * scale, areaWidth, 1.6 * scale);
+
+  ctx.restore();
+}
+
+/**
+ * Prism Crest template: layered crystalline audio mountain horizons with glossy
+ * ridge highlights and a glassy mirror reflection below the waterline.
+ */
+function drawPrismCrest(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const horizonY = height * 0.61;
+  const marginX = width * 0.05;
+  const spanW = width - marginX * 2;
+  const nodes = 48;
+  const phase = currentTime * 1.1 + (idleWave > 0 ? performance.now() * 0.0013 : 0);
+
+  const layers = [
+    {
+      usableFraction: 0.42,
+      maxH: height * (0.28 + metrics.bass * 0.06 + metrics.beatPulse * 0.03),
+      color: palette.secondary,
+      fillAlpha: 0.32,
+      strokeAlpha: 0.72,
+      phaseShift: 0.9,
+      symmetric: true,
+    },
+    {
+      usableFraction: 0.58,
+      maxH: height * (0.23 + metrics.mid * 0.05 + metrics.beatPulse * 0.025),
+      color: palette.primary,
+      fillAlpha: 0.44,
+      strokeAlpha: 0.95,
+      phaseShift: 0,
+      symmetric: true,
+    },
+    {
+      usableFraction: 0.74,
+      maxH: height * (0.145 + metrics.treble * 0.045),
+      color: palette.text,
+      fillAlpha: 0.2,
+      strokeAlpha: 0.68,
+      phaseShift: 2.1,
+      symmetric: true,
+    },
+  ];
+
+  ctx.save();
+
+  layers.forEach((layer, idx) => {
+    const smoothVals = sampleSmoothSpectrum(frequencyData, nodes + 1, {
+      usableFraction: layer.usableFraction,
+      smoothingPasses: 3,
+      symmetric: layer.symmetric,
+      idleWave,
+      phase: phase + layer.phaseShift,
+      curveGamma: 0.85,
+      beatBoost: metrics.beatPulse * 0.2,
+    });
+
+    const crestPts: Array<{ x: number; y: number }> = [];
+    const reflPts: Array<{ x: number; y: number }> = [];
+
+    for (let i = 0; i <= nodes; i++) {
+      const t = i / nodes;
+      const x = marginX + t * spanW;
+      const taper = Math.pow(Math.sin(t * Math.PI), 0.72);
+      const lift = (minDim * 0.008 + smoothVals[i] * layer.maxH) * taper;
+      crestPts.push({ x, y: horizonY - lift });
+      reflPts.push({ x, y: horizonY + lift * 0.42 });
+    }
+
+    // Upper crystalline mountain silhouette
+    ctx.beginPath();
+    ctx.moveTo(marginX, horizonY);
+    traceSmoothBezierCurve(ctx, crestPts, false);
+    ctx.lineTo(marginX + spanW, horizonY);
+    ctx.closePath();
+
+    const upGrad = ctx.createLinearGradient(0, horizonY - layer.maxH, 0, horizonY);
+    upGrad.addColorStop(0, hexToRgba(layer.color, layer.fillAlpha + metrics.beatPulse * 0.1));
+    upGrad.addColorStop(0.75, hexToRgba(layer.color, layer.fillAlpha * 0.28));
+    upGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = upGrad;
+    ctx.fill();
+
+    // Specular ridge crest stroke
+    if (idx === 1) {
+      ctx.shadowColor = hexToRgba(layer.color, 0.65);
+      ctx.shadowBlur = (10 + metrics.beatPulse * 8) * scale;
+    }
+    ctx.beginPath();
+    traceSmoothBezierCurve(ctx, crestPts, true);
+    ctx.strokeStyle = hexToRgba(layer.color, layer.strokeAlpha);
+    ctx.lineWidth = (idx === 1 ? 2.4 : 1.5) * scale;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Soft glassy mirror reflection beneath the horizon waterline
+    ctx.beginPath();
+    ctx.moveTo(marginX, horizonY);
+    traceSmoothBezierCurve(ctx, reflPts, false);
+    ctx.lineTo(marginX + spanW, horizonY);
+    ctx.closePath();
+
+    const refGrad = ctx.createLinearGradient(0, horizonY, 0, horizonY + layer.maxH * 0.45);
+    refGrad.addColorStop(0, hexToRgba(layer.color, layer.fillAlpha * 0.42));
+    refGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = refGrad;
+    ctx.fill();
+  });
+
+  // Crisp glowing waterline rule
+  const waterGrad = ctx.createLinearGradient(marginX, horizonY, marginX + spanW, horizonY);
+  waterGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  waterGrad.addColorStop(0.18, hexToRgba(palette.primary, 0.55 + metrics.beatPulse * 0.35));
+  waterGrad.addColorStop(0.5, hexToRgba(palette.text, 0.75));
+  waterGrad.addColorStop(0.82, hexToRgba(palette.secondary, 0.55 + metrics.beatPulse * 0.35));
+  waterGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = waterGrad;
+  ctx.fillRect(marginX, horizonY - 1 * scale, spanW, 2 * scale);
+
+  ctx.restore();
+}
+
+/**
+ * Celestial Ring template: open-center floating studio ring with sweeping comet
+ * arcs, smooth harmonic outer petals, and outward-drifting starlight (middle stays empty).
+ */
+function drawStarfieldRing(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const apertureRadius = computeEmptyCenterApertureRadius(minDim, 'starfield-ring', metrics.beatPulse);
+  const baseRadius = apertureRadius + metrics.bass * minDim * 0.015;
+  const phase = currentTime + (idleWave > 0 ? performance.now() * 0.0008 : 0);
+
+  const smoothVals = sampleSmoothSpectrum(frequencyData, 64, {
+    usableFraction: 0.6,
+    smoothingPasses: 3,
+    circular: true,
+    idleWave,
+    phase: phase * 1.1,
+    curveGamma: 0.85,
+    beatBoost: metrics.beatPulse * 0.24,
+  });
+
+  ctx.save();
+
+  // 1. Outward-drifting starlight bokeh particles (strictly outside apertureRadius)
+  const starCount = 44;
+  for (let i = 0; i < starCount; i++) {
+    const seedAngle = ((i * 2.399963229728653) + phase * (0.04 + (i % 5) * 0.012)) % (Math.PI * 2);
+    const life = (phase * (0.16 + (i % 4) * 0.045) + i * 0.137) % 1;
+    const dist = baseRadius * 1.06 + Math.pow(life, 1.3) * minDim * (0.28 + metrics.bass * 0.05);
+    const alpha = Math.sin(life * Math.PI) * (0.25 + metrics.overall * 0.45 + metrics.beatPulse * 0.25);
+    const starR = (1.1 + (1 - life) * 2.2 + metrics.beatPulse * 0.8) * scale;
+
+    const sx = cx + Math.cos(seedAngle) * dist;
+    const sy = cy + Math.sin(seedAngle) * dist;
+
+    ctx.beginPath();
+    ctx.arc(sx, sy, starR, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(i % 3 === 0 ? palette.primary : i % 3 === 1 ? palette.secondary : palette.text, alpha);
+    ctx.fill();
+  }
+
+  // 2. Smooth harmonic petal ring outside aperture (stroke only — center stays 100% open)
+  const petalPts = buildClosedRadialSplinePoints(
+    cx,
+    cy,
+    baseRadius + 6 * scale,
+    smoothVals,
+    minDim * (0.13 + metrics.beatPulse * 0.03),
+    phase * 0.14
+  );
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, petalPts);
+  ctx.strokeStyle = hexToRgba(palette.secondary, 0.5 + metrics.mid * 0.35);
+  ctx.lineWidth = 1.6 * scale;
+  ctx.stroke();
+
+  // 3. Base precision aperture ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(palette.text, 0.24 + metrics.beatPulse * 0.2);
+  ctx.lineWidth = 1.2 * scale;
+  ctx.stroke();
+
+  // 4. Sweeping luminous orbital comet arcs hugging the empty ring perimeter
+  const cometArcs = [
+    { radiusOffset: 0, speed: 0.72, span: 1.05, color: palette.primary, width: 3.4, offsetAngle: 0 },
+    { radiusOffset: 0, speed: 0.72, span: 0.85, color: palette.secondary, width: 2.8, offsetAngle: Math.PI },
+    { radiusOffset: 10 * scale, speed: -0.48, span: 0.9, color: palette.secondary, width: 2.2, offsetAngle: 1.1 },
+    { radiusOffset: 10 * scale, speed: -0.48, span: 0.7, color: palette.primary, width: 2.0, offsetAngle: 4.2 },
+    { radiusOffset: 20 * scale, speed: 0.3, span: 0.65, color: palette.text, width: 1.4, offsetAngle: 2.4 },
+  ];
+
+  ctx.lineCap = 'round';
+  cometArcs.forEach((arc) => {
+    const headAngle = phase * arc.speed + arc.offsetAngle;
+    const r = baseRadius + arc.radiusOffset + metrics.beatPulse * 4 * scale;
+    const dir = arc.speed >= 0 ? 1 : -1;
+    const segments = 14;
+
+    for (let s = 0; s < segments; s++) {
+      const f0 = s / segments;
+      const f1 = (s + 1) / segments;
+      const a0 = headAngle - dir * f0 * arc.span;
+      const a1 = headAngle - dir * f1 * arc.span;
+      const segAlpha = Math.pow(1 - f0, 1.7) * (0.72 + metrics.beatPulse * 0.25);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, a0, a1, dir > 0);
+      ctx.strokeStyle = hexToRgba(arc.color, segAlpha);
+      ctx.lineWidth = Math.max(0.8, arc.width * (1 - f0 * 0.65) * scale);
+      ctx.stroke();
+    }
+
+    // Bright comet head sparkle
+    const hx = cx + Math.cos(headAngle) * r;
+    const hy = cy + Math.sin(headAngle) * r;
+    ctx.beginPath();
+    ctx.arc(hx, hy, (arc.width * 0.75 + metrics.beatPulse * 1.4) * scale, 0, Math.PI * 2);
+    ctx.fillStyle = palette.text;
+    ctx.fill();
   });
 
   ctx.restore();

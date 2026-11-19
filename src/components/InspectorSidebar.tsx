@@ -7,6 +7,7 @@ import {
   Bookmark,
   BookmarkPlus,
   Check,
+  Circle,
   CircleDot,
   Disc3,
   BarChart3,
@@ -15,6 +16,7 @@ import {
   Image as ImageIcon,
   ImagePlus,
   LayoutGrid,
+  Mountain,
   Move,
   Music2,
   Orbit,
@@ -26,10 +28,12 @@ import {
   Sliders,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Trash2,
   Type,
   Upload,
   Waves,
+  Wind,
   X,
 } from 'lucide-react';
 import {
@@ -93,6 +97,7 @@ import {
   INSPECTOR_GROUPS,
   INSPECTOR_SECTIONS,
   isSectionModified,
+  resolveGroupIdForSection,
   type InspectorGroupId,
   type InspectorSectionId,
 } from '../utils/inspectorSections';
@@ -122,6 +127,18 @@ import {
   VISUALIZER_CHANGES_LIMITS,
   VISUALIZER_SCALE_PRESETS,
 } from '../utils/visualizerChanges';
+import {
+  clampGlowBloomIntensity,
+  clampMotionBlur,
+  clampOuterGlowIntensity,
+  formatChromaticAberrationStatus,
+  formatGlowBloomPct,
+  formatMotionBlurPct,
+  formatOuterGlowPct,
+  GLOW_BLOOM_LIMITS,
+  MOTION_BLUR_LIMITS,
+  OUTER_GLOW_LIMITS,
+} from '../utils/visualizerEffects';
 import {
   clampVisualizerOffsetAxis,
   DEFAULT_VISUALIZER_OFFSET,
@@ -203,6 +220,31 @@ function TemplateIcon({ id }: { id: VisualizerTemplateId }) {
       return <Hexagon className="w-4 h-4" aria-hidden="true" />;
     case 'filter-floor':
       return <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />;
+    case 'silk-aurora':
+      return <Wind className="w-4 h-4" aria-hidden="true" />;
+    case 'halo-eclipse':
+      return <Circle className="w-4 h-4" aria-hidden="true" />;
+    case 'harmonic-bars':
+      return <Activity className="w-4 h-4" aria-hidden="true" />;
+    case 'prism-crest':
+      return <Mountain className="w-4 h-4" aria-hidden="true" />;
+    case 'starfield-ring':
+      return <Sun className="w-4 h-4" aria-hidden="true" />;
+  }
+}
+
+function GroupIcon({ id }: { id: InspectorGroupId }) {
+  switch (id) {
+    case 'visuals':
+      return <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'audio':
+      return <Music2 className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'beat':
+      return <Activity className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'lyrics':
+      return <Type className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'presets':
+      return <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />;
   }
 }
 
@@ -214,6 +256,8 @@ function SectionIcon({ id }: { id: InspectorSectionId }) {
       return <Headphones className="w-4 h-4" />;
     case 'templates':
       return <Sparkles className="w-4 h-4" />;
+    case 'lighting-motion':
+      return <Sun className="w-4 h-4" />;
     case 'appearance':
       return <Palette className="w-4 h-4" />;
     case 'background':
@@ -264,7 +308,7 @@ export function InspectorSidebar({
   const [openSections, setOpenSections] = useState<Record<InspectorSectionId, boolean>>(
     DEFAULT_OPEN_INSPECTOR_SECTIONS
   );
-  const [activeGroup, setActiveGroup] = useState<'all' | InspectorGroupId>('all');
+  const [activeGroup, setActiveGroup] = useState<InspectorGroupId>('visuals');
   const [savedPresets, setSavedPresets] = useState<SavedVisualizerPreset[]>(() =>
     readSavedPresets()
   );
@@ -279,10 +323,10 @@ export function InspectorSidebar({
   const [tapCount, setTapCount] = useState<number>(0);
   const prefersReducedMotion = Boolean(useReducedMotion());
 
-  // Automatically expand requested section(s) when user clicks top menu links
+  // Automatically switch to the matching workspace and expand requested section(s)
   useEffect(() => {
     if (!requestedExpand || requestedExpand.ids.length === 0) return;
-    setActiveGroup('all');
+    setActiveGroup(resolveGroupIdForSection(requestedExpand.ids[0]));
     setOpenSections((prev) => {
       const next = { ...prev };
       for (const id of requestedExpand.ids) {
@@ -326,6 +370,7 @@ export function InspectorSidebar({
     'audio-editor': isSectionModified('audio-editor', config, sectionStateCtx),
     'audio-effects': isSectionModified('audio-effects', config, sectionStateCtx),
     templates: isSectionModified('templates', config, sectionStateCtx),
+    'lighting-motion': isSectionModified('lighting-motion', config, sectionStateCtx),
     appearance: isSectionModified('appearance', config, sectionStateCtx),
     background: isSectionModified('background', config, sectionStateCtx),
     transform: isSectionModified('transform', config, sectionStateCtx),
@@ -336,7 +381,10 @@ export function InspectorSidebar({
   };
 
   const anySectionModified = Object.values(modifiedMap).some(Boolean);
-  const allOpen = INSPECTOR_SECTIONS.every((s) => openSections[s.id]);
+  const activeGroupMeta =
+    INSPECTOR_GROUPS.find((g) => g.id === activeGroup) ?? INSPECTOR_GROUPS[0];
+  const activeGroupSections = INSPECTOR_SECTIONS.filter((s) => s.group === activeGroup);
+  const allOpen = activeGroupSections.every((s) => openSections[s.id]);
 
   const handleToggleSection = (id: InspectorSectionId) => {
     setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -344,11 +392,13 @@ export function InspectorSidebar({
 
   const handleToggleAllSections = () => {
     const target = !allOpen;
-    const next = {} as Record<InspectorSectionId, boolean>;
-    for (const s of INSPECTOR_SECTIONS) {
-      next[s.id] = target;
-    }
-    setOpenSections(next);
+    setOpenSections((prev) => {
+      const next = { ...prev };
+      for (const s of activeGroupSections) {
+        next[s.id] = target;
+      }
+      return next;
+    });
   };
 
   const handleResetSection = (id: InspectorSectionId) => {
@@ -442,6 +492,10 @@ export function InspectorSidebar({
         return summarizeAudioMaster(config.audioMaster);
       case 'templates':
         return activeTemplate.name;
+      case 'lighting-motion': {
+        const base = `${formatOuterGlowPct(config.outerGlowIntensity)} · ${formatMotionBlurPct(config.motionBlur, config.motionBlurEnabled)}`;
+        return config.chromaticAberrationEnabled ? `${base} · CA` : base;
+      }
       case 'appearance':
         return `${config.aspectRatio} · ${activeDimensions.label}`;
       case 'background':
@@ -504,81 +558,107 @@ export function InspectorSidebar({
     <aside
       aria-label="Visualizer studio controls"
       data-testid="inspector-sidebar"
-      className="w-full md:w-[320px] lg:w-[345px] h-full border-r border-[rgba(234,241,255,0.11)] trgvc-panel-surface flex flex-col shrink-0 min-h-0"
+      className="w-full md:w-[332px] lg:w-[356px] h-full border-r border-[rgba(234,241,255,0.1)] trgvc-panel-surface flex flex-col shrink-0 min-h-0"
     >
-      {/* Clean Studio Settings Top Bar + Category Tabs */}
-      <div className="px-3.5 py-3 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/85 space-y-2.5 shrink-0">
+      {/* Top Workspace Header + Dedicated 5-Function Tab Switcher */}
+      <div className="px-3.5 pt-3 pb-2.5 border-b border-[rgba(234,241,255,0.1)] bg-[#070a10]/95 space-y-2.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold text-[#f5f5f8] tracking-wide">
-            Studio Inspector
-          </h2>
+          <div className="min-w-0">
+            <h2 className="text-xs font-semibold text-[#f5f5f8] tracking-wide">
+              Studio Controls
+            </h2>
+          </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              data-testid="toggle-all-sections-btn"
-              onClick={handleToggleAllSections}
-              className="px-2 py-1 text-[11px] font-medium text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.11)] rounded transition-colors whitespace-nowrap"
-            >
-              {allOpen ? 'Collapse All' : 'Expand All'}
-            </button>
+            {activeGroupSections.length > 1 && (
+              <button
+                type="button"
+                data-testid="toggle-all-sections-btn"
+                onClick={handleToggleAllSections}
+                className="px-2 py-1 text-[10px] font-medium text-[#98a1b5] hover:text-[#f5f5f8] bg-[#101521] hover:bg-[#171e2f] border border-[rgba(234,241,255,0.1)] rounded transition-colors whitespace-nowrap"
+              >
+                {allOpen ? 'Collapse' : 'Expand All'}
+              </button>
+            )}
             <button
               type="button"
               data-testid="reset-all-sections-btn"
               disabled={!anySectionModified}
               onClick={handleResetAllSections}
               title="Reset all studio controls back to default"
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#00d8ff] hover:text-[#82e5ff] bg-[#07090e] border border-[#00d8ff]/30 hover:border-[#00d8ff]/60 disabled:opacity-35 disabled:pointer-events-none rounded transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-[#00d8ff] hover:text-[#82e5ff] bg-[#06080d] border border-[#00d8ff]/30 hover:border-[#00d8ff]/60 disabled:opacity-35 disabled:pointer-events-none rounded transition-colors whitespace-nowrap"
             >
-              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
               <span>Reset All</span>
             </button>
           </div>
         </div>
 
-        {/* Category Filter Tabs */}
+        {/* 5 Clearly Separated Studio Workspaces */}
         <div
           role="tablist"
-          aria-label="Inspector section categories"
-          className="grid grid-cols-5 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]"
+          aria-label="Studio control workspaces"
+          className="grid grid-cols-5 gap-1 bg-[#05070c] p-1 rounded-lg border border-[rgba(234,241,255,0.09)]"
         >
-          {(
-            [
-              { id: 'all', label: 'All' },
-              ...INSPECTOR_GROUPS.map((g) => ({ id: g.id, label: g.shortLabel })),
-            ] as const
-          ).map((tab) => {
-            const active = activeGroup === tab.id;
+          {INSPECTOR_GROUPS.map((group) => {
+            const active = activeGroup === group.id;
+            const groupModified = INSPECTOR_SECTIONS.some(
+              (s) => s.group === group.id && modifiedMap[s.id]
+            );
             return (
               <button
-                key={tab.id}
+                key={group.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
-                data-testid={`inspector-tab-${tab.id}`}
-                onClick={() => setActiveGroup(tab.id)}
-                className={`py-1 px-1 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                data-testid={`inspector-tab-${group.id}`}
+                onClick={() => setActiveGroup(group.id)}
+                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-md text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
                   active
-                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
-                    : 'text-[#8d96aa] hover:text-[#f5f5f8] border border-transparent'
+                    ? 'bg-[#131a28] text-[#f5f5f8] border border-[#00d8ff]/45 shadow-[0_0_12px_rgba(0,216,255,0.12)]'
+                    : 'text-[#848ea3] hover:text-[#f5f5f8] hover:bg-white/[0.03] border border-transparent'
                 }`}
               >
-                {tab.label}
+                <span className={active ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
+                  <GroupIcon id={group.id} />
+                </span>
+                <span>{group.shortLabel}</span>
+                {groupModified && !active && (
+                  <span
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#00d8ff]"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             );
           })}
         </div>
+
+        {/* Active Workspace Description Strip */}
+        <div
+          data-testid="active-workspace-banner"
+          className="flex items-start justify-between gap-2 pt-0.5"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-[#e6edf7]">
+                {activeGroupMeta.label}
+              </span>
+              <span className="text-[10px] font-mono tabular-nums text-[#7b8394]">
+                · {activeGroupSections.length}{' '}
+                {activeGroupSections.length === 1 ? 'panel' : 'panels'}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#848ea3] leading-snug mt-0.5">
+              {activeGroupMeta.description}
+            </p>
+          </div>
+        </div>
       </div>
 
-      {/* Scrollable Categorized Accordion List */}
-      <div className="flex-1 overflow-y-auto studio-scroll px-3.5 py-2 space-y-1">
-        {(activeGroup === 'all' || activeGroup === 'audio') && (
-          <div data-testid="inspector-group-audio" className="pb-1">
-            <div className="flex items-center justify-between pt-1 pb-1.5 mb-0.5 border-b border-[rgba(234,241,255,0.1)]">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d8ff]">
-                Audio &amp; Mastering
-              </span>
-              <span className="text-[10px] font-mono text-[#7b8394]">3 tools</span>
-            </div>
+      {/* Scrollable Active Workspace Accordion Stack */}
+      <div className="flex-1 overflow-y-auto studio-scroll px-3 py-3 space-y-2.5">
+        {activeGroup === 'audio' && (
+          <div data-testid="inspector-group-audio" className="space-y-2.5 pb-2">
 
         {/* 1. Audio Track & Trim */}
         <InspectorSectionDropdown
@@ -1301,15 +1381,8 @@ export function InspectorSidebar({
           </div>
         )}
 
-        {(activeGroup === 'all' || activeGroup === 'visuals') && (
-          <div data-testid="inspector-group-visuals" className="pb-1">
-            <div className="flex items-center justify-between pt-2 pb-1.5 mb-0.5 border-b border-[rgba(234,241,255,0.1)]">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d8ff]">
-                Stage &amp; Visuals
-              </span>
-              <span className="text-[10px] font-mono text-[#7b8394]">5 tools</span>
-            </div>
-
+        {activeGroup === 'visuals' && (
+          <div data-testid="inspector-group-visuals" className="space-y-2.5 pb-2">
         {/* 4. Visualizer Style */}
         <InspectorSectionDropdown
           {...sectionMeta('templates')}
@@ -1320,7 +1393,7 @@ export function InspectorSidebar({
           onToggle={handleToggleSection}
           onReset={handleResetSection}
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-1.5">
             {VISUALIZER_TEMPLATES.map((tpl, index) => {
               const active = config.template === tpl.id;
               const isOddLast =
@@ -1333,29 +1406,372 @@ export function InspectorSidebar({
                   title={tpl.description}
                   onClick={() => onUpdateConfig({ template: tpl.id })}
                   aria-pressed={active}
-                  className={`text-left p-2.5 rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                  className={`text-left p-2 rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
                     isOddLast ? 'col-span-2' : ''
                   } ${
                     active
-                      ? 'bg-[#00d8ff]/10 border-[#00d8ff] text-[#f5f5f8]'
-                      : 'bg-[#07090e]/70 border-[rgba(234,241,255,0.1)] text-[#a0a5b4] hover:border-[rgba(226,115,238,0.45)] hover:text-[#f5f5f8]'
+                      ? 'bg-[#00d8ff]/12 border-[#00d8ff] text-[#f5f5f8]'
+                      : 'bg-[#070a10] border-[rgba(234,241,255,0.09)] text-[#a0a5b4] hover:border-[rgba(226,115,238,0.45)] hover:text-[#f5f5f8]'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className={active ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
                       <TemplateIcon id={tpl.id} />
                     </span>
-                    <span className="text-[11px] text-[#7b8394]">{tpl.accentLabel}</span>
+                    <span className="text-[10px] text-[#7b8394]">{tpl.accentLabel}</span>
                   </div>
                   <div className="text-xs font-semibold leading-snug text-[#f5f5f8]">{tpl.name}</div>
                 </button>
               );
             })}
           </div>
-          <p className="text-[11px] text-[#a0a5b4] leading-snug">
+          <p className="text-[11px] text-[#98a1b5] leading-snug">
             <span className="text-[#f5f5f8] font-medium">{activeTemplate.name}:</span>{' '}
             {activeTemplate.description}
           </p>
+        </InspectorSectionDropdown>
+
+        {/* 4b. Glow & Motion Blur */}
+        <InspectorSectionDropdown
+          {...sectionMeta('lighting-motion')}
+          icon={<SectionIcon id="lighting-motion" />}
+          summary={getSectionSummary('lighting-motion')}
+          isOpen={openSections['lighting-motion']}
+          isModified={modifiedMap['lighting-motion']}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
+        >
+          <div className="space-y-3">
+            {/* Dynamic Outer Glow Intensity */}
+            <div className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <label htmlFor="outer-glow-slider" className="font-medium text-[#f5f5f8]">
+                  Dynamic Outer Glow
+                </label>
+                <span
+                  data-testid="outer-glow-readout"
+                  className="font-mono tabular-nums text-[11px] text-[#82e5ff]"
+                >
+                  {formatOuterGlowPct(config.outerGlowIntensity)}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#848ea3] leading-snug">
+                Breathing light aura that scales dynamically with beat detection strength.
+              </p>
+              <input
+                id="outer-glow-slider"
+                data-testid="outer-glow-slider"
+                type="range"
+                aria-label="Dynamic outer glow intensity"
+                min={OUTER_GLOW_LIMITS.min}
+                max={OUTER_GLOW_LIMITS.max}
+                step={OUTER_GLOW_LIMITS.step}
+                value={clampOuterGlowIntensity(config.outerGlowIntensity)}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    outerGlowIntensity: clampOuterGlowIntensity(Number(e.target.value)),
+                  })
+                }
+                className="w-full studio-slider"
+              />
+              <div className="grid grid-cols-4 gap-1 pt-0.5">
+                {(
+                  [
+                    { label: 'Off', value: 0 },
+                    { label: 'Subtle', value: 0.6 },
+                    { label: 'Studio', value: 1.0 },
+                    { label: 'Bloom', value: 1.7 },
+                  ] as const
+                ).map((preset) => {
+                  const active =
+                    Math.abs(clampOuterGlowIntensity(config.outerGlowIntensity) - preset.value) < 0.04;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      data-testid={`outer-glow-preset-${preset.label.toLowerCase()}`}
+                      onClick={() => onUpdateConfig({ outerGlowIntensity: preset.value })}
+                      className={`py-1 px-1.5 rounded text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#00d8ff]'
+                          : 'bg-[#0c1018] border-[rgba(234,241,255,0.09)] text-[#98a1b5] hover:text-[#f5f5f8]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Motion Blur Toggle & Trail Intensity Slider */}
+            <div className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <label htmlFor="motion-blur-slider" className="font-medium text-[#f5f5f8]">
+                  Motion Blur
+                </label>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    data-testid="motion-blur-readout"
+                    className={`font-mono tabular-nums text-[11px] ${
+                      config.motionBlurEnabled && config.motionBlur > 0.001
+                        ? 'text-[#82e5ff]'
+                        : 'text-[#7b8394]'
+                    }`}
+                  >
+                    {formatMotionBlurPct(config.motionBlur, config.motionBlurEnabled)}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={config.motionBlurEnabled}
+                    aria-label="Toggle Motion Blur"
+                    data-testid="motion-blur-toggle"
+                    onClick={() => {
+                      const nextEnabled = !config.motionBlurEnabled;
+                      onUpdateConfig({
+                        motionBlurEnabled: nextEnabled,
+                        ...(nextEnabled && config.motionBlur <= 0.001
+                          ? { motionBlur: MOTION_BLUR_LIMITS.default }
+                          : {}),
+                      });
+                    }}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] ${
+                      config.motionBlurEnabled
+                        ? 'bg-[#00d8ff]/25 border-[#00d8ff]/70'
+                        : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                        config.motionBlurEnabled
+                          ? 'translate-x-[18px] bg-[#00d8ff]'
+                          : 'translate-x-[2px] bg-[#7b8394]'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#848ea3] leading-snug">
+                Draws semi-transparent previous visualizer frames for silky trails while background art and lyrics stay crisp.
+              </p>
+              <div className={`space-y-2 transition-opacity ${config.motionBlurEnabled ? 'opacity-100' : 'opacity-45'}`}>
+                <input
+                  id="motion-blur-slider"
+                  data-testid="motion-blur-slider"
+                  type="range"
+                  aria-label="Motion Blur intensity"
+                  min={MOTION_BLUR_LIMITS.min}
+                  max={MOTION_BLUR_LIMITS.max}
+                  step={MOTION_BLUR_LIMITS.step}
+                  value={clampMotionBlur(config.motionBlur)}
+                  onChange={(e) => {
+                    const nextVal = clampMotionBlur(Number(e.target.value));
+                    onUpdateConfig({
+                      motionBlur: nextVal,
+                      motionBlurEnabled: nextVal > 0.001,
+                    });
+                  }}
+                  className="w-full studio-slider"
+                />
+                <div className="grid grid-cols-4 gap-1 pt-0.5">
+                  {(
+                    [
+                      { label: 'Subtle', value: 0.2 },
+                      { label: 'Silky', value: 0.4 },
+                      { label: 'Trails', value: 0.6 },
+                      { label: 'Dreamy', value: 0.8 },
+                    ] as const
+                  ).map((preset) => {
+                    const active =
+                      config.motionBlurEnabled &&
+                      Math.abs(clampMotionBlur(config.motionBlur) - preset.value) < 0.03;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        data-testid={`motion-blur-preset-${preset.label.toLowerCase()}`}
+                        onClick={() =>
+                          onUpdateConfig({
+                            motionBlurEnabled: true,
+                            motionBlur: preset.value,
+                          })
+                        }
+                        className={`py-1 px-1.5 rounded text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#00d8ff]'
+                            : 'bg-[#0c1018] border-[rgba(234,241,255,0.09)] text-[#98a1b5] hover:text-[#f5f5f8]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Glow Bloom Post-Processing Highlight Pass */}
+            <div
+              data-testid="glow-bloom-card"
+              className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <label htmlFor="glow-bloom-slider" className="font-medium text-[#f5f5f8]">
+                  Glow Bloom
+                </label>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    data-testid="glow-bloom-readout"
+                    className={`font-mono tabular-nums text-[11px] ${
+                      config.glowBloomEnabled && config.glowBloomIntensity > 0.001
+                        ? 'text-[#82e5ff]'
+                        : 'text-[#7b8394]'
+                    }`}
+                  >
+                    {formatGlowBloomPct(config.glowBloomIntensity, config.glowBloomEnabled)}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={config.glowBloomEnabled}
+                    aria-label="Toggle Glow Bloom"
+                    data-testid="glow-bloom-toggle"
+                    onClick={() => {
+                      const nextEnabled = !config.glowBloomEnabled;
+                      onUpdateConfig({
+                        glowBloomEnabled: nextEnabled,
+                        ...(nextEnabled && config.glowBloomIntensity <= 0.001
+                          ? { glowBloomIntensity: GLOW_BLOOM_LIMITS.default }
+                          : {}),
+                      });
+                    }}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] ${
+                      config.glowBloomEnabled
+                        ? 'bg-[#00d8ff]/25 border-[#00d8ff]/70'
+                        : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                        config.glowBloomEnabled
+                          ? 'translate-x-[18px] bg-[#00d8ff]'
+                          : 'translate-x-[2px] bg-[#7b8394]'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#848ea3] leading-snug">
+                Applies a soft, high-intensity additive blur to the brightest highlights for an ethereal, polished finish.
+              </p>
+              <div className={`space-y-2 transition-opacity ${config.glowBloomEnabled ? 'opacity-100' : 'opacity-45'}`}>
+                <input
+                  id="glow-bloom-slider"
+                  data-testid="glow-bloom-slider"
+                  type="range"
+                  aria-label="Glow Bloom intensity"
+                  min={GLOW_BLOOM_LIMITS.min}
+                  max={GLOW_BLOOM_LIMITS.max}
+                  step={GLOW_BLOOM_LIMITS.step}
+                  value={clampGlowBloomIntensity(config.glowBloomIntensity)}
+                  onChange={(e) => {
+                    const nextVal = clampGlowBloomIntensity(Number(e.target.value));
+                    onUpdateConfig({
+                      glowBloomIntensity: nextVal,
+                      glowBloomEnabled: nextVal > 0.001,
+                    });
+                  }}
+                  className="w-full studio-slider"
+                />
+                <div className="grid grid-cols-4 gap-1 pt-0.5">
+                  {(
+                    [
+                      { label: 'Subtle', value: 0.35 },
+                      { label: 'Ethereal', value: 0.6 },
+                      { label: 'Cinema', value: 0.95 },
+                      { label: 'Radiant', value: 1.35 },
+                    ] as const
+                  ).map((preset) => {
+                    const active =
+                      config.glowBloomEnabled &&
+                      Math.abs(clampGlowBloomIntensity(config.glowBloomIntensity) - preset.value) < 0.03;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        data-testid={`glow-bloom-preset-${preset.label.toLowerCase()}`}
+                        onClick={() =>
+                          onUpdateConfig({
+                            glowBloomEnabled: true,
+                            glowBloomIntensity: preset.value,
+                          })
+                        }
+                        className={`py-1 px-1.5 rounded text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#00d8ff]'
+                            : 'bg-[#0c1018] border-[rgba(234,241,255,0.09)] text-[#98a1b5] hover:text-[#f5f5f8]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Chromatic Aberration Film Lens Toggle */}
+            <div
+              data-testid="chromatic-aberration-card"
+              className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-[#f5f5f8]">Chromatic Aberration</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    data-testid="chromatic-aberration-readout"
+                    className={`font-mono tabular-nums text-[11px] ${
+                      config.chromaticAberrationEnabled ? 'text-[#82e5ff]' : 'text-[#7b8394]'
+                    }`}
+                  >
+                    {formatChromaticAberrationStatus(config.chromaticAberrationEnabled)}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={config.chromaticAberrationEnabled}
+                    aria-label="Toggle Chromatic Aberration"
+                    data-testid="chromatic-aberration-toggle"
+                    onClick={() =>
+                      onUpdateConfig({
+                        chromaticAberrationEnabled: !config.chromaticAberrationEnabled,
+                      })
+                    }
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] ${
+                      config.chromaticAberrationEnabled
+                        ? 'bg-[#00d8ff]/25 border-[#00d8ff]/70'
+                        : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                        config.chromaticAberrationEnabled
+                          ? 'translate-x-[18px] bg-[#00d8ff]'
+                          : 'translate-x-[2px] bg-[#7b8394]'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#848ea3] leading-snug">
+                Applies a subtle crimson/cyan optical color fringe to visualizer frames for a cinema film lens look.
+              </p>
+            </div>
+          </div>
         </InspectorSectionDropdown>
 
         {/* 3. Frame, Size & Colors */}
@@ -2118,7 +2534,11 @@ export function InspectorSidebar({
             </div>
           </div>
         </InspectorSectionDropdown>
+          </div>
+        )}
 
+        {activeGroup === 'beat' && (
+          <div data-testid="inspector-group-beat" className="space-y-2.5 pb-2">
         {/* 6. Beat & Tempo Sync */}
         <InspectorSectionDropdown
           {...sectionMeta('beat')}
@@ -2516,15 +2936,8 @@ export function InspectorSidebar({
           </div>
         )}
 
-        {(activeGroup === 'all' || activeGroup === 'lyrics') && (
-          <div data-testid="inspector-group-lyrics" className="pb-1">
-            <div className="flex items-center justify-between pt-2 pb-1.5 mb-0.5 border-b border-[rgba(234,241,255,0.1)]">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d8ff]">
-                Lyrics &amp; Typography
-              </span>
-              <span className="text-[10px] font-mono text-[#7b8394]">2 tools</span>
-            </div>
-
+        {activeGroup === 'lyrics' && (
+          <div data-testid="inspector-group-lyrics" className="space-y-2.5 pb-2">
         {/* 8. Lyrics & Title Display */}
         <InspectorSectionDropdown
           {...sectionMeta('lyrics-style')}
@@ -2936,15 +3349,8 @@ export function InspectorSidebar({
           </div>
         )}
 
-        {(activeGroup === 'all' || activeGroup === 'presets') && (
-          <div data-testid="inspector-group-presets" className="pb-2">
-            <div className="flex items-center justify-between pt-2 pb-1.5 mb-0.5 border-b border-[rgba(234,241,255,0.1)]">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d8ff]">
-                Studio Presets
-              </span>
-              <span className="text-[10px] font-mono text-[#7b8394]">1 tool</span>
-            </div>
-
+        {activeGroup === 'presets' && (
+          <div data-testid="inspector-group-presets" className="space-y-2.5 pb-2">
         {/* 10. Preset Gallery */}
         <InspectorSectionDropdown
           {...sectionMeta('presets')}

@@ -9,23 +9,23 @@
 
 :root {
   color-scheme: dark;
-  --trgvc-ink: #07090e;
-  --trgvc-ink-2: #0b0d13;
-  --trgvc-panel: #10131b;
-  --trgvc-panel-2: #141821;
-  --trgvc-line: rgba(234, 241, 255, 0.11);
+  --trgvc-ink: #06080d;
+  --trgvc-ink-2: #0a0d14;
+  --trgvc-panel: #0d1119;
+  --trgvc-panel-2: #121722;
+  --trgvc-line: rgba(234, 241, 255, 0.1);
   --trgvc-cyan: #00d8ff;
   --trgvc-cyan-soft: #82e5ff;
   --trgvc-orchid: #e273ee;
   --trgvc-magenta: #d946ef;
   --trgvc-text: #f5f5f8;
-  --trgvc-muted: #a0a5b4;
+  --trgvc-muted: #98a1b5;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #07090e;
+    background-color: #06080d;
     color: #f5f5f8;
   }
 
@@ -39,17 +39,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* TRGVC Nocturne subtle stage atmosphere */
+/* VEXORA by TRGVC obsidian stage atmosphere */
 .trgvc-stage-backdrop {
-  background-color: #07090e;
+  background-color: #05070c;
   background-image:
-    radial-gradient(circle at 16% 18%, rgba(226, 115, 238, 0.08), transparent 44%),
-    radial-gradient(circle at 84% 82%, rgba(0, 216, 255, 0.08), transparent 46%);
+    radial-gradient(circle at 18% 16%, rgba(226, 115, 238, 0.07), transparent 42%),
+    radial-gradient(circle at 82% 84%, rgba(0, 216, 255, 0.08), transparent 46%),
+    radial-gradient(circle at 50% 50%, rgba(15, 21, 34, 0.45), transparent 72%);
 }
 
 .trgvc-panel-surface {
-  background-color: #10131b;
-  background-image: linear-gradient(180deg, rgba(226, 115, 238, 0.03) 0%, transparent 180px);
+  background-color: #0b0e16;
+  background-image: linear-gradient(180deg, rgba(0, 216, 255, 0.025) 0%, transparent 160px);
 }
 
 /* Custom studio range inputs */
@@ -62,6 +63,10 @@ input[type="range"].studio-slider {
   outline: none;
 }
 
+input[type="range"].studio-slider:focus-visible {
+  box-shadow: 0 0 0 2px rgba(0, 216, 255, 0.35);
+}
+
 input[type="range"].studio-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -69,8 +74,8 @@ input[type="range"].studio-slider::-webkit-slider-thumb {
   height: 14px;
   border-radius: 9999px;
   background: #00d8ff;
-  border: 2px solid #07090e;
-  box-shadow: 0 0 10px rgba(0, 216, 255, 0.35);
+  border: 2px solid #06080d;
+  box-shadow: 0 0 10px rgba(0, 216, 255, 0.4);
   cursor: pointer;
   transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
 }
@@ -85,23 +90,23 @@ input[type="range"].studio-slider::-moz-range-thumb {
   height: 14px;
   border-radius: 9999px;
   background: #00d8ff;
-  border: 2px solid #07090e;
-  box-shadow: 0 0 10px rgba(0, 216, 255, 0.35);
+  border: 2px solid #06080d;
+  box-shadow: 0 0 10px rgba(0, 216, 255, 0.4);
   cursor: pointer;
 }
 
 /* Subtle dark scrollbar for editor panes */
 .studio-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 .studio-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 .studio-scroll::-webkit-scrollbar-thumb {
-  background: rgba(234, 241, 255, 0.14);
+  background: rgba(234, 241, 255, 0.13);
   border-radius: 9999px;
 }
 .studio-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 216, 255, 0.32);
+  background: rgba(0, 216, 255, 0.34);
 }

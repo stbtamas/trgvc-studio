@@ -19,6 +19,7 @@ import {
   Save,
   Sliders,
   Sparkles,
+  Sun,
   Type,
   Video,
 } from 'lucide-react';
@@ -115,23 +116,29 @@ export function TopHeader({
     'w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-[#d6dce8] hover:text-[#f5f5f8] hover:bg-[#1a2234] transition-colors text-left';
 
   return (
-    <header className="relative z-40 h-14 border-b border-[rgba(234,241,255,0.11)] bg-[#07090e]/95 backdrop-blur-xl px-3 md:px-4 flex items-center justify-between gap-2 md:gap-3 shrink-0">
+    <header className="relative z-40 h-14 border-b border-[rgba(234,241,255,0.1)] bg-[#06080d]/95 backdrop-blur-xl px-3 md:px-4 flex items-center justify-between gap-2 md:gap-3 shrink-0">
       {/* Zone 1: Brand + Professional Desktop Studio Menu Bar */}
-      <div className="flex items-center gap-2 md:gap-3 min-w-0">
+      <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
         <a
           href="#top"
-          aria-label="SIGNAL by TRGVC — Audio Visualizer & Lyric Video Studio"
+          aria-label="VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio"
+          data-testid="brand-lockup"
           className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] rounded-md"
         >
           <img
             src="/assets/aistudio/logoback_18eb1053.png"
             alt="TRGVC Logo"
-            width={36}
-            height={36}
-            className="h-8 w-8 sm:h-9 sm:w-9 rounded-md object-cover border border-[rgba(234,241,255,0.2)] shadow-[0_0_12px_rgba(0,216,255,0.14)] group-hover:border-[#00d8ff]/55 transition-colors shrink-0"
+            width={34}
+            height={34}
+            className="h-8 w-8 rounded-md object-cover border border-[rgba(234,241,255,0.22)] shadow-[0_0_14px_rgba(0,216,255,0.16)] group-hover:border-[#00d8ff]/60 transition-colors shrink-0"
           />
-          <span className="font-display text-sm font-extrabold tracking-[0.2em] uppercase text-[#f5f5f8]">
-            SIGNAL
+          <span className="flex flex-col leading-none">
+            <span className="font-display text-sm font-extrabold tracking-[0.2em] uppercase text-[#f5f5f8]">
+              VEXORA
+            </span>
+            <span className="mt-0.5 text-[9px] font-mono font-medium tracking-[0.22em] uppercase text-[#82e5ff]/80">
+              by TRGVC
+            </span>
           </span>
         </a>
 
@@ -309,6 +316,20 @@ export function TopHeader({
                   <span className="inline-flex items-center gap-2">
                     <Sparkles className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
                     <span>Visualizer Style &amp; Colors</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-edit-lighting-motion"
+                  onClick={() =>
+                    runMenuAction(() => onJumpToSection('section-lighting-motion', 'customize'))
+                  }
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Sun className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <span>Glow &amp; Motion Blur</span>
                   </span>
                 </button>
                 <button

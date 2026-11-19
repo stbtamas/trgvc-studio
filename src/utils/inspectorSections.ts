@@ -16,6 +16,12 @@ import {
   normalizeVisualizerChanges,
 } from './visualizerChanges';
 import {
+  CHROMATIC_ABERRATION_LIMITS,
+  GLOW_BLOOM_LIMITS,
+  MOTION_BLUR_LIMITS,
+  OUTER_GLOW_LIMITS,
+} from './visualizerEffects';
+import {
   DEFAULT_VISUALIZER_OFFSET,
   isDefaultVisualizerOffset,
   normalizeVisualizerOffset,
@@ -26,19 +32,46 @@ import {
   isDefaultLyricTextAppearance,
 } from './lyricTextAppearance';
 
-export type InspectorGroupId = 'audio' | 'visuals' | 'lyrics' | 'presets';
+export type InspectorGroupId = 'visuals' | 'audio' | 'beat' | 'lyrics' | 'presets';
 
 export interface InspectorGroupMeta {
   id: InspectorGroupId;
   label: string;
   shortLabel: string;
+  description: string;
 }
 
 export const INSPECTOR_GROUPS: readonly InspectorGroupMeta[] = [
-  { id: 'audio', label: 'Audio & Mastering', shortLabel: 'Audio' },
-  { id: 'visuals', label: 'Stage & Visuals', shortLabel: 'Visuals' },
-  { id: 'lyrics', label: 'Lyrics & Typography', shortLabel: 'Lyrics' },
-  { id: 'presets', label: 'Studio Presets', shortLabel: 'Presets' },
+  {
+    id: 'visuals',
+    label: 'Visuals & Light',
+    shortLabel: 'Visuals',
+    description: 'Choose visualizer style, breathing outer glow, motion blur, colors, and framing.',
+  },
+  {
+    id: 'audio',
+    label: 'Audio & Mastering',
+    shortLabel: 'Audio',
+    description: 'Upload your song, trim clip length, master EQ/dynamics, and filter reactive bands.',
+  },
+  {
+    id: 'beat',
+    label: 'Beat & Rhythm',
+    shortLabel: 'Beat',
+    description: 'Fine-tune beat detection sensitivity, tempo lock, phase alignment, and stage flash.',
+  },
+  {
+    id: 'lyrics',
+    label: 'Lyrics & Type',
+    shortLabel: 'Lyrics',
+    description: 'Configure on-screen caption style, placement, font weight, spacing, and shadows.',
+  },
+  {
+    id: 'presets',
+    label: 'Studio Presets',
+    shortLabel: 'Presets',
+    description: 'Switch between curated looks or save your own full studio setups in one click.',
+  },
 ] as const;
 
 export type InspectorSectionId =
@@ -46,6 +79,7 @@ export type InspectorSectionId =
   | 'audio-editor'
   | 'audio-effects'
   | 'templates'
+  | 'lighting-motion'
   | 'appearance'
   | 'background'
   | 'transform'
@@ -64,31 +98,17 @@ export interface InspectorSectionMeta {
 
 export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
   {
-    id: 'audio',
-    domId: 'section-audio',
-    title: 'Audio Track & Trim',
-    description: 'Upload your song, edit track title/artist, trim length, and monitor input spectrum.',
-    group: 'audio',
-  },
-  {
-    id: 'audio-editor',
-    domId: 'section-audio-editor',
-    title: 'Pro Audio Editor',
-    description: 'Master gain, 3-band EQ, stereo pan, compressor, loudness normalize, and fade in/out.',
-    group: 'audio',
-  },
-  {
-    id: 'audio-effects',
-    domId: 'section-audio-effects',
-    title: 'Visualizer Frequency Filter',
-    description: 'Shape which bass or treble frequencies drive the visualizer without altering exported audio.',
-    group: 'audio',
-  },
-  {
     id: 'templates',
     domId: 'section-templates',
     title: 'Visualizer Style',
     description: 'Pick the animated audio visualizer design displayed on the stage.',
+    group: 'visuals',
+  },
+  {
+    id: 'lighting-motion',
+    domId: 'section-lighting-motion',
+    title: 'Glow & Motion Blur',
+    description: 'Scale beat-reactive breathing outer glow and cinematic visualizer trail blur.',
     group: 'visuals',
   },
   {
@@ -113,11 +133,32 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
     group: 'visuals',
   },
   {
+    id: 'audio',
+    domId: 'section-audio',
+    title: 'Audio Track & Trim',
+    description: 'Upload your song, edit track title/artist, trim length, and monitor input spectrum.',
+    group: 'audio',
+  },
+  {
+    id: 'audio-editor',
+    domId: 'section-audio-editor',
+    title: 'Pro Audio Editor',
+    description: 'Master gain, 3-band EQ, stereo pan, compressor, loudness normalize, and fade in/out.',
+    group: 'audio',
+  },
+  {
+    id: 'audio-effects',
+    domId: 'section-audio-effects',
+    title: 'Visualizer Frequency Filter',
+    description: 'Shape which bass or treble frequencies drive the visualizer without altering exported audio.',
+    group: 'audio',
+  },
+  {
     id: 'beat',
     domId: 'section-beat',
     title: 'Beat & Tempo Sync',
     description: 'Tune beat sensitivity, smoothing, stage flash intensity, BPM, and beat alignment.',
-    group: 'visuals',
+    group: 'beat',
   },
   {
     id: 'lyrics-style',
@@ -160,6 +201,12 @@ export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   showTrackMeta: true,
   beatSensitivity: 1.1,
   motionSmoothing: 0.6,
+  outerGlowIntensity: OUTER_GLOW_LIMITS.default,
+  motionBlurEnabled: MOTION_BLUR_LIMITS.defaultEnabled,
+  motionBlur: MOTION_BLUR_LIMITS.default,
+  glowBloomEnabled: GLOW_BLOOM_LIMITS.defaultEnabled,
+  glowBloomIntensity: GLOW_BLOOM_LIMITS.default,
+  chromaticAberrationEnabled: CHROMATIC_ABERRATION_LIMITS.defaultEnabled,
   pulseIntensity: PULSE_INTENSITY_LIMITS.default,
   strobeEnabled: false,
   strobeIntensity: STROBE_EFFECT_LIMITS.default,
@@ -179,14 +226,15 @@ export const DEFAULT_OPEN_INSPECTOR_SECTIONS: Record<InspectorSectionId, boolean
   audio: true,
   'audio-editor': false,
   'audio-effects': false,
-  templates: false,
+  templates: true,
+  'lighting-motion': true,
   appearance: false,
   background: false,
   transform: false,
-  beat: false,
-  'lyrics-style': false,
+  beat: true,
+  'lyrics-style': true,
   'text-appearance': false,
-  presets: false,
+  presets: true,
 };
 
 export interface SectionStateContext {
@@ -223,6 +271,15 @@ export function isSectionModified(
     }
     case 'templates':
       return config.template !== DEFAULT_STUDIO_CONFIG.template;
+    case 'lighting-motion':
+      return (
+        Math.abs(config.outerGlowIntensity - DEFAULT_STUDIO_CONFIG.outerGlowIntensity) > 0.001 ||
+        config.motionBlurEnabled !== DEFAULT_STUDIO_CONFIG.motionBlurEnabled ||
+        Math.abs(config.motionBlur - DEFAULT_STUDIO_CONFIG.motionBlur) > 0.001 ||
+        config.glowBloomEnabled !== DEFAULT_STUDIO_CONFIG.glowBloomEnabled ||
+        Math.abs(config.glowBloomIntensity - DEFAULT_STUDIO_CONFIG.glowBloomIntensity) > 0.001 ||
+        config.chromaticAberrationEnabled !== DEFAULT_STUDIO_CONFIG.chromaticAberrationEnabled
+      );
     case 'appearance':
       return (
         config.aspectRatio !== DEFAULT_STUDIO_CONFIG.aspectRatio ||
@@ -293,6 +350,15 @@ export function getSectionResetPatch(
       return {
         template: DEFAULT_STUDIO_CONFIG.template,
       };
+    case 'lighting-motion':
+      return {
+        outerGlowIntensity: DEFAULT_STUDIO_CONFIG.outerGlowIntensity,
+        motionBlurEnabled: DEFAULT_STUDIO_CONFIG.motionBlurEnabled,
+        motionBlur: DEFAULT_STUDIO_CONFIG.motionBlur,
+        glowBloomEnabled: DEFAULT_STUDIO_CONFIG.glowBloomEnabled,
+        glowBloomIntensity: DEFAULT_STUDIO_CONFIG.glowBloomIntensity,
+        chromaticAberrationEnabled: DEFAULT_STUDIO_CONFIG.chromaticAberrationEnabled,
+      };
     case 'appearance':
       return {
         aspectRatio: DEFAULT_STUDIO_CONFIG.aspectRatio,
@@ -355,6 +421,12 @@ export function getFullStudioResetPatch(options?: {
     showTrackMeta: DEFAULT_STUDIO_CONFIG.showTrackMeta,
     beatSensitivity: DEFAULT_STUDIO_CONFIG.beatSensitivity,
     motionSmoothing: DEFAULT_STUDIO_CONFIG.motionSmoothing,
+    outerGlowIntensity: DEFAULT_STUDIO_CONFIG.outerGlowIntensity,
+    motionBlurEnabled: DEFAULT_STUDIO_CONFIG.motionBlurEnabled,
+    motionBlur: DEFAULT_STUDIO_CONFIG.motionBlur,
+    glowBloomEnabled: DEFAULT_STUDIO_CONFIG.glowBloomEnabled,
+    glowBloomIntensity: DEFAULT_STUDIO_CONFIG.glowBloomIntensity,
+    chromaticAberrationEnabled: DEFAULT_STUDIO_CONFIG.chromaticAberrationEnabled,
     pulseIntensity: DEFAULT_STUDIO_CONFIG.pulseIntensity,
     strobeEnabled: DEFAULT_STUDIO_CONFIG.strobeEnabled,
     strobeIntensity: DEFAULT_STUDIO_CONFIG.strobeIntensity,
@@ -379,4 +451,9 @@ export function getFullStudioResetPatch(options?: {
 export function resolveSectionIdFromDomId(domId: string): InspectorSectionId | null {
   const direct = INSPECTOR_SECTIONS.find((s) => s.domId === domId || s.id === domId);
   return direct?.id ?? null;
+}
+
+export function resolveGroupIdForSection(sectionId: InspectorSectionId): InspectorGroupId {
+  const found = INSPECTOR_SECTIONS.find((s) => s.id === sectionId);
+  return found?.group ?? 'visuals';
 }

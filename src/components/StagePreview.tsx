@@ -281,10 +281,10 @@ export function StagePreview({
   return (
     <section
       aria-label="Visualizer stage preview"
-      className="flex-1 flex flex-col min-w-0 bg-[#07090e]"
+      className="flex-1 flex flex-col min-w-0 bg-[#05070c]"
     >
       {/* Clean unboxed studio status strip */}
-      <div className="px-4 md:px-5 py-2 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/80 flex items-center justify-between gap-3 text-xs text-[#a0a5b4]">
+      <div className="px-4 md:px-5 py-2 border-b border-[rgba(234,241,255,0.09)] bg-[#080b12]/90 flex items-center justify-between gap-3 text-xs text-[#98a1b5]">
         <div className="flex items-center gap-2 min-w-0 truncate">
           {onToggleInspector && (
             <button
@@ -304,14 +304,14 @@ export function StagePreview({
             </button>
           )}
           <span className="text-[#f5f5f8] font-semibold truncate">{templateName}</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums shrink-0" data-testid="stage-resolution">
+          <span aria-hidden="true" className="text-[#525b70]">·</span>
+          <span className="font-mono tabular-nums shrink-0 text-[#c9d2e3]" data-testid="stage-resolution">
             {dimensions.width}×{dimensions.height}
           </span>
-          <span className="hidden sm:inline" aria-hidden="true">
+          <span className="hidden sm:inline text-[#525b70]" aria-hidden="true">
             ·
           </span>
-          <span className="hidden sm:inline truncate">
+          <span className="hidden sm:inline truncate text-[#8d96aa]">
             {dimensions.label} · {dimensions.qualityTag} ({ratioMeta.sublabel})
           </span>
         </div>
@@ -348,7 +348,7 @@ export function StagePreview({
               )}
             </div>
           )}
-          <span>
+          <span className="text-[#c9d2e3]">
             {estimatedBpm} BPM{isManualBpm ? ' · Manual' : ''}
           </span>
           {onToggleLyricsPanel && (
@@ -372,7 +372,7 @@ export function StagePreview({
       </div>
 
       {/* Stage Alignment & Beat-Guide Toolbar */}
-      <div className="px-4 md:px-5 py-1.5 border-b border-[rgba(234,241,255,0.08)] bg-[#090b11] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="px-4 md:px-5 py-1.5 border-b border-[rgba(234,241,255,0.07)] bg-[#06080d] flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-2">
           <span className="text-[#8d96aa] whitespace-nowrap">Move on Stage:</span>
           <div className="inline-flex items-center p-0.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)]">

@@ -44,6 +44,12 @@ const FALLBACK_CONFIG: VisualizerConfig = {
   beatSensitivity: 1.1,
   motionSmoothing: 0.6,
   pulseIntensity: 1.0,
+  outerGlowIntensity: 1.0,
+  motionBlurEnabled: true,
+  motionBlur: 0.25,
+  glowBloomEnabled: true,
+  glowBloomIntensity: 0.6,
+  chromaticAberrationEnabled: false,
   strobeEnabled: false,
   strobeIntensity: 1.0,
   bpmOverride: null,
@@ -77,6 +83,12 @@ test('saveProjectBackup and loadProjectBackup persist colors, template, BPM, and
     },
     bpmOverride: 148,
     pulseIntensity: 1.6,
+    outerGlowIntensity: 1.75,
+    motionBlurEnabled: false,
+    motionBlur: 0.6,
+    glowBloomEnabled: false,
+    glowBloomIntensity: 1.15,
+    chromaticAberrationEnabled: true,
     strobeEnabled: true,
     strobeIntensity: 0.65,
     beatPhaseOffsetMs: 25,
@@ -121,6 +133,8 @@ test('loadProjectBackup falls back cleanly on malformed JSON or invalid enum val
         paletteId: 'deleted-palette',
         bpmOverride: 999,
         pulseIntensity: -5,
+        outerGlowIntensity: 9,
+        motionBlur: -2,
         strobeEnabled: true,
         strobeIntensity: 5,
         aspectRatio: '4:3',
@@ -133,6 +147,9 @@ test('loadProjectBackup falls back cleanly on malformed JSON or invalid enum val
   assert.equal(sanitized.paletteId, FALLBACK_CONFIG.paletteId);
   assert.equal(sanitized.bpmOverride, 210);
   assert.equal(sanitized.pulseIntensity, 0);
+  assert.equal(sanitized.outerGlowIntensity, 2);
+  assert.equal(sanitized.motionBlurEnabled, false);
+  assert.equal(sanitized.motionBlur, 0);
   assert.equal(sanitized.strobeEnabled, true);
   assert.equal(sanitized.strobeIntensity, 1);
   assert.equal(sanitized.aspectRatio, FALLBACK_CONFIG.aspectRatio);

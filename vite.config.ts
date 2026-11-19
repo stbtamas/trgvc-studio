@@ -23,10 +23,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'SIGNAL — TRGVC Visualizer Studio',
-          short_name: 'SIGNAL',
+          name: 'VEXORA by TRGVC — Visualizer Studio',
+          short_name: 'VEXORA',
           description:
-            'Beat-reactive audio visualizer and synced lyric video studio with GPU .mp4 export.',
+            'VEXORA by TRGVC — beat-reactive audio visualizer and synced lyric video studio with GPU .mp4 export.',
           theme_color: '#07090e',
           background_color: '#07090e',
           display: 'standalone',

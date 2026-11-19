@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { ExportModal } from './components/ExportModal';
 import { InspectorSidebar } from './components/InspectorSidebar';
+import { KeyboardShortcutsPanel } from './components/KeyboardShortcutsPanel';
 import { LyricsPanel } from './components/LyricsPanel';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
@@ -55,7 +56,11 @@ import {
   resolveSectionIdFromDomId,
   type InspectorSectionId,
 } from './utils/inspectorSections';
-import { clampSeekTime, resolvePlaybackShortcut } from './utils/keyboard';
+import {
+  clampSeekTime,
+  isEditableShortcutTarget,
+  resolvePlaybackShortcut,
+} from './utils/keyboard';
 import {
   analyzeLyricRhythmSync,
   applyBestFitLyricSync,
@@ -370,7 +375,7 @@ export default function App() {
       const ctx = new AudioCtx();
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.72;
+      analyser.smoothingTimeConstant = 0.82;
 
       const source = ctx.createMediaElementSource(audioEl);
       const mediaDest = ctx.createMediaStreamDestination();
@@ -760,6 +765,29 @@ export default function App() {
       }
 
       const rawTarget = e.target instanceof HTMLElement ? e.target : null;
+      const targetInfo = rawTarget
+        ? {
+            tagName: rawTarget.tagName,
+            inputType: rawTarget instanceof HTMLInputElement ? rawTarget.type : undefined,
+            isContentEditable: rawTarget.isContentEditable,
+            role: rawTarget.getAttribute('role'),
+            insideDialog: Boolean(rawTarget.closest('[role="dialog"], dialog')),
+          }
+        : null;
+
+      if (
+        e.key === '?' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        isShortcutsOpen &&
+        !isEditableShortcutTarget(targetInfo)
+      ) {
+        e.preventDefault();
+        setIsShortcutsOpen(false);
+        return;
+      }
+
       const action = resolvePlaybackShortcut({
         key: e.key,
         code: e.code,
@@ -767,15 +795,7 @@ export default function App() {
         metaKey: e.metaKey,
         altKey: e.altKey,
         shiftKey: e.shiftKey,
-        target: rawTarget
-          ? {
-              tagName: rawTarget.tagName,
-              inputType: rawTarget instanceof HTMLInputElement ? rawTarget.type : undefined,
-              isContentEditable: rawTarget.isContentEditable,
-              role: rawTarget.getAttribute('role'),
-              insideDialog: Boolean(rawTarget.closest('[role="dialog"], dialog')),
-            }
-          : null,
+        target: targetInfo,
       });
 
       if (!action) return;
@@ -1667,6 +1687,24 @@ export default function App() {
           }}
         />
 
+        <KeyboardShortcutsPanel
+          isOpen={isShortcutsOpen}
+          onClose={() => setIsShortcutsOpen(false)}
+          context={{
+            isPlaying,
+            isLooping,
+            isMuted,
+            showBeatGuide,
+            visualizerScale: normalizeVisualizerChanges(config.visualizerChanges).scale,
+            exportFps: config.exportFps,
+            hasAudio: Boolean(audioBlob || audioUrl),
+            hasCueAtPlayhead: cues.some(
+              (cue) => currentTime >= cue.startTime && currentTime <= cue.endTime
+            ),
+            isShortcutsOpen,
+          }}
+        />
+
         {(autoUpdate.swUpdateReady || autoUpdate.serverUpdate.updateAvailable) && (
           <div
             role="status"
@@ -1675,8 +1713,8 @@ export default function App() {
           >
             <span>
               {autoUpdate.swUpdateReady
-                ? 'New SIGNAL update ready.'
-                : `SIGNAL v${autoUpdate.serverUpdate.latestVersion} available.`}
+                ? 'New VEXORA update ready.'
+                : `VEXORA v${autoUpdate.serverUpdate.latestVersion} available.`}
             </span>
             {autoUpdate.swUpdateReady ? (
               <button

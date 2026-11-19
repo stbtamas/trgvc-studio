@@ -52,7 +52,7 @@ export function WindowsInstallerModal({
 
         <div className="p-5 space-y-4 overflow-y-auto studio-scroll text-xs text-[#a0a5b4]">
           <p className="leading-relaxed text-[#f5f5f8]/90">
-            Install <strong className="text-[#f5f5f8]">SIGNAL — TRGVC Studio</strong> as a
+            Install <strong className="text-[#f5f5f8]">VEXORA by TRGVC Studio</strong> as a
             standalone Windows 10/11 desktop app with a Desktop shortcut, Start Menu entry,
             automatic updates on launch, and built-in H.265 / GPU .mp4 export.
           </p>
@@ -130,7 +130,7 @@ export function WindowsInstallerModal({
               </li>
               <li>
                 It automatically installs Node.js &amp; FFmpeg (via <code className="font-mono">winget</code>
-                ), sets up packages, creates your <strong className="text-[#f5f5f8]">SIGNAL - TRGVC Studio</strong>{' '}
+                ), sets up packages, creates your <strong className="text-[#f5f5f8]">VEXORA — TRGVC Studio</strong>{' '}
                 Desktop icon, and opens the studio window.
               </li>
             </ol>
@@ -153,7 +153,7 @@ export function WindowsInstallerModal({
           <ul className="space-y-1.5 text-[11px] pt-1">
             <li className="flex items-center gap-2">
               <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>Auto-updater preserves your `.env` API keys and runs quietly on launch (`Check for SIGNAL Updates` in Start Menu).</span>
+              <span>Auto-updater preserves your `.env` API keys and runs quietly on launch (`Check for VEXORA Updates` in Start Menu).</span>
             </li>
             <li className="flex items-center gap-2">
               <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />

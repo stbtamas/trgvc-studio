@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampSeekTime,
+  DEFAULT_ACTIVE_SHORTCUT_CONTEXT,
+  filterKeyboardShortcuts,
+  getActiveKeyboardShortcuts,
+  isEditableShortcutTarget,
+  KEYBOARD_SHORTCUT_CATEGORIES,
   KEYBOARD_SHORTCUT_ITEMS,
   resolvePlaybackShortcut,
   shouldIgnoreGlobalPlaybackShortcut,
@@ -16,6 +21,14 @@ test('shouldIgnoreGlobalPlaybackShortcut ignores editable inputs, textareas, sel
   assert.equal(shouldIgnoreGlobalPlaybackShortcut({ tagName: 'DIV', insideDialog: true }), true);
   assert.equal(shouldIgnoreGlobalPlaybackShortcut({ tagName: 'BODY' }), false);
   assert.equal(shouldIgnoreGlobalPlaybackShortcut({ tagName: 'BUTTON' }), false);
+});
+
+test('isEditableShortcutTarget distinguishes editable inputs from non-editable dialog elements', () => {
+  assert.equal(isEditableShortcutTarget({ tagName: 'INPUT', insideDialog: true }), true);
+  assert.equal(isEditableShortcutTarget({ tagName: 'TEXTAREA', insideDialog: true }), true);
+  assert.equal(isEditableShortcutTarget({ tagName: 'DIV', insideDialog: true }), false);
+  assert.equal(isEditableShortcutTarget({ tagName: 'BUTTON', insideDialog: true }), false);
+  assert.equal(isEditableShortcutTarget(null), false);
 });
 
 test('resolvePlaybackShortcut maps Space, Arrow keys, and ? shortcut when not in editable targets', () => {
@@ -120,6 +133,76 @@ test('KEYBOARD_SHORTCUT_ITEMS includes Space play/pause, loop, mute, beat-guide,
   assert.ok(ids.includes('scale-step'));
   assert.ok(ids.includes('scale-reset'));
   assert.ok(ids.includes('shortcuts'));
+  assert.equal(KEYBOARD_SHORTCUT_CATEGORIES.length, 4);
+});
+
+test('getActiveKeyboardShortcuts dynamically reflects live studio state', () => {
+  const activeItems = getActiveKeyboardShortcuts({
+    isPlaying: true,
+    isLooping: true,
+    isMuted: true,
+    showBeatGuide: true,
+    visualizerScale: 1.2,
+    exportFps: 60,
+    hasAudio: true,
+    hasCueAtPlayhead: true,
+    isShortcutsOpen: true,
+  });
+
+  const byId = new Map(activeItems.map((item) => [item.id, item]));
+  assert.equal(byId.get('play-pause')?.description, 'Pause playback');
+  assert.equal(byId.get('play-pause')?.liveStatus, 'Playing');
+  assert.equal(byId.get('play-pause')?.liveTone, 'engaged');
+
+  assert.equal(byId.get('frame-step')?.description, 'Step -1 / +1 video frame (60 fps)');
+  assert.equal(byId.get('frame-step')?.liveStatus, '60 fps');
+
+  assert.equal(byId.get('loop')?.liveStatus, 'Loop On');
+  assert.equal(byId.get('mute')?.description, 'Unmute audio');
+  assert.equal(byId.get('mute')?.liveStatus, 'Muted');
+  assert.equal(byId.get('beat-guide')?.liveStatus, 'Visible');
+  assert.equal(byId.get('scale-step')?.liveStatus, '120%');
+  assert.equal(byId.get('scale-reset')?.isActive, true);
+  assert.equal(byId.get('scale-reset')?.liveStatus, 'From 120%');
+  assert.equal(byId.get('split-cue')?.isActive, true);
+  assert.equal(byId.get('split-cue')?.liveStatus, 'Cue at playhead');
+  assert.equal(byId.get('shortcuts')?.description, 'Close Keyboard Shortcuts panel');
+  assert.equal(byId.get('close-overlay')?.isActive, true);
+
+  const idleItems = getActiveKeyboardShortcuts({
+    ...DEFAULT_ACTIVE_SHORTCUT_CONTEXT,
+    hasAudio: false,
+  });
+  const idleById = new Map(idleItems.map((item) => [item.id, item]));
+  assert.equal(idleById.get('play-pause')?.isActive, false);
+  assert.equal(idleById.get('play-pause')?.liveStatus, 'No audio');
+  assert.equal(idleById.get('scale-reset')?.isActive, false);
+  assert.equal(idleById.get('split-cue')?.isActive, false);
+});
+
+test('filterKeyboardShortcuts filters by query string and category', () => {
+  const items = getActiveKeyboardShortcuts({
+    ...DEFAULT_ACTIVE_SHORTCUT_CONTEXT,
+    exportFps: 60,
+  });
+
+  const fpsMatches = filterKeyboardShortcuts(items, '60 fps');
+  assert.deepEqual(
+    fpsMatches.map((item) => item.id),
+    ['frame-step']
+  );
+
+  const stageMatches = filterKeyboardShortcuts(items, '', 'stage');
+  assert.deepEqual(
+    stageMatches.map((item) => item.id),
+    ['beat-guide', 'scale-step', 'scale-reset']
+  );
+
+  const combined = filterKeyboardShortcuts(items, 'scale', 'stage');
+  assert.deepEqual(
+    combined.map((item) => item.id),
+    ['scale-step', 'scale-reset']
+  );
 });
 
 test('clampSeekTime keeps target timestamp within [0, duration]', () => {

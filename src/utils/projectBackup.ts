@@ -18,6 +18,11 @@ import {
   DEFAULT_VISUALIZER_CHANGES,
   normalizeVisualizerChanges,
 } from './visualizerChanges';
+import {
+  clampGlowBloomIntensity,
+  clampMotionBlur,
+  clampOuterGlowIntensity,
+} from './visualizerEffects';
 import { normalizeVisualizerOffset } from './visualizerPosition';
 import { getPresetLyricOffset, normalizeLyricOffset } from './lyricPosition';
 import {
@@ -146,6 +151,34 @@ export function sanitizeProjectConfig(
     motionSmoothing: Number(
       clampRange(candidate.motionSmoothing, 0.1, 0.9, fallback.motionSmoothing).toFixed(2)
     ),
+    outerGlowIntensity:
+      typeof candidate.outerGlowIntensity === 'number' && Number.isFinite(candidate.outerGlowIntensity)
+        ? clampOuterGlowIntensity(candidate.outerGlowIntensity)
+        : clampOuterGlowIntensity(fallback.outerGlowIntensity),
+    motionBlurEnabled:
+      typeof candidate.motionBlurEnabled === 'boolean'
+        ? candidate.motionBlurEnabled
+        : typeof candidate.motionBlur === 'number' && Number.isFinite(candidate.motionBlur)
+          ? candidate.motionBlur > 0.001
+          : fallback.motionBlurEnabled,
+    motionBlur:
+      typeof candidate.motionBlur === 'number' && Number.isFinite(candidate.motionBlur)
+        ? clampMotionBlur(candidate.motionBlur)
+        : clampMotionBlur(fallback.motionBlur),
+    glowBloomEnabled:
+      typeof candidate.glowBloomEnabled === 'boolean'
+        ? candidate.glowBloomEnabled
+        : typeof candidate.glowBloomIntensity === 'number' && Number.isFinite(candidate.glowBloomIntensity)
+          ? clampGlowBloomIntensity(candidate.glowBloomIntensity) > 0.001
+          : fallback.glowBloomEnabled,
+    glowBloomIntensity:
+      typeof candidate.glowBloomIntensity === 'number' && Number.isFinite(candidate.glowBloomIntensity)
+        ? clampGlowBloomIntensity(candidate.glowBloomIntensity)
+        : clampGlowBloomIntensity(fallback.glowBloomIntensity),
+    chromaticAberrationEnabled:
+      typeof candidate.chromaticAberrationEnabled === 'boolean'
+        ? candidate.chromaticAberrationEnabled
+        : Boolean(fallback.chromaticAberrationEnabled),
     pulseIntensity:
       typeof candidate.pulseIntensity === 'number' && Number.isFinite(candidate.pulseIntensity)
         ? clampPulseIntensity(candidate.pulseIntensity)

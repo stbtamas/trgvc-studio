@@ -8,13 +8,14 @@ import {
   INSPECTOR_GROUPS,
   INSPECTOR_SECTIONS,
   isSectionModified,
+  resolveGroupIdForSection,
   resolveSectionIdFromDomId,
 } from './inspectorSections';
 import type { VisualizerConfig } from '../types';
 
-test('INSPECTOR_SECTIONS defines 11 titled sections organized into 4 category groups', () => {
-  assert.equal(INSPECTOR_SECTIONS.length, 11);
-  assert.equal(INSPECTOR_GROUPS.length, 4);
+test('INSPECTOR_SECTIONS defines 12 titled sections organized into 5 clear workspace groups', () => {
+  assert.equal(INSPECTOR_SECTIONS.length, 12);
+  assert.equal(INSPECTOR_GROUPS.length, 5);
   const validGroups = new Set(INSPECTOR_GROUPS.map((g) => g.id));
   for (const section of INSPECTOR_SECTIONS) {
     assert.ok(section.title.trim().length > 0);
@@ -22,12 +23,14 @@ test('INSPECTOR_SECTIONS defines 11 titled sections organized into 4 category gr
     assert.ok(section.domId.startsWith('section-'));
     assert.ok(validGroups.has(section.group), `Invalid group for ${section.id}`);
   }
+  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.templates, true);
+  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS['lighting-motion'], true);
   assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.audio, true);
   assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS['audio-editor'], false);
-  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.beat, false);
+  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.beat, true);
 });
 
-test('isSectionModified detects changes accurately across sections including Pro Audio Editor', () => {
+test('isSectionModified detects changes accurately across all 12 sections including Glow & Motion Blur', () => {
   const baseCtx = {
     duration: 20,
     isDemoTrack: true,
@@ -46,6 +49,8 @@ test('isSectionModified detects changes accurately across sections including Pro
   const modified: VisualizerConfig = {
     ...DEFAULT_STUDIO_CONFIG,
     template: 'neon-wave',
+    outerGlowIntensity: 1.65,
+    motionBlur: 0.6,
     aspectRatio: '9:16',
     paletteId: 'orchid-pulse',
     visualizerOffset: { x: 0.25, y: -0.1 },
@@ -66,6 +71,7 @@ test('isSectionModified detects changes accurately across sections including Pro
   assert.equal(isSectionModified('audio', modified, baseCtx), true);
   assert.equal(isSectionModified('audio-editor', modified, baseCtx), true);
   assert.equal(isSectionModified('templates', modified, baseCtx), true);
+  assert.equal(isSectionModified('lighting-motion', modified, baseCtx), true);
   assert.equal(isSectionModified('appearance', modified, baseCtx), true);
   assert.equal(isSectionModified('background', modified, baseCtx), true);
   assert.equal(isSectionModified('transform', modified, baseCtx), true);
@@ -83,6 +89,12 @@ test('getSectionResetPatch restores only the targeted section without affecting 
   const modified: VisualizerConfig = {
     ...DEFAULT_STUDIO_CONFIG,
     template: 'mirror-matrix',
+    outerGlowIntensity: 1.8,
+    motionBlurEnabled: false,
+    motionBlur: 0.7,
+    glowBloomEnabled: false,
+    glowBloomIntensity: 1.25,
+    chromaticAberrationEnabled: true,
     aspectRatio: '1:1',
     beatSensitivity: 1.9,
     strobeEnabled: true,
@@ -93,14 +105,21 @@ test('getSectionResetPatch restores only the targeted section without affecting 
     audioMaster: { ...DEFAULT_STUDIO_CONFIG.audioMaster, bassDb: 5, fadeInSec: 2 },
   };
 
+  const resetLighting: VisualizerConfig = {
+    ...modified,
+    ...getSectionResetPatch('lighting-motion'),
+  };
+  assert.equal(resetLighting.outerGlowIntensity, DEFAULT_STUDIO_CONFIG.outerGlowIntensity);
+  assert.equal(resetLighting.motionBlurEnabled, DEFAULT_STUDIO_CONFIG.motionBlurEnabled);
+  assert.equal(resetLighting.motionBlur, DEFAULT_STUDIO_CONFIG.motionBlur);
+  assert.equal(resetLighting.glowBloomEnabled, DEFAULT_STUDIO_CONFIG.glowBloomEnabled);
+  assert.equal(resetLighting.glowBloomIntensity, DEFAULT_STUDIO_CONFIG.glowBloomIntensity);
   assert.equal(
-    isSectionModified(
-      'beat',
-      { ...DEFAULT_STUDIO_CONFIG, strobeEnabled: true },
-      { duration: 20, isDemoTrack: true, hasBackgroundImage: false }
-    ),
-    true
+    resetLighting.chromaticAberrationEnabled,
+    DEFAULT_STUDIO_CONFIG.chromaticAberrationEnabled
   );
+  assert.equal(resetLighting.template, 'mirror-matrix');
+  assert.equal(resetLighting.beatSensitivity, 1.9);
 
   const resetBeat: VisualizerConfig = {
     ...modified,
@@ -111,11 +130,9 @@ test('getSectionResetPatch restores only the targeted section without affecting 
   assert.equal(resetBeat.strobeEnabled, false);
   assert.equal(resetBeat.strobeIntensity, DEFAULT_STUDIO_CONFIG.strobeIntensity);
   assert.equal(resetBeat.bpmOverride, null);
-  // Other sections stay untouched
   assert.equal(resetBeat.template, 'mirror-matrix');
-  assert.equal(resetBeat.aspectRatio, '1:1');
-  assert.equal(resetBeat.visualizerOffset.x, -0.3);
-  assert.equal(resetBeat.audioEffects.highPassHz, 500);
+  assert.equal(resetBeat.outerGlowIntensity, 1.8);
+  assert.equal(resetBeat.motionBlur, 0.7);
   assert.equal(resetBeat.audioMaster.bassDb, 5);
 
   const resetAudioEditor = {
@@ -126,10 +143,16 @@ test('getSectionResetPatch restores only the targeted section without affecting 
   assert.equal(resetAudioEditor.template, 'mirror-matrix');
 });
 
-test('getFullStudioResetPatch resets all visual, beat, audio-effect, audio-master, and lyric sections cleanly', () => {
+test('getFullStudioResetPatch resets all visual, glow/blur, beat, audio, and lyric sections cleanly', () => {
   const dirty: VisualizerConfig = {
     ...DEFAULT_STUDIO_CONFIG,
     template: 'tunnel-rings',
+    outerGlowIntensity: 1.9,
+    motionBlurEnabled: false,
+    motionBlur: 0.8,
+    glowBloomEnabled: false,
+    glowBloomIntensity: 1.35,
+    chromaticAberrationEnabled: true,
     aspectRatio: '9:16',
     exportResolution: '4k',
     syncWithAlbumArt: true,
@@ -147,6 +170,15 @@ test('getFullStudioResetPatch resets all visual, beat, audio-effect, audio-maste
   };
 
   assert.equal(resetAll.template, DEFAULT_STUDIO_CONFIG.template);
+  assert.equal(resetAll.outerGlowIntensity, DEFAULT_STUDIO_CONFIG.outerGlowIntensity);
+  assert.equal(resetAll.motionBlurEnabled, DEFAULT_STUDIO_CONFIG.motionBlurEnabled);
+  assert.equal(resetAll.motionBlur, DEFAULT_STUDIO_CONFIG.motionBlur);
+  assert.equal(resetAll.glowBloomEnabled, DEFAULT_STUDIO_CONFIG.glowBloomEnabled);
+  assert.equal(resetAll.glowBloomIntensity, DEFAULT_STUDIO_CONFIG.glowBloomIntensity);
+  assert.equal(
+    resetAll.chromaticAberrationEnabled,
+    DEFAULT_STUDIO_CONFIG.chromaticAberrationEnabled
+  );
   assert.equal(resetAll.aspectRatio, DEFAULT_STUDIO_CONFIG.aspectRatio);
   assert.equal(resetAll.exportResolution, DEFAULT_STUDIO_CONFIG.exportResolution);
   assert.equal(resetAll.syncWithAlbumArt, false);
@@ -169,12 +201,19 @@ test('getSectionResetPatch restores text-appearance defaults without affecting o
   assert.equal(reset.lyricStyle, 'neon-outline');
 });
 
-test('resolveSectionIdFromDomId maps section DOM ids back to accordion section ids', () => {
+test('resolveSectionIdFromDomId and resolveGroupIdForSection map cleanly', () => {
   assert.equal(resolveSectionIdFromDomId('section-audio'), 'audio');
   assert.equal(resolveSectionIdFromDomId('section-audio-editor'), 'audio-editor');
   assert.equal(resolveSectionIdFromDomId('section-templates'), 'templates');
+  assert.equal(resolveSectionIdFromDomId('section-lighting-motion'), 'lighting-motion');
   assert.equal(resolveSectionIdFromDomId('section-style'), 'appearance');
   assert.equal(resolveSectionIdFromDomId('section-beat'), 'beat');
   assert.equal(resolveSectionIdFromDomId('section-text-appearance'), 'text-appearance');
   assert.equal(resolveSectionIdFromDomId('unknown-section'), null);
+
+  assert.equal(resolveGroupIdForSection('lighting-motion'), 'visuals');
+  assert.equal(resolveGroupIdForSection('audio-editor'), 'audio');
+  assert.equal(resolveGroupIdForSection('beat'), 'beat');
+  assert.equal(resolveGroupIdForSection('text-appearance'), 'lyrics');
+  assert.equal(resolveGroupIdForSection('presets'), 'presets');
 });

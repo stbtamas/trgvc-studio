@@ -7,7 +7,12 @@ export type VisualizerTemplateId =
   | 'orbit-particles'
   | 'mirror-matrix'
   | 'tunnel-rings'
-  | 'filter-floor';
+  | 'filter-floor'
+  | 'silk-aurora'
+  | 'halo-eclipse'
+  | 'harmonic-bars'
+  | 'prism-crest'
+  | 'starfield-ring';
 
 export type AspectRatioId = '16:9' | '9:16' | '1:1';
 
@@ -129,6 +134,12 @@ export interface VisualizerConfig {
   showTrackMeta: boolean;
   beatSensitivity: number; // 0.5 to 2.0
   motionSmoothing: number; // 0.1 to 0.9
+  outerGlowIntensity: number; // 0 to 2.0 beat-reactive breathing outer glow intensity
+  motionBlurEnabled: boolean; // Toggle trailing semi-transparent previous frames on canvas
+  motionBlur: number; // 0 to 0.85 visualizer motion blur trail intensity
+  glowBloomEnabled: boolean; // Post-processing additive highlight bloom pass
+  glowBloomIntensity: number; // 0 to 1.5 glow bloom highlight intensity
+  chromaticAberrationEnabled: boolean; // Subtle RGB color-fringe lens optics on visualizer frames
   pulseIntensity: number; // 0 to 2.0 magnitude of StagePreview beat-reactive flashes
   strobeEnabled: boolean; // Optional full-opacity strobe flash on beat pulses
   strobeIntensity: number; // 0.1 to 1.0 peak strobe flash opacity
