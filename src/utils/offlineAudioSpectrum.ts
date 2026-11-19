@@ -53,8 +53,9 @@ export function computeSpectrumFrameFromPcm(
   const dbSpan = MAX_DB - MIN_DB;
 
   for (let bin = 0; bin < HALF_FFT; bin++) {
-    // Scale FFT bin magnitude similarly to Web Audio AnalyserNode normalization
-    const rawMag = Math.hypot(re[bin], im[bin]) / (FFT_SIZE * 0.42);
+    // One-sided real-signal DFT has half the energy of N samples: normalize by (HALF_FFT * 0.42)
+    // so full-scale tones hit 0 dBFS matching live Web Audio AnalyserNode brightness & beat blooms.
+    const rawMag = Math.hypot(re[bin], im[bin]) / (HALF_FFT * 0.42);
     const prev = prevMagnitudes ? prevMagnitudes[bin] : 0;
     const smoothedMag = prev * smooth + rawMag * invSmooth;
     nextMagnitudes[bin] = smoothedMag;

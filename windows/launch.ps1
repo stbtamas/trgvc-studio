@@ -77,7 +77,15 @@ $appBrowser = ($edgeCandidates + $chromeCandidates) | Where-Object { Test-Path $
 
 if ($appBrowser) {
   $profileDir = Join-Path $InstallDir '.app-window-profile'
-  Start-Process -FilePath $appBrowser -ArgumentList @("--app=$AppUrl", "--user-data-dir=`"$profileDir`"")
+  Start-Process -FilePath $appBrowser -ArgumentList @(
+    "--app=$AppUrl",
+    "--user-data-dir=`"$profileDir`"",
+    "--enable-gpu-rasterization",
+    "--enable-zero-copy",
+    "--ignore-gpu-blocklist",
+    "--enable-accelerated-2d-canvas",
+    "--enable-features=PlatformHEVCEncoderSupport,MediaFoundationD3D11VideoCapture"
+  )
 } else {
   Start-Process $AppUrl
 }

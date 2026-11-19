@@ -5,6 +5,9 @@ import {
   buildHevcFfmpegArgs,
   buildHevcMjpegFfmpegArgs,
   buildMp4DownloadFilename,
+  EXPORT_MAX_UPLOAD_BYTES,
+  EXPORT_MAX_UPLOAD_GB,
+  EXPORT_MAX_UPLOAD_MB,
   formatExportFileSize,
   getEncoderNameForBackend,
   HEVC_EXPORT_SPEC,
@@ -186,8 +189,90 @@ test('pickCaptureMimeType prefers high-quality supported WebM/MP4 recorder forma
   );
 });
 
-test('formatExportFileSize formats KB and MB cleanly', () => {
+test('buildHevcMjpegFfmpegArgs supports RTX NVENC p4-hq with 32 surfaces and CUDA AQ lookahead', () => {
+  const args = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    outputPath: '/tmp/out.mp4',
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'p4-hq',
+  });
+
+  assert.ok(args.includes('hevc_nvenc'));
+  assert.ok(args.includes('p4'));
+  assert.ok(args.includes('-surfaces'));
+  assert.ok(args.includes('32'));
+  assert.ok(args.includes('-rc-lookahead'));
+  assert.ok(args.includes('16'));
+  assert.ok(args.includes('-spatial-aq'));
+  assert.ok(args.includes('-temporal-aq'));
+});
+
+test('export media upload limit is configured for 100 GB (102,400 MB)', () => {
+  assert.equal(EXPORT_MAX_UPLOAD_GB, 100);
+  assert.equal(EXPORT_MAX_UPLOAD_MB, 102_400);
+  assert.equal(EXPORT_MAX_UPLOAD_BYTES, 107_374_182_400);
+});
+
+test('formatExportFileSize formats KB, MB, and GB cleanly', () => {
   assert.equal(formatExportFileSize(512_000), '500 KB');
   assert.equal(formatExportFileSize(2_621_440), '2.5 MB');
+  assert.equal(formatExportFileSize(2_684_354_560), '2.50 GB');
+  assert.equal(formatExportFileSize(107_374_182_400), '100.0 GB');
   assert.equal(formatExportFileSize(0), '0 KB');
 });
+
+test('buildHevcMjpegFfmpegArgs emits BT.709 color tags, full-to-TV normalization, video-only -an, and multi-format codecs', () => {
+  const mjpegNormalized = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    audioPath: '/tmp/song.mp3',
+    outputPath: '/tmp/out.mp4',
+    width: 1920,
+    height: 1080,
+    gpuBackend: 'nvenc',
+    skipScale: true,
+    normalizeColorRange: true,
+    videoFormat: 'mp4-h264',
+    audioFilter: 'volume=3.00dB',
+    sourceAudioCodec: 'mp3',
+  });
+
+  assert.ok(mjpegNormalized.includes('-colorspace'));
+  assert.ok(mjpegNormalized.includes('bt709'));
+  assert.ok(mjpegNormalized.includes('scale=in_range=full:out_range=tv:out_color_matrix=bt709'));
+  assert.ok(mjpegNormalized.includes('h264_nvenc'));
+  assert.ok(mjpegNormalized.includes('-af'));
+  assert.ok(mjpegNormalized.includes('volume=3.00dB'));
+  // Active audio mastering filter disables -c:a copy and uses ALAC lossless
+  assert.equal(mjpegNormalized.includes('copy'), false);
+  assert.ok(mjpegNormalized.includes('alac'));
+
+  const videoOnly = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    audioPath: '/tmp/song.mp3',
+    outputPath: '/tmp/video-only.webm',
+    width: 1280,
+    height: 720,
+    videoFormat: 'webm-vp9',
+    includeAudio: false,
+  });
+
+  assert.ok(videoOnly.includes('libvpx-vp9'));
+  assert.ok(videoOnly.includes('-an'));
+  assert.equal(videoOnly.includes('+faststart'), false);
+
+  const movStudio = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    audioPath: '/tmp/song.wav',
+    outputPath: '/tmp/master.mov',
+    width: 1920,
+    height: 1080,
+    videoFormat: 'mov-studio',
+    gpuBackend: 'cpu',
+  });
+  assert.ok(movStudio.includes('libx264'));
+  assert.ok(movStudio.includes('pcm_s24le'));
+});
+

@@ -1,4 +1,17 @@
+import type { GpuEncoderBackend } from './hevcExport';
+
 export type ExportCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
+
+export type ExportGpuPipelinePreference = 'auto' | 'webcodecs' | 'server-nvenc';
+
+export type ResolvedExportGpuPipeline = 'webcodecs-parallel' | 'server-gpu-parallel' | 'cpu';
+
+export interface GpuExportSegment {
+  workerIndex: number;
+  startFrame: number;
+  endFrame: number;
+  frameCount: number;
+}
 
 export interface ClientGpuStatus {
   hasOffscreenCanvas: boolean;
@@ -7,6 +20,87 @@ export interface ClientGpuStatus {
   webglRenderer: string | null;
   adapterName: string | null;
   isHardwareGpu: boolean;
+}
+
+export function getRecommendedGpuWorkerCount(hardwareConcurrency?: number): number {
+  const cores =
+    typeof hardwareConcurrency === 'number' && Number.isFinite(hardwareConcurrency)
+      ? hardwareConcurrency
+      : typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
+        ? navigator.hardwareConcurrency
+        : 4;
+  // RTX 40-series supports up to 8 concurrent NVENC sessions; 4 parallel GPU workers saturate
+  // both dual NVENC engines and GPU 2D rasterization without exhausting browser VRAM.
+  return Math.max(2, Math.min(4, Math.floor(Math.max(2, cores) / 2)));
+}
+
+export function planParallelGpuExportSegments(
+  totalFrames: number,
+  fps: number,
+  maxWorkers?: number
+): GpuExportSegment[] {
+  const safeTotal = Math.max(1, Math.floor(totalFrames));
+  const safeFps = fps >= 50 ? 60 : 30;
+  const requestedWorkers =
+    typeof maxWorkers === 'number' && Number.isFinite(maxWorkers)
+      ? Math.max(1, Math.min(6, Math.floor(maxWorkers)))
+      : getRecommendedGpuWorkerCount();
+
+  // Keep at least ~1.5 seconds of frames per worker so short clips don't pay worker startup overhead
+  const minFramesPerWorker = Math.max(45, Math.round(safeFps * 1.5));
+  const workerCount = Math.max(
+    1,
+    Math.min(requestedWorkers, Math.floor(safeTotal / minFramesPerWorker) || 1)
+  );
+
+  const segments: GpuExportSegment[] = [];
+  const baseCount = Math.floor(safeTotal / workerCount);
+  const remainder = safeTotal % workerCount;
+  let cursor = 0;
+
+  for (let i = 0; i < workerCount; i++) {
+    const count = baseCount + (i < remainder ? 1 : 0);
+    if (count <= 0) continue;
+    segments.push({
+      workerIndex: i,
+      startFrame: cursor,
+      endFrame: cursor + count,
+      frameCount: count,
+    });
+    cursor += count;
+  }
+
+  return segments;
+}
+
+export function selectExportGpuPipelineMode(options: {
+  gpuAccelerated: boolean;
+  hasWebCodecs: boolean;
+  serverBackend: GpuEncoderBackend | null;
+  preference: ExportGpuPipelinePreference;
+}): ResolvedExportGpuPipeline {
+  if (!options.gpuAccelerated) {
+    return 'cpu';
+  }
+  const hasServerGpu = Boolean(options.serverBackend && options.serverBackend !== 'cpu');
+
+  if (options.preference === 'server-nvenc') {
+    if (hasServerGpu) return 'server-gpu-parallel';
+    if (options.hasWebCodecs) return 'webcodecs-parallel';
+    return 'server-gpu-parallel';
+  }
+
+  if (options.preference === 'webcodecs') {
+    if (options.hasWebCodecs) return 'webcodecs-parallel';
+    return 'server-gpu-parallel';
+  }
+
+  // Auto mode: prefer parallel hardware WebCodecs (direct GPU VideoEncoder with 4 concurrent sessions),
+  // otherwise use parallel GPU OffscreenCanvas workers feeding server NVENC/AMF/QSV/VideoToolbox.
+  if (options.hasWebCodecs) {
+    return 'webcodecs-parallel';
+  }
+  return 'server-gpu-parallel';
 }
 
 const SOFTWARE_RENDERER_PATTERN = /swiftshader|llvmpipe|softpipe|microsoft basic render/i;
@@ -110,6 +204,7 @@ export function createExportCanvasSurface(
     alpha: false,
     desynchronized: preferGpu,
     willReadFrequently: false,
+    colorSpace: 'srgb',
   };
 
   if (preferGpu && typeof OffscreenCanvas !== 'undefined') {
@@ -252,6 +347,8 @@ export async function probeClientWebCodecsEncoder(options: {
     ...WEBCODECS_H264_PROFILES.map((profile) => ({ codec: 'h264' as const, profile })),
   ];
 
+  const latencyModes: Array<'quality' | 'realtime'> = ['quality', 'realtime'];
+
   for (const candidate of candidates) {
     const bitrate = computeTargetVideoBitrate(
       options.width,
@@ -259,33 +356,37 @@ export async function probeClientWebCodecsEncoder(options: {
       options.fps,
       candidate.codec
     );
-    const baseConfig: Record<string, unknown> = {
-      codec: candidate.profile,
-      width: options.width,
-      height: options.height,
-      bitrate,
-      framerate: options.fps,
-      hardwareAcceleration: 'prefer-hardware',
-      latencyMode: 'quality',
-    };
-    if (candidate.codec === 'h264') {
-      baseConfig.avc = { format: 'annexb' };
-    } else {
-      baseConfig.hevc = { format: 'annexb' };
-    }
 
-    try {
-      const support = await checker(baseConfig);
-      if (support?.supported) {
-        return {
-          codec: candidate.codec,
-          codecString: candidate.profile,
-          bitrate,
-          config: baseConfig,
-        };
+    for (const latencyMode of latencyModes) {
+      const baseConfig: Record<string, unknown> = {
+        codec: candidate.profile,
+        width: options.width,
+        height: options.height,
+        bitrate,
+        bitrateMode: 'variable',
+        framerate: options.fps,
+        hardwareAcceleration: 'prefer-hardware',
+        latencyMode,
+      };
+      if (candidate.codec === 'h264') {
+        baseConfig.avc = { format: 'annexb' };
+      } else {
+        baseConfig.hevc = { format: 'annexb' };
       }
-    } catch {
-      // Try next profile
+
+      try {
+        const support = await checker(baseConfig);
+        if (support?.supported) {
+          return {
+            codec: candidate.codec,
+            codecString: candidate.profile,
+            bitrate,
+            config: baseConfig,
+          };
+        }
+      } catch {
+        // Try next latencyMode or profile
+      }
     }
   }
 
@@ -294,8 +395,13 @@ export async function probeClientWebCodecsEncoder(options: {
 
 export interface WebCodecsFramePipeline {
   codec: ClientWebCodecsCodec;
-  encodeFrame: (surface: ExportCanvasSurface, frameIndex: number) => Promise<void>;
+  encodeFrame: (
+    surface: ExportCanvasSurface,
+    frameIndex: number,
+    forceKeyFrame?: boolean
+  ) => Promise<void>;
   finish: () => Promise<{ blob: Blob; codec: ClientWebCodecsCodec }>;
+  finishBuffer: () => Promise<{ buffer: ArrayBuffer; codec: ClientWebCodecsCodec }>;
   abort: () => void;
 }
 
@@ -312,6 +418,10 @@ export function createWebCodecsFramePipeline(options: {
   let closed = false;
   let dequeueResolver: (() => void) | null = null;
 
+  // Deep hardware encode queue keeps dual NVENC engines (e.g. RTX 4060 Ti) continuously fed
+  const MAX_QUEUE_DEPTH = 24;
+  const RESUME_QUEUE_DEPTH = 12;
+
   const encoder = new VideoEncoder({
     output: (chunk) => {
       const copy = new Uint8Array(new ArrayBuffer(chunk.byteLength));
@@ -326,7 +436,7 @@ export function createWebCodecsFramePipeline(options: {
   });
 
   encoder.ondequeue = () => {
-    if (encoder.encodeQueueSize < 4 && dequeueResolver) {
+    if (encoder.encodeQueueSize < RESUME_QUEUE_DEPTH && dequeueResolver) {
       const fn = dequeueResolver;
       dequeueResolver = null;
       fn();
@@ -338,17 +448,35 @@ export function createWebCodecsFramePipeline(options: {
   const frameDurationUs = Math.round(1_000_000 / Math.max(15, options.fps));
   const keyFrameEvery = Math.max(15, Math.round(options.fps * 2));
 
+  const finalizeChunks = async (): Promise<Uint8Array<ArrayBuffer>[]> => {
+    if (fatalError) throw fatalError;
+    await encoder.flush();
+    if (fatalError) throw fatalError;
+    if (!closed) {
+      closed = true;
+      encoder.close();
+    }
+    if (chunks.length === 0) {
+      throw new Error('Hardware VideoEncoder produced an empty bitstream.');
+    }
+    return chunks;
+  };
+
   return {
     codec: options.probe.codec,
 
-    async encodeFrame(surface: ExportCanvasSurface, frameIndex: number): Promise<void> {
+    async encodeFrame(
+      surface: ExportCanvasSurface,
+      frameIndex: number,
+      forceKeyFrame = false
+    ): Promise<void> {
       if (fatalError) throw fatalError;
       if (closed) throw new Error('VideoEncoder pipeline is already closed.');
 
-      while (encoder.encodeQueueSize >= 6 && !fatalError && !closed) {
+      while (encoder.encodeQueueSize >= MAX_QUEUE_DEPTH && !fatalError && !closed) {
         await new Promise<void>((resolve) => {
           dequeueResolver = resolve;
-          setTimeout(resolve, 25);
+          setTimeout(resolve, 12);
         });
       }
 
@@ -361,25 +489,34 @@ export function createWebCodecsFramePipeline(options: {
       });
 
       try {
-        encoder.encode(frame, { keyFrame: frameIndex % keyFrameEvery === 0 });
+        encoder.encode(frame, {
+          keyFrame: forceKeyFrame || frameIndex % keyFrameEvery === 0,
+        });
       } finally {
         frame.close();
       }
     },
 
     async finish(): Promise<{ blob: Blob; codec: ClientWebCodecsCodec }> {
-      if (fatalError) throw fatalError;
-      await encoder.flush();
-      if (fatalError) throw fatalError;
-      if (!closed) {
-        closed = true;
-        encoder.close();
-      }
-      if (chunks.length === 0) {
-        throw new Error('Hardware VideoEncoder produced an empty bitstream.');
+      const outChunks = await finalizeChunks();
+      return {
+        blob: new Blob(outChunks, { type: 'application/octet-stream' }),
+        codec: options.probe.codec,
+      };
+    },
+
+    async finishBuffer(): Promise<{ buffer: ArrayBuffer; codec: ClientWebCodecsCodec }> {
+      const outChunks = await finalizeChunks();
+      let totalBytes = 0;
+      for (const c of outChunks) totalBytes += c.byteLength;
+      const merged = new Uint8Array(new ArrayBuffer(totalBytes));
+      let offset = 0;
+      for (const c of outChunks) {
+        merged.set(c, offset);
+        offset += c.byteLength;
       }
       return {
-        blob: new Blob(chunks, { type: 'application/octet-stream' }),
+        buffer: merged.buffer,
         codec: options.probe.codec,
       };
     },

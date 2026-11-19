@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { VisualizerConfig } from '../types';
 import { DEFAULT_AUDIO_EFFECTS } from './audioEffects';
+import { DEFAULT_AUDIO_MASTER } from './audioMaster';
 import { DEFAULT_BACKGROUND_IMAGE_SETTINGS } from './backgroundImage';
 import {
   clearProjectBackup,
@@ -48,6 +49,7 @@ const FALLBACK_CONFIG: VisualizerConfig = {
   bpmOverride: null,
   beatPhaseOffsetMs: 0,
   audioEffects: DEFAULT_AUDIO_EFFECTS,
+  audioMaster: DEFAULT_AUDIO_MASTER,
   audioTrim: { startSec: 0, endSec: null },
   backgroundImage: DEFAULT_BACKGROUND_IMAGE_SETTINGS,
   visualizerOffset: { x: 0, y: 0 },

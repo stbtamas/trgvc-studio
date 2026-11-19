@@ -3,14 +3,26 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/
 import { ExportModal } from './components/ExportModal';
 import { InspectorSidebar } from './components/InspectorSidebar';
 import { LyricsPanel } from './components/LyricsPanel';
+import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { StagePreview } from './components/StagePreview';
 import { TopHeader, type MobilePaneId } from './components/TopHeader';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { VISUALIZER_TEMPLATES } from './constants/presets';
-import type { AudioMetrics, LyricCue, TimelineMarker, VisualizerConfig } from './types';
+import type {
+  AudioMetrics,
+  ExportStreamMode,
+  LyricCue,
+  TimelineMarker,
+  VisualizerConfig,
+} from './types';
 import { extractPaletteFromImage, resolveActivePalette } from './utils/albumArtPalette';
-import { DEFAULT_AUDIO_EFFECTS } from './utils/audioEffects';
+import {
+  AUDIO_COMPRESSOR_PRESETS,
+  computeFadeGainAtTime,
+  dbToLinearGain,
+  normalizeAudioMaster,
+} from './utils/audioMaster';
 import {
   alignTranscribedLyricsToTrim,
   prepareAudioForTranscription,
@@ -39,6 +51,7 @@ import {
 import { createDemoWavBlob, DEMO_LYRICS, DEMO_TRACK_META } from './utils/demoAudio';
 import {
   DEFAULT_STUDIO_CONFIG,
+  getFullStudioResetPatch,
   resolveSectionIdFromDomId,
   type InspectorSectionId,
 } from './utils/inspectorSections';
@@ -59,6 +72,12 @@ import {
   parseProjectImportJson,
   serializeProjectJson,
 } from './utils/projectFile';
+import {
+  deleteProjectSlot,
+  readSavedProjects,
+  saveProjectSlot,
+  type SavedStudioProject,
+} from './utils/projectLibrary';
 import {
   addTimelineMarker,
   splitLyricCueAtTime,
@@ -113,6 +132,12 @@ export default function App() {
   } | null>(null);
 
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
+  const [exportInitialMode, setExportInitialMode] = useState<ExportStreamMode>('both');
+  const [isProjectManagerOpen, setIsProjectManagerOpen] = useState<boolean>(false);
+  const [savedProjects, setSavedProjects] = useState<SavedStudioProject[]>(() =>
+    readSavedProjects()
+  );
+  const [activeProjectName, setActiveProjectName] = useState<string | null>(null);
   const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [projectSyncFeedback, setProjectSyncFeedback] = useState<{
@@ -120,6 +145,8 @@ export default function App() {
     message: string;
   } | null>(null);
   const projectFeedbackTimerRef = useRef<number | null>(null);
+  const globalAudioUploadRef = useRef<HTMLInputElement | null>(null);
+  const globalBgUploadRef = useRef<HTMLInputElement | null>(null);
   const autoUpdate = useAppAutoUpdate();
   const [mobilePane, setMobilePane] = useState<MobilePaneId>('stage');
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
@@ -161,6 +188,14 @@ export default function App() {
   const highPassNodeRef = useRef<BiquadFilterNode | null>(null);
   const lowPassNodeRef = useRef<BiquadFilterNode | null>(null);
   const analysisGainNodeRef = useRef<GainNode | null>(null);
+  // Pro Audio Editor audible mastering chain refs
+  const masterLowShelfRef = useRef<BiquadFilterNode | null>(null);
+  const masterMidPeakRef = useRef<BiquadFilterNode | null>(null);
+  const masterHighShelfRef = useRef<BiquadFilterNode | null>(null);
+  const masterCompressorRef = useRef<DynamicsCompressorNode | null>(null);
+  const masterPannerRef = useRef<StereoPannerNode | null>(null);
+  const masterGainNodeRef = useRef<GainNode | null>(null);
+  const masterFadeGainRef = useRef<GainNode | null>(null);
 
   const resolvedTrim = resolveAudioTrimRange(config.audioTrim, duration);
 
@@ -340,11 +375,41 @@ export default function App() {
       const source = ctx.createMediaElementSource(audioEl);
       const mediaDest = ctx.createMediaStreamDestination();
 
-      // Keep audible playback and clip export audio clean & uncolored
-      source.connect(ctx.destination);
-      source.connect(mediaDest);
+      // Audible Pro Audio Editor mastering chain: EQ -> Compressor -> Pan -> Master Gain -> Fade Envelope
+      const masterLowShelf = ctx.createBiquadFilter();
+      masterLowShelf.type = 'lowshelf';
+      masterLowShelf.frequency.value = 120;
 
-      // Dedicated Audio Effects chain feeding the visualizer AnalyserNode
+      const masterMidPeak = ctx.createBiquadFilter();
+      masterMidPeak.type = 'peaking';
+      masterMidPeak.frequency.value = 1200;
+      masterMidPeak.Q.value = 1.0;
+
+      const masterHighShelf = ctx.createBiquadFilter();
+      masterHighShelf.type = 'highshelf';
+      masterHighShelf.frequency.value = 6500;
+
+      const masterCompressor = ctx.createDynamicsCompressor();
+      const masterPanner =
+        typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      const masterGain = ctx.createGain();
+      const masterFadeGain = ctx.createGain();
+
+      source.connect(masterLowShelf);
+      masterLowShelf.connect(masterMidPeak);
+      masterMidPeak.connect(masterHighShelf);
+      masterHighShelf.connect(masterCompressor);
+      if (masterPanner) {
+        masterCompressor.connect(masterPanner);
+        masterPanner.connect(masterGain);
+      } else {
+        masterCompressor.connect(masterGain);
+      }
+      masterGain.connect(masterFadeGain);
+      masterFadeGain.connect(ctx.destination);
+      masterFadeGain.connect(mediaDest);
+
+      // Dedicated Visualizer Frequency Filter chain feeding the AnalyserNode
       const highPass = ctx.createBiquadFilter();
       highPass.type = 'highpass';
       highPass.frequency.value = configRef.current.audioEffects.highPassHz;
@@ -368,6 +433,28 @@ export default function App() {
       highPassNodeRef.current = highPass;
       lowPassNodeRef.current = lowPass;
       analysisGainNodeRef.current = analysisGain;
+      masterLowShelfRef.current = masterLowShelf;
+      masterMidPeakRef.current = masterMidPeak;
+      masterHighShelfRef.current = masterHighShelf;
+      masterCompressorRef.current = masterCompressor;
+      masterPannerRef.current = masterPanner;
+      masterGainNodeRef.current = masterGain;
+      masterFadeGainRef.current = masterFadeGain;
+
+      // Apply initial mastering settings immediately
+      const m = normalizeAudioMaster(configRef.current.audioMaster);
+      const bypassed = m.bypass;
+      masterLowShelf.gain.value = bypassed ? 0 : m.bassDb;
+      masterMidPeak.gain.value = bypassed ? 0 : m.midDb;
+      masterHighShelf.gain.value = bypassed ? 0 : m.trebleDb;
+      if (masterPanner) masterPanner.pan.value = bypassed ? 0 : m.pan;
+      masterGain.gain.value = bypassed ? 1 : dbToLinearGain(m.volumeDb);
+      const compSpec = AUDIO_COMPRESSOR_PRESETS[m.compressor] ?? AUDIO_COMPRESSOR_PRESETS.off;
+      masterCompressor.threshold.value = bypassed || m.compressor === 'off' ? 0 : compSpec.thresholdDb;
+      masterCompressor.ratio.value = bypassed || m.compressor === 'off' ? 1 : compSpec.ratio;
+      masterCompressor.attack.value = compSpec.attackSec;
+      masterCompressor.release.value = compSpec.releaseSec;
+      masterCompressor.knee.value = compSpec.kneeDb;
     }
 
     if (audioCtxRef.current.state === 'suspended') {
@@ -377,7 +464,7 @@ export default function App() {
     return analyserRef.current;
   }, []);
 
-  // Sync live Audio Effects nodes whenever user adjusts High-Pass, Low-Pass, or Gain
+  // Sync live Visualizer Frequency Filter nodes
   useEffect(() => {
     const ctx = audioCtxRef.current;
     if (!ctx) return;
@@ -394,6 +481,48 @@ export default function App() {
       analysisGainNodeRef.current.gain.setTargetAtTime(gain, now, 0.015);
     }
   }, [config.audioEffects]);
+
+  // Sync live Pro Audio Editor Mastering nodes
+  useEffect(() => {
+    const ctx = audioCtxRef.current;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const m = normalizeAudioMaster(config.audioMaster);
+    const bypassed = m.bypass;
+
+    if (masterLowShelfRef.current) {
+      masterLowShelfRef.current.gain.setTargetAtTime(bypassed ? 0 : m.bassDb, now, 0.02);
+    }
+    if (masterMidPeakRef.current) {
+      masterMidPeakRef.current.gain.setTargetAtTime(bypassed ? 0 : m.midDb, now, 0.02);
+    }
+    if (masterHighShelfRef.current) {
+      masterHighShelfRef.current.gain.setTargetAtTime(bypassed ? 0 : m.trebleDb, now, 0.02);
+    }
+    if (masterPannerRef.current) {
+      masterPannerRef.current.pan.setTargetAtTime(bypassed ? 0 : m.pan, now, 0.02);
+    }
+    if (masterGainNodeRef.current) {
+      masterGainNodeRef.current.gain.setTargetAtTime(
+        bypassed ? 1 : dbToLinearGain(m.volumeDb),
+        now,
+        0.02
+      );
+    }
+    if (masterCompressorRef.current) {
+      const compSpec = AUDIO_COMPRESSOR_PRESETS[m.compressor] ?? AUDIO_COMPRESSOR_PRESETS.off;
+      const activeComp = !bypassed && m.compressor !== 'off';
+      masterCompressorRef.current.threshold.setTargetAtTime(
+        activeComp ? compSpec.thresholdDb : 0,
+        now,
+        0.02
+      );
+      masterCompressorRef.current.ratio.setTargetAtTime(activeComp ? compSpec.ratio : 1, now, 0.02);
+      masterCompressorRef.current.attack.setTargetAtTime(compSpec.attackSec, now, 0.02);
+      masterCompressorRef.current.release.setTargetAtTime(compSpec.releaseSec, now, 0.02);
+      masterCompressorRef.current.knee.setTargetAtTime(compSpec.kneeDb, now, 0.02);
+    }
+  }, [config.audioMaster]);
 
   const ensureAudioDestinationStream = useCallback(async (): Promise<MediaStream | null> => {
     await ensureAudioGraph();
@@ -548,6 +677,25 @@ export default function App() {
         }
       }
 
+      // Apply live Pro Audio Editor fade-in / fade-out envelope during playback
+      if (audioEl && audioCtxRef.current && masterFadeGainRef.current) {
+        const master = normalizeAudioMaster(configRef.current.audioMaster);
+        const fadeGain = master.bypass
+          ? 1
+          : computeFadeGainAtTime(
+              audioEl.currentTime,
+              activeTrim.startSec,
+              activeTrim.endSec,
+              master.fadeInSec,
+              master.fadeOutSec
+            );
+        masterFadeGainRef.current.gain.setTargetAtTime(
+          fadeGain,
+          audioCtxRef.current.currentTime,
+          0.015
+        );
+      }
+
       const bpm = drawSingleFrame(nowMs);
       if (bpm !== undefined && nowMs - lastBpmUpdateMs > 600) {
         lastBpmUpdateMs = nowMs;
@@ -596,7 +744,7 @@ export default function App() {
   // Global keyboard shortcuts: Space (Play/Pause), ArrowLeft/ArrowRight (Seek), and '?' (Shortcuts)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (isExportOpen) return;
+      if (isExportOpen || isProjectManagerOpen) return;
 
       if (e.key === 'Escape' && isWindowsInstallerOpen) {
         e.preventDefault();
@@ -713,7 +861,14 @@ export default function App() {
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [isExportOpen, isWindowsInstallerOpen, isShortcutsOpen, handleTogglePlay, handleSeek]);
+  }, [
+    isExportOpen,
+    isProjectManagerOpen,
+    isWindowsInstallerOpen,
+    isShortcutsOpen,
+    handleTogglePlay,
+    handleSeek,
+  ]);
 
   const handleSeekAndPlay = async (startSec: number) => {
     const audioEl = audioRef.current;
@@ -1063,6 +1218,64 @@ export default function App() {
     [showTemporaryProjectFeedback]
   );
 
+  const handleSaveProjectSlot = useCallback(
+    (name: string) => {
+      const result = saveProjectSlot({
+        name,
+        config: configRef.current,
+        cues: cuesRef.current,
+        timelineMarkers,
+        showBeatGuide,
+        isLooping,
+        trackFileName: fileName,
+        durationSec: duration,
+      });
+      if (!result) return;
+      setSavedProjects(result.projects);
+      setActiveProjectName(result.saved.name);
+      showTemporaryProjectFeedback('ok', `Saved "${result.saved.name}"`);
+    },
+    [timelineMarkers, showBeatGuide, isLooping, fileName, duration, showTemporaryProjectFeedback]
+  );
+
+  const handleLoadProjectSlot = useCallback(
+    (project: SavedStudioProject) => {
+      setConfig(project.config);
+      setCues(project.cues);
+      setTimelineMarkers(project.timelineMarkers);
+      setShowBeatGuide(project.showBeatGuide);
+      setIsLooping(project.isLooping);
+      setActiveProjectName(project.name);
+      setTranscriptionError(null);
+      setTranscriptionMeta(`${project.cues.length} lines · ${project.name}`);
+      showTemporaryProjectFeedback('ok', `Loaded "${project.name}"`);
+    },
+    [showTemporaryProjectFeedback]
+  );
+
+  const handleDeleteProjectSlot = useCallback(
+    (id: string) => {
+      const removed = savedProjects.find((p) => p.id === id);
+      const next = deleteProjectSlot(id);
+      setSavedProjects(next);
+      if (removed && activeProjectName?.toLowerCase() === removed.name.toLowerCase()) {
+        setActiveProjectName(null);
+      }
+    },
+    [savedProjects, activeProjectName]
+  );
+
+  const handleNewProjectReset = useCallback(() => {
+    handleRemoveBackgroundImage();
+    setActiveProjectName(null);
+    setTimelineMarkers([]);
+    setConfig((prev) => ({
+      ...prev,
+      ...getFullStudioResetPatch({ preserveAudioTrackMeta: !isDemoTrack }),
+    }));
+    showTemporaryProjectFeedback('ok', 'Studio reset');
+  }, [handleRemoveBackgroundImage, isDemoTrack, showTemporaryProjectFeedback]);
+
   const handleSelectMobilePane = useCallback((pane: MobilePaneId) => {
     setMobilePane(pane);
     if (pane === 'lyrics') {
@@ -1156,18 +1369,54 @@ export default function App() {
           }}
         />
 
+        {/* Hidden global file pickers triggered by File menu even when Inspector is collapsed */}
+        <input
+          ref={globalAudioUploadRef}
+          type="file"
+          accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"
+          className="sr-only"
+          aria-label="Import audio track from File menu"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void handleUploadFile(file);
+            e.currentTarget.value = '';
+          }}
+        />
+        <input
+          ref={globalBgUploadRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          aria-label="Import background image from File menu"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleUploadBackgroundImage(file);
+            e.currentTarget.value = '';
+          }}
+        />
+
         <TopHeader
           activeMobilePane={mobilePane}
           onSelectMobilePane={handleSelectMobilePane}
           onJumpToSection={handleJumpToSection}
-          onOpenExport={() => {
+          onOpenExport={(initialMode = 'both') => {
             setIsShortcutsOpen(false);
             setIsWindowsInstallerOpen(false);
+            setIsProjectManagerOpen(false);
+            setExportInitialMode(initialMode);
             setIsExportOpen(true);
+          }}
+          onOpenProjectManager={() => {
+            setIsShortcutsOpen(false);
+            setIsWindowsInstallerOpen(false);
+            setIsExportOpen(false);
+            setSavedProjects(readSavedProjects());
+            setIsProjectManagerOpen(true);
           }}
           onOpenWindowsInstaller={() => {
             setIsShortcutsOpen(false);
             setIsExportOpen(false);
+            setIsProjectManagerOpen(false);
             setIsWindowsInstallerOpen(true);
             void autoUpdate.checkForUpdates();
           }}
@@ -1175,6 +1424,17 @@ export default function App() {
           onImportProjectJson={(file) => {
             void handleImportProjectJson(file);
           }}
+          onNewProjectReset={handleNewProjectReset}
+          onTriggerUploadAudio={() => globalAudioUploadRef.current?.click()}
+          onTriggerUploadBackground={() => globalBgUploadRef.current?.click()}
+          showInspector={showInspector}
+          showLyricsPanel={showLyricsPanel}
+          showBeatGuide={showBeatGuide}
+          onToggleInspector={() => setShowInspector((v) => !v)}
+          onToggleLyricsPanel={() => setShowLyricsPanel((v) => !v)}
+          onToggleBeatGuide={() => setShowBeatGuide((v) => !v)}
+          onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
+          activeProjectName={activeProjectName}
           projectSyncFeedback={projectSyncFeedback}
           hasAudio={Boolean(audioUrl)}
         />
@@ -1354,6 +1614,7 @@ export default function App() {
 
         <ExportModal
           isOpen={isExportOpen}
+          initialStreamMode={exportInitialMode}
           onClose={() => setIsExportOpen(false)}
           duration={duration}
           config={config}
@@ -1374,6 +1635,21 @@ export default function App() {
             setConfig((prev) => ({ ...prev, exportGpuAcceleration }))
           }
           onPausePlayback={handlePause}
+        />
+
+        <ProjectManagerModal
+          isOpen={isProjectManagerOpen}
+          onClose={() => setIsProjectManagerOpen(false)}
+          projects={savedProjects}
+          activeProjectName={activeProjectName}
+          defaultProjectName={config.trackTitle || 'Untitled Project'}
+          onSaveProject={handleSaveProjectSlot}
+          onLoadProject={handleLoadProjectSlot}
+          onDeleteProject={handleDeleteProjectSlot}
+          onExportProjectJson={handleExportProjectJson}
+          onImportProjectJson={(file) => {
+            void handleImportProjectJson(file);
+          }}
         />
 
         <WindowsInstallerModal

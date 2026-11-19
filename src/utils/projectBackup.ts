@@ -2,6 +2,7 @@ import { LYRIC_TEMPLATES, PALETTE_PRESETS, VISUALIZER_TEMPLATES } from '../const
 import type { AspectRatioId, LyricPositionId, VisualizerConfig } from '../types';
 import { isValidPalettePreset } from './albumArtPalette';
 import { DEFAULT_AUDIO_EFFECTS, normalizeAudioEffects } from './audioEffects';
+import { DEFAULT_AUDIO_MASTER, normalizeAudioMaster } from './audioMaster';
 import { DEFAULT_AUDIO_TRIM, normalizeAudioTrimRange } from './audioTrim';
 import {
   DEFAULT_BACKGROUND_IMAGE_SETTINGS,
@@ -63,6 +64,7 @@ export function sanitizeProjectConfig(
       ...fallback,
       customPalette: fallback.customPalette ? { ...fallback.customPalette } : null,
       audioEffects: { ...fallback.audioEffects },
+      audioMaster: normalizeAudioMaster(DEFAULT_AUDIO_MASTER, fallback.audioMaster),
       audioTrim: { ...fallback.audioTrim },
       backgroundImage: { ...fallback.backgroundImage },
       visualizerOffset: normalizeVisualizerOffset(fallback.visualizerOffset),
@@ -169,6 +171,10 @@ export function sanitizeProjectConfig(
     audioEffects: normalizeAudioEffects(
       DEFAULT_AUDIO_EFFECTS,
       candidate.audioEffects ?? fallback.audioEffects
+    ),
+    audioMaster: normalizeAudioMaster(
+      DEFAULT_AUDIO_MASTER,
+      candidate.audioMaster ?? fallback.audioMaster
     ),
     audioTrim: normalizeAudioTrimRange(
       candidate.audioTrim ?? fallback.audioTrim,

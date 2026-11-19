@@ -17,6 +17,8 @@ import { normalizeVisualizerOffset } from './visualizerPosition';
 import { resolveLyricAnchorCoords } from './lyricPosition';
 import { computeLyricShadowParams, normalizeLyricTextAppearance } from './lyricTextAppearance';
 
+export type RenderBackgroundImage = HTMLImageElement | ImageBitmap;
+
 export interface RenderFrameParams {
   ctx: CanvasRenderingContext2D;
   width: number;
@@ -31,7 +33,21 @@ export interface RenderFrameParams {
   palette: PalettePreset;
   peakCaps: Float32Array;
   sampleRate?: number;
-  backgroundImage?: HTMLImageElement | null;
+  backgroundImage?: RenderBackgroundImage | null;
+}
+
+function getBackgroundImageDimensions(
+  image: RenderBackgroundImage | null | undefined
+): { width: number; height: number } | null {
+  if (!image) return null;
+  if ('naturalWidth' in image) {
+    if (!image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0) return null;
+    return { width: image.naturalWidth, height: image.naturalHeight };
+  }
+  if (image.width > 0 && image.height > 0) {
+    return { width: image.width, height: image.height };
+  }
+  return null;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -104,15 +120,14 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   ctx.fillRect(0, 0, width, height);
 
   const pulseIntensity = clampPulseIntensity(config.pulseIntensity);
-  const hasLoadedImage = Boolean(
-    backgroundImage && backgroundImage.complete && backgroundImage.naturalWidth > 0
-  );
+  const bgDims = getBackgroundImageDimensions(backgroundImage);
+  const hasLoadedImage = Boolean(bgDims);
 
-  if (hasLoadedImage && backgroundImage) {
+  if (hasLoadedImage && backgroundImage && bgDims) {
     const { opacity, blurPx, fit } = config.backgroundImage;
     const drawRect = computeBackgroundDrawRect(
-      backgroundImage.naturalWidth,
-      backgroundImage.naturalHeight,
+      bgDims.width,
+      bgDims.height,
       width,
       height,
       fit

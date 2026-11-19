@@ -1,3 +1,10 @@
+import type {
+  ExportAudioFormatId,
+  ExportStreamMode,
+  ExportVideoFormatId,
+} from '../types';
+import { getAudioFormatSpec, getVideoFormatSpec } from './exportFormats';
+
 export type ExportEtaPhase = 'idle' | 'rendering' | 'encoding' | 'done' | 'error';
 
 export interface ExportTimingEstimateInput {
@@ -7,6 +14,11 @@ export interface ExportTimingEstimateInput {
   gpuAccelerated: boolean;
   hasWebCodecs?: boolean;
   hasServerGpu?: boolean;
+  streamMode?: ExportStreamMode;
+  videoFormat?: ExportVideoFormatId;
+  audioFormat?: ExportAudioFormatId;
+  clipDurationSec?: number;
+  hasAudioMastering?: boolean;
 }
 
 export interface ExportTimingEstimate {
@@ -45,9 +57,33 @@ export function estimateExportTiming(
   const safeH = Math.max(240, Math.round(Number.isFinite(input.height) ? input.height : 1080));
   const pixelScale = Math.max(0.25, (safeW * safeH) / (1920 * 1080));
 
+  const streamMode = input.streamMode ?? 'both';
+  if (streamMode === 'audio-only') {
+    const audioSpec = getAudioFormatSpec(input.audioFormat ?? 'wav');
+    const safeDur = Math.max(1, Number.isFinite(input.clipDurationSec) ? (input.clipDurationSec as number) : 20);
+    const masterPenalty = input.hasAudioMastering ? 1.35 : 1.0;
+    const speedFactor = Math.max(0.5, audioSpec.speedMultiplier);
+    const estimatedEncodeSec = Math.max(0.8, (0.6 + (safeDur / 45) * masterPenalty) / speedFactor);
+    const estimatedRenderSec = 0;
+    const estimatedTotalSec = Number(estimatedEncodeSec.toFixed(2));
+    return {
+      estimatedRenderSec,
+      estimatedEncodeSec: estimatedTotalSec,
+      estimatedTotalSec,
+      renderWeight: 0,
+      encodeWeight: 1,
+      pipelineLabel: `Audio Engine · ${audioSpec.shortLabel}${input.hasAudioMastering ? ' + Master FX' : ''}`,
+    };
+  }
+
+  const videoSpec = getVideoFormatSpec(input.videoFormat ?? 'mp4-hevc');
+  const formatSpeed = Math.max(0.35, videoSpec.encodeSpeedFactor);
+  const canUseWebCodecs = Boolean(input.hasWebCodecs) && videoSpec.supportsWebCodecsCopy;
+
   const gpuAccelerated = Boolean(input.gpuAccelerated);
-  const hasWebCodecs = gpuAccelerated && Boolean(input.hasWebCodecs);
-  const hasServerGpu = gpuAccelerated && Boolean(input.hasServerGpu);
+  const hasWebCodecs = gpuAccelerated && canUseWebCodecs;
+  const hasServerGpu = gpuAccelerated && Boolean(input.hasServerGpu) && videoSpec.id !== 'webm-vp9';
+  const silentBoost = streamMode === 'video-only' ? 0.94 : 1.0;
 
   let renderFpsAtScale: number;
   let estimatedEncodeSec: number;
@@ -56,24 +92,24 @@ export function estimateExportTiming(
   if (gpuAccelerated) {
     if (hasWebCodecs) {
       renderFpsAtScale = 95 / Math.pow(pixelScale, 0.72);
-      estimatedEncodeSec = 0.6 + safeFrames / 1200;
-      pipelineLabel = 'GPU WebCodecs + Copy Mux';
+      estimatedEncodeSec = (0.6 + safeFrames / 1200) * silentBoost;
+      pipelineLabel = `GPU WebCodecs · ${videoSpec.shortLabel}`;
     } else if (hasServerGpu) {
       renderFpsAtScale = 52 / Math.pow(pixelScale, 0.75);
-      const nvencFps = 105 / Math.pow(pixelScale, 0.6);
-      estimatedEncodeSec = 0.6 + safeFrames / nvencFps;
-      pipelineLabel = 'GPU Canvas + Hardware NVENC';
+      const nvencFps = (105 * formatSpeed) / Math.pow(pixelScale, 0.6);
+      estimatedEncodeSec = (0.6 + safeFrames / nvencFps) * silentBoost;
+      pipelineLabel = `GPU Canvas + NVENC · ${videoSpec.shortLabel}`;
     } else {
       renderFpsAtScale = 44 / Math.pow(pixelScale, 0.75);
-      const serverCpuFps = 26 / Math.pow(pixelScale, 0.75);
-      estimatedEncodeSec = 0.7 + safeFrames / serverCpuFps;
-      pipelineLabel = 'GPU Canvas + Server Encode';
+      const serverCpuFps = (26 * formatSpeed) / Math.pow(pixelScale, 0.75);
+      estimatedEncodeSec = (0.7 + safeFrames / serverCpuFps) * silentBoost;
+      pipelineLabel = `GPU Canvas + Server · ${videoSpec.shortLabel}`;
     }
   } else {
     renderFpsAtScale = 20 / Math.pow(pixelScale, 0.8);
-    const cpuEncodeFps = 16 / Math.pow(pixelScale, 0.8);
-    estimatedEncodeSec = 0.8 + safeFrames / cpuEncodeFps;
-    pipelineLabel = 'CPU Software Render + libx265';
+    const cpuEncodeFps = (16 * formatSpeed) / Math.pow(pixelScale, 0.8);
+    estimatedEncodeSec = (0.8 + safeFrames / cpuEncodeFps) * silentBoost;
+    pipelineLabel = `CPU Render · ${videoSpec.shortLabel}`;
   }
 
   const estimatedRenderSec = Math.max(0.4, safeFrames / Math.max(2, renderFpsAtScale));
@@ -99,9 +135,49 @@ export function formatEtaDuration(seconds: number): string {
   if (rounded < 60) {
     return `~${rounded}s`;
   }
-  const mins = Math.floor(rounded / 60);
+  const hours = Math.floor(rounded / 3600);
+  const mins = Math.floor((rounded % 3600) / 60);
   const secs = rounded % 60;
+  if (hours > 0) {
+    return mins > 0 ? `~${hours}h ${mins}m` : `~${hours}h`;
+  }
   return secs > 0 ? `~${mins}m ${secs}s` : `~${mins}m`;
+}
+
+/**
+ * Verbose human-readable duration explicitly showing seconds, minutes, and hours
+ * (e.g. "45 sec", "4 min 12 sec", "1 hr 15 min").
+ */
+export function formatMinutesHoursDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0 sec';
+  const rounded = Math.ceil(seconds);
+  if (rounded < 60) {
+    return `${rounded} sec`;
+  }
+  const hours = Math.floor(rounded / 3600);
+  const mins = Math.floor((rounded % 3600) / 60);
+  const secs = rounded % 60;
+  if (hours > 0) {
+    if (mins > 0) return `${hours} hr ${mins} min`;
+    return `${hours} hr`;
+  }
+  return secs > 0 ? `${mins} min ${secs} sec` : `${mins} min`;
+}
+
+/**
+ * Formats an elapsed or total clock duration cleanly in mm:ss or hh:mm:ss tabular format.
+ */
+export function formatElapsedClock(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const mm = String(mins).padStart(2, '0');
+  const ss = String(secs).padStart(2, '0');
+  if (hours > 0) {
+    return `${String(hours).padStart(2, '0')}:${mm}:${ss}`;
+  }
+  return `${mm}:${ss}`;
 }
 
 export function formatEtaRemaining(seconds: number): string {

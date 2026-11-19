@@ -17,6 +17,12 @@ export type ExportFps = 30 | 60;
 
 export type ExportAudioQuality = 'original' | 'aac-320';
 
+export type ExportStreamMode = 'both' | 'video-only' | 'audio-only';
+
+export type ExportVideoFormatId = 'mp4-hevc' | 'mp4-h264' | 'webm-vp9' | 'mov-studio';
+
+export type ExportAudioFormatId = 'wav' | 'flac' | 'mp3-320' | 'm4a-aac' | 'ogg';
+
 export type VisualizerAutoChangeMode =
   | 'off'
   | 'every-15s'
@@ -80,6 +86,21 @@ export interface AudioEffectsConfig {
   gain: number; // 0.2 to 3.0x
 }
 
+export type AudioCompressorPreset = 'off' | 'gentle' | 'broadcast' | 'club';
+
+export interface AudioMasterConfig {
+  volumeDb: number; // -24 to +12 dB
+  bassDb: number; // -12 to +12 dB (120 Hz low shelf)
+  midDb: number; // -12 to +12 dB (1.2 kHz peaking)
+  trebleDb: number; // -12 to +12 dB (6.5 kHz high shelf)
+  pan: number; // -1.0 (Left) to +1.0 (Right)
+  compressor: AudioCompressorPreset;
+  normalizePeak: boolean;
+  fadeInSec: number; // 0 to 10s
+  fadeOutSec: number; // 0 to 10s
+  bypass: boolean;
+}
+
 export interface AudioTrimRange {
   startSec: number;
   endSec: number | null; // null means full audio duration
@@ -114,6 +135,7 @@ export interface VisualizerConfig {
   bpmOverride: number | null; // Manual BPM override (50..210) or null for Auto
   beatPhaseOffsetMs: number; // Beat-matching phase alignment offset (-250..+250 ms)
   audioEffects: AudioEffectsConfig;
+  audioMaster: AudioMasterConfig;
   audioTrim: AudioTrimRange;
   backgroundImage: BackgroundImageSettings;
   visualizerOffset: VisualizerOffset;

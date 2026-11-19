@@ -1,0 +1,238 @@
+import { LYRIC_TEMPLATES, PALETTE_PRESETS, VISUALIZER_TEMPLATES } from '../constants/presets';
+import type { VisualizerConfig } from '../types';
+import { resolveActivePalette } from './albumArtPalette';
+import { formatFrequencyHz, isDefaultAudioEffects } from './audioEffects';
+import { DEFAULT_STUDIO_CONFIG } from './inspectorSections';
+import { getLyricFontWeightLabel, normalizeLyricTextAppearance } from './lyricTextAppearance';
+import { cloneVisualizerConfig, type SavedVisualizerPreset } from './presetStorage';
+
+export interface PresetGalleryEntry {
+  id: string;
+  name: string;
+  description: string;
+  isBuiltIn: boolean;
+  updatedAt: number;
+  config: VisualizerConfig;
+}
+
+export interface PresetConfigSummary {
+  templateName: string;
+  lyricStyleLabel: string;
+  fontWeightLabel: string;
+  audioEffectsLabel: string;
+  paletteName: string;
+  palettePrimary: string;
+  paletteSecondary: string;
+  paletteBackground: string;
+}
+
+function makeStudioPresetConfig(overrides: Partial<VisualizerConfig>): VisualizerConfig {
+  return cloneVisualizerConfig({
+    ...DEFAULT_STUDIO_CONFIG,
+    ...overrides,
+  });
+}
+
+export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
+  {
+    id: 'studio-nocturne-halo',
+    name: 'Nocturne Halo',
+    description: 'Balanced radial studio glow with crisp karaoke captions and full-range response.',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'radial-pulse',
+      paletteId: 'trgvc-nocturne',
+      syncWithAlbumArt: false,
+      customPalette: null,
+      lyricStyle: 'karaoke-glow',
+      lyricPosition: 'bottom',
+      lyricOffset: { x: 0, y: 0.34 },
+      textAppearance: { fontWeight: 700, letterSpacingPx: 0, shadowIntensity: 1.0 },
+      beatSensitivity: 1.1,
+      motionSmoothing: 0.6,
+      pulseIntensity: 1.0,
+      strobeEnabled: false,
+      strobeIntensity: 0.45,
+      audioEffects: { highPassHz: 20, lowPassHz: 20000, gain: 1.0 },
+      visualizerOffset: { x: 0, y: 0 },
+      visualizerChanges: { autoChangeMode: 'off', scale: 1.0, rotationDeg: 0, opacity: 1.0 },
+    }),
+  },
+  {
+    id: 'studio-neon-bass-club',
+    name: 'Neon Bass Club',
+    description: 'High-impact spectrum columns, bass-boosted filter chain, strobe pulse, and bold lyrics.',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'spectrum-bars',
+      paletteId: 'orchid-pulse',
+      syncWithAlbumArt: false,
+      customPalette: null,
+      lyricStyle: 'bold-impact',
+      lyricPosition: 'center',
+      lyricOffset: { x: 0, y: 0 },
+      textAppearance: { fontWeight: 800, letterSpacingPx: 2.0, shadowIntensity: 1.6 },
+      beatSensitivity: 1.45,
+      motionSmoothing: 0.42,
+      pulseIntensity: 1.6,
+      strobeEnabled: true,
+      strobeIntensity: 0.55,
+      audioEffects: { highPassHz: 20, lowPassHz: 900, gain: 1.45 },
+      visualizerOffset: { x: 0, y: 0 },
+      visualizerChanges: { autoChangeMode: 'off', scale: 1.08, rotationDeg: 0, opacity: 1.0 },
+    }),
+  },
+  {
+    id: 'studio-cyber-tunnel',
+    name: 'Cyber Depth Tunnel',
+    description: 'Perspective tunnel rings driven by punchy mids with glowing neon-outline typography.',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'tunnel-rings',
+      paletteId: 'nordic-ice',
+      syncWithAlbumArt: false,
+      customPalette: null,
+      lyricStyle: 'neon-outline',
+      lyricPosition: 'bottom',
+      lyricOffset: { x: 0, y: 0.34 },
+      textAppearance: { fontWeight: 900, letterSpacingPx: 3.0, shadowIntensity: 1.8 },
+      beatSensitivity: 1.3,
+      motionSmoothing: 0.48,
+      pulseIntensity: 1.35,
+      strobeEnabled: false,
+      strobeIntensity: 0.45,
+      audioEffects: { highPassHz: 90, lowPassHz: 8000, gain: 1.25 },
+      visualizerOffset: { x: 0, y: 0 },
+      visualizerChanges: { autoChangeMode: 'every-32-beats', scale: 1.12, rotationDeg: 0, opacity: 1.0 },
+    }),
+  },
+  {
+    id: 'studio-editorial-vinyl',
+    name: 'Editorial Vinyl',
+    description: 'Monochrome turntable silhouette with vocal-focused EQ and airy editorial captions.',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'kinetic-vinyl',
+      paletteId: 'monochrome-slate',
+      syncWithAlbumArt: false,
+      customPalette: null,
+      lyricStyle: 'editorial-fade',
+      lyricPosition: 'bottom',
+      lyricOffset: { x: 0, y: 0.34 },
+      textAppearance: { fontWeight: 500, letterSpacingPx: 1.5, shadowIntensity: 0.6 },
+      beatSensitivity: 0.95,
+      motionSmoothing: 0.78,
+      pulseIntensity: 0.65,
+      strobeEnabled: false,
+      strobeIntensity: 0.35,
+      audioEffects: { highPassHz: 120, lowPassHz: 12000, gain: 1.1 },
+      visualizerOffset: { x: 0, y: -0.04 },
+      visualizerChanges: { autoChangeMode: 'off', scale: 0.96, rotationDeg: 0, opacity: 0.95 },
+    }),
+  },
+];
+
+/**
+ * Applies a preset's full visualizer, lyric, color, beat, background, and audio effect
+ * configuration while preserving the active audio track's title, artist, and trim range.
+ */
+export function applyPresetToConfig(
+  currentConfig: VisualizerConfig,
+  presetConfig: VisualizerConfig
+): VisualizerConfig {
+  const clonedPreset = cloneVisualizerConfig(presetConfig);
+  return cloneVisualizerConfig({
+    ...clonedPreset,
+    trackTitle: currentConfig.trackTitle,
+    artistName: currentConfig.artistName,
+    audioTrim: {
+      startSec: currentConfig.audioTrim.startSec,
+      endSec: currentConfig.audioTrim.endSec,
+    },
+  });
+}
+
+function approxEq(a: number, b: number, eps = 0.005): boolean {
+  return Math.abs(a - b) <= eps;
+}
+
+export function doesConfigMatchPreset(
+  currentConfig: VisualizerConfig,
+  presetConfig: VisualizerConfig
+): boolean {
+  const curr = cloneVisualizerConfig(currentConfig);
+  const target = cloneVisualizerConfig(presetConfig);
+
+  return (
+    curr.template === target.template &&
+    curr.paletteId === target.paletteId &&
+    curr.syncWithAlbumArt === target.syncWithAlbumArt &&
+    curr.lyricStyle === target.lyricStyle &&
+    curr.lyricPosition === target.lyricPosition &&
+    curr.showLyrics === target.showLyrics &&
+    curr.showTrackMeta === target.showTrackMeta &&
+    curr.strobeEnabled === target.strobeEnabled &&
+    curr.textAppearance.fontWeight === target.textAppearance.fontWeight &&
+    approxEq(curr.textAppearance.letterSpacingPx, target.textAppearance.letterSpacingPx, 0.05) &&
+    approxEq(curr.textAppearance.shadowIntensity, target.textAppearance.shadowIntensity, 0.02) &&
+    approxEq(curr.beatSensitivity, target.beatSensitivity, 0.02) &&
+    approxEq(curr.motionSmoothing, target.motionSmoothing, 0.02) &&
+    approxEq(curr.pulseIntensity, target.pulseIntensity, 0.02) &&
+    approxEq(curr.audioEffects.highPassHz, target.audioEffects.highPassHz, 1) &&
+    approxEq(curr.audioEffects.lowPassHz, target.audioEffects.lowPassHz, 1) &&
+    approxEq(curr.audioEffects.gain, target.audioEffects.gain, 0.02) &&
+    curr.visualizerChanges.autoChangeMode === target.visualizerChanges.autoChangeMode &&
+    approxEq(curr.visualizerChanges.scale, target.visualizerChanges.scale, 0.02) &&
+    curr.visualizerChanges.rotationDeg === target.visualizerChanges.rotationDeg &&
+    approxEq(curr.visualizerChanges.opacity, target.visualizerChanges.opacity, 0.02)
+  );
+}
+
+export function summarizePresetConfig(config: VisualizerConfig): PresetConfigSummary {
+  const templateMeta =
+    VISUALIZER_TEMPLATES.find((t) => t.id === config.template) ?? VISUALIZER_TEMPLATES[0];
+  const lyricMeta =
+    LYRIC_TEMPLATES.find((l) => l.id === config.lyricStyle) ?? LYRIC_TEMPLATES[0];
+  const palette = resolveActivePalette(config);
+  const presetPalette = PALETTE_PRESETS.find((p) => p.id === config.paletteId);
+  const ta = normalizeLyricTextAppearance(config.textAppearance);
+  const fx = config.audioEffects;
+
+  const audioEffectsLabel = isDefaultAudioEffects(fx)
+    ? 'Full range'
+    : `${formatFrequencyHz(fx.highPassHz)}–${formatFrequencyHz(fx.lowPassHz)}${
+        Math.abs(fx.gain - 1) >= 0.05 ? ` · ${fx.gain.toFixed(2).replace(/0$/, '')}×` : ''
+      }`;
+
+  return {
+    templateName: templateMeta.name,
+    lyricStyleLabel: config.showLyrics ? lyricMeta.label : 'Lyrics off',
+    fontWeightLabel: getLyricFontWeightLabel(ta.fontWeight),
+    audioEffectsLabel,
+    paletteName: config.syncWithAlbumArt
+      ? 'Album Sync'
+      : presetPalette?.name ?? palette.name,
+    palettePrimary: palette.primary,
+    paletteSecondary: palette.secondary,
+    paletteBackground: palette.background,
+  };
+}
+
+export function buildPresetGalleryEntries(
+  savedPresets: SavedVisualizerPreset[]
+): PresetGalleryEntry[] {
+  const customEntries: PresetGalleryEntry[] = savedPresets.map((preset) => ({
+    id: preset.id,
+    name: preset.name,
+    description: 'Custom saved studio setup',
+    isBuiltIn: false,
+    updatedAt: preset.updatedAt,
+    config: cloneVisualizerConfig(preset.config),
+  }));
+
+  return [...customEntries, ...BUILTIN_STUDIO_PRESETS];
+}

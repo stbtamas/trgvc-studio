@@ -1,6 +1,7 @@
 import { PALETTE_PRESETS } from '../constants/presets';
 import type { VisualizerConfig } from '../types';
 import { DEFAULT_AUDIO_EFFECTS, isDefaultAudioEffects } from './audioEffects';
+import { DEFAULT_AUDIO_MASTER, isDefaultAudioMaster } from './audioMaster';
 import { DEFAULT_AUDIO_TRIM, resolveAudioTrimRange } from './audioTrim';
 import {
   DEFAULT_BACKGROUND_IMAGE_SETTINGS,
@@ -25,14 +26,30 @@ import {
   isDefaultLyricTextAppearance,
 } from './lyricTextAppearance';
 
+export type InspectorGroupId = 'audio' | 'visuals' | 'lyrics' | 'presets';
+
+export interface InspectorGroupMeta {
+  id: InspectorGroupId;
+  label: string;
+  shortLabel: string;
+}
+
+export const INSPECTOR_GROUPS: readonly InspectorGroupMeta[] = [
+  { id: 'audio', label: 'Audio & Mastering', shortLabel: 'Audio' },
+  { id: 'visuals', label: 'Stage & Visuals', shortLabel: 'Visuals' },
+  { id: 'lyrics', label: 'Lyrics & Typography', shortLabel: 'Lyrics' },
+  { id: 'presets', label: 'Studio Presets', shortLabel: 'Presets' },
+] as const;
+
 export type InspectorSectionId =
   | 'audio'
-  | 'background'
+  | 'audio-editor'
+  | 'audio-effects'
   | 'templates'
   | 'appearance'
+  | 'background'
   | 'transform'
   | 'beat'
-  | 'audio-effects'
   | 'lyrics-style'
   | 'text-appearance'
   | 'presets';
@@ -42,68 +59,86 @@ export interface InspectorSectionMeta {
   domId: string;
   title: string;
   description: string;
+  group: InspectorGroupId;
 }
 
 export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
   {
     id: 'audio',
     domId: 'section-audio',
-    title: 'Audio & Trim',
+    title: 'Audio Track & Trim',
     description: 'Upload your song, edit track title/artist, trim length, and monitor input spectrum.',
+    group: 'audio',
+  },
+  {
+    id: 'audio-editor',
+    domId: 'section-audio-editor',
+    title: 'Pro Audio Editor',
+    description: 'Master gain, 3-band EQ, stereo pan, compressor, loudness normalize, and fade in/out.',
+    group: 'audio',
+  },
+  {
+    id: 'audio-effects',
+    domId: 'section-audio-effects',
+    title: 'Visualizer Frequency Filter',
+    description: 'Shape which bass or treble frequencies drive the visualizer without altering exported audio.',
+    group: 'audio',
   },
   {
     id: 'templates',
     domId: 'section-templates',
     title: 'Visualizer Style',
     description: 'Pick the animated audio visualizer design displayed on the stage.',
+    group: 'visuals',
   },
   {
     id: 'appearance',
     domId: 'section-style',
     title: 'Frame, Size & Colors',
     description: 'Set video aspect ratio, export resolution, and color palette or album art sync.',
+    group: 'visuals',
   },
   {
     id: 'background',
     domId: 'section-background',
     title: 'Background Image',
     description: 'Add optional cover art behind the visualizer and control framing, opacity, and blur.',
+    group: 'visuals',
   },
   {
     id: 'transform',
     domId: 'section-transform',
     title: 'Position & Transform',
     description: 'Move the visualizer left/right/up/down, scale, rotate, fade opacity, or auto-switch.',
+    group: 'visuals',
   },
   {
     id: 'beat',
     domId: 'section-beat',
     title: 'Beat & Tempo Sync',
     description: 'Tune beat sensitivity, smoothing, stage flash intensity, BPM, and beat alignment.',
-  },
-  {
-    id: 'audio-effects',
-    domId: 'section-audio-effects',
-    title: 'Frequency Filters',
-    description: 'Shape which bass or treble frequencies drive the visualizer without altering exported audio.',
+    group: 'visuals',
   },
   {
     id: 'lyrics-style',
     domId: 'section-lyric-overlay',
     title: 'Lyrics & Title Display',
     description: 'Show or hide on-screen lyrics, choose caption style, freely set screen location, and title label.',
+    group: 'lyrics',
   },
   {
     id: 'text-appearance',
     domId: 'section-text-appearance',
     title: 'Text Appearance',
     description: 'Customize lyric font weight, letter spacing, and text-shadow intensity.',
+    group: 'lyrics',
   },
   {
     id: 'presets',
     domId: 'section-presets',
-    title: 'Saved Presets',
-    description: 'Save your current studio configuration or quickly load a saved preset.',
+    title: 'Preset Gallery',
+    description: 'Save full visualizer, lyrics, and audio effect setups and switch between them in one click.',
+    group: 'presets',
   },
 ];
 
@@ -131,6 +166,7 @@ export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   bpmOverride: null,
   beatPhaseOffsetMs: 0,
   audioEffects: DEFAULT_AUDIO_EFFECTS,
+  audioMaster: DEFAULT_AUDIO_MASTER,
   audioTrim: DEFAULT_AUDIO_TRIM,
   backgroundImage: DEFAULT_BACKGROUND_IMAGE_SETTINGS,
   visualizerOffset: DEFAULT_VISUALIZER_OFFSET,
@@ -141,12 +177,13 @@ export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
 
 export const DEFAULT_OPEN_INSPECTOR_SECTIONS: Record<InspectorSectionId, boolean> = {
   audio: true,
+  'audio-editor': false,
+  'audio-effects': false,
   templates: false,
   appearance: false,
   background: false,
   transform: false,
   beat: false,
-  'audio-effects': false,
   'lyrics-style': false,
   'text-appearance': false,
   presets: false,
@@ -173,6 +210,8 @@ export function isSectionModified(
           config.artistName !== DEMO_TRACK_META.artist);
       return resolvedTrim.isTrimmed || metaChanged;
     }
+    case 'audio-editor':
+      return !isDefaultAudioMaster(config.audioMaster);
     case 'background': {
       const bg = config.backgroundImage;
       return (
@@ -242,6 +281,10 @@ export function getSectionResetPatch(
         artistName: DEMO_TRACK_META.artist,
       };
     }
+    case 'audio-editor':
+      return {
+        audioMaster: { ...DEFAULT_AUDIO_MASTER },
+      };
     case 'background':
       return {
         backgroundImage: { ...DEFAULT_BACKGROUND_IMAGE_SETTINGS },
@@ -318,6 +361,7 @@ export function getFullStudioResetPatch(options?: {
     bpmOverride: DEFAULT_STUDIO_CONFIG.bpmOverride,
     beatPhaseOffsetMs: DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs,
     audioEffects: { ...DEFAULT_AUDIO_EFFECTS },
+    audioMaster: { ...DEFAULT_AUDIO_MASTER },
     audioTrim: DEFAULT_AUDIO_TRIM,
     backgroundImage: { ...DEFAULT_BACKGROUND_IMAGE_SETTINGS },
     visualizerOffset: { ...DEFAULT_VISUALIZER_OFFSET },

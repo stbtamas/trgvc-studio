@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { VisualizerConfig } from '../types';
 import { DEFAULT_AUDIO_EFFECTS } from './audioEffects';
+import { DEFAULT_AUDIO_MASTER } from './audioMaster';
 import {
   cloneVisualizerConfig,
   deletePreset,
@@ -45,6 +46,7 @@ const SAMPLE_CONFIG: VisualizerConfig = {
   bpmOverride: 132,
   beatPhaseOffsetMs: -45,
   audioEffects: { highPassHz: 120, lowPassHz: 9000, gain: 1.4 },
+  audioMaster: DEFAULT_AUDIO_MASTER,
   audioTrim: { startSec: 2, endSec: 14 },
   backgroundImage: { opacity: 0.65, blurPx: 4, fit: 'cover' },
   visualizerOffset: { x: 0.12, y: -0.15 },

@@ -1,6 +1,7 @@
 import type { VisualizerConfig } from '../types';
 import { isValidPalettePreset } from './albumArtPalette';
 import { DEFAULT_AUDIO_EFFECTS, normalizeAudioEffects } from './audioEffects';
+import { DEFAULT_AUDIO_MASTER, normalizeAudioMaster } from './audioMaster';
 import { DEFAULT_AUDIO_TRIM, normalizeAudioTrimRange } from './audioTrim';
 import {
   DEFAULT_BACKGROUND_IMAGE_SETTINGS,
@@ -81,6 +82,10 @@ export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfi
     audioEffects: normalizeAudioEffects(
       DEFAULT_AUDIO_EFFECTS,
       config.audioEffects ?? DEFAULT_AUDIO_EFFECTS
+    ),
+    audioMaster: normalizeAudioMaster(
+      DEFAULT_AUDIO_MASTER,
+      config.audioMaster ?? DEFAULT_AUDIO_MASTER
     ),
     audioTrim: normalizeAudioTrimRange(config.audioTrim, DEFAULT_AUDIO_TRIM),
     backgroundImage: normalizeBackgroundImageSettings(

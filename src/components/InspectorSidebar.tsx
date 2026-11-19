@@ -6,9 +6,11 @@ import {
   AudioLines,
   Bookmark,
   BookmarkPlus,
+  Check,
   CircleDot,
   Disc3,
   BarChart3,
+  Headphones,
   Hexagon,
   Image as ImageIcon,
   ImagePlus,
@@ -18,6 +20,7 @@ import {
   Orbit,
   Palette,
   Pipette,
+  RefreshCw,
   RotateCcw,
   Scissors,
   Sliders,
@@ -50,6 +53,15 @@ import {
   normalizeAudioEffects,
 } from '../utils/audioEffects';
 import {
+  AUDIO_COMPRESSOR_PRESETS,
+  AUDIO_MASTER_LIMITS,
+  AUDIO_MASTER_PRESETS,
+  formatDbValue,
+  formatPanValue,
+  normalizeAudioMaster,
+  summarizeAudioMaster,
+} from '../utils/audioMaster';
+import {
   BACKGROUND_IMAGE_LIMITS,
   normalizeBackgroundImageSettings,
 } from '../utils/backgroundImage';
@@ -78,19 +90,28 @@ import {
   DEFAULT_OPEN_INSPECTOR_SECTIONS,
   getFullStudioResetPatch,
   getSectionResetPatch,
+  INSPECTOR_GROUPS,
   INSPECTOR_SECTIONS,
   isSectionModified,
+  type InspectorGroupId,
   type InspectorSectionId,
 } from '../utils/inspectorSections';
 import { formatTimecode } from '../utils/lyrics';
 import { STUDIO_EASE } from '../utils/motionPresets';
 import {
-  cloneVisualizerConfig,
   deletePreset,
   readSavedPresets,
   savePreset,
   type SavedVisualizerPreset,
 } from '../utils/presetStorage';
+import {
+  applyPresetToConfig,
+  buildPresetGalleryEntries,
+  BUILTIN_STUDIO_PRESETS,
+  doesConfigMatchPreset,
+  summarizePresetConfig,
+  type PresetGalleryEntry,
+} from '../utils/presetGallery';
 import {
   clampVisualizerOpacity,
   clampVisualizerRotation,
@@ -189,6 +210,8 @@ function SectionIcon({ id }: { id: InspectorSectionId }) {
   switch (id) {
     case 'audio':
       return <Music2 className="w-4 h-4" />;
+    case 'audio-editor':
+      return <Headphones className="w-4 h-4" />;
     case 'templates':
       return <Sparkles className="w-4 h-4" />;
     case 'appearance':
@@ -241,11 +264,13 @@ export function InspectorSidebar({
   const [openSections, setOpenSections] = useState<Record<InspectorSectionId, boolean>>(
     DEFAULT_OPEN_INSPECTOR_SECTIONS
   );
+  const [activeGroup, setActiveGroup] = useState<'all' | InspectorGroupId>('all');
   const [savedPresets, setSavedPresets] = useState<SavedVisualizerPreset[]>(() =>
     readSavedPresets()
   );
   const [presetNameDraft, setPresetNameDraft] = useState('');
   const [selectedPresetId, setSelectedPresetId] = useState('');
+  const [presetGalleryFilter, setPresetGalleryFilter] = useState<'all' | 'custom' | 'studio'>('all');
   const [bpmDraft, setBpmDraft] = useState<string | null>(null);
   const [trimStartDraft, setTrimStartDraft] = useState<string | null>(null);
   const [trimEndDraft, setTrimEndDraft] = useState<string | null>(null);
@@ -254,9 +279,10 @@ export function InspectorSidebar({
   const [tapCount, setTapCount] = useState<number>(0);
   const prefersReducedMotion = Boolean(useReducedMotion());
 
-  // Automatically expand requested section(s) when user clicks top navigation links
+  // Automatically expand requested section(s) when user clicks top menu links
   useEffect(() => {
     if (!requestedExpand || requestedExpand.ids.length === 0) return;
+    setActiveGroup('all');
     setOpenSections((prev) => {
       const next = { ...prev };
       for (const id of requestedExpand.ids) {
@@ -297,12 +323,13 @@ export function InspectorSidebar({
 
   const modifiedMap: Record<InspectorSectionId, boolean> = {
     audio: isSectionModified('audio', config, sectionStateCtx),
+    'audio-editor': isSectionModified('audio-editor', config, sectionStateCtx),
+    'audio-effects': isSectionModified('audio-effects', config, sectionStateCtx),
     templates: isSectionModified('templates', config, sectionStateCtx),
     appearance: isSectionModified('appearance', config, sectionStateCtx),
     background: isSectionModified('background', config, sectionStateCtx),
     transform: isSectionModified('transform', config, sectionStateCtx),
     beat: isSectionModified('beat', config, sectionStateCtx),
-    'audio-effects': isSectionModified('audio-effects', config, sectionStateCtx),
     'lyrics-style': isSectionModified('lyrics-style', config, sectionStateCtx),
     'text-appearance': isSectionModified('text-appearance', config, sectionStateCtx),
     presets: isSectionModified('presets', config, sectionStateCtx),
@@ -363,27 +390,44 @@ export function InspectorSidebar({
     );
   };
 
+  const galleryEntries = buildPresetGalleryEntries(savedPresets);
+  const matchedGalleryEntry =
+    galleryEntries.find((entry) => doesConfigMatchPreset(config, entry.config)) ?? null;
+  const filteredGalleryEntries = galleryEntries.filter((entry) => {
+    if (presetGalleryFilter === 'custom') return !entry.isBuiltIn;
+    if (presetGalleryFilter === 'studio') return entry.isBuiltIn;
+    return true;
+  });
+
   const handleSavePreset = () => {
     const result = savePreset(presetNameDraft, config);
     if (!result) return;
     setSavedPresets(result.presets);
     setSelectedPresetId(result.saved.id);
     setPresetNameDraft('');
-  };
-
-  const handleSelectPreset = (presetId: string) => {
-    setSelectedPresetId(presetId);
-    const match = savedPresets.find((p) => p.id === presetId);
-    if (match) {
-      onUpdateConfig(cloneVisualizerConfig(match.config));
+    if (presetGalleryFilter === 'studio') {
+      setPresetGalleryFilter('all');
     }
   };
 
-  const handleDeleteSelectedPreset = () => {
-    if (!selectedPresetId) return;
-    const next = deletePreset(selectedPresetId);
+  const handleApplyGalleryPreset = (entry: PresetGalleryEntry) => {
+    setSelectedPresetId(entry.id);
+    onUpdateConfig(applyPresetToConfig(config, entry.config));
+  };
+
+  const handleOverwritePreset = (presetName: string) => {
+    const result = savePreset(presetName, config);
+    if (!result) return;
+    setSavedPresets(result.presets);
+    setSelectedPresetId(result.saved.id);
+  };
+
+  const handleDeletePresetById = (presetId: string) => {
+    const next = deletePreset(presetId);
     setSavedPresets(next);
-    setSelectedPresetId('');
+    if (selectedPresetId === presetId) {
+      setSelectedPresetId('');
+    }
   };
 
   const getSectionSummary = (id: InspectorSectionId): string => {
@@ -394,6 +438,8 @@ export function InspectorSidebar({
           : isDemoTrack
             ? 'Demo loop'
             : `${Math.round(duration)}s track`;
+      case 'audio-editor':
+        return summarizeAudioMaster(config.audioMaster);
       case 'templates':
         return activeTemplate.name;
       case 'appearance':
@@ -445,7 +491,9 @@ export function InspectorSidebar({
         return `${getLyricFontWeightLabel(ta.fontWeight)} · ${spacingShort} · ${Math.round(ta.shadowIntensity * 100)}%`;
       }
       case 'presets':
-        return `${savedPresets.length} saved`;
+        return matchedGalleryEntry
+          ? matchedGalleryEntry.name
+          : `${savedPresets.length} custom · ${BUILTIN_STUDIO_PRESETS.length} studio`;
     }
   };
 
@@ -458,11 +506,11 @@ export function InspectorSidebar({
       data-testid="inspector-sidebar"
       className="w-full md:w-[320px] lg:w-[345px] h-full border-r border-[rgba(234,241,255,0.11)] trgvc-panel-surface flex flex-col shrink-0 min-h-0"
     >
-      {/* Clean Studio Settings Top Bar */}
-      <div className="px-3.5 py-3 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/75 space-y-1.5 shrink-0">
+      {/* Clean Studio Settings Top Bar + Category Tabs */}
+      <div className="px-3.5 py-3 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13]/85 space-y-2.5 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-semibold text-[#f5f5f8] tracking-wide">
-            Studio Settings
+            Studio Inspector
           </h2>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -486,14 +534,53 @@ export function InspectorSidebar({
             </button>
           </div>
         </div>
-        <p className="text-[11px] text-[#8d96aa] leading-snug">
-          Open any menu to edit, or click Reset to restore defaults.
-        </p>
+
+        {/* Category Filter Tabs */}
+        <div
+          role="tablist"
+          aria-label="Inspector section categories"
+          className="grid grid-cols-5 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]"
+        >
+          {(
+            [
+              { id: 'all', label: 'All' },
+              ...INSPECTOR_GROUPS.map((g) => ({ id: g.id, label: g.shortLabel })),
+            ] as const
+          ).map((tab) => {
+            const active = activeGroup === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`inspector-tab-${tab.id}`}
+                onClick={() => setActiveGroup(tab.id)}
+                className={`py-1 px-1 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
+                    : 'text-[#8d96aa] hover:text-[#f5f5f8] border border-transparent'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Scrollable Accordion Dropdown List */}
-      <div className="flex-1 overflow-y-auto studio-scroll px-3.5 py-1">
-        {/* 1. Audio & Trim */}
+      {/* Scrollable Categorized Accordion List */}
+      <div className="flex-1 overflow-y-auto studio-scroll px-3.5 py-2 space-y-1">
+        {(activeGroup === 'all' || activeGroup === 'audio') && (
+          <div data-testid="inspector-group-audio" className="pb-1">
+            <div className="flex items-center justify-between pt-1 pb-1.5 mb-0.5 border-b border-[rgba(234,241,255,0.1)]">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d8ff]">
+                Audio &amp; Mastering
+              </span>
+              <span className="text-[10px] font-mono text-[#7b8394]">3 tools</span>
+            </div>
+
+        {/* 1. Audio Track & Trim */}
         <InspectorSectionDropdown
           {...sectionMeta('audio')}
           icon={<SectionIcon id="audio" />}
@@ -819,7 +906,411 @@ export function InspectorSidebar({
           </div>
         </InspectorSectionDropdown>
 
-        {/* 2. Visualizer Style */}
+        {/* 2. Pro Audio Editor (Audible + Export Mastering) */}
+        {(() => {
+          const master = normalizeAudioMaster(config.audioMaster);
+          const updateMaster = (patch: Partial<typeof master>) =>
+            onUpdateConfig({
+              audioMaster: normalizeAudioMaster(master, patch),
+            });
+          return (
+            <InspectorSectionDropdown
+              {...sectionMeta('audio-editor')}
+              icon={<SectionIcon id="audio-editor" />}
+              summary={getSectionSummary('audio-editor')}
+              isOpen={openSections['audio-editor']}
+              isModified={modifiedMap['audio-editor']}
+              onToggle={handleToggleSection}
+              onReset={handleResetSection}
+            >
+              <div data-testid="pro-audio-editor" className="space-y-3">
+                {/* Master Bypass & Loudness Normalize Row */}
+                <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)]">
+                  <div className="min-w-0">
+                    <span className="block text-xs font-medium text-[#f5f5f8]">
+                      Mastering Engine
+                    </span>
+                    <span className="block text-[10px] text-[#8d96aa]">
+                      Applied live &amp; baked into exported audio
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="audio-master-bypass-toggle"
+                    aria-pressed={!master.bypass}
+                    onClick={() => updateMaster({ bypass: !master.bypass })}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      master.bypass
+                        ? 'bg-[#1a1f2d] text-[#a0a5b4] border border-[rgba(234,241,255,0.14)]'
+                        : 'bg-[#00d8ff]/18 text-[#00d8ff] border border-[#00d8ff]/50'
+                    }`}
+                  >
+                    {master.bypass ? 'Bypassed' : 'Active'}
+                  </button>
+                </div>
+
+                {/* 1-Click Mastering Presets */}
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-medium text-[#a0a5b4]">
+                    Quick Mastering Presets
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {AUDIO_MASTER_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`audio-master-preset-${preset.id}`}
+                        title={preset.description}
+                        onClick={() =>
+                          onUpdateConfig({
+                            audioMaster: normalizeAudioMaster(master, {
+                              ...preset.config,
+                              bypass: false,
+                            }),
+                          })
+                        }
+                        className="px-2.5 py-1.5 text-left rounded-md bg-[#07090e] hover:bg-[#141a28] border border-[rgba(234,241,255,0.11)] hover:border-[#00d8ff]/45 transition-colors"
+                      >
+                        <span className="block text-[11px] font-semibold text-[#f5f5f8] truncate">
+                          {preset.name}
+                        </span>
+                        <span className="block text-[10px] text-[#8d96aa] truncate">
+                          {preset.description}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Master Output Gain & Loudness Normalize */}
+                <div className="space-y-2 pt-2 border-t border-[rgba(234,241,255,0.08)]">
+                  <div>
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <label htmlFor="master-gain-slider" className="text-neutral-200 font-medium">
+                        Master Output Gain
+                      </label>
+                      <span
+                        data-testid="master-gain-readout"
+                        className="font-mono tabular-nums text-[11px] text-[#00d8ff]"
+                      >
+                        {formatDbValue(master.volumeDb)}
+                      </span>
+                    </div>
+                    <input
+                      id="master-gain-slider"
+                      data-testid="master-gain-slider"
+                      type="range"
+                      min={AUDIO_MASTER_LIMITS.minVolumeDb}
+                      max={AUDIO_MASTER_LIMITS.maxVolumeDb}
+                      step={0.5}
+                      value={master.volumeDb}
+                      onChange={(e) => updateMaster({ volumeDb: Number(e.target.value) })}
+                      className="w-full studio-slider"
+                    />
+                  </div>
+
+                  <label className="flex items-center justify-between text-xs text-neutral-200 cursor-pointer pt-0.5">
+                    <span className="min-w-0">
+                      <span className="block">Loudness Normalize (-14 LUFS)</span>
+                      <span className="block text-[10px] text-[#8d96aa]">
+                        Balances export volume to streaming loudness standard
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      data-testid="master-normalize-checkbox"
+                      checked={master.normalizePeak}
+                      onChange={(e) => updateMaster({ normalizePeak: e.target.checked })}
+                      className="accent-[#00d8ff] w-4 h-4 rounded shrink-0 ml-2"
+                    />
+                  </label>
+                </div>
+
+                {/* 3-Band Mastering EQ */}
+                <div className="space-y-2 pt-2 border-t border-[rgba(234,241,255,0.08)]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-neutral-200">
+                      3-Band Mastering EQ
+                    </span>
+                    {(master.bassDb !== 0 || master.midDb !== 0 || master.trebleDb !== 0) && (
+                      <button
+                        type="button"
+                        onClick={() => updateMaster({ bassDb: 0, midDb: 0, trebleDb: 0 })}
+                        className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff]"
+                      >
+                        Flat EQ
+                      </button>
+                    )}
+                  </div>
+
+                  {(
+                    [
+                      { key: 'bassDb', label: 'Bass (120 Hz)', value: master.bassDb },
+                      { key: 'midDb', label: 'Midrange (1.2 kHz)', value: master.midDb },
+                      { key: 'trebleDb', label: 'Treble (6.5 kHz)', value: master.trebleDb },
+                    ] as const
+                  ).map((band) => (
+                    <div key={band.key}>
+                      <div className="flex items-center justify-between text-[11px] mb-0.5">
+                        <label htmlFor={`master-eq-${band.key}`} className="text-neutral-300">
+                          {band.label}
+                        </label>
+                        <span
+                          data-testid={`master-eq-${band.key}-readout`}
+                          className="font-mono tabular-nums text-neutral-300"
+                        >
+                          {formatDbValue(band.value)}
+                        </span>
+                      </div>
+                      <input
+                        id={`master-eq-${band.key}`}
+                        data-testid={`master-eq-${band.key}-slider`}
+                        type="range"
+                        min={AUDIO_MASTER_LIMITS.minEqDb}
+                        max={AUDIO_MASTER_LIMITS.maxEqDb}
+                        step={0.5}
+                        value={band.value}
+                        onChange={(e) =>
+                          updateMaster({ [band.key]: Number(e.target.value) })
+                        }
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Stereo Balance / Pan */}
+                <div className="space-y-1 pt-2 border-t border-[rgba(234,241,255,0.08)]">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="master-pan-slider" className="text-neutral-200 font-medium">
+                      Stereo Balance (Pan)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {Math.abs(master.pan) >= 0.01 && (
+                        <button
+                          type="button"
+                          onClick={() => updateMaster({ pan: 0 })}
+                          className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff]"
+                        >
+                          Center
+                        </button>
+                      )}
+                      <span
+                        data-testid="master-pan-readout"
+                        className="font-mono tabular-nums text-[11px] text-neutral-300"
+                      >
+                        {formatPanValue(master.pan)}
+                      </span>
+                    </div>
+                  </div>
+                  <input
+                    id="master-pan-slider"
+                    data-testid="master-pan-slider"
+                    type="range"
+                    min={AUDIO_MASTER_LIMITS.minPan}
+                    max={AUDIO_MASTER_LIMITS.maxPan}
+                    step={0.05}
+                    value={master.pan}
+                    onChange={(e) => updateMaster({ pan: Number(e.target.value) })}
+                    className="w-full studio-slider"
+                  />
+                </div>
+
+                {/* Dynamics Compressor */}
+                <div className="space-y-1.5 pt-2 border-t border-[rgba(234,241,255,0.08)]">
+                  <span className="block text-xs font-medium text-neutral-200">
+                    Dynamics Compressor
+                  </span>
+                  <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+                    {Object.values(AUDIO_COMPRESSOR_PRESETS).map((comp) => {
+                      const active = master.compressor === comp.id;
+                      const compTip =
+                        comp.id === 'off'
+                          ? 'No dynamic range compression'
+                          : `${comp.ratio}:1 ratio at ${comp.thresholdDb} dB threshold (+${comp.makeupDb} dB makeup)`;
+                      return (
+                        <button
+                          key={comp.id}
+                          type="button"
+                          data-testid={`master-comp-${comp.id}`}
+                          aria-pressed={active}
+                          title={compTip}
+                          onClick={() => updateMaster({ compressor: comp.id })}
+                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
+                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                          }`}
+                        >
+                          {comp.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Clip Fade In & Fade Out */}
+                <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[rgba(234,241,255,0.08)]">
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <label htmlFor="master-fade-in" className="text-neutral-300">
+                        Fade In
+                      </label>
+                      <span
+                        data-testid="master-fade-in-readout"
+                        className="font-mono tabular-nums text-neutral-300"
+                      >
+                        {master.fadeInSec.toFixed(1)}s
+                      </span>
+                    </div>
+                    <input
+                      id="master-fade-in"
+                      data-testid="master-fade-in-slider"
+                      type="range"
+                      min={0}
+                      max={AUDIO_MASTER_LIMITS.maxFadeSec}
+                      step={0.2}
+                      value={master.fadeInSec}
+                      onChange={(e) => updateMaster({ fadeInSec: Number(e.target.value) })}
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <label htmlFor="master-fade-out" className="text-neutral-300">
+                        Fade Out
+                      </label>
+                      <span
+                        data-testid="master-fade-out-readout"
+                        className="font-mono tabular-nums text-neutral-300"
+                      >
+                        {master.fadeOutSec.toFixed(1)}s
+                      </span>
+                    </div>
+                    <input
+                      id="master-fade-out"
+                      data-testid="master-fade-out-slider"
+                      type="range"
+                      min={0}
+                      max={AUDIO_MASTER_LIMITS.maxFadeSec}
+                      step={0.2}
+                      value={master.fadeOutSec}
+                      onChange={(e) => updateMaster({ fadeOutSec: Number(e.target.value) })}
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            </InspectorSectionDropdown>
+          );
+        })()}
+
+        {/* 3. Visualizer Frequency Filter */}
+        <InspectorSectionDropdown
+          {...sectionMeta('audio-effects')}
+          icon={<SectionIcon id="audio-effects" />}
+          summary={getSectionSummary('audio-effects')}
+          isOpen={openSections['audio-effects']}
+          isModified={modifiedMap['audio-effects']}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
+        >
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between text-xs mb-0.5">
+                <label htmlFor="audio-high-pass" className="text-neutral-200">
+                  High-Pass Filter (Cut Low Bass)
+                </label>
+                <span className="font-mono tabular-nums text-neutral-400">
+                  {formatFrequencyHz(config.audioEffects.highPassHz)}
+                </span>
+              </div>
+              <input
+                id="audio-high-pass"
+                type="range"
+                min={AUDIO_EFFECTS_LIMITS.minHighPassHz}
+                max={AUDIO_EFFECTS_LIMITS.maxHighPassHz}
+                step={20}
+                value={config.audioEffects.highPassHz}
+                onChange={(e) => {
+                  const next: AudioEffectsConfig = normalizeAudioEffects(config.audioEffects, {
+                    highPassHz: Number(e.target.value),
+                  });
+                  onUpdateConfig({ audioEffects: next });
+                }}
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-0.5">
+                <label htmlFor="audio-low-pass" className="text-neutral-200">
+                  Low-Pass Filter (Cut High Treble)
+                </label>
+                <span className="font-mono tabular-nums text-neutral-400">
+                  {formatFrequencyHz(config.audioEffects.lowPassHz)}
+                </span>
+              </div>
+              <input
+                id="audio-low-pass"
+                type="range"
+                min={AUDIO_EFFECTS_LIMITS.minLowPassHz}
+                max={AUDIO_EFFECTS_LIMITS.maxLowPassHz}
+                step={100}
+                value={config.audioEffects.lowPassHz}
+                onChange={(e) => {
+                  const next: AudioEffectsConfig = normalizeAudioEffects(config.audioEffects, {
+                    lowPassHz: Number(e.target.value),
+                  });
+                  onUpdateConfig({ audioEffects: next });
+                }}
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-0.5">
+                <label htmlFor="audio-gain" className="text-neutral-200">
+                  Visualizer Input Gain
+                </label>
+                <span className="font-mono tabular-nums text-neutral-400">
+                  {config.audioEffects.gain.toFixed(1)}x
+                </span>
+              </div>
+              <p className="text-[11px] text-[#8d96aa] mb-1.5">
+                Boosts bar heights without changing song volume.
+              </p>
+              <input
+                id="audio-gain"
+                type="range"
+                min={AUDIO_EFFECTS_LIMITS.minGain}
+                max={AUDIO_EFFECTS_LIMITS.maxGain}
+                step={0.1}
+                value={config.audioEffects.gain}
+                onChange={(e) => {
+                  const next: AudioEffectsConfig = normalizeAudioEffects(config.audioEffects, {
+                    gain: Number(e.target.value),
+                  });
+                  onUpdateConfig({ audioEffects: next });
+                }}
+                className="w-full studio-slider"
+              />
+            </div>
+          </div>
+        </InspectorSectionDropdown>
+          </div>
+        )}
+
+        {(activeGroup === 'all' || activeGroup === 'visuals') && (
+          <div data-testid="inspector-group-visuals" className="pb-1">
+            <div className="flex items-center justify-between pt-2 pb-1.5 mb-0.5 border-b border-[rgba(234,241,255,0.1)]">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d8ff]">
+                Stage &amp; Visuals
+              </span>
+              <span className="text-[10px] font-mono text-[#7b8394]">5 tools</span>
+            </div>
+
+        {/* 4. Visualizer Style */}
         <InspectorSectionDropdown
           {...sectionMeta('templates')}
           icon={<SectionIcon id="templates" />}
@@ -2022,100 +2513,17 @@ export function InspectorSidebar({
             );
           })()}
         </InspectorSectionDropdown>
-
-        {/* 7. Frequency Filters */}
-        <InspectorSectionDropdown
-          {...sectionMeta('audio-effects')}
-          icon={<SectionIcon id="audio-effects" />}
-          summary={getSectionSummary('audio-effects')}
-          isOpen={openSections['audio-effects']}
-          isModified={modifiedMap['audio-effects']}
-          onToggle={handleToggleSection}
-          onReset={handleResetSection}
-        >
-          <div className="space-y-3">
-            <div>
-              <div className="flex items-center justify-between text-xs mb-0.5">
-                <label htmlFor="audio-high-pass" className="text-neutral-200">
-                  High-Pass Filter (Cut Low Bass)
-                </label>
-                <span className="font-mono tabular-nums text-neutral-400">
-                  {formatFrequencyHz(config.audioEffects.highPassHz)}
-                </span>
-              </div>
-              <input
-                id="audio-high-pass"
-                type="range"
-                min={AUDIO_EFFECTS_LIMITS.minHighPassHz}
-                max={AUDIO_EFFECTS_LIMITS.maxHighPassHz}
-                step={20}
-                value={config.audioEffects.highPassHz}
-                onChange={(e) => {
-                  const next: AudioEffectsConfig = normalizeAudioEffects(config.audioEffects, {
-                    highPassHz: Number(e.target.value),
-                  });
-                  onUpdateConfig({ audioEffects: next });
-                }}
-                className="w-full studio-slider"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs mb-0.5">
-                <label htmlFor="audio-low-pass" className="text-neutral-200">
-                  Low-Pass Filter (Cut High Treble)
-                </label>
-                <span className="font-mono tabular-nums text-neutral-400">
-                  {formatFrequencyHz(config.audioEffects.lowPassHz)}
-                </span>
-              </div>
-              <input
-                id="audio-low-pass"
-                type="range"
-                min={AUDIO_EFFECTS_LIMITS.minLowPassHz}
-                max={AUDIO_EFFECTS_LIMITS.maxLowPassHz}
-                step={100}
-                value={config.audioEffects.lowPassHz}
-                onChange={(e) => {
-                  const next: AudioEffectsConfig = normalizeAudioEffects(config.audioEffects, {
-                    lowPassHz: Number(e.target.value),
-                  });
-                  onUpdateConfig({ audioEffects: next });
-                }}
-                className="w-full studio-slider"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs mb-0.5">
-                <label htmlFor="audio-gain" className="text-neutral-200">
-                  Visualizer Input Gain
-                </label>
-                <span className="font-mono tabular-nums text-neutral-400">
-                  {config.audioEffects.gain.toFixed(1)}x
-                </span>
-              </div>
-              <p className="text-[11px] text-[#8d96aa] mb-1.5">
-                Boosts bar heights without changing song volume.
-              </p>
-              <input
-                id="audio-gain"
-                type="range"
-                min={AUDIO_EFFECTS_LIMITS.minGain}
-                max={AUDIO_EFFECTS_LIMITS.maxGain}
-                step={0.1}
-                value={config.audioEffects.gain}
-                onChange={(e) => {
-                  const next: AudioEffectsConfig = normalizeAudioEffects(config.audioEffects, {
-                    gain: Number(e.target.value),
-                  });
-                  onUpdateConfig({ audioEffects: next });
-                }}
-                className="w-full studio-slider"
-              />
-            </div>
           </div>
-        </InspectorSectionDropdown>
+        )}
+
+        {(activeGroup === 'all' || activeGroup === 'lyrics') && (
+          <div data-testid="inspector-group-lyrics" className="pb-1">
+            <div className="flex items-center justify-between pt-2 pb-1.5 mb-0.5 border-b border-[rgba(234,241,255,0.1)]">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d8ff]">
+                Lyrics &amp; Typography
+              </span>
+              <span className="text-[10px] font-mono text-[#7b8394]">2 tools</span>
+            </div>
 
         {/* 8. Lyrics & Title Display */}
         <InspectorSectionDropdown
@@ -2525,8 +2933,19 @@ export function InspectorSidebar({
             </InspectorSectionDropdown>
           );
         })()}
+          </div>
+        )}
 
-        {/* 10. Saved Presets */}
+        {(activeGroup === 'all' || activeGroup === 'presets') && (
+          <div data-testid="inspector-group-presets" className="pb-2">
+            <div className="flex items-center justify-between pt-2 pb-1.5 mb-0.5 border-b border-[rgba(234,241,255,0.1)]">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#00d8ff]">
+                Studio Presets
+              </span>
+              <span className="text-[10px] font-mono text-[#7b8394]">1 tool</span>
+            </div>
+
+        {/* 10. Preset Gallery */}
         <InspectorSectionDropdown
           {...sectionMeta('presets')}
           icon={<SectionIcon id="presets" />}
@@ -2538,67 +2957,173 @@ export function InspectorSidebar({
           onToggle={handleToggleSection}
           onReset={handleResetSection}
         >
-          <div className="flex gap-1.5">
-            <input
-              type="text"
-              aria-label="Preset name"
-              value={presetNameDraft}
-              onChange={(e) => setPresetNameDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleSavePreset();
-                }
-              }}
-              placeholder="Name this setup..."
-              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
-            />
-            <button
-              type="button"
-              onClick={handleSavePreset}
-              disabled={!presetNameDraft.trim()}
-              data-testid="save-preset-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Save</span>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <select
-              aria-label="Load saved preset"
-              data-testid="load-preset-select"
-              value={selectedPresetId}
-              onChange={(e) => handleSelectPreset(e.target.value)}
-              disabled={savedPresets.length === 0}
-              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] disabled:text-[#7b8394] disabled:opacity-60 focus:outline-none focus:border-[#00d8ff]"
-            >
-              <option value="">
-                {savedPresets.length === 0
-                  ? 'No saved presets yet'
-                  : 'Choose a saved preset...'}
-              </option>
-              {savedPresets.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name}
-                </option>
-              ))}
-            </select>
-
-            {selectedPresetId && (
+          <div data-testid="preset-gallery-panel" className="space-y-2.5">
+            {/* Save Current Full Setup */}
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                aria-label="Preset name"
+                data-testid="preset-name-input"
+                value={presetNameDraft}
+                onChange={(e) => setPresetNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSavePreset();
+                  }
+                }}
+                placeholder="Save current setup..."
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
+              />
               <button
                 type="button"
-                onClick={handleDeleteSelectedPreset}
-                aria-label="Delete selected preset"
-                title="Delete selected preset"
-                className="p-1.5 text-[#a0a5b4] hover:text-red-400 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md transition-colors shrink-0"
+                onClick={handleSavePreset}
+                disabled={!presetNameDraft.trim()}
+                data-testid="save-preset-btn"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
               >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Save</span>
               </button>
+            </div>
+
+            {/* Filter Tabs (All / Custom / Studio) */}
+            <div className="grid grid-cols-3 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
+              {(
+                [
+                  { id: 'all', label: `All (${galleryEntries.length})` },
+                  { id: 'custom', label: `Custom (${savedPresets.length})` },
+                  { id: 'studio', label: `Studio (${BUILTIN_STUDIO_PRESETS.length})` },
+                ] as const
+              ).map((tab) => {
+                const active = presetGalleryFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`preset-filter-${tab.id}`}
+                    aria-pressed={active}
+                    onClick={() => setPresetGalleryFilter(tab.id)}
+                    className={`py-1 px-1.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                        : 'text-[#8d96aa] hover:text-[#f5f5f8] border border-transparent'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* One-Click Preset Cards */}
+            {filteredGalleryEntries.length === 0 ? (
+              <div className="px-3 py-4 rounded-lg bg-[#07090e] border border-dashed border-[rgba(234,241,255,0.11)] text-center">
+                <p className="text-[11px] text-[#8d96aa]">
+                  No custom presets saved yet. Name your current setup above and click Save.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1.5" role="list" aria-label="Preset gallery">
+                {filteredGalleryEntries.map((entry) => {
+                  const summary = summarizePresetConfig(entry.config);
+                  const isActive = matchedGalleryEntry?.id === entry.id;
+                  return (
+                    <div
+                      key={entry.id}
+                      role="listitem"
+                      className={`group rounded-lg border transition-colors overflow-hidden ${
+                        isActive
+                          ? 'bg-[#141a28] border-[#00d8ff]/65 shadow-[0_0_0_1px_rgba(0,216,255,0.2)]'
+                          : 'bg-[#07090e] border-[rgba(234,241,255,0.11)] hover:border-[rgba(234,241,255,0.24)] hover:bg-[#0d111a]'
+                      }`}
+                    >
+                      {/* Palette Accent Strip */}
+                      <div
+                        className="h-1 w-full"
+                        style={{
+                          background: `linear-gradient(90deg, ${summary.palettePrimary}, ${summary.paletteSecondary})`,
+                        }}
+                        aria-hidden="true"
+                      />
+                      <div className="p-2.5 flex items-start gap-2">
+                        <button
+                          type="button"
+                          data-testid={`preset-card-${entry.id}`}
+                          aria-pressed={isActive}
+                          onClick={() => handleApplyGalleryPreset(entry)}
+                          className="flex-1 min-w-0 text-left space-y-1 focus-visible:outline-2 focus-visible:outline-[#00d8ff] rounded"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-semibold text-[#f5f5f8] truncate flex items-center gap-1.5">
+                              {isActive && (
+                                <Check
+                                  className="w-3 h-3 text-[#00d8ff] shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="truncate">{entry.name}</span>
+                            </span>
+                            <span
+                              className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${
+                                entry.isBuiltIn
+                                  ? 'bg-[#181e2c] text-[#8d96aa]'
+                                  : 'bg-[#00d8ff]/15 text-[#00d8ff]'
+                              }`}
+                            >
+                              {entry.isBuiltIn ? 'Studio' : 'Custom'}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-[#9aa3b5] leading-snug">
+                            <span className="text-[#d6dce8] font-medium">
+                              {summary.templateName}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {summary.lyricStyleLabel} ({summary.fontWeightLabel})
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums text-[#8d96aa]">
+                              {summary.audioEffectsLabel}
+                            </span>
+                          </div>
+                        </button>
+
+                        {!entry.isBuiltIn && (
+                          <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                            <button
+                              type="button"
+                              data-testid={`update-preset-${entry.id}`}
+                              onClick={() => handleOverwritePreset(entry.name)}
+                              aria-label={`Update ${entry.name} with current settings`}
+                              title="Update preset with current settings"
+                              className="p-1 text-[#8d96aa] hover:text-[#00d8ff] bg-[#0c1018] border border-[rgba(234,241,255,0.1)] rounded transition-colors"
+                            >
+                              <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`delete-preset-${entry.id}`}
+                              onClick={() => handleDeletePresetById(entry.id)}
+                              aria-label={`Delete ${entry.name}`}
+                              title="Delete preset"
+                              className="p-1 text-[#8d96aa] hover:text-red-400 bg-[#0c1018] border border-[rgba(234,241,255,0.1)] rounded transition-colors"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         </InspectorSectionDropdown>
+          </div>
+        )}
       </div>
     </aside>
   );

@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {
   computeTargetVideoBitrate,
   extractGpuAdapterName,
+  getRecommendedGpuWorkerCount,
   isLikelyHardwareWebGl,
+  planParallelGpuExportSegments,
   probeClientWebCodecsEncoder,
+  selectExportGpuPipelineMode,
 } from './gpuAcceleration';
 
 test('extractGpuAdapterName cleanly parses RTX 4060 Ti and ignores driver boilerplate', () => {
@@ -67,4 +70,67 @@ test('probeClientWebCodecsEncoder prefers hardware HEVC first, then hardware H.2
     checkSupported: async () => ({ supported: false }),
   });
   assert.equal(unsupported, null);
+});
+
+test('planParallelGpuExportSegments splits multi-second exports across parallel GPU workers cleanly', () => {
+  assert.equal(getRecommendedGpuWorkerCount(16), 4);
+  assert.equal(getRecommendedGpuWorkerCount(4), 2);
+
+  // 10s @ 60fps = 600 frames across 4 workers -> 4 contiguous 150-frame segments
+  const segments = planParallelGpuExportSegments(600, 60, 4);
+  assert.equal(segments.length, 4);
+  assert.equal(segments[0].startFrame, 0);
+  assert.equal(segments[3].endFrame, 600);
+  const sum = segments.reduce((acc, s) => acc + s.frameCount, 0);
+  assert.equal(sum, 600);
+  for (let i = 1; i < segments.length; i++) {
+    assert.equal(segments[i].startFrame, segments[i - 1].endFrame);
+  }
+
+  // Very short 1s @ 30fps clip stays on 1 worker to avoid startup overhead
+  const shortSegments = planParallelGpuExportSegments(30, 30, 4);
+  assert.equal(shortSegments.length, 1);
+  assert.equal(shortSegments[0].frameCount, 30);
+});
+
+test('selectExportGpuPipelineMode routes between parallel WebCodecs, Server NVENC, and CPU cleanly', () => {
+  assert.equal(
+    selectExportGpuPipelineMode({
+      gpuAccelerated: false,
+      hasWebCodecs: true,
+      serverBackend: 'nvenc',
+      preference: 'auto',
+    }),
+    'cpu'
+  );
+
+  assert.equal(
+    selectExportGpuPipelineMode({
+      gpuAccelerated: true,
+      hasWebCodecs: true,
+      serverBackend: 'nvenc',
+      preference: 'auto',
+    }),
+    'webcodecs-parallel'
+  );
+
+  assert.equal(
+    selectExportGpuPipelineMode({
+      gpuAccelerated: true,
+      hasWebCodecs: true,
+      serverBackend: 'nvenc',
+      preference: 'server-nvenc',
+    }),
+    'server-gpu-parallel'
+  );
+
+  assert.equal(
+    selectExportGpuPipelineMode({
+      gpuAccelerated: true,
+      hasWebCodecs: false,
+      serverBackend: 'nvenc',
+      preference: 'auto',
+    }),
+    'server-gpu-parallel'
+  );
 });

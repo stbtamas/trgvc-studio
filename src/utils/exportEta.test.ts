@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   computeLiveExportProgress,
   estimateExportTiming,
+  formatElapsedClock,
   formatEtaDuration,
   formatEtaRemaining,
+  formatMinutesHoursDuration,
 } from './exportEta';
 
 test('estimateExportTiming uses GPU acceleration toggle as primary driver and scales with resolution', () => {
@@ -42,6 +44,40 @@ test('estimateExportTiming uses GPU acceleration toggle as primary driver and sc
     hasWebCodecs: true,
   });
   assert.ok(fourK.estimatedTotalSec > gpuFast.estimatedTotalSec);
+});
+
+test('estimateExportTiming differentiates audio-only, video-only, and video formats cleanly', () => {
+  const audioOnly = estimateExportTiming({
+    totalFrames: 0,
+    width: 1920,
+    height: 1080,
+    gpuAccelerated: true,
+    streamMode: 'audio-only',
+    audioFormat: 'wav',
+    clipDurationSec: 240,
+  });
+  assert.equal(audioOnly.estimatedRenderSec, 0);
+  assert.ok(audioOnly.estimatedTotalSec > 0 && audioOnly.estimatedTotalSec < 15);
+
+  const vp9 = estimateExportTiming({
+    totalFrames: 1800,
+    width: 1920,
+    height: 1080,
+    gpuAccelerated: true,
+    streamMode: 'both',
+    videoFormat: 'webm-vp9',
+  });
+  const h264 = estimateExportTiming({
+    totalFrames: 1800,
+    width: 1920,
+    height: 1080,
+    gpuAccelerated: true,
+    streamMode: 'both',
+    videoFormat: 'mp4-h264',
+    hasWebCodecs: true,
+    hasServerGpu: true,
+  });
+  assert.ok(vp9.estimatedTotalSec > h264.estimatedTotalSec);
 });
 
 test('computeLiveExportProgress tracks rendering ETA using observed speed and encoding phase cleanly', () => {
@@ -112,10 +148,18 @@ test('computeLiveExportProgress tracks rendering ETA using observed speed and en
   assert.equal(done.remainingSec, 0);
 });
 
-test('formatEtaDuration and formatEtaRemaining format seconds and minutes cleanly', () => {
+test('formatEtaDuration, formatMinutesHoursDuration, and formatElapsedClock format seconds, minutes, and hours cleanly', () => {
   assert.equal(formatEtaDuration(0), '< 1s');
   assert.equal(formatEtaDuration(14.2), '~15s');
   assert.equal(formatEtaDuration(125), '~2m 5s');
+  assert.equal(formatEtaDuration(4320), '~1h 12m');
   assert.equal(formatEtaRemaining(0.2), '< 1s left');
   assert.equal(formatEtaRemaining(18), '~18s left');
+
+  assert.equal(formatMinutesHoursDuration(45), '45 sec');
+  assert.equal(formatMinutesHoursDuration(252), '4 min 12 sec');
+  assert.equal(formatMinutesHoursDuration(4500), '1 hr 15 min');
+
+  assert.equal(formatElapsedClock(42), '00:42');
+  assert.equal(formatElapsedClock(4325), '01:12:05');
 });

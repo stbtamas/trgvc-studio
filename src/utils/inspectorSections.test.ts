@@ -5,24 +5,29 @@ import {
   DEFAULT_STUDIO_CONFIG,
   getFullStudioResetPatch,
   getSectionResetPatch,
+  INSPECTOR_GROUPS,
   INSPECTOR_SECTIONS,
   isSectionModified,
   resolveSectionIdFromDomId,
 } from './inspectorSections';
 import type { VisualizerConfig } from '../types';
 
-test('INSPECTOR_SECTIONS defines 10 titled sections with plain-English descriptions', () => {
-  assert.equal(INSPECTOR_SECTIONS.length, 10);
+test('INSPECTOR_SECTIONS defines 11 titled sections organized into 4 category groups', () => {
+  assert.equal(INSPECTOR_SECTIONS.length, 11);
+  assert.equal(INSPECTOR_GROUPS.length, 4);
+  const validGroups = new Set(INSPECTOR_GROUPS.map((g) => g.id));
   for (const section of INSPECTOR_SECTIONS) {
     assert.ok(section.title.trim().length > 0);
     assert.ok(section.description.trim().length > 15);
     assert.ok(section.domId.startsWith('section-'));
+    assert.ok(validGroups.has(section.group), `Invalid group for ${section.id}`);
   }
   assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.audio, true);
+  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS['audio-editor'], false);
   assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.beat, false);
 });
 
-test('isSectionModified detects changes accurately across sections', () => {
+test('isSectionModified detects changes accurately across sections including Pro Audio Editor', () => {
   const baseCtx = {
     duration: 20,
     isDemoTrack: true,
@@ -46,6 +51,12 @@ test('isSectionModified detects changes accurately across sections', () => {
     visualizerOffset: { x: 0.25, y: -0.1 },
     beatSensitivity: 1.8,
     audioEffects: { highPassHz: 320, lowPassHz: 14000, gain: 1.5 },
+    audioMaster: {
+      ...DEFAULT_STUDIO_CONFIG.audioMaster,
+      bassDb: 4,
+      compressor: 'broadcast',
+      normalizePeak: true,
+    },
     showLyrics: false,
     textAppearance: { fontWeight: 900, letterSpacingPx: 4, shadowIntensity: 1.5 },
     audioTrim: { startSec: 2, endSec: 15 },
@@ -53,6 +64,7 @@ test('isSectionModified detects changes accurately across sections', () => {
   };
 
   assert.equal(isSectionModified('audio', modified, baseCtx), true);
+  assert.equal(isSectionModified('audio-editor', modified, baseCtx), true);
   assert.equal(isSectionModified('templates', modified, baseCtx), true);
   assert.equal(isSectionModified('appearance', modified, baseCtx), true);
   assert.equal(isSectionModified('background', modified, baseCtx), true);
@@ -78,6 +90,7 @@ test('getSectionResetPatch restores only the targeted section without affecting 
     bpmOverride: 140,
     visualizerOffset: { x: -0.3, y: 0.2 },
     audioEffects: { highPassHz: 500, lowPassHz: 8000, gain: 2.0 },
+    audioMaster: { ...DEFAULT_STUDIO_CONFIG.audioMaster, bassDb: 5, fadeInSec: 2 },
   };
 
   assert.equal(
@@ -103,9 +116,17 @@ test('getSectionResetPatch restores only the targeted section without affecting 
   assert.equal(resetBeat.aspectRatio, '1:1');
   assert.equal(resetBeat.visualizerOffset.x, -0.3);
   assert.equal(resetBeat.audioEffects.highPassHz, 500);
+  assert.equal(resetBeat.audioMaster.bassDb, 5);
+
+  const resetAudioEditor = {
+    ...modified,
+    ...getSectionResetPatch('audio-editor'),
+  };
+  assert.deepEqual(resetAudioEditor.audioMaster, DEFAULT_STUDIO_CONFIG.audioMaster);
+  assert.equal(resetAudioEditor.template, 'mirror-matrix');
 });
 
-test('getFullStudioResetPatch resets all visual, beat, audio-effect, and lyric sections cleanly', () => {
+test('getFullStudioResetPatch resets all visual, beat, audio-effect, audio-master, and lyric sections cleanly', () => {
   const dirty: VisualizerConfig = {
     ...DEFAULT_STUDIO_CONFIG,
     template: 'tunnel-rings',
@@ -116,6 +137,7 @@ test('getFullStudioResetPatch resets all visual, beat, audio-effect, and lyric s
     textAppearance: { fontWeight: 500, letterSpacingPx: 3, shadowIntensity: 0.4 },
     beatSensitivity: 1.9,
     audioTrim: { startSec: 4, endSec: 12 },
+    audioMaster: { ...DEFAULT_STUDIO_CONFIG.audioMaster, volumeDb: 6, normalizePeak: true },
     trackTitle: 'Custom Edit',
   };
 
@@ -130,6 +152,7 @@ test('getFullStudioResetPatch resets all visual, beat, audio-effect, and lyric s
   assert.equal(resetAll.syncWithAlbumArt, false);
   assert.equal(resetAll.showLyrics, true);
   assert.deepEqual(resetAll.textAppearance, DEFAULT_STUDIO_CONFIG.textAppearance);
+  assert.deepEqual(resetAll.audioMaster, DEFAULT_STUDIO_CONFIG.audioMaster);
   assert.equal(resetAll.beatSensitivity, DEFAULT_STUDIO_CONFIG.beatSensitivity);
   assert.equal(resetAll.audioTrim.startSec, 0);
   assert.equal(resetAll.trackTitle, DEFAULT_STUDIO_CONFIG.trackTitle);
@@ -148,6 +171,7 @@ test('getSectionResetPatch restores text-appearance defaults without affecting o
 
 test('resolveSectionIdFromDomId maps section DOM ids back to accordion section ids', () => {
   assert.equal(resolveSectionIdFromDomId('section-audio'), 'audio');
+  assert.equal(resolveSectionIdFromDomId('section-audio-editor'), 'audio-editor');
   assert.equal(resolveSectionIdFromDomId('section-templates'), 'templates');
   assert.equal(resolveSectionIdFromDomId('section-style'), 'appearance');
   assert.equal(resolveSectionIdFromDomId('section-beat'), 'beat');

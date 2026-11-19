@@ -12,7 +12,9 @@ import {
   buildBitstreamRemuxFfmpegArgs,
   buildHevcFfmpegArgs,
   buildHevcMjpegFfmpegArgs,
-  buildMp4DownloadFilename,
+  EXPORT_MAX_UPLOAD_BYTES,
+  EXPORT_MAX_UPLOAD_GB,
+  EXPORT_MAX_UPLOAD_MB,
   getEncoderNameForBackend,
   normalizeEvenDimension,
   normalizeExportAudioQuality,
@@ -23,6 +25,20 @@ import {
   type GpuEncoderBackend,
   type NvencPreset,
 } from './src/utils/hevcExport';
+import {
+  buildFfmpegAudioMasterFilter,
+  DEFAULT_AUDIO_MASTER,
+  hasActiveAudioMasterProcessing,
+  normalizeAudioMaster,
+} from './src/utils/audioMaster';
+import {
+  buildAudioOnlyFfmpegArgs,
+  buildMediaExportFilename,
+  getAudioFormatSpec,
+  getVideoFormatSpec,
+  normalizeExportStreamMode,
+} from './src/utils/exportFormats';
+import type { AudioMasterConfig } from './src/types';
 import { createZipBuffer, type ZipEntryInput } from './src/utils/zipBuilder';
 import {
   shouldIncludeInWindowsInstallerKit,
@@ -46,8 +62,6 @@ app.use(express.urlencoded({ limit: '100mb', extended: true }));
 const TRANSCRIBE_INLINE_MAX_BYTES = 14 * 1024 * 1024; // Use Gemini Files API above 14 MB
 const TRANSCRIBE_MAX_UPLOAD_MB = 500;
 const TRANSCRIBE_MAX_UPLOAD_BYTES = TRANSCRIBE_MAX_UPLOAD_MB * 1024 * 1024; // 500 MB max audio upload
-const EXPORT_MAX_UPLOAD_MB = 4096;
-const EXPORT_MAX_UPLOAD_BYTES = EXPORT_MAX_UPLOAD_MB * 1024 * 1024; // 4 GB limit for 60fps 4K export
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -199,6 +213,38 @@ async function probeGpuCapabilities(): Promise<ExportCapabilities> {
     probeArgs: string[];
     nvencPreset?: NvencPreset;
   }> = [
+    {
+      backend: 'nvenc',
+      encoder: 'hevc_nvenc',
+      nvencPreset: 'p4-hq',
+      probeArgs: [
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=256x256:d=0.2',
+        '-pix_fmt',
+        'yuv420p',
+        '-frames:v',
+        '4',
+        '-c:v',
+        'hevc_nvenc',
+        '-preset',
+        'p4',
+        '-tune',
+        'hq',
+        '-surfaces',
+        '32',
+        '-rc-lookahead',
+        '16',
+        '-spatial-aq',
+        '1',
+        '-temporal-aq',
+        '1',
+        '-f',
+        'null',
+        '-',
+      ],
+    },
     {
       backend: 'nvenc',
       encoder: 'hevc_nvenc',
@@ -684,6 +730,16 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
   }
 });
 
+function parseAudioMasterBody(raw: unknown): AudioMasterConfig {
+  if (!raw) return DEFAULT_AUDIO_MASTER;
+  try {
+    const parsed = typeof raw === 'string' ? (JSON.parse(raw) as Partial<AudioMasterConfig>) : (raw as Partial<AudioMasterConfig>);
+    return normalizeAudioMaster(DEFAULT_AUDIO_MASTER, parsed);
+  } catch {
+    return DEFAULT_AUDIO_MASTER;
+  }
+}
+
 app.post(
   '/api/export/mp4',
   exportUpload.fields([
@@ -705,11 +761,19 @@ app.post(
     const videoPath = videoFile?.path;
 
     if (!bitstreamPath && !framesPath && !videoPath) {
-      res.status(400).json({ error: 'No rendered frames or video stream uploaded for MP4 export.' });
+      res.status(400).json({ error: 'No rendered frames or video stream uploaded for video export.' });
       return;
     }
 
-    const outputPath = path.join(os.tmpdir(), `trgvc-hevc-${crypto.randomUUID()}.mp4`);
+    const streamMode = normalizeExportStreamMode(req.body?.streamMode);
+    const includeAudio = streamMode !== 'video-only' && Boolean(audioPath || videoPath);
+    const videoFormatSpec = getVideoFormatSpec(req.body?.videoFormat);
+    const audioMaster = parseAudioMasterBody(req.body?.audioMaster);
+
+    const outputPath = path.join(
+      os.tmpdir(),
+      `trgvc-export-${crypto.randomUUID()}.${videoFormatSpec.extension}`
+    );
     let cleaned = false;
     let activeFfmpeg: ReturnType<typeof spawn> | null = null;
     let clientAborted = false;
@@ -746,15 +810,29 @@ app.post(
     const bitstreamCodec: BitstreamVideoCodec =
       req.body?.bitstreamCodec === 'h264' ? 'h264' : 'hevc';
 
-    const downloadFilename = buildMp4DownloadFilename(
-      typeof req.body?.filename === 'string' ? req.body.filename : 'trgvc-clip'
+    const clipStartSec =
+      Number.isFinite(clipStartRaw) && clipStartRaw >= 0 ? clipStartRaw : 0;
+    const clipDurationSec =
+      Number.isFinite(clipDurationRaw) && clipDurationRaw > 0 ? clipDurationRaw : undefined;
+    const audioFilter = includeAudio
+      ? buildFfmpegAudioMasterFilter(audioMaster, clipDurationSec)
+      : null;
+
+    const downloadFilename = buildMediaExportFilename(
+      typeof req.body?.filename === 'string' ? req.body.filename : 'trgvc-clip',
+      videoFormatSpec.extension,
+      streamMode === 'video-only' ? 'video-only' : undefined
     );
 
     const caps = await getExportCapabilities();
     const preferredBackend: GpuEncoderBackend =
-      gpuRequested && caps.gpuAvailable ? caps.activeBackend : 'cpu';
+      videoFormatSpec.id === 'webm-vp9'
+        ? 'cpu'
+        : gpuRequested && caps.gpuAvailable
+          ? caps.activeBackend
+          : 'cpu';
 
-    const sourceAudioCodec = audioPath ? await probeSourceAudioCodec(audioPath) : null;
+    const sourceAudioCodec = includeAudio && audioPath ? await probeSourceAudioCodec(audioPath) : null;
 
     const spawnFfmpeg = (
       ffmpegArgs: string[]
@@ -784,39 +862,38 @@ app.post(
         ? buildBitstreamRemuxFfmpegArgs({
             bitstreamPath,
             codec: bitstreamCodec,
-            audioPath: audioPath ?? null,
+            audioPath: includeAudio ? (audioPath ?? null) : null,
             outputPath,
             fps: targetFps,
-            clipStartSec:
-              Number.isFinite(clipStartRaw) && clipStartRaw >= 0 ? clipStartRaw : 0,
-            clipDurationSec:
-              Number.isFinite(clipDurationRaw) && clipDurationRaw > 0
-                ? clipDurationRaw
-                : undefined,
+            clipStartSec,
+            clipDurationSec,
             audioQuality,
             sourceAudioCodec: codecForAudio,
+            videoFormat: videoFormatSpec.id,
+            includeAudio,
+            audioFilter,
           })
         : framesPath
           ? buildHevcMjpegFfmpegArgs({
               framesPath,
-              audioPath: audioPath ?? null,
+              audioPath: includeAudio ? (audioPath ?? null) : null,
               outputPath,
               width: targetWidth,
               height: targetHeight,
               fps: targetFps,
-              clipStartSec:
-                Number.isFinite(clipStartRaw) && clipStartRaw >= 0 ? clipStartRaw : 0,
-              clipDurationSec:
-                Number.isFinite(clipDurationRaw) && clipDurationRaw > 0
-                  ? clipDurationRaw
-                  : undefined,
+              clipStartSec,
+              clipDurationSec,
               crf: 21,
               preset: 'veryfast',
               audioQuality,
               sourceAudioCodec: codecForAudio,
               gpuBackend: backend,
               skipScale: true,
+              normalizeColorRange: true,
               nvencPreset,
+              videoFormat: videoFormatSpec.id,
+              includeAudio,
+              audioFilter,
             })
           : buildHevcFfmpegArgs({
               inputPath: videoPath!,
@@ -830,6 +907,9 @@ app.post(
               sourceAudioCodec: codecForAudio,
               gpuBackend: backend,
               nvencPreset,
+              videoFormat: videoFormatSpec.id,
+              includeAudio,
+              audioFilter,
             });
 
       return spawnFfmpeg(ffmpegArgs);
@@ -841,7 +921,19 @@ app.post(
       let usedAudioCodecHint = sourceAudioCodec;
       let result = await runFfmpegEncode(usedBackend, usedAudioCodecHint, usedNvencPreset);
 
-      // Automatic fallback 0: if NVENC -preset p4 failed on driver/ffmpeg mismatch, retry legacy -preset fast on NVENC
+      // Automatic fallback 0a: if NVENC p4-hq lookahead/AQ failed, retry standard -preset p4
+      if (
+        !bitstreamPath &&
+        !clientAborted &&
+        result.code !== 0 &&
+        usedBackend === 'nvenc' &&
+        usedNvencPreset === 'p4-hq'
+      ) {
+        usedNvencPreset = 'p4';
+        result = await runFfmpegEncode('nvenc', usedAudioCodecHint, usedNvencPreset);
+      }
+
+      // Automatic fallback 0b: if NVENC -preset p4 failed on driver/ffmpeg mismatch, retry legacy -preset fast on NVENC
       if (
         !bitstreamPath &&
         !clientAborted &&
@@ -853,10 +945,10 @@ app.post(
         result = await runFfmpegEncode('nvenc', usedAudioCodecHint, usedNvencPreset);
       }
 
-      // Automatic fallback 1: if hardware GPU encoder failed at runtime, fall back to CPU libx265
+      // Automatic fallback 1: if hardware GPU encoder failed at runtime, fall back to CPU encoder
       if (!bitstreamPath && !clientAborted && result.code !== 0 && usedBackend !== 'cpu') {
         console.warn(
-          `GPU encoder (${getEncoderNameForBackend(usedBackend)}) failed; falling back to libx265:`,
+          `GPU encoder (${getEncoderNameForBackend(usedBackend)}) failed; falling back to CPU:`,
           result.stderr
         );
         usedBackend = 'cpu';
@@ -864,7 +956,12 @@ app.post(
       }
 
       // Automatic fallback 2: if stream-copy failed due to non-MP4 container quirks, fall back to lossless ALAC
-      const initialAudioMode = resolveMp4AudioEncodeArgs(audioQuality, usedAudioCodecHint).modeLabel;
+      const initialAudioMode = includeAudio
+        ? resolveMp4AudioEncodeArgs(audioQuality, usedAudioCodecHint, {
+            videoFormat: videoFormatSpec.id,
+            hasAudioFilter: Boolean(audioFilter),
+          }).modeLabel
+        : 'none';
       if (!clientAborted && result.code !== 0 && initialAudioMode === 'stream-copy') {
         console.warn('Audio stream-copy fallback to lossless ALAC:', result.stderr);
         usedAudioCodecHint = 'pcm_s16le';
@@ -881,48 +978,69 @@ app.post(
         cleanupFiles();
         if (!res.headersSent) {
           res.status(500).json({
-            error: 'Server MP4 H.265 (HEVC) encoder is unavailable.',
+            error: 'Server FFmpeg media encoder is unavailable.',
           });
         }
         return;
       }
 
       if (result.code !== 0) {
-        console.error(`FFmpeg MP4 mux/transcode failed (code ${result.code}):`, result.stderr);
+        console.error(`FFmpeg export failed (code ${result.code}):`, result.stderr);
         cleanupFiles();
         if (!res.headersSent) {
           res.status(500).json({
-            error: 'Failed to encode video to .mp4.',
+            error: `Failed to encode video to .${videoFormatSpec.extension}.`,
           });
         }
         return;
       }
 
-      const finalAudioMode = audioPath
-        ? resolveMp4AudioEncodeArgs(audioQuality, usedAudioCodecHint).modeLabel
+      const finalAudioMode = includeAudio
+        ? resolveMp4AudioEncodeArgs(audioQuality, usedAudioCodecHint, {
+            videoFormat: videoFormatSpec.id,
+            hasAudioFilter: Boolean(audioFilter),
+          }).modeLabel
         : 'none';
       const stat = await fs.promises.stat(outputPath);
       const isWebCodecsGpu = Boolean(bitstreamPath);
-      const videoCodecHeader = isWebCodecsGpu ? bitstreamCodec : 'hevc';
+      const videoCodecHeader = isWebCodecsGpu
+        ? bitstreamCodec
+        : videoFormatSpec.id === 'webm-vp9'
+          ? 'vp9'
+          : videoFormatSpec.id === 'mp4-h264' || videoFormatSpec.id === 'mov-studio'
+            ? 'h264'
+            : 'hevc';
       const videoEncoderHeader = isWebCodecsGpu
         ? `webcodecs-${bitstreamCodec}-gpu`
-        : getEncoderNameForBackend(usedBackend);
+        : videoFormatSpec.id === 'webm-vp9'
+          ? 'libvpx-vp9'
+          : videoCodecHeader === 'h264'
+            ? usedBackend === 'cpu'
+              ? 'libx264'
+              : `h264_${usedBackend}`
+            : getEncoderNameForBackend(usedBackend);
 
-      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Type', videoFormatSpec.mimeType);
       res.setHeader('Content-Disposition', `attachment; filename="${downloadFilename}"`);
       res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('X-Video-Format', videoFormatSpec.id);
+      res.setHeader('X-Export-Mode', streamMode);
       res.setHeader('X-Video-Codec', videoCodecHeader);
       res.setHeader('X-Video-Encoder', videoEncoderHeader);
       res.setHeader('X-Gpu-Accelerated', isWebCodecsGpu || usedBackend !== 'cpu' ? 'true' : 'false');
       res.setHeader('X-Audio-Mode', finalAudioMode);
+      res.setHeader(
+        'X-Audio-Mastered',
+        includeAudio && hasActiveAudioMasterProcessing(audioMaster) ? 'true' : 'false'
+      );
       res.setHeader('X-Export-Fps', String(targetFps));
 
       const stream = fs.createReadStream(outputPath);
       stream.on('error', (streamErr) => {
-        console.error('Error streaming transcoded MP4:', streamErr);
+        console.error('Error streaming exported video:', streamErr);
         cleanupFiles();
         if (!res.headersSent) {
-          res.status(500).json({ error: 'Failed to read encoded .mp4 output.' });
+          res.status(500).json({ error: 'Failed to read encoded video output.' });
         } else {
           res.destroy();
         }
@@ -933,11 +1051,126 @@ app.post(
       console.error('Export error:', err);
       cleanupFiles();
       if (!res.headersSent) {
-        res.status(500).json({ error: 'Encoded .mp4 output file could not be verified.' });
+        res.status(500).json({ error: 'Encoded video output file could not be verified.' });
       }
     }
   }
 );
+
+app.post('/api/export/audio', exportUpload.single('audio'), async (req, res) => {
+  const audioPath = req.file?.path;
+  if (!audioPath) {
+    res.status(400).json({ error: 'No audio file uploaded for audio export.' });
+    return;
+  }
+
+  const audioFormatSpec = getAudioFormatSpec(req.body?.audioFormat);
+  const audioMaster = parseAudioMasterBody(req.body?.audioMaster);
+  const clipStartRaw = Number(req.body?.clipStart);
+  const clipDurationRaw = Number(req.body?.clipDuration);
+  const clipStartSec = Number.isFinite(clipStartRaw) && clipStartRaw >= 0 ? clipStartRaw : 0;
+  const clipDurationSec =
+    Number.isFinite(clipDurationRaw) && clipDurationRaw > 0 ? clipDurationRaw : undefined;
+
+  const outputPath = path.join(
+    os.tmpdir(),
+    `trgvc-audio-${crypto.randomUUID()}.${audioFormatSpec.extension}`
+  );
+  let cleaned = false;
+  let activeFfmpeg: ReturnType<typeof spawn> | null = null;
+  let clientAborted = false;
+
+  const cleanupFiles = () => {
+    if (cleaned) return;
+    cleaned = true;
+    void fs.promises.unlink(audioPath).catch(() => undefined);
+    void fs.promises.unlink(outputPath).catch(() => undefined);
+  };
+
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientAborted = true;
+      activeFfmpeg?.kill('SIGKILL');
+      cleanupFiles();
+    }
+  });
+
+  const downloadFilename = buildMediaExportFilename(
+    typeof req.body?.filename === 'string' ? req.body.filename : 'trgvc-master',
+    audioFormatSpec.extension,
+    hasActiveAudioMasterProcessing(audioMaster) ? 'master' : undefined
+  );
+
+  const ffmpegArgs = buildAudioOnlyFfmpegArgs({
+    audioPath,
+    outputPath,
+    format: audioFormatSpec.id,
+    clipStartSec,
+    clipDurationSec,
+    audioMaster,
+  });
+
+  try {
+    const result = await new Promise<{ code: number | null; stderr: string; spawnErr?: Error }>(
+      (resolve) => {
+        const proc = spawn(FFMPEG_BIN, ffmpegArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+        activeFfmpeg = proc;
+        let stderrTail = '';
+        proc.stderr?.on('data', (chunk: Buffer) => {
+          stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2500);
+        });
+        proc.on('error', (err) => resolve({ code: -1, stderr: stderrTail, spawnErr: err }));
+        proc.on('close', (code) => resolve({ code, stderr: stderrTail }));
+      }
+    );
+
+    if (clientAborted) {
+      cleanupFiles();
+      return;
+    }
+
+    if (result.spawnErr || result.code !== 0) {
+      console.error(`FFmpeg audio export failed (code ${result.code}):`, result.stderr);
+      cleanupFiles();
+      if (!res.headersSent) {
+        res.status(500).json({
+          error: `Failed to export audio as .${audioFormatSpec.extension}.`,
+        });
+      }
+      return;
+    }
+
+    const stat = await fs.promises.stat(outputPath);
+    res.setHeader('Content-Type', audioFormatSpec.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadFilename}"`);
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('X-Export-Mode', 'audio-only');
+    res.setHeader('X-Audio-Format', audioFormatSpec.id);
+    res.setHeader(
+      'X-Audio-Mastered',
+      hasActiveAudioMasterProcessing(audioMaster) ? 'true' : 'false'
+    );
+
+    const stream = fs.createReadStream(outputPath);
+    stream.on('error', (streamErr) => {
+      console.error('Error streaming exported audio:', streamErr);
+      cleanupFiles();
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to read exported audio output.' });
+      } else {
+        res.destroy();
+      }
+    });
+    res.on('finish', cleanupFiles);
+    stream.pipe(res);
+  } catch (err) {
+    console.error('Audio export error:', err);
+    cleanupFiles();
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Exported audio output file could not be verified.' });
+    }
+  }
+});
 
 // Multer & payload upload size error handler
 app.use(
@@ -953,7 +1186,7 @@ app.use(
         res.status(413).json({
           error: isTranscribe
             ? `Uploaded audio exceeds the ${TRANSCRIBE_MAX_UPLOAD_MB} MB server transcription limit.`
-            : `Uploaded export media exceeds the ${EXPORT_MAX_UPLOAD_MB / 1024} GB server export limit.`,
+            : `Uploaded export media exceeds the ${EXPORT_MAX_UPLOAD_GB} GB server export limit.`,
         });
         return;
       }
@@ -989,11 +1222,11 @@ async function startServer() {
     );
   });
 
-  // Allow long-running large audio uploads, Gemini Files processing, and 60fps H.265 exports
-  httpServer.requestTimeout = 30 * 60 * 1000;
+  // Disable request & socket timeout so multi-gigabyte uploads (up to 100 GB) and long 4K/60fps renders never abort mid-transfer
+  httpServer.requestTimeout = 0;
   httpServer.headersTimeout = 65 * 1000;
   httpServer.keepAliveTimeout = 65 * 1000;
-  httpServer.setTimeout(30 * 60 * 1000);
+  httpServer.setTimeout(0);
 }
 
 startServer();
