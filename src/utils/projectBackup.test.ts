@@ -27,6 +27,7 @@ function createMemoryStorage(): StorageLike & { removeItem(key: string): void } 
 
 const FALLBACK_CONFIG: VisualizerConfig = {
   template: 'radial-pulse',
+  waveformStyle: 'auto',
   aspectRatio: '16:9',
   exportResolution: 'fhd',
   exportFps: 30,

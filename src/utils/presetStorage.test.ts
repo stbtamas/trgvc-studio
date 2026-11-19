@@ -24,6 +24,7 @@ function createMemoryStorage(): StorageLike {
 
 const SAMPLE_CONFIG: VisualizerConfig = {
   template: 'neon-wave',
+  waveformStyle: 'auto',
   aspectRatio: '9:16',
   exportResolution: '4k',
   exportFps: 60,

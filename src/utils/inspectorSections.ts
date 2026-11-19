@@ -31,6 +31,7 @@ import {
   DEFAULT_LYRIC_TEXT_APPEARANCE,
   isDefaultLyricTextAppearance,
 } from './lyricTextAppearance';
+import { DEFAULT_WAVEFORM_STYLE, normalizeWaveformStyle } from './waveformStyle';
 
 export type InspectorGroupId = 'visuals' | 'audio' | 'beat' | 'lyrics' | 'presets';
 
@@ -185,6 +186,7 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
 
 export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   template: 'radial-pulse',
+  waveformStyle: DEFAULT_WAVEFORM_STYLE,
   aspectRatio: '16:9',
   exportResolution: DEFAULT_EXPORT_RESOLUTION,
   exportFps: DEFAULT_EXPORT_FPS,
@@ -270,7 +272,10 @@ export function isSectionModified(
       );
     }
     case 'templates':
-      return config.template !== DEFAULT_STUDIO_CONFIG.template;
+      return (
+        config.template !== DEFAULT_STUDIO_CONFIG.template ||
+        normalizeWaveformStyle(config.waveformStyle) !== DEFAULT_STUDIO_CONFIG.waveformStyle
+      );
     case 'lighting-motion':
       return (
         Math.abs(config.outerGlowIntensity - DEFAULT_STUDIO_CONFIG.outerGlowIntensity) > 0.001 ||
@@ -349,6 +354,7 @@ export function getSectionResetPatch(
     case 'templates':
       return {
         template: DEFAULT_STUDIO_CONFIG.template,
+        waveformStyle: DEFAULT_STUDIO_CONFIG.waveformStyle,
       };
     case 'lighting-motion':
       return {
@@ -408,6 +414,7 @@ export function getFullStudioResetPatch(options?: {
 }): Partial<VisualizerConfig> {
   const base: Partial<VisualizerConfig> = {
     template: DEFAULT_STUDIO_CONFIG.template,
+    waveformStyle: DEFAULT_STUDIO_CONFIG.waveformStyle,
     aspectRatio: DEFAULT_STUDIO_CONFIG.aspectRatio,
     exportResolution: DEFAULT_STUDIO_CONFIG.exportResolution,
     paletteId: DEFAULT_STUDIO_CONFIG.paletteId,

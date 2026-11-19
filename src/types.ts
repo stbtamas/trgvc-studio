@@ -14,6 +14,8 @@ export type VisualizerTemplateId =
   | 'prism-crest'
   | 'starfield-ring';
 
+export type WaveformStyleId = 'auto' | 'line' | 'bars' | 'circular' | 'particles';
+
 export type AspectRatioId = '16:9' | '9:16' | '1:1';
 
 export type ExportResolutionId = 'hd' | 'fhd' | '2k' | '4k';
@@ -118,6 +120,7 @@ export interface VisualizerOffset {
 
 export interface VisualizerConfig {
   template: VisualizerTemplateId;
+  waveformStyle: WaveformStyleId;
   aspectRatio: AspectRatioId;
   exportResolution: ExportResolutionId;
   exportFps: ExportFps;

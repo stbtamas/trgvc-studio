@@ -49,7 +49,13 @@ import type {
   LyricPositionId,
   VisualizerConfig,
   VisualizerTemplateId,
+  WaveformStyleId,
 } from '../types';
+import {
+  getWaveformStyleMeta,
+  normalizeWaveformStyle,
+  WAVEFORM_STYLE_OPTIONS,
+} from '../utils/waveformStyle';
 import {
   AUDIO_EFFECTS_LIMITS,
   formatFrequencyHz,
@@ -233,6 +239,21 @@ function TemplateIcon({ id }: { id: VisualizerTemplateId }) {
   }
 }
 
+function WaveformStyleIcon({ id }: { id: WaveformStyleId }) {
+  switch (id) {
+    case 'auto':
+      return <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'line':
+      return <Waves className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'bars':
+      return <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'circular':
+      return <CircleDot className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'particles':
+      return <Orbit className="w-3.5 h-3.5" aria-hidden="true" />;
+  }
+}
+
 function GroupIcon({ id }: { id: InspectorGroupId }) {
   switch (id) {
     case 'visuals':
@@ -355,6 +376,7 @@ export function InspectorSidebar({
 
   const activeTemplate =
     VISUALIZER_TEMPLATES.find((t) => t.id === config.template) ?? VISUALIZER_TEMPLATES[0];
+  const activeWaveformStyle = getWaveformStyleMeta(normalizeWaveformStyle(config.waveformStyle));
   const activeLyricStyle =
     LYRIC_TEMPLATES.find((s) => s.id === config.lyricStyle) ?? LYRIC_TEMPLATES[0];
 
@@ -491,7 +513,9 @@ export function InspectorSidebar({
       case 'audio-editor':
         return summarizeAudioMaster(config.audioMaster);
       case 'templates':
-        return activeTemplate.name;
+        return activeWaveformStyle.id === 'auto'
+          ? activeTemplate.name
+          : `${activeTemplate.name} · ${activeWaveformStyle.shortLabel}`;
       case 'lighting-motion': {
         const base = `${formatOuterGlowPct(config.outerGlowIntensity)} · ${formatMotionBlurPct(config.motionBlur, config.motionBlurEnabled)}`;
         return config.chromaticAberrationEnabled ? `${base} · CA` : base;
@@ -1393,6 +1417,51 @@ export function InspectorSidebar({
           onToggle={handleToggleSection}
           onReset={handleResetSection}
         >
+          {/* Waveform Style Selector */}
+          <div
+            data-testid="waveform-style-selector"
+            className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[#f5f5f8]">Waveform Style</span>
+              <span
+                data-testid="waveform-style-readout"
+                className="font-mono text-[11px] text-[#82e5ff]"
+              >
+                {activeWaveformStyle.label}
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1" role="group" aria-label="Waveform Style">
+              {WAVEFORM_STYLE_OPTIONS.map((styleOpt) => {
+                const isSelected = activeWaveformStyle.id === styleOpt.id;
+                return (
+                  <button
+                    key={styleOpt.id}
+                    type="button"
+                    data-testid={`waveform-style-${styleOpt.id}`}
+                    title={styleOpt.description}
+                    aria-label={`Waveform Style: ${styleOpt.label}`}
+                    aria-pressed={isSelected}
+                    onClick={() => onUpdateConfig({ waveformStyle: styleOpt.id })}
+                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-md border text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                      isSelected
+                        ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#f5f5f8]'
+                        : 'bg-[#0c1018] border-[rgba(234,241,255,0.08)] text-[#9aa4b8] hover:border-[rgba(226,115,238,0.45)] hover:text-[#f5f5f8]'
+                    }`}
+                  >
+                    <span className={isSelected ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
+                      <WaveformStyleIcon id={styleOpt.id} />
+                    </span>
+                    <span className="truncate max-w-full leading-none">{styleOpt.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-[#848ea3] leading-snug">
+              {activeWaveformStyle.description}
+            </p>
+          </div>
+
           <div className="grid grid-cols-2 gap-1.5">
             {VISUALIZER_TEMPLATES.map((tpl, index) => {
               const active = config.template === tpl.id;

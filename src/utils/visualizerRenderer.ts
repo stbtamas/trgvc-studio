@@ -34,6 +34,15 @@ import {
   type DynamicOuterGlowParams,
   type GlowBloomPlan,
 } from './visualizerEffects';
+import {
+  buildBarsWaveformRects,
+  buildCircularWaveformPoints,
+  buildLineWaveformPoints,
+  buildParticleStreamNodes,
+  normalizeWaveformStyle,
+  sampleWaveformAmplitudes,
+} from './waveformStyle';
+import type { WaveformStyleId } from '../types';
 
 type RenderSurface = HTMLCanvasElement | OffscreenCanvas;
 
@@ -594,6 +603,9 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     );
   }
 
+  const waveformStyle = normalizeWaveformStyle(config.waveformStyle);
+  const templateCacheKey = `${activeTemplate}:${waveformStyle}`;
+
   const drawActiveTemplateToContext = (targetCtx: CanvasRenderingContext2D) => {
     targetCtx.save();
     targetCtx.translate(visCx, visCy);
@@ -604,6 +616,14 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       targetCtx.scale(visChanges.scale, visChanges.scale);
     }
     targetCtx.translate(-cx, -cy);
+
+    // When an explicit Waveform Style is active, render the selected template softly as
+    // atmospheric backing while the chosen Waveform Style renders audio amplitude front-and-center.
+    const prevTemplateAlpha = targetCtx.globalAlpha;
+    if (waveformStyle !== 'auto') {
+      targetCtx.globalAlpha = prevTemplateAlpha * 0.24;
+    }
+
     switch (activeTemplate) {
       case 'radial-pulse':
         drawRadialPulse(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
@@ -661,6 +681,26 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
         drawStarfieldRing(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
         break;
     }
+
+    if (waveformStyle !== 'auto') {
+      targetCtx.globalAlpha = prevTemplateAlpha;
+      drawWaveformStyleLayer(
+        targetCtx,
+        waveformStyle,
+        width,
+        height,
+        cx,
+        cy,
+        minDim,
+        currentTime,
+        frequencyData,
+        timeDomainData,
+        metrics,
+        palette,
+        idleWave
+      );
+    }
+
     targetCtx.restore();
   };
 
@@ -669,7 +709,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     (outerGlow.enabled || motionBlurPlan.enabled || chromaticPlan.enabled) &&
     typeof ctx.drawImage === 'function';
   const buffers = useOffscreenFx
-    ? getOrCreateEffectBuffers(peakCaps, width, height, activeTemplate, currentTime)
+    ? getOrCreateEffectBuffers(peakCaps, width, height, templateCacheKey, currentTime)
     : null;
 
   if (buffers) {
@@ -2755,6 +2795,240 @@ function drawBeatPulseOverlay(
     ctx.strokeStyle = hexToRgba(palette.primary, pulse.borderAlpha);
     ctx.lineWidth = borderWidth;
     ctx.strokeRect(inset, inset, width - borderWidth, height - borderWidth);
+  }
+
+  ctx.restore();
+}
+
+function drawSmoothOpenCurve(
+  ctx: CanvasRenderingContext2D,
+  points: ReadonlyArray<{ x: number; y: number }>
+): void {
+  if (points.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length - 1; i++) {
+    const midX = (points[i].x + points[i + 1].x) * 0.5;
+    const midY = (points[i].y + points[i + 1].y) * 0.5;
+    ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY);
+  }
+  const last = points[points.length - 1];
+  ctx.lineTo(last.x, last.y);
+}
+
+/**
+ * Renders the user-selected Waveform Style (Line, Bars, Circular, or Particle Stream)
+ * directly from live audio amplitude (`timeDomainData` + `frequencyData` + `metrics`).
+ */
+export function drawWaveformStyleLayer(
+  ctx: CanvasRenderingContext2D,
+  style: Exclude<WaveformStyleId, 'auto'>,
+  width: number,
+  height: number,
+  cx: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  timeDomainData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const beatBoost = 1 + metrics.beatPulse * 0.24;
+
+  ctx.save();
+
+  if (style === 'line') {
+    const samples = sampleWaveformAmplitudes(timeDomainData, frequencyData, 96, idleWave, currentTime);
+    const maxAmp = height * 0.22 * beatBoost;
+    const mainPts = buildLineWaveformPoints(samples, width, cy, maxAmp);
+    const echoPts = buildLineWaveformPoints(
+      samples.map((s) => ({ ...s, signed: -s.signed * 0.64 })),
+      width,
+      cy,
+      maxAmp
+    );
+
+    // Subtle horizontal reference axis
+    ctx.beginPath();
+    ctx.moveTo(width * 0.07, cy);
+    ctx.lineTo(width * 0.93, cy);
+    ctx.strokeStyle = hexToRgba(palette.text, 0.12);
+    ctx.lineWidth = Math.max(1, scale);
+    ctx.stroke();
+
+    const grad = ctx.createLinearGradient(width * 0.07, cy, width * 0.93, cy);
+    grad.addColorStop(0, palette.secondary);
+    grad.addColorStop(0.5, palette.primary);
+    grad.addColorStop(1, palette.secondary);
+
+    // Secondary mirrored harmonic ribbon
+    drawSmoothOpenCurve(ctx, echoPts);
+    ctx.strokeStyle = hexToRgba(palette.secondary, 0.45);
+    ctx.lineWidth = Math.max(1.5, 2.4 * scale);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Soft outer luminous stroke
+    ctx.shadowColor = hexToRgba(palette.primary, 0.72);
+    ctx.shadowBlur = 16 * scale;
+    drawSmoothOpenCurve(ctx, mainPts);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = Math.max(2.5, 4.4 * scale);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Crisp bright inner filament
+    ctx.shadowBlur = 0;
+    drawSmoothOpenCurve(ctx, mainPts);
+    ctx.strokeStyle = hexToRgba(palette.text, 0.85);
+    ctx.lineWidth = Math.max(1, 1.5 * scale);
+    ctx.stroke();
+  } else if (style === 'bars') {
+    const samples = sampleWaveformAmplitudes(timeDomainData, frequencyData, 56, idleWave, currentTime);
+    const maxHalfH = height * 0.24 * beatBoost;
+    const rects = buildBarsWaveformRects(samples, width, cy, maxHalfH);
+
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      const barGrad = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.height);
+      barGrad.addColorStop(0, palette.primary);
+      barGrad.addColorStop(0.5, palette.secondary);
+      barGrad.addColorStop(1, palette.primary);
+
+      ctx.fillStyle = barGrad;
+      ctx.shadowColor = hexToRgba(palette.primary, 0.35 + r.intensity * 0.45);
+      ctx.shadowBlur = (6 + r.intensity * 10) * scale;
+      ctx.beginPath();
+      const radius = Math.min(r.width * 0.5, 6 * scale);
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(r.x, r.y, r.width, r.height, radius);
+      } else {
+        ctx.rect(r.x, r.y, r.width, r.height);
+      }
+      ctx.fill();
+
+      // Crisp floating peak bead above each bar
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = hexToRgba(palette.text, 0.72 + r.intensity * 0.28);
+      const capH = Math.max(2, 2.8 * scale);
+      ctx.fillRect(r.x, r.capY - capH, r.width, capH);
+    }
+  } else if (style === 'circular') {
+    const samples = sampleWaveformAmplitudes(timeDomainData, frequencyData, 72, idleWave, currentTime);
+    const apertureRadius = computeEmptyCenterApertureRadius(minDim, 'radial-pulse', metrics.beatPulse);
+    const maxDisp = minDim * 0.145 * beatBoost;
+    const outerPts = buildCircularWaveformPoints(samples, cx, cy, apertureRadius, maxDisp, currentTime);
+    const secondaryPts = buildCircularWaveformPoints(
+      samples.map((s) => ({ ...s, magnitude: s.magnitude * 0.58 })),
+      cx,
+      cy,
+      apertureRadius * 1.02,
+      maxDisp * 0.8,
+      -currentTime * 0.75
+    );
+
+    // Clean open-center boundary ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, apertureRadius * 0.96, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(palette.primary, 0.36 + metrics.beatPulse * 0.25);
+    ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+    ctx.stroke();
+
+    // Outward radial amplitude rays anchored strictly outside the open aperture
+    ctx.lineCap = 'round';
+    for (let i = 0; i < outerPts.length; i += 2) {
+      const p = outerPts[i];
+      const innerX = cx + Math.cos(p.angle) * apertureRadius;
+      const innerY = cy + Math.sin(p.angle) * apertureRadius;
+      ctx.beginPath();
+      ctx.moveTo(innerX, innerY);
+      ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = hexToRgba(
+        i % 4 === 0 ? palette.primary : palette.secondary,
+        0.34 + p.amplitude * 0.52
+      );
+      ctx.lineWidth = Math.max(1.4, (1.8 + p.amplitude * 2.2) * scale);
+      ctx.stroke();
+    }
+
+    // Secondary counter-flowing spline loop
+    traceClosedSmoothLoop(ctx, secondaryPts);
+    ctx.strokeStyle = hexToRgba(palette.secondary, 0.55);
+    ctx.lineWidth = Math.max(1.4, 2.2 * scale);
+    ctx.stroke();
+
+    // Primary luminous outer circular waveform spline
+    ctx.shadowColor = hexToRgba(palette.primary, 0.78);
+    ctx.shadowBlur = 16 * scale;
+    traceClosedSmoothLoop(ctx, outerPts);
+    ctx.strokeStyle = palette.primary;
+    ctx.lineWidth = Math.max(2.2, 3.6 * scale);
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    traceClosedSmoothLoop(ctx, outerPts);
+    ctx.strokeStyle = hexToRgba(palette.text, 0.82);
+    ctx.lineWidth = Math.max(1, 1.3 * scale);
+    ctx.stroke();
+  } else if (style === 'particles') {
+    const samples = sampleWaveformAmplitudes(timeDomainData, frequencyData, 64, idleWave, currentTime);
+    const maxAmp = height * 0.23 * beatBoost;
+    const carrierPts = buildLineWaveformPoints(samples, width, cy, maxAmp * 0.78);
+    const nodes = buildParticleStreamNodes(
+      samples,
+      width,
+      cy,
+      maxAmp,
+      currentTime,
+      metrics.beatPulse,
+      3
+    );
+
+    // Subtle luminous carrier ribbon guiding the particle flow
+    drawSmoothOpenCurve(ctx, carrierPts);
+    ctx.strokeStyle = hexToRgba(palette.primary, 0.24 + metrics.beatPulse * 0.14);
+    ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+    ctx.stroke();
+
+    ctx.lineCap = 'round';
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const color = node.useSecondary ? palette.secondary : palette.primary;
+
+      // Trailing flow streak behind each particle
+      const streakGrad = ctx.createLinearGradient(
+        node.x - node.streakLength * scale,
+        node.y,
+        node.x,
+        node.y
+      );
+      streakGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      streakGrad.addColorStop(1, hexToRgba(color, node.alpha * 0.72));
+      ctx.beginPath();
+      ctx.moveTo(node.x - node.streakLength * scale, node.y);
+      ctx.lineTo(node.x, node.y);
+      ctx.strokeStyle = streakGrad;
+      ctx.lineWidth = Math.max(1, node.radius * 0.85 * scale);
+      ctx.stroke();
+
+      // Glowing particle core
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, node.radius * scale, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(color, node.alpha);
+      ctx.fill();
+
+      // Specular bright highlight on peak-energy particles
+      if (node.radius > 3.2) {
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.radius * 0.42 * scale, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(palette.text, Math.min(0.95, node.alpha * 1.1));
+        ctx.fill();
+      }
+    }
   }
 
   ctx.restore();

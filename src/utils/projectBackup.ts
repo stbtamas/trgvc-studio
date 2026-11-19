@@ -29,6 +29,7 @@ import {
   DEFAULT_LYRIC_TEXT_APPEARANCE,
   normalizeLyricTextAppearance,
 } from './lyricTextAppearance';
+import { normalizeWaveformStyle } from './waveformStyle';
 
 export const PROJECT_BACKUP_STORAGE_KEY = 'trgvc:project-config-backup:v1';
 
@@ -88,6 +89,10 @@ export function sanitizeProjectConfig(
       typeof candidate.template === 'string' && VALID_TEMPLATES.has(candidate.template as VisualizerConfig['template'])
         ? (candidate.template as VisualizerConfig['template'])
         : fallback.template,
+    waveformStyle: normalizeWaveformStyle(
+      candidate.waveformStyle,
+      normalizeWaveformStyle(fallback.waveformStyle)
+    ),
     aspectRatio:
       typeof candidate.aspectRatio === 'string' &&
       VALID_ASPECT_RATIOS.has(candidate.aspectRatio as AspectRatioId)

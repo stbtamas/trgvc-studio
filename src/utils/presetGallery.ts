@@ -5,6 +5,7 @@ import { formatFrequencyHz, isDefaultAudioEffects } from './audioEffects';
 import { DEFAULT_STUDIO_CONFIG } from './inspectorSections';
 import { getLyricFontWeightLabel, normalizeLyricTextAppearance } from './lyricTextAppearance';
 import { cloneVisualizerConfig, type SavedVisualizerPreset } from './presetStorage';
+import { normalizeWaveformStyle } from './waveformStyle';
 
 export interface PresetGalleryEntry {
   id: string;
@@ -193,6 +194,7 @@ export function doesConfigMatchPreset(
 
   return (
     curr.template === target.template &&
+    normalizeWaveformStyle(curr.waveformStyle) === normalizeWaveformStyle(target.waveformStyle) &&
     curr.paletteId === target.paletteId &&
     curr.syncWithAlbumArt === target.syncWithAlbumArt &&
     curr.lyricStyle === target.lyricStyle &&

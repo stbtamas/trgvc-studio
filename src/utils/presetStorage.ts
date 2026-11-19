@@ -24,6 +24,7 @@ import {
 import { normalizeVisualizerOffset } from './visualizerPosition';
 import { getPresetLyricOffset, normalizeLyricOffset } from './lyricPosition';
 import { normalizeLyricTextAppearance } from './lyricTextAppearance';
+import { normalizeWaveformStyle } from './waveformStyle';
 
 export const PRESET_STORAGE_KEY = 'pulseframe:visualizer-presets:v1';
 
@@ -53,6 +54,7 @@ function getBrowserStorage(): StorageLike | null {
 export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfig {
   return {
     ...config,
+    waveformStyle: normalizeWaveformStyle(config.waveformStyle),
     syncWithAlbumArt: Boolean(config.syncWithAlbumArt),
     customPalette: isValidPalettePreset(config.customPalette)
       ? { ...config.customPalette }
