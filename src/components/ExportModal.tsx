@@ -11,6 +11,7 @@ import {
   Loader2,
   Pause,
   Play,
+  PlayCircle,
   Sliders,
   Video,
   Volume2,
@@ -92,7 +93,27 @@ import {
   renderLyricsOverlay,
   renderVisualizerFrame,
 } from '../utils/visualizerRenderer';
+import {
+  appendDiagnosticEntry,
+  computeFrameAudioSyncDeltaMs,
+  evaluateRenderPipelineStall,
+  INITIAL_PIPELINE_STALL_STATE,
+  resolveRenderStallThresholdSec,
+  type ExportDiagnosticEntry,
+  type ExportDiagnosticLevel,
+  type ExportDiagnosticPhase,
+  type PipelineStallState,
+} from '../utils/exportDiagnostics';
+import {
+  computePreviewSyncAudit,
+  PREVIEW_EXPORT_BUFFER_SEC,
+  resolveFirstLyricAnchorInRange,
+  resolvePreviewExportWindow,
+  type ExportRangeMode,
+} from '../utils/exportPreviewBuffer';
 import type { ExportWorkerRequest, ExportWorkerResponse } from '../workers/exportRenderWorker';
+import { ExportDiagnosticPanel } from './ExportDiagnosticPanel';
+import { PreviewExportResultCard } from './PreviewExportResultCard';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -132,9 +153,11 @@ export function ExportModal({
   const [streamMode, setStreamMode] = useState<ExportStreamMode>(initialStreamMode);
   const [videoFormat, setVideoFormat] = useState<ExportVideoFormatId>('mp4-hevc');
   const [audioFormat, setAudioFormat] = useState<ExportAudioFormatId>('wav');
-  const [rangeMode, setRangeMode] = useState<'full' | 'custom'>('full');
+  const [rangeMode, setRangeMode] = useState<ExportRangeMode>('full');
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(Math.min(15, duration || 15));
+  const [previewBufferStartSec, setPreviewBufferStartSec] = useState<number>(0);
+  const [activeRunMode, setActiveRunMode] = useState<'full' | 'preview'>('full');
   const [status, setStatus] = useState<'idle' | 'rendering' | 'encoding' | 'done' | 'error'>('idle');
   const [totalElapsedSec, setTotalElapsedSec] = useState(0);
   const [elapsedRenderSec, setElapsedRenderSec] = useState(0);
@@ -156,6 +179,9 @@ export function ExportModal({
     audioMode?: string;
     audioMastered?: boolean;
     bitrateMbps?: number;
+    isPreviewExport?: boolean;
+    windowStartSec?: number;
+    windowEndSec?: number;
   } | null>(null);
   const [activeEncodeCodec, setActiveEncodeCodec] = useState<'hevc' | 'h264'>('hevc');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -170,6 +196,20 @@ export function ExportModal({
   const [gpuPipelinePreference, setGpuPipelinePreference] =
     useState<ExportGpuPipelinePreference>('auto');
   const [activeWorkerCount, setActiveWorkerCount] = useState<number>(0);
+  const [diagnosticEntries, setDiagnosticEntries] = useState<ExportDiagnosticEntry[]>([]);
+  const [stallState, setStallState] = useState<PipelineStallState>(INITIAL_PIPELINE_STALL_STATE);
+  const [liveSyncMetrics, setLiveSyncMetrics] = useState<{
+    frameTimestampSec: number | null;
+    audioPlayheadSec: number | null;
+    driftMs: number | null;
+    renderFps: number | null;
+  }>({
+    frameTimestampSec: null,
+    audioPlayheadSec: null,
+    driftMs: null,
+    renderFps: null,
+  });
+  const [isWebCodecsStageActive, setIsWebCodecsStageActive] = useState<boolean>(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const activeWorkersRef = useRef<Worker[]>([]);
@@ -179,6 +219,14 @@ export function ExportModal({
   const exportStartMsRef = useRef<number>(0);
   const renderStartMsRef = useRef<number>(0);
   const encodeStartMsRef = useRef<number>(0);
+  const lastProgressMsRef = useRef<number>(0);
+  const lastProgressFrameRef = useRef<number>(0);
+  const lastFrameTimestampSecRef = useRef<number | null>(null);
+  const lastAudioPlayheadSecRef = useRef<number | null>(null);
+  const lastDiagSampleMsRef = useRef<number>(0);
+  const stallLoggedSeverityRef = useRef<'none' | 'warning' | 'critical'>('none');
+  const stallStartedAtMsRef = useRef<number>(0);
+  const stallFallbackRejectRef = useRef<((err: Error) => void) | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const filteredPcmCacheRef = useRef<{
     blob: Blob;
@@ -221,6 +269,13 @@ export function ExportModal({
       setStreamMode(initialStreamMode);
       setStartSec(resolvedTrim.startSec);
       setEndSec(resolvedTrim.endSec);
+      const initialAnchor = resolveFirstLyricAnchorInRange(
+        cues,
+        resolvedTrim.startSec,
+        resolvedTrim.endSec
+      );
+      setPreviewBufferStartSec(initialAnchor ? initialAnchor.startSec : resolvedTrim.startSec);
+      setActiveRunMode('full');
       setStatus('idle');
       exportStartMsRef.current = 0;
       renderStartMsRef.current = 0;
@@ -236,6 +291,23 @@ export function ExportModal({
       setIsPreviewPlaying(true);
       setPreviewTimeSec(resolvedTrim.startSec);
       setPreviewProgress(0);
+      setDiagnosticEntries([]);
+      setStallState(INITIAL_PIPELINE_STALL_STATE);
+      setLiveSyncMetrics({
+        frameTimestampSec: null,
+        audioPlayheadSec: null,
+        driftMs: null,
+        renderFps: null,
+      });
+      setIsWebCodecsStageActive(false);
+      lastProgressMsRef.current = 0;
+      lastProgressFrameRef.current = 0;
+      lastFrameTimestampSecRef.current = null;
+      lastAudioPlayheadSecRef.current = null;
+      lastDiagSampleMsRef.current = 0;
+      stallLoggedSeverityRef.current = 'none';
+      stallStartedAtMsRef.current = 0;
+      stallFallbackRejectRef.current = null;
       setDownloadUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
@@ -276,16 +348,32 @@ export function ExportModal({
   const fastPreviewDims = getFastPreviewDimensions(aspectRatio);
   const minBound = resolvedTrim.startSec;
   const maxBound = resolvedTrim.endSec;
-  const clipStart =
-    rangeMode === 'full'
-      ? minBound
-      : Math.max(minBound, Math.min(startSec, Math.max(minBound, maxBound - 1)));
-  const clipEnd =
-    rangeMode === 'full'
-      ? maxBound
-      : Math.max(Math.min(maxBound, clipStart + 1), Math.min(endSec, maxBound));
-  const clipDuration = Math.max(1, clipEnd - clipStart);
+  const fullClipStart =
+    rangeMode === 'custom'
+      ? Math.max(minBound, Math.min(startSec, Math.max(minBound, maxBound - 1)))
+      : minBound;
+  const fullClipEnd =
+    rangeMode === 'custom'
+      ? Math.max(Math.min(maxBound, fullClipStart + 1), Math.min(endSec, maxBound))
+      : maxBound;
+  const fullClipDuration = Math.max(1, fullClipEnd - fullClipStart);
+
+  const previewBoundMin = rangeMode === 'custom' ? fullClipStart : minBound;
+  const previewBoundMax = rangeMode === 'custom' ? fullClipEnd : maxBound;
+  const firstLyricAnchor = resolveFirstLyricAnchorInRange(cues, previewBoundMin, previewBoundMax);
+  const previewWindow = resolvePreviewExportWindow({
+    minBound: previewBoundMin,
+    maxBound: previewBoundMax,
+    requestedStartSec: previewBufferStartSec,
+    bufferDurationSec: PREVIEW_EXPORT_BUFFER_SEC,
+    cues,
+  });
+
   const isBusy = status === 'rendering' || status === 'encoding';
+  const isPreviewWindowActive = isBusy ? activeRunMode === 'preview' : rangeMode === 'preview';
+  const clipStart = isPreviewWindowActive ? previewWindow.startSec : fullClipStart;
+  const clipEnd = isPreviewWindowActive ? previewWindow.endSec : fullClipEnd;
+  const clipDuration = isPreviewWindowActive ? previewWindow.durationSec : fullClipDuration;
   const activeVideoSpec = getVideoFormatSpec(videoFormat);
   const activeAudioSpec = getAudioFormatSpec(audioFormat);
   const isAudioOnly = streamMode === 'audio-only';
@@ -330,16 +418,19 @@ export function ExportModal({
     elapsedEncodeSec,
     estimate: exportEstimate,
   });
+  const isPreviewFilename = Boolean(
+    exportedSummary?.isPreviewExport || isPreviewWindowActive
+  );
   const downloadFilename = isAudioOnly
     ? buildMediaExportFilename(
         trackTitle,
         activeAudioSpec.extension,
-        hasAudioMastering ? 'master' : undefined
+        isPreviewFilename ? 'preview-5s' : hasAudioMastering ? 'master' : undefined
       )
     : buildMediaExportFilename(
         trackTitle,
         activeVideoSpec.extension,
-        isVideoOnly ? 'video-only' : undefined
+        isPreviewFilename ? 'preview-5s' : isVideoOnly ? 'video-only' : undefined
       );
 
   const targetBitrateLabel = `${formatBitrateMbps(dimensions.videoBitsPerSecond)} CBR`;
@@ -385,8 +476,20 @@ export function ExportModal({
     };
   }, [isOpen, isBusy, onExportingChange]);
 
+  const stallThresholdSec = resolveRenderStallThresholdSec({
+    width: dimensions.width,
+    height: dimensions.height,
+    gpuAccelerated: exportGpuAcceleration && videoFormat !== 'webm-vp9',
+    workerCount: activeWorkerCount,
+  });
+
   useEffect(() => {
-    if (!isBusy) return;
+    if (!isBusy) {
+      setStallState((prev) => (prev.isStalled ? INITIAL_PIPELINE_STALL_STATE : prev));
+      stallLoggedSeverityRef.current = 'none';
+      stallStartedAtMsRef.current = 0;
+      return;
+    }
     const intervalId = window.setInterval(() => {
       const now = performance.now();
       if (exportStartMsRef.current > 0) {
@@ -394,14 +497,70 @@ export function ExportModal({
       }
       if (status === 'rendering' && renderStartMsRef.current > 0) {
         setElapsedRenderSec(Math.max(0, (now - renderStartMsRef.current) / 1000));
+
+        const nextStall = evaluateRenderPipelineStall({
+          status,
+          nowMs: now,
+          renderStartMs: renderStartMsRef.current,
+          lastProgressMs: lastProgressMsRef.current,
+          lastFrameIndex: lastProgressFrameRef.current,
+          totalFrames: activeTotalFrames,
+          lastFrameTimestampSec: lastFrameTimestampSecRef.current,
+          lastAudioPlayheadSec: lastAudioPlayheadSecRef.current,
+          thresholdSec: stallThresholdSec,
+        });
+
+        setStallState((prev) => {
+          if (!nextStall.isStalled && !prev.isStalled) return prev;
+          if (
+            prev.isStalled === nextStall.isStalled &&
+            prev.severity === nextStall.severity &&
+            Math.floor(prev.stalledForSec * 2) === Math.floor(nextStall.stalledForSec * 2)
+          ) {
+            return prev;
+          }
+          return nextStall;
+        });
+
+        if (nextStall.isStalled) {
+          if (stallStartedAtMsRef.current === 0) {
+            stallStartedAtMsRef.current = lastProgressMsRef.current || renderStartMsRef.current;
+          }
+          if (stallLoggedSeverityRef.current !== nextStall.severity) {
+            stallLoggedSeverityRef.current = nextStall.severity;
+            const wallElapsed =
+              exportStartMsRef.current > 0
+                ? Math.max(0, (now - exportStartMsRef.current) / 1000)
+                : 0;
+            const driftMs = computeFrameAudioSyncDeltaMs(
+              lastFrameTimestampSecRef.current,
+              lastAudioPlayheadSecRef.current
+            );
+            setDiagnosticEntries((prev) =>
+              appendDiagnosticEntry(prev, {
+                wallElapsedSec: wallElapsed,
+                level: 'stall',
+                phase: 'render',
+                frameIndex: lastProgressFrameRef.current,
+                totalFrames: activeTotalFrames,
+                frameTimestampSec: lastFrameTimestampSecRef.current,
+                audioPlayheadSec: lastAudioPlayheadSecRef.current,
+                driftMs,
+                renderFps: 0,
+                message: nextStall.message,
+              })
+            );
+          }
+        }
       } else if (status === 'encoding' && encodeStartMsRef.current > 0) {
         setElapsedEncodeSec(Math.max(0, (now - encodeStartMsRef.current) / 1000));
+        setStallState((prev) => (prev.isStalled ? INITIAL_PIPELINE_STALL_STATE : prev));
       }
     }, 250);
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [isBusy, status]);
+  }, [isBusy, status, activeTotalFrames, stallThresholdSec]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -638,18 +797,149 @@ export function ExportModal({
 
   const cancelActiveExport = () => {
     cancelledRef.current = true;
+    stallFallbackRejectRef.current = null;
     terminateActiveWorkers();
     abortControllerRef.current?.abort();
     keepaliveRef.current?.release();
+    setStallState(INITIAL_PIPELINE_STALL_STATE);
+    setIsWebCodecsStageActive(false);
   };
 
-  const handleStartExport = async () => {
+  const triggerManualServerFallback = () => {
+    if (stallFallbackRejectRef.current) {
+      const rejectFn = stallFallbackRejectRef.current;
+      stallFallbackRejectRef.current = null;
+      terminateActiveWorkers();
+      rejectFn(new Error('WEBCODECS_STALL_SWITCH: User switched stalled WebCodecs render to Server pipeline.'));
+    }
+  };
+
+  const pushDiagnostic = (input: {
+    level: ExportDiagnosticLevel;
+    phase: ExportDiagnosticPhase;
+    frameIndex?: number | null;
+    totalFrames?: number | null;
+    frameTimestampSec?: number | null;
+    audioPlayheadSec?: number | null;
+    renderFps?: number | null;
+    workerLabel?: string;
+    message: string;
+  }) => {
+    const now = performance.now();
+    const wallElapsedSec =
+      exportStartMsRef.current > 0 ? Math.max(0, (now - exportStartMsRef.current) / 1000) : 0;
+    const fts = input.frameTimestampSec ?? null;
+    const ats = input.audioPlayheadSec ?? null;
+    const driftMs = computeFrameAudioSyncDeltaMs(fts, ats);
+    setDiagnosticEntries((prev) =>
+      appendDiagnosticEntry(prev, {
+        wallElapsedSec,
+        level: input.level,
+        phase: input.phase,
+        frameIndex: input.frameIndex ?? null,
+        totalFrames: input.totalFrames ?? null,
+        frameTimestampSec: fts,
+        audioPlayheadSec: ats,
+        driftMs,
+        renderFps: input.renderFps ?? null,
+        workerLabel: input.workerLabel,
+        message: input.message,
+      })
+    );
+  };
+
+  const recordFrameDiagnosticSample = (sample: {
+    completedTotal: number;
+    totalFrames: number;
+    frameIndex: number;
+    frameTimestampSec: number;
+    audioPlayheadSec: number;
+    workerLabel?: string;
+    forceLog?: boolean;
+  }) => {
+    const now = performance.now();
+    const elapsedSec =
+      renderStartMsRef.current > 0 ? Math.max(0.05, (now - renderStartMsRef.current) / 1000) : 0.05;
+    const renderFps = sample.completedTotal > 0 ? sample.completedTotal / elapsedSec : 0;
+    const driftMs = computeFrameAudioSyncDeltaMs(
+      sample.frameTimestampSec,
+      sample.audioPlayheadSec
+    );
+
+    // If pipeline had stalled and now resumed, log recovery cleanly and clear alert
+    if (stallLoggedSeverityRef.current !== 'none') {
+      const pauseSec =
+        stallStartedAtMsRef.current > 0
+          ? Math.max(0, (now - stallStartedAtMsRef.current) / 1000)
+          : 0;
+      stallLoggedSeverityRef.current = 'none';
+      stallStartedAtMsRef.current = 0;
+      setStallState(INITIAL_PIPELINE_STALL_STATE);
+      pushDiagnostic({
+        level: 'info',
+        phase: 'render',
+        frameIndex: sample.completedTotal,
+        totalFrames: sample.totalFrames,
+        frameTimestampSec: sample.frameTimestampSec,
+        audioPlayheadSec: sample.audioPlayheadSec,
+        renderFps,
+        workerLabel: sample.workerLabel,
+        message: `Render pipeline resumed after ${pauseSec.toFixed(1)}s stall`,
+      });
+    }
+
+    lastProgressMsRef.current = now;
+    lastProgressFrameRef.current = sample.completedTotal;
+    lastFrameTimestampSecRef.current = sample.frameTimestampSec;
+    lastAudioPlayheadSecRef.current = sample.audioPlayheadSec;
+
+    setLiveSyncMetrics({
+      frameTimestampSec: sample.frameTimestampSec,
+      audioPlayheadSec: sample.audioPlayheadSec,
+      driftMs,
+      renderFps,
+    });
+
+    const significantDrift = driftMs !== null && Math.abs(driftMs) >= 80;
+    if (
+      sample.forceLog ||
+      significantDrift ||
+      lastDiagSampleMsRef.current === 0 ||
+      now - lastDiagSampleMsRef.current >= 700
+    ) {
+      lastDiagSampleMsRef.current = now;
+      pushDiagnostic({
+        level: significantDrift ? 'warn' : 'info',
+        phase: 'render',
+        frameIndex: sample.completedTotal,
+        totalFrames: sample.totalFrames,
+        frameTimestampSec: sample.frameTimestampSec,
+        audioPlayheadSec: sample.audioPlayheadSec,
+        renderFps,
+        workerLabel: sample.workerLabel,
+        message: significantDrift
+          ? `Frame #${sample.frameIndex} sync drift detected (${sample.completedTotal}/${sample.totalFrames} @ ${renderFps.toFixed(1)} fps)`
+          : `Rendered frame #${sample.frameIndex} (${sample.completedTotal}/${sample.totalFrames} · ${renderFps.toFixed(1)} fps)`,
+      });
+    }
+  };
+
+  const handleStartExport = async (modeOverride?: 'full' | 'preview') => {
     if (!audioBlob) {
       setStatus('error');
       setErrorMessage('Audio track is not loaded yet.');
       return;
     }
 
+    const effectiveRunMode: 'full' | 'preview' =
+      modeOverride ?? (rangeMode === 'preview' ? 'preview' : 'full');
+    const isPreviewRun = effectiveRunMode === 'preview';
+    const runClipStart = isPreviewRun ? previewWindow.startSec : fullClipStart;
+    const runClipEnd = isPreviewRun ? previewWindow.endSec : fullClipEnd;
+    const runClipDuration = isPreviewRun ? previewWindow.durationSec : fullClipDuration;
+    const runTag = isPreviewRun ? '[5s Preview] ' : '';
+
+    setActiveRunMode(effectiveRunMode);
     onPausePlayback();
     cancelledRef.current = false;
     if (!keepaliveRef.current) {
@@ -661,6 +951,23 @@ export function ExportModal({
     exportStartMsRef.current = performance.now();
     renderStartMsRef.current = 0;
     encodeStartMsRef.current = 0;
+    lastProgressMsRef.current = 0;
+    lastProgressFrameRef.current = 0;
+    lastFrameTimestampSecRef.current = null;
+    lastAudioPlayheadSecRef.current = null;
+    lastDiagSampleMsRef.current = 0;
+    stallLoggedSeverityRef.current = 'none';
+    stallStartedAtMsRef.current = 0;
+    stallFallbackRejectRef.current = null;
+    setDiagnosticEntries([]);
+    setStallState(INITIAL_PIPELINE_STALL_STATE);
+    setLiveSyncMetrics({
+      frameTimestampSec: null,
+      audioPlayheadSec: null,
+      driftMs: null,
+      renderFps: null,
+    });
+    setIsWebCodecsStageActive(false);
     setTotalElapsedSec(0);
     setElapsedRenderSec(0);
     setElapsedEncodeSec(0);
@@ -670,6 +977,16 @@ export function ExportModal({
     setDownloadUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
+    });
+
+    pushDiagnostic({
+      level: 'info',
+      phase: 'prep',
+      frameTimestampSec: isAudioOnly ? null : runClipStart,
+      audioPlayheadSec: runClipStart,
+      message: isAudioOnly
+        ? `${runTag}Started audio export (${activeAudioSpec.label}) · window ${formatTimecode(runClipStart)}–${formatTimecode(runClipEnd)}`
+        : `${runTag}Started ${dimensions.width}×${dimensions.height} (${ratioMeta.label}) @ ${exportFps} fps · window ${formatTimecode(runClipStart)}–${formatTimecode(runClipEnd)} (${runClipDuration.toFixed(1)}s)`,
     });
 
     // Fast path: Audio Master Only export (/api/export/audio) skips all video frame rendering
@@ -683,8 +1000,8 @@ export function ExportModal({
         const formData = new FormData();
         formData.append('audio', audioBlob, audioFileName || 'audio.wav');
         formData.append('audioFormat', audioFormat);
-        formData.append('clipStart', String(clipStart));
-        formData.append('clipDuration', String(clipDuration));
+        formData.append('clipStart', String(runClipStart));
+        formData.append('clipDuration', String(runClipDuration));
         formData.append('filename', trackTitle || 'trgvc-master');
         formData.append('audioMaster', JSON.stringify(config.audioMaster));
 
@@ -720,22 +1037,39 @@ export function ExportModal({
           formatLabel: activeAudioSpec.label,
           extension: activeAudioSpec.extension,
           audioMastered,
+          isPreviewExport: isPreviewRun,
+          windowStartSec: runClipStart,
+          windowEndSec: runClipEnd,
         });
         setDownloadUrl((prev) => {
           if (prev) URL.revokeObjectURL(prev);
           return url;
+        });
+        pushDiagnostic({
+          level: 'success',
+          phase: 'done',
+          audioPlayheadSec: runClipEnd,
+          workerLabel: 'Server',
+          message: `${runTag}Exported ${activeAudioSpec.label} (${formatExportFileSize(typedBlob.size)})`,
         });
         setStatus('done');
       } catch (err) {
         if (cancelledRef.current || (err instanceof DOMException && err.name === 'AbortError')) {
           return;
         }
-        setStatus('error');
-        setErrorMessage(
+        const message =
           err instanceof Error
             ? err.message
-            : `Failed to export audio as .${activeAudioSpec.extension}.`
-        );
+            : `Failed to export audio as .${activeAudioSpec.extension}.`;
+        pushDiagnostic({
+          level: 'error',
+          phase: 'error',
+          audioPlayheadSec: runClipStart,
+          workerLabel: 'Server',
+          message,
+        });
+        setStatus('error');
+        setErrorMessage(message);
       } finally {
         abortControllerRef.current = null;
         keepaliveRef.current?.release();
@@ -747,7 +1081,7 @@ export function ExportModal({
 
     try {
       const fps = exportFps;
-      const totalFrames = Math.max(1, Math.round(clipDuration * fps));
+      const totalFrames = Math.max(1, Math.round(runClipDuration * fps));
       setFrameProgress({ current: 0, total: totalFrames });
 
       // 1. Decode and apply user's High-Pass / Low-Pass / Gain Audio Effects offline for visualizer analysis
@@ -757,8 +1091,21 @@ export function ExportModal({
       );
       if (cancelledRef.current) return;
 
+      const decodedAudioDurationSec = sampleRate > 0 ? samples.length / sampleRate : 0;
+
       // Start frame render timer only after one-time offline audio prep completes
       renderStartMsRef.current = performance.now();
+      lastProgressMsRef.current = renderStartMsRef.current;
+
+      pushDiagnostic({
+        level: decodedAudioDurationSec + 0.25 < runClipEnd ? 'warn' : 'info',
+        phase: 'prep',
+        frameIndex: 0,
+        totalFrames,
+        frameTimestampSec: runClipStart,
+        audioPlayheadSec: Math.min(runClipStart, decodedAudioDurationSec),
+        message: `${runTag}Audio PCM ready (${(sampleRate / 1000).toFixed(1)} kHz · ${decodedAudioDurationSec.toFixed(2)}s decoded · ${totalFrames} video frames scheduled)`,
+      });
 
       const palette = resolveActivePalette(config);
 
@@ -770,9 +1117,9 @@ export function ExportModal({
         const timeBuffer = new Uint8Array(512);
         let prevMagnitudes: Float32Array | null = null;
 
-        if (clipStart > 0.05) {
-          const warmUpStart = Math.max(0, clipStart - 2.0);
-          const warmFrames = Math.round((clipStart - warmUpStart) * fps);
+        if (runClipStart > 0.05) {
+          const warmUpStart = Math.max(0, runClipStart - 2.0);
+          const warmFrames = Math.round((runClipStart - warmUpStart) * fps);
           for (let w = 0; w < warmFrames; w++) {
             const tSec = warmUpStart + w / fps;
             prevMagnitudes = computeSpectrumFrameFromPcm(
@@ -830,12 +1177,34 @@ export function ExportModal({
         setActiveWorkerCount(segments.length);
 
         let lastProgressUiMs = 0;
+        let rejectManualSwitch: ((err: Error) => void) | null = null;
+        const manualSwitchPromise =
+          workerMode === 'webcodecs'
+            ? new Promise<never>((_resolve, reject) => {
+                rejectManualSwitch = reject;
+                stallFallbackRejectRef.current = reject;
+              })
+            : null;
+
+        pushDiagnostic({
+          level: 'info',
+          phase: 'render',
+          frameIndex: 0,
+          totalFrames,
+          frameTimestampSec: runClipStart,
+          audioPlayheadSec: runClipStart,
+          workerLabel: `${segments.length}× GPU`,
+          message:
+            workerMode === 'webcodecs'
+              ? `${runTag}Launched ${segments.length} WebCodecs GPU workers (${(probeForWorkers?.codec ?? 'hevc').toUpperCase()} Annex-B)`
+              : `${runTag}Launched ${segments.length} OffscreenCanvas GPU frame workers -> Server encoder`,
+        });
 
         try {
-          await Promise.all(
+          const allWorkersPromise = Promise.all(
             segments.map(async (segment, idx) => {
-              const segStartSec = clipStart + segment.startFrame / fps;
-              const segEndSec = clipStart + segment.endFrame / fps;
+              const segStartSec = runClipStart + segment.startFrame / fps;
+              const segEndSec = runClipStart + segment.endFrame / fps;
               const pcmStartSec = Math.max(0, segStartSec - 2.15);
               const pcmEndSec = segEndSec + 0.15;
               const startSampleIdx = Math.max(0, Math.floor(pcmStartSec * sampleRate));
@@ -865,18 +1234,43 @@ export function ExportModal({
                   if (msg.type === 'progress') {
                     progressBySegment[idx] = msg.completedFrames;
                     const nowMs = performance.now();
+                    const sumDone = Math.min(
+                      totalFrames,
+                      progressBySegment.reduce((acc, n) => acc + n, 0)
+                    );
+                    recordFrameDiagnosticSample({
+                      completedTotal: sumDone,
+                      totalFrames,
+                      frameIndex: msg.frameIndex,
+                      frameTimestampSec: msg.frameTimestampSec,
+                      audioPlayheadSec: msg.audioPlayheadSec,
+                      workerLabel: `GPU #${idx + 1}`,
+                      forceLog: sumDone === totalFrames,
+                    });
                     if (nowMs - lastProgressUiMs >= 100) {
                       lastProgressUiMs = nowMs;
-                      const sumDone = progressBySegment.reduce((acc, n) => acc + n, 0);
-                      setFrameProgress({ current: Math.min(totalFrames, sumDone), total: totalFrames });
+                      setFrameProgress({ current: sumDone, total: totalFrames });
                       setElapsedRenderSec(Math.max(0, (nowMs - renderStartMsRef.current) / 1000));
                     }
                   } else if (msg.type === 'done') {
                     progressBySegment[idx] = segment.frameCount;
                     buffersBySegment[idx] = msg.buffer;
                     if (msg.codec) resolvedCodec = msg.codec;
-                    const sumDone = progressBySegment.reduce((acc, n) => acc + n, 0);
-                    setFrameProgress({ current: Math.min(totalFrames, sumDone), total: totalFrames });
+                    const sumDone = Math.min(
+                      totalFrames,
+                      progressBySegment.reduce((acc, n) => acc + n, 0)
+                    );
+                    const segEndTimeSec = runClipStart + (segment.endFrame - 1) / fps;
+                    recordFrameDiagnosticSample({
+                      completedTotal: sumDone,
+                      totalFrames,
+                      frameIndex: Math.max(0, segment.endFrame - 1),
+                      frameTimestampSec: segEndTimeSec,
+                      audioPlayheadSec: Math.min(segEndTimeSec, decodedAudioDurationSec),
+                      workerLabel: `GPU #${idx + 1}`,
+                      forceLog: true,
+                    });
+                    setFrameProgress({ current: sumDone, total: totalFrames });
                     worker.terminate();
                     resolve();
                   } else if (msg.type === 'error') {
@@ -896,7 +1290,7 @@ export function ExportModal({
                   startFrame: segment.startFrame,
                   endFrame: segment.endFrame,
                   fps,
-                  clipStart,
+                  clipStart: runClipStart,
                   duration,
                   width: dimensions.width,
                   height: dimensions.height,
@@ -916,7 +1310,16 @@ export function ExportModal({
               });
             })
           );
+
+          if (manualSwitchPromise) {
+            await Promise.race([allWorkersPromise, manualSwitchPromise]);
+          } else {
+            await allWorkersPromise;
+          }
         } finally {
+          if (stallFallbackRejectRef.current === rejectManualSwitch) {
+            stallFallbackRejectRef.current = null;
+          }
           terminateActiveWorkers();
         }
 
@@ -959,131 +1362,41 @@ export function ExportModal({
         preference: gpuPipelinePreference,
       });
 
-      // 2A. Preferred Path: Parallel Multi-Worker Hardware WebCodecs GPU VideoEncoder
-      // Saturates RTX 40-series dual NVENC engines + GPU rasterization with up to 4 concurrent sessions
-      if (selectedPipeline === 'webcodecs-parallel' && activeProbe && !cancelledRef.current) {
-        setActiveEncodeCodec(activeProbe.codec);
-        try {
-          uploadField = await runParallelGpuWorkers('webcodecs', activeProbe);
-        } catch (workerErr) {
-          if (cancelledRef.current) return;
-          console.warn(
-            'Parallel WebCodecs GPU workers fell back to main-thread multi-surface GPU pipeline:',
-            workerErr
-          );
-          let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
+      const renderMjpegFramesForServer = async (): Promise<{ kind: 'frames'; blob: Blob } | null> => {
+        setIsWebCodecsStageActive(false);
+        setActiveEncodeCodec('hevc');
+        setFrameProgress({ current: 0, total: totalFrames });
+        renderStartMsRef.current = performance.now();
+        lastProgressMsRef.current = renderStartMsRef.current;
+        lastProgressFrameRef.current = 0;
+        stallLoggedSeverityRef.current = 'none';
+        stallStartedAtMsRef.current = 0;
+        setStallState(INITIAL_PIPELINE_STALL_STATE);
+
+        // 2B. Parallel GPU OffscreenCanvas Workers -> Server NVENC (hevc_nvenc) / HW Encoder
+        if (exportGpuAcceleration && !cancelledRef.current) {
           try {
-            pipeline = createWebCodecsFramePipeline({ probe: activeProbe, fps });
-            const gpuRing = Array.from({ length: 4 }, () =>
-              createExportCanvasSurface(dimensions.width, dimensions.height, true)
+            const parallelFrames = await runParallelGpuWorkers('mjpeg');
+            if (parallelFrames.kind === 'frames') {
+              return parallelFrames;
+            }
+          } catch (mjpegWorkerErr) {
+            if (cancelledRef.current) return null;
+            console.warn(
+              'Parallel GPU frame workers fell back to main-thread quad-buffered renderer:',
+              mjpegWorkerErr
             );
-            const tracker = createInitializedTracker();
-            const yieldInterval = fps === 60 ? 12 : 6;
-
-            for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
-              if (cancelledRef.current) {
-                pipeline.abort();
-                return;
-              }
-
-              const tSec = clipStart + frameIdx / fps;
-              const tMs = tSec * 1000;
-
-              tracker.prevMagnitudes = computeSpectrumFrameFromPcm(
-                samples,
-                sampleRate,
-                tSec,
-                tracker.prevMagnitudes,
-                tracker.freqBuffer,
-                tracker.timeBuffer
-              );
-
-              const metrics = stepBeatDetector(
-                tracker.beatState,
-                tracker.freqBuffer,
-                tMs,
-                config.beatSensitivity,
-                config.motionSmoothing,
-                config.bpmOverride,
-                config.beatPhaseOffsetMs,
-                tMs
-              );
-
-              const gpuSurface = gpuRing[frameIdx % gpuRing.length];
-
-              renderVisualizerFrame({
-                ctx: gpuSurface.ctx,
-                width: dimensions.width,
-                height: dimensions.height,
-                currentTime: tSec,
-                duration,
-                isPlaying: true,
-                frequencyData: tracker.freqBuffer,
-                timeDomainData: tracker.timeBuffer,
-                metrics,
-                config,
-                palette,
-                peakCaps: tracker.peakCaps,
-                sampleRate,
-                backgroundImage,
-              });
-
-              renderLyricsOverlay(
-                gpuSurface.ctx,
-                dimensions.width,
-                dimensions.height,
-                tSec,
-                cues,
-                metrics,
-                config,
-                palette
-              );
-
-              await pipeline.encodeFrame(gpuSurface.surface, frameIdx, frameIdx === 0);
-
-              if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
-                const doneCount = frameIdx + 1;
-                setFrameProgress({ current: doneCount, total: totalFrames });
-                setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
-                await yieldToEventLoop();
-              }
-            }
-
-            if (cancelledRef.current) {
-              pipeline.abort();
-              return;
-            }
-
-            const encoded = await pipeline.finish();
-            releaseVisualizerEffectBuffers(tracker.peakCaps);
-            uploadField = { kind: 'bitstream', blob: encoded.blob, codec: encoded.codec };
-          } catch (webCodecsErr) {
-            pipeline?.abort();
-            if (cancelledRef.current) return;
-            console.warn('Hardware WebCodecs GPU pipeline fell back to FFmpeg frame stream:', webCodecsErr);
-            uploadField = null;
+            pushDiagnostic({
+              level: 'warn',
+              phase: 'fallback',
+              message: 'Parallel MJPEG workers unavailable; switching to main-thread quad-buffered renderer',
+            });
           }
         }
-      }
 
-      // 2B. Parallel GPU OffscreenCanvas Workers -> Server NVENC (hevc_nvenc) / HW Encoder
-      if (!uploadField && exportGpuAcceleration && !cancelledRef.current) {
-        setActiveEncodeCodec('hevc');
-        try {
-          uploadField = await runParallelGpuWorkers('mjpeg');
-        } catch (mjpegWorkerErr) {
-          if (cancelledRef.current) return;
-          console.warn(
-            'Parallel GPU frame workers fell back to main-thread quad-buffered renderer:',
-            mjpegWorkerErr
-          );
-          uploadField = null;
-        }
-      }
+        if (cancelledRef.current) return null;
 
-      // 2C. Main-Thread Quad-Buffered Renderer Fallback (CPU mode or browsers without Worker OffscreenCanvas)
-      if (!uploadField) {
-        setActiveEncodeCodec('hevc');
+        // 2C. Main-Thread Quad-Buffered Renderer Fallback (CPU mode or browsers without Worker OffscreenCanvas)
         const poolSize = exportGpuAcceleration ? 4 : 2;
         const surfaces = Array.from({ length: poolSize }, () =>
           createExportCanvasSurface(dimensions.width, dimensions.height, exportGpuAcceleration)
@@ -1093,10 +1406,21 @@ export function ExportModal({
         const tracker = createInitializedTracker();
         const yieldInterval = fps === 60 ? 12 : 6;
 
-        for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
-          if (cancelledRef.current) return;
+        pushDiagnostic({
+          level: 'info',
+          phase: 'render',
+          frameIndex: 0,
+          totalFrames,
+          frameTimestampSec: runClipStart,
+          audioPlayheadSec: Math.min(runClipStart, decodedAudioDurationSec),
+          workerLabel: 'Main',
+          message: `${runTag}Main-thread ${poolSize}× buffered frame renderer started`,
+        });
 
-          const tSec = clipStart + frameIdx / fps;
+        for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+          if (cancelledRef.current) return null;
+
+          const tSec = runClipStart + frameIdx / fps;
           const tMs = tSec * 1000;
 
           tracker.prevMagnitudes = computeSpectrumFrameFromPcm(
@@ -1166,6 +1490,15 @@ export function ExportModal({
 
           if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
             const doneCount = frameIdx + 1;
+            recordFrameDiagnosticSample({
+              completedTotal: doneCount,
+              totalFrames,
+              frameIndex: frameIdx,
+              frameTimestampSec: tSec,
+              audioPlayheadSec: Math.min(tSec, decodedAudioDurationSec),
+              workerLabel: 'Main',
+              forceLog: frameIdx === totalFrames - 1,
+            });
             setFrameProgress({ current: doneCount, total: totalFrames });
             setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
             await yieldToEventLoop();
@@ -1174,55 +1507,285 @@ export function ExportModal({
 
         await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
         releaseVisualizerEffectBuffers(tracker.peakCaps);
-        if (cancelledRef.current) return;
+        if (cancelledRef.current) return null;
 
-        uploadField = {
+        return {
           kind: 'frames',
           blob: new Blob(jpegFrames, { type: 'application/octet-stream' }),
         };
+      };
+
+      // 2A. Preferred Path: Parallel Multi-Worker Hardware WebCodecs GPU VideoEncoder
+      // Saturates RTX 40-series dual NVENC engines + GPU rasterization with up to 4 concurrent sessions
+      if (selectedPipeline === 'webcodecs-parallel' && activeProbe && !cancelledRef.current) {
+        setIsWebCodecsStageActive(true);
+        setActiveEncodeCodec(activeProbe.codec);
+        try {
+          uploadField = await runParallelGpuWorkers('webcodecs', activeProbe);
+        } catch (workerErr) {
+          if (cancelledRef.current) return;
+          const errMessage = workerErr instanceof Error ? workerErr.message : String(workerErr);
+          const isWorkerUnavailable =
+            errMessage.includes('Worker') || errMessage.includes('OffscreenCanvas');
+          const isHardwareBitstreamTruncated =
+            errMessage.includes('WEBCODECS_TRUNCATED_STREAM') ||
+            errMessage.includes('WEBCODECS_STALL_SWITCH');
+
+          if (!isWorkerUnavailable || isHardwareBitstreamTruncated) {
+            // Hardware VideoEncoder rejected, stalled, or truncated frames (e.g. Windows MFT portrait quirk):
+            // skip retrying the same WebCodecs encoder on the main thread and go straight to Server GPU/CPU MJPEG.
+            console.warn(
+              'Hardware WebCodecs GPU encoder failed/truncated; switching directly to Server GPU/CPU frame pipeline:',
+              workerErr
+            );
+            pushDiagnostic({
+              level: 'warn',
+              phase: 'fallback',
+              frameIndex: lastProgressFrameRef.current,
+              totalFrames,
+              frameTimestampSec: lastFrameTimestampSecRef.current,
+              audioPlayheadSec: lastAudioPlayheadSecRef.current,
+              message: `WebCodecs GPU switched to Server MJPEG pipeline (${errMessage})`,
+            });
+            uploadField = null;
+          } else {
+            console.warn(
+              'Parallel WebCodecs GPU workers unavailable; falling back to main-thread multi-surface GPU pipeline:',
+              workerErr
+            );
+            pushDiagnostic({
+              level: 'warn',
+              phase: 'fallback',
+              message: 'Web Workers unavailable; running main-thread WebCodecs GPU encoder',
+            });
+            let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
+            try {
+              pipeline = createWebCodecsFramePipeline({ probe: activeProbe, fps });
+              const gpuRing = Array.from({ length: 4 }, () =>
+                createExportCanvasSurface(dimensions.width, dimensions.height, true)
+              );
+              const tracker = createInitializedTracker();
+              const yieldInterval = fps === 60 ? 12 : 6;
+
+              for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+                if (cancelledRef.current) {
+                  pipeline.abort();
+                  return;
+                }
+
+                const tSec = runClipStart + frameIdx / fps;
+                const tMs = tSec * 1000;
+
+                tracker.prevMagnitudes = computeSpectrumFrameFromPcm(
+                  samples,
+                  sampleRate,
+                  tSec,
+                  tracker.prevMagnitudes,
+                  tracker.freqBuffer,
+                  tracker.timeBuffer
+                );
+
+                const metrics = stepBeatDetector(
+                  tracker.beatState,
+                  tracker.freqBuffer,
+                  tMs,
+                  config.beatSensitivity,
+                  config.motionSmoothing,
+                  config.bpmOverride,
+                  config.beatPhaseOffsetMs,
+                  tMs
+                );
+
+                const gpuSurface = gpuRing[frameIdx % gpuRing.length];
+
+                renderVisualizerFrame({
+                  ctx: gpuSurface.ctx,
+                  width: dimensions.width,
+                  height: dimensions.height,
+                  currentTime: tSec,
+                  duration,
+                  isPlaying: true,
+                  frequencyData: tracker.freqBuffer,
+                  timeDomainData: tracker.timeBuffer,
+                  metrics,
+                  config,
+                  palette,
+                  peakCaps: tracker.peakCaps,
+                  sampleRate,
+                  backgroundImage,
+                });
+
+                renderLyricsOverlay(
+                  gpuSurface.ctx,
+                  dimensions.width,
+                  dimensions.height,
+                  tSec,
+                  cues,
+                  metrics,
+                  config,
+                  palette
+                );
+
+                await pipeline.encodeFrame(gpuSurface.surface, frameIdx, frameIdx === 0);
+
+                if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
+                  const doneCount = frameIdx + 1;
+                  recordFrameDiagnosticSample({
+                    completedTotal: doneCount,
+                    totalFrames,
+                    frameIndex: frameIdx,
+                    frameTimestampSec: tSec,
+                    audioPlayheadSec: Math.min(tSec, decodedAudioDurationSec),
+                    workerLabel: 'WebCodecs',
+                    forceLog: frameIdx === totalFrames - 1,
+                  });
+                  setFrameProgress({ current: doneCount, total: totalFrames });
+                  setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
+                  await yieldToEventLoop();
+                }
+              }
+
+              if (cancelledRef.current) {
+                pipeline.abort();
+                return;
+              }
+
+              const encoded = await pipeline.finish();
+              releaseVisualizerEffectBuffers(tracker.peakCaps);
+              uploadField = { kind: 'bitstream', blob: encoded.blob, codec: encoded.codec };
+            } catch (webCodecsErr) {
+              pipeline?.abort();
+              if (cancelledRef.current) return;
+              console.warn('Hardware WebCodecs GPU pipeline fell back to FFmpeg frame stream:', webCodecsErr);
+              pushDiagnostic({
+                level: 'warn',
+                phase: 'fallback',
+                message: 'Main-thread WebCodecs failed; falling back to Server MJPEG pipeline',
+              });
+              uploadField = null;
+            }
+          }
+        } finally {
+          setIsWebCodecsStageActive(false);
+        }
       }
 
-      if (cancelledRef.current) return;
+      // 2B / 2C. Server GPU / CPU MJPEG Frame Pipeline
+      if (!uploadField && !cancelledRef.current) {
+        uploadField = await renderMjpegFramesForServer();
+      }
+
+      if (cancelledRef.current || !uploadField) return;
+
+      const postExportToServer = async (
+        field: NonNullable<typeof uploadField>,
+        signal: AbortSignal
+      ): Promise<Response> => {
+        const formData = new FormData();
+        if (field.kind === 'bitstream') {
+          formData.append(
+            'bitstream',
+            field.blob,
+            field.codec === 'hevc' ? 'video.h265' : 'video.h264'
+          );
+          formData.append('bitstreamCodec', field.codec);
+        } else {
+          formData.append('frames', field.blob, 'frames.mjpeg');
+        }
+        if (!isVideoOnly) {
+          formData.append('audio', audioBlob, audioFileName || 'audio.wav');
+          formData.append('audioMaster', JSON.stringify(config.audioMaster));
+        }
+        formData.append('streamMode', streamMode);
+        formData.append('videoFormat', videoFormat);
+        formData.append('width', String(dimensions.width));
+        formData.append('height', String(dimensions.height));
+        formData.append('fps', String(fps));
+        formData.append('audioQuality', exportAudioQuality);
+        formData.append('gpuAcceleration', exportGpuAcceleration ? 'true' : 'false');
+        formData.append('clipStart', String(runClipStart));
+        formData.append('clipDuration', String(runClipDuration));
+        formData.append('filename', trackTitle || 'trgvc-clip');
+
+        return fetch('/api/export/mp4', {
+          method: 'POST',
+          body: formData,
+          signal,
+        });
+      };
 
       // 3. Mux hardware GPU bitstream (-c:v copy) or transcode frames + pristine audio into .mp4
       setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
       encodeStartMsRef.current = performance.now();
       setElapsedEncodeSec(0);
+      setStallState(INITIAL_PIPELINE_STALL_STATE);
       setStatus('encoding');
-      const controller = new AbortController();
+      pushDiagnostic({
+        level: 'info',
+        phase: 'encode',
+        frameIndex: totalFrames,
+        totalFrames,
+        frameTimestampSec: runClipEnd,
+        audioPlayheadSec: Math.min(runClipEnd, decodedAudioDurationSec),
+        workerLabel: 'Server',
+        message:
+          uploadField.kind === 'bitstream'
+            ? `${runTag}Uploading ${formatExportFileSize(uploadField.blob.size)} ${uploadField.codec.toUpperCase()} bitstream for container remux + audio sync`
+            : `${runTag}Uploading ${formatExportFileSize(uploadField.blob.size)} frame stream (${totalFrames} frames) for server CBR encode`,
+      });
+      let controller = new AbortController();
       abortControllerRef.current = controller;
 
-      const formData = new FormData();
-      if (uploadField.kind === 'bitstream') {
-        formData.append(
-          'bitstream',
-          uploadField.blob,
-          uploadField.codec === 'hevc' ? 'video.h265' : 'video.h264'
-        );
-        formData.append('bitstreamCodec', uploadField.codec);
-      } else {
-        formData.append('frames', uploadField.blob, 'frames.mjpeg');
-      }
-      if (!isVideoOnly) {
-        formData.append('audio', audioBlob, audioFileName || 'audio.wav');
-        formData.append('audioMaster', JSON.stringify(config.audioMaster));
-      }
-      formData.append('streamMode', streamMode);
-      formData.append('videoFormat', videoFormat);
-      formData.append('width', String(dimensions.width));
-      formData.append('height', String(dimensions.height));
-      formData.append('fps', String(fps));
-      formData.append('audioQuality', exportAudioQuality);
-      formData.append('gpuAcceleration', exportGpuAcceleration ? 'true' : 'false');
-      formData.append('clipStart', String(clipStart));
-      formData.append('clipDuration', String(clipDuration));
-      formData.append('filename', trackTitle || 'trgvc-clip');
+      let response = await postExportToServer(uploadField, controller.signal);
 
-      const response = await fetch('/api/export/mp4', {
-        method: 'POST',
-        body: formData,
-        signal: controller.signal,
-      });
+      // Automatic full-clip recovery: if server ffprobe rejected a truncated/malformed client
+      // WebCodecs bitstream (HTTP 422 BITSTREAM_INCOMPLETE), re-render frames cleanly via 2B/2C
+      // MJPEG and re-encode on the Server GPU/CPU encoder so the user never receives a 2-second clip.
+      if (!response.ok && uploadField.kind === 'bitstream' && response.status === 422) {
+        let rejectCode: string | undefined;
+        let rejectReason: string | undefined;
+        try {
+          const payload = (await response.json()) as { code?: string; reason?: string };
+          rejectCode = payload.code;
+          rejectReason = payload.reason;
+        } catch {
+          // Proceed with recovery regardless
+        }
+        if (rejectCode === 'BITSTREAM_INCOMPLETE' || response.status === 422) {
+          console.warn(
+            'Server rejected incomplete WebCodecs bitstream; transparently retrying with Server GPU/CPU MJPEG pipeline.',
+            { rejectCode, rejectReason }
+          );
+          pushDiagnostic({
+            level: 'warn',
+            phase: 'fallback',
+            workerLabel: 'Server',
+            message: `Server rejected incomplete GPU bitstream (${rejectReason ?? 'duration/frame mismatch'}); auto-retrying via Server MJPEG pipeline`,
+          });
+          if (cancelledRef.current) return;
+          setStatus('rendering');
+          const fallbackFrames = await renderMjpegFramesForServer();
+          if (cancelledRef.current || !fallbackFrames) return;
+          uploadField = fallbackFrames;
+          setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
+          encodeStartMsRef.current = performance.now();
+          setElapsedEncodeSec(0);
+          setStatus('encoding');
+          pushDiagnostic({
+            level: 'info',
+            phase: 'encode',
+            frameIndex: totalFrames,
+            totalFrames,
+            frameTimestampSec: runClipEnd,
+            audioPlayheadSec: Math.min(runClipEnd, decodedAudioDurationSec),
+            workerLabel: 'Server',
+            message: `${runTag}Uploading fallback MJPEG stream (${formatExportFileSize(uploadField.blob.size)}) for server encode`,
+          });
+          controller = new AbortController();
+          abortControllerRef.current = controller;
+          response = await postExportToServer(uploadField, controller.signal);
+        }
+      }
 
       if (!response.ok) {
         let message = `Video export failed (${response.status}).`;
@@ -1266,24 +1829,48 @@ export function ExportModal({
         audioMode,
         audioMastered,
         bitrateMbps: exportedBitrateMbps,
+        isPreviewExport: isPreviewRun,
+        windowStartSec: runClipStart,
+        windowEndSec: runClipEnd,
       });
       setDownloadUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return url;
+      });
+      pushDiagnostic({
+        level: 'success',
+        phase: 'done',
+        frameIndex: totalFrames,
+        totalFrames,
+        frameTimestampSec: runClipEnd,
+        audioPlayheadSec: Math.min(runClipEnd, decodedAudioDurationSec),
+        workerLabel: encoderUsed,
+        message: `${runTag}Verified & finalized ${formatExportFileSize(typedOutBlob.size)} (${exportedFps} fps · ${exportedBitrateMbps} Mbps CBR · audio ${audioMode})`,
       });
       setStatus('done');
     } catch (err) {
       if (cancelledRef.current || (err instanceof DOMException && err.name === 'AbortError')) {
         return;
       }
-      setStatus('error');
-      setErrorMessage(
+      const message =
         err instanceof Error
           ? err.message
-          : `Failed to export clip as .${activeVideoSpec.extension}.`
-      );
+          : `Failed to export clip as .${activeVideoSpec.extension}.`;
+      pushDiagnostic({
+        level: 'error',
+        phase: 'error',
+        frameIndex: lastProgressFrameRef.current,
+        totalFrames: activeTotalFrames,
+        frameTimestampSec: lastFrameTimestampSecRef.current,
+        audioPlayheadSec: lastAudioPlayheadSecRef.current,
+        message,
+      });
+      setStatus('error');
+      setErrorMessage(message);
     } finally {
       abortControllerRef.current = null;
+      stallFallbackRejectRef.current = null;
+      setIsWebCodecsStageActive(false);
       keepaliveRef.current?.release();
     }
   };
@@ -1819,32 +2406,51 @@ export function ExportModal({
           {/* 4. Clip Range */}
           <div className="space-y-2">
             <span className="block text-xs font-medium text-[#f5f5f8]">Clip Range</span>
-            <div className="grid grid-cols-2 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
+            <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
               <button
                 type="button"
                 disabled={isBusy}
+                data-testid="export-range-full"
+                aria-pressed={rangeMode === 'full'}
                 onClick={() => setRangeMode('full')}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`py-1.5 px-2 text-xs font-medium rounded-md transition-colors truncate ${
                   rangeMode === 'full'
                     ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                    : 'text-[#a0a5b4] border border-transparent'
+                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                 }`}
               >
                 {resolvedTrim.isTrimmed
-                  ? `Trimmed Range (${formatTimecode(resolvedTrim.trimmedDuration)})`
+                  ? `Trimmed (${formatTimecode(resolvedTrim.trimmedDuration)})`
                   : `Full Track (${formatTimecode(duration)})`}
               </button>
               <button
                 type="button"
                 disabled={isBusy}
+                data-testid="export-range-custom"
+                aria-pressed={rangeMode === 'custom'}
                 onClick={() => setRangeMode('custom')}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`py-1.5 px-2 text-xs font-medium rounded-md transition-colors truncate ${
                   rangeMode === 'custom'
                     ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                    : 'text-[#a0a5b4] border border-transparent'
+                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                 }`}
               >
                 Custom Window
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                data-testid="export-range-preview"
+                aria-pressed={rangeMode === 'preview'}
+                onClick={() => setRangeMode('preview')}
+                className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-medium rounded-md transition-colors truncate ${
+                  rangeMode === 'preview'
+                    ? 'bg-[#00d8ff]/15 text-[#00d8ff] border border-[#00d8ff]/60'
+                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                }`}
+              >
+                <PlayCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Preview Export (5s)</span>
               </button>
             </div>
           </div>
@@ -1883,6 +2489,71 @@ export function ExportModal({
                   className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
                 />
               </div>
+            </div>
+          )}
+
+          {rangeMode === 'preview' && (
+            <div
+              data-testid="export-preview-buffer-controls"
+              className="rounded-lg bg-[#07090e] border border-[#00d8ff]/35 p-3 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[#c5cde0] leading-snug">
+                  Runs the real render, beat-reactive effects, lyric overlay, and audio sync pipeline on a{' '}
+                  <strong className="text-[#f5f5f8]">{previewWindow.durationSec.toFixed(0)}-second</strong>{' '}
+                  buffer for playback verification before committing to a full render.
+                </p>
+                {firstLyricAnchor && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    data-testid="export-preview-lyric-anchor-btn"
+                    onClick={() => setPreviewBufferStartSec(firstLyricAnchor.startSec)}
+                    className="px-2 py-1 rounded text-[11px] font-medium bg-[#141a26] hover:bg-[#1c2537] border border-[#00d8ff]/40 text-[#00d8ff] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Jump to 1st Lyric ({formatTimecode(firstLyricAnchor.startSec)})
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 items-end">
+                <div>
+                  <label
+                    htmlFor="export-preview-start"
+                    className="block text-[11px] text-[#a0a5b4] mb-1"
+                  >
+                    Preview Start (sec)
+                  </label>
+                  <input
+                    id="export-preview-start"
+                    data-testid="export-preview-start-input"
+                    type="number"
+                    min={previewBoundMin}
+                    max={Math.max(previewBoundMin, Number((previewBoundMax - previewWindow.durationSec).toFixed(2)))}
+                    step={0.5}
+                    disabled={isBusy}
+                    value={previewWindow.startSec}
+                    onChange={(e) => setPreviewBufferStartSec(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#0b0e16] border border-[rgba(234,241,255,0.14)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                  />
+                </div>
+                <div className="px-2.5 py-1.5 rounded-md bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                  <span className="text-[11px] text-[#8d96aa]">Buffer Window</span>
+                  <span data-testid="export-preview-window-readout" className="text-[#00d8ff] font-semibold">
+                    {formatTimecode(previewWindow.startSec)}–{formatTimecode(previewWindow.endSec)} (
+                    {previewWindow.durationSec.toFixed(1)}s)
+                  </span>
+                </div>
+              </div>
+
+              {previewWindow.anchoredLyricText && (
+                <p
+                  data-testid="export-preview-lyric-snippet"
+                  className="text-[11px] text-[#9be8ff] truncate"
+                >
+                  Lyric in buffer: <span className="text-[#f5f5f8]">&ldquo;{previewWindow.anchoredLyricText}&rdquo;</span>
+                </p>
+              )}
             </div>
           )}
 
@@ -1994,6 +2665,7 @@ export function ExportModal({
                     <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin shrink-0" aria-hidden="true" />
                   )}
                   <span className="truncate">
+                    {activeRunMode === 'preview' ? '5s Preview · ' : ''}
                     {isAudioOnly
                       ? `Mastering & encoding ${activeAudioSpec.label}...`
                       : status === 'rendering'
@@ -2070,41 +2742,84 @@ export function ExportModal({
           )}
 
           {status === 'done' && downloadUrl && exportedSummary && (
-            <div
-              data-testid="export-done-banner"
-              className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-center gap-2"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>
-                {exportedSummary.streamMode === 'audio-only' ? (
-                  <>
-                    Exported {exportedSummary.formatLabel}
-                    {exportedSummary.audioMastered ? ' · Pro Audio Mastered' : ''} ·{' '}
-                    {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)} (completed in{' '}
-                    {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
-                  </>
-                ) : (
-                  <>
-                    Exported {exportedSummary.formatLabel} ({exportedSummary.fps ?? exportFps} fps ·{' '}
-                    {exportedSummary.bitrateMbps ? `${exportedSummary.bitrateMbps} Mbps CBR · ` : ''}
-                    {exportedSummary.encoder ?? 'hevc'}
-                    {exportedSummary.gpuUsed ? ' GPU' : ''} ·{' '}
-                    {exportedSummary.streamMode === 'video-only'
-                      ? 'Video Only'
-                      : exportedSummary.audioMastered
-                        ? 'Mastered Audio'
-                        : exportedSummary.audioMode === 'stream-copy'
-                          ? 'Original Audio'
-                          : exportedSummary.audioMode === 'lossless-alac'
-                            ? 'Lossless Audio'
-                            : 'AAC/Opus Audio'}{' '}
-                    · {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)} · ran{' '}
-                    {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
-                  </>
-                )}
-              </span>
-            </div>
+            exportedSummary.isPreviewExport ? (
+              <PreviewExportResultCard
+                mediaUrl={downloadUrl}
+                downloadFilename={downloadFilename}
+                streamMode={exportedSummary.streamMode}
+                formatLabel={exportedSummary.formatLabel}
+                extension={exportedSummary.extension}
+                windowStartSec={exportedSummary.windowStartSec ?? previewWindow.startSec}
+                windowEndSec={exportedSummary.windowEndSec ?? previewWindow.endSec}
+                exportedBytes={exportedBytes}
+                elapsedSec={totalElapsedSec}
+                fullClipDurationSec={fullClipDuration}
+                fps={exportedSummary.fps}
+                bitrateMbps={exportedSummary.bitrateMbps}
+                encoder={exportedSummary.encoder}
+                audioMode={exportedSummary.audioMode}
+                syncAudit={computePreviewSyncAudit(diagnosticEntries)}
+                onCommitFullExport={() => {
+                  if (rangeMode === 'preview') setRangeMode('full');
+                  void handleStartExport('full');
+                }}
+              />
+            ) : (
+              <div
+                data-testid="export-done-banner"
+                className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>
+                  {exportedSummary.streamMode === 'audio-only' ? (
+                    <>
+                      Exported {exportedSummary.formatLabel}
+                      {exportedSummary.audioMastered ? ' · Pro Audio Mastered' : ''} ·{' '}
+                      {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)} (completed in{' '}
+                      {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
+                    </>
+                  ) : (
+                    <>
+                      Exported {exportedSummary.formatLabel} ({exportedSummary.fps ?? exportFps} fps ·{' '}
+                      {exportedSummary.bitrateMbps ? `${exportedSummary.bitrateMbps} Mbps CBR · ` : ''}
+                      {exportedSummary.encoder ?? 'hevc'}
+                      {exportedSummary.gpuUsed ? ' GPU' : ''} ·{' '}
+                      {exportedSummary.streamMode === 'video-only'
+                        ? 'Video Only'
+                        : exportedSummary.audioMastered
+                          ? 'Mastered Audio'
+                          : exportedSummary.audioMode === 'stream-copy'
+                            ? 'Original Audio'
+                            : exportedSummary.audioMode === 'lossless-alac'
+                              ? 'Lossless Audio'
+                              : 'AAC/Opus Audio'}{' '}
+                      · {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)} · ran{' '}
+                      {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
+                    </>
+                  )}
+                </span>
+              </div>
+            )
           )}
+          {/* Export Diagnostic Log (Frame Timestamps vs Audio Playhead + Stall Watchdog Alert) */}
+          <ExportDiagnosticPanel
+            entries={diagnosticEntries}
+            stallState={stallState}
+            status={status}
+            lastFrameTimestampSec={liveSyncMetrics.frameTimestampSec}
+            lastAudioPlayheadSec={liveSyncMetrics.audioPlayheadSec}
+            lastDriftMs={liveSyncMetrics.driftMs}
+            currentRenderFps={liveSyncMetrics.renderFps}
+            canFallbackToServer={isWebCodecsStageActive}
+            onTriggerServerFallback={triggerManualServerFallback}
+            onCancelExport={cancelActiveExport}
+            summaryMeta={{
+              resolution: `${dimensions.width}×${dimensions.height} (${ratioMeta.label})`,
+              fps: exportFps,
+              clipDurationSec: clipDuration,
+              pipeline: exportEstimate.pipelineLabel,
+            }}
+          />
         </div>
 
         <div className="px-5 py-3.5 border-t border-[rgba(234,241,255,0.11)] bg-[#0b0d13] flex items-center justify-between gap-3 shrink-0">
@@ -2123,17 +2838,57 @@ export function ExportModal({
                 type="button"
                 onClick={() => {
                   cancelActiveExport();
+                  setActiveRunMode('full');
                   setStatus('idle');
                 }}
                 className="px-4 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
               >
                 Cancel Export
               </button>
+            ) : status === 'done' && downloadUrl && exportedSummary?.isPreviewExport ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleStartExport('preview')}
+                  className="px-3 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
+                >
+                  Re-Run 5s Preview
+                </button>
+                <a
+                  href={downloadUrl}
+                  download={downloadFilename}
+                  data-testid="download-export-link"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#d6dce8] bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    Save 5s .{(exportedSummary.extension).toUpperCase()}
+                  </span>
+                </a>
+                <button
+                  type="button"
+                  data-testid="footer-commit-full-btn"
+                  onClick={() => {
+                    if (rangeMode === 'preview') setRangeMode('full');
+                    void handleStartExport('full');
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                >
+                  {isAudioOnly ? (
+                    <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Film className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    Commit Full Export ({formatElapsedClock(fullClipDuration)})
+                  </span>
+                </button>
+              </>
             ) : status === 'done' && downloadUrl ? (
               <>
                 <button
                   type="button"
-                  onClick={handleStartExport}
+                  onClick={() => void handleStartExport('full')}
                   className="px-3.5 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
                 >
                   Re-Export
@@ -2159,23 +2914,38 @@ export function ExportModal({
                 >
                   Cancel
                 </button>
+                {rangeMode !== 'preview' && fullClipDuration > PREVIEW_EXPORT_BUFFER_SEC + 0.5 && (
+                  <button
+                    type="button"
+                    data-testid="quick-preview-export-btn"
+                    onClick={() => void handleStartExport('preview')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#00d8ff] bg-[#00d8ff]/10 hover:bg-[#00d8ff]/18 border border-[#00d8ff]/45 rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>5s Preview</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleStartExport}
+                  onClick={() => void handleStartExport()}
                   data-testid="start-export-btn"
                   className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
                 >
-                  {isAudioOnly ? (
+                  {rangeMode === 'preview' ? (
+                    <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : isAudioOnly ? (
                     <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
                   ) : (
                     <Film className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
                   <span>
-                    {isAudioOnly
-                      ? `Export ${activeAudioSpec.shortLabel} (${outputRuntimeClock})`
-                      : isVideoOnly
-                        ? `Export Video Only (${activeVideoSpec.shortLabel})`
-                        : `Export ${activeVideoSpec.shortLabel} (${outputRuntimeClock})`}
+                    {rangeMode === 'preview'
+                      ? `Run 5s Preview Export (${outputRuntimeClock})`
+                      : isAudioOnly
+                        ? `Export ${activeAudioSpec.shortLabel} (${outputRuntimeClock})`
+                        : isVideoOnly
+                          ? `Export Video Only (${activeVideoSpec.shortLabel})`
+                          : `Export ${activeVideoSpec.shortLabel} (${outputRuntimeClock})`}
                   </span>
                 </button>
               </>

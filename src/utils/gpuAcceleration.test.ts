@@ -10,6 +10,7 @@ import {
   planParallelGpuExportSegments,
   probeClientWebCodecsEncoder,
   selectExportGpuPipelineMode,
+  stripAnnexBEosNalUnits,
 } from './gpuAcceleration';
 
 test('extractGpuAdapterName cleanly parses RTX 4060 Ti and ignores driver boilerplate', () => {
@@ -198,4 +199,40 @@ test('getExportRingBufferSize and getExportMjpegQuality preserve high-fidelity 0
   assert.equal(getExportMjpegQuality(1080, 1920), 0.95);
   assert.equal(getExportMjpegQuality(3840, 2160), 0.95);
 });
+
+test('stripAnnexBEosNalUnits removes H.264 EOS/EOB (10/11) and HEVC EOS/EOB (36/37) NAL units while keeping video NALs intact', () => {
+  // H.264: 4-byte SPS (0x67 -> type 7), 3-byte IDR (0x65 -> type 5), 4-byte EOS (0x0A -> type 10), 3-byte EOB (0x0B -> type 11)
+  const h264WithEos = new Uint8Array([
+    0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0x00,
+    0x00, 0x00, 0x01, 0x65, 0x88, 0x84,
+    0x00, 0x00, 0x00, 0x01, 0x0a,
+    0x00, 0x00, 0x01, 0x0b,
+  ]);
+  const h264Clean = stripAnnexBEosNalUnits(h264WithEos, 'h264');
+  assert.deepEqual(
+    Array.from(h264Clean),
+    [0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84]
+  );
+
+  // HEVC: 4-byte VPS (type 32 -> 0x40 0x01), 4-byte IDR_W_RADL (type 19 -> 0x26 0x01),
+  // 4-byte EOS_NUT (type 36 -> 0x48 0x01), 3-byte EOB_NUT (type 37 -> 0x4A 0x01), 3-byte TRAIL_R (type 1 -> 0x02 0x01)
+  const hevcWithEos = new Uint8Array([
+    0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0xaa,
+    0x00, 0x00, 0x00, 0x01, 0x26, 0x01, 0xbb,
+    0x00, 0x00, 0x00, 0x01, 0x48, 0x01,
+    0x00, 0x00, 0x01, 0x4a, 0x01,
+    0x00, 0x00, 0x01, 0x02, 0x01, 0xcc,
+  ]);
+  const hevcClean = stripAnnexBEosNalUnits(hevcWithEos, 'hevc');
+  assert.deepEqual(Array.from(hevcClean), [
+    0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0xaa,
+    0x00, 0x00, 0x00, 0x01, 0x26, 0x01, 0xbb,
+    0x00, 0x00, 0x01, 0x02, 0x01, 0xcc,
+  ]);
+
+  // Fast-path: stream without EOS/EOB NAL units returns byte-for-byte unchanged
+  const cleanOnly = new Uint8Array([0x00, 0x00, 0x00, 0x01, 0x26, 0x01, 0x11, 0x22]);
+  assert.deepEqual(Array.from(stripAnnexBEosNalUnits(cleanOnly, 'hevc')), Array.from(cleanOnly));
+});
+
 

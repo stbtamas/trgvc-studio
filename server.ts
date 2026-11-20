@@ -14,6 +14,7 @@ import {
   buildContainerAudioMuxArgs,
   buildHevcFfmpegArgs,
   buildHevcMjpegFfmpegArgs,
+  evaluateExportedMediaHealth,
   EXPORT_MAX_UPLOAD_BYTES,
   EXPORT_MAX_UPLOAD_GB,
   EXPORT_MAX_UPLOAD_MB,
@@ -24,6 +25,7 @@ import {
   resolveMp4AudioEncodeArgs,
   type BitstreamVideoCodec,
   type ExportCapabilities,
+  type ExportedMediaProbe,
   type GpuEncoderBackend,
   type NvencPreset,
 } from './src/utils/hevcExport';
@@ -369,17 +371,6 @@ async function probeSourceAudioCodec(audioPath: string): Promise<string | null> 
   if (res.code !== 0) return null;
   const line = res.stdout.trim().split(/\r?\n/)[0]?.trim().toLowerCase();
   return line || null;
-}
-
-interface ExportedMediaProbe {
-  probeAvailable: boolean;
-  hasVideo: boolean;
-  videoDurationSec: number;
-  videoFrames: number;
-  hasAudio: boolean;
-  audioCodec: string | null;
-  audioDurationSec: number;
-  audioFrames: number;
 }
 
 async function probeExportedMediaStreams(mediaPath: string): Promise<ExportedMediaProbe> {
@@ -1041,23 +1032,14 @@ app.post(
       return spawnFfmpeg(ffmpegArgs);
     };
 
-    const isProbeHealthy = (probe: ExportedMediaProbe): boolean => {
-      if (!probe.probeAvailable) return true;
-      if (!probe.hasVideo) return false;
-      if (
-        typeof clipDurationSec === 'number' &&
-        clipDurationSec >= 1.5 &&
-        probe.videoDurationSec > 0 &&
-        probe.videoDurationSec < clipDurationSec * 0.45
-      ) {
-        return false;
-      }
-      if (includeAudio) {
-        if (!probe.hasAudio) return false;
-        if (probe.audioDurationSec <= 0.05 && probe.audioFrames <= 0) return false;
-      }
-      return true;
-    };
+    const evaluateProbe = (probe: ExportedMediaProbe) =>
+      evaluateExportedMediaHealth(probe, {
+        clipDurationSec,
+        fps: targetFps,
+        includeAudio,
+      });
+
+    const isProbeHealthy = (probe: ExportedMediaProbe): boolean => evaluateProbe(probe).ok;
 
     try {
       let usedBackend: GpuEncoderBackend = preferredBackend;
@@ -1113,13 +1095,86 @@ app.post(
         result = await runFfmpegEncode(usedBackend, usedAudioCodecHint, usedNvencPreset);
       }
 
-      // Automatic fallback 3 (WebCodecs bitstream): verify audio & video timing with ffprobe;
-      // if single-pass setts remux failed OR dropped/truncated audio, perform a zero-reencode
-      // two-step container wrap (raw bitstream -> MP4 container -> mux containerized video + audio).
+      // Automatic fallback 3 (WebCodecs bitstream): verify full video duration, frame count,
+      // and audio completeness with ffprobe; if single-pass remux failed or truncated video/audio,
+      // perform a zero-reencode two-step container wrap (Pass 3a: strip in-band VPS/SPS/PPS -> hvc1,
+      // Pass 3b: keep in-band headers -> hev1 if stripping was incompatible with the bitstream).
       let mediaProbe: ExportedMediaProbe | null = null;
       if (!clientAborted && result.code === 0) {
         mediaProbe = await probeExportedMediaStreams(outputPath);
       }
+
+      const runTwoStepBitstreamFallback = async (stripInBandHeaders: boolean) => {
+        const hevcTag: 'hvc1' | 'hev1' | undefined =
+          bitstreamCodec === 'hevc' ? (stripInBandHeaders ? 'hvc1' : 'hev1') : undefined;
+        const wrapArgs = buildBitstreamVideoWrapArgs({
+          bitstreamPath: bitstreamPath!,
+          codec: bitstreamCodec,
+          outputPath: tempWrappedVideoPath,
+          fps: targetFps,
+          stripInBandHeaders,
+        });
+        const wrapRes = await spawnFfmpeg(wrapArgs);
+        if (clientAborted || wrapRes.code !== 0) {
+          result = wrapRes;
+          mediaProbe = null;
+          return;
+        }
+
+        if (includeAudio && audioPath) {
+          const muxArgs = buildContainerAudioMuxArgs({
+            videoContainerPath: tempWrappedVideoPath,
+            codec: bitstreamCodec,
+            audioPath,
+            outputPath,
+            clipStartSec,
+            clipDurationSec,
+            audioQuality,
+            sourceAudioCodec: usedAudioCodecHint,
+            videoFormat: videoFormatSpec.id,
+            audioFilter,
+            hevcTag,
+          });
+          result = await spawnFfmpeg(muxArgs);
+          mediaProbe =
+            !clientAborted && result.code === 0
+              ? await probeExportedMediaStreams(outputPath)
+              : null;
+
+          // If video wrapped cleanly but audio still didn't verify, retry with universal AAC 320k stereo 48kHz
+          const stepHealth = mediaProbe ? evaluateProbe(mediaProbe) : null;
+          if (
+            !clientAborted &&
+            (result.code !== 0 || (stepHealth !== null && stepHealth.videoOk && !stepHealth.audioOk))
+          ) {
+            console.warn('Two-step mux audio fallback to universal AAC 320k stereo 48kHz.');
+            forcedUniversalAac = true;
+            const universalMuxArgs = buildContainerAudioMuxArgs({
+              videoContainerPath: tempWrappedVideoPath,
+              codec: bitstreamCodec,
+              audioPath,
+              outputPath,
+              clipStartSec,
+              clipDurationSec,
+              audioQuality: 'aac-320',
+              sourceAudioCodec: null,
+              videoFormat: videoFormatSpec.id,
+              audioFilter,
+              forceUniversalAac: true,
+              hevcTag,
+            });
+            result = await spawnFfmpeg(universalMuxArgs);
+            mediaProbe =
+              !clientAborted && result.code === 0
+                ? await probeExportedMediaStreams(outputPath)
+                : null;
+          }
+        } else {
+          await fs.promises.copyFile(tempWrappedVideoPath, outputPath);
+          result = wrapRes;
+          mediaProbe = await probeExportedMediaStreams(outputPath);
+        }
+      };
 
       if (
         bitstreamPath &&
@@ -1127,67 +1182,26 @@ app.post(
         (result.code !== 0 || (mediaProbe !== null && !isProbeHealthy(mediaProbe)))
       ) {
         console.warn(
-          'Primary WebCodecs bitstream remux failed verification; running two-step container mux fallback.',
-          { code: result.code, mediaProbe }
-        );
-        const wrapArgs = buildBitstreamVideoWrapArgs({
-          bitstreamPath,
-          codec: bitstreamCodec,
-          outputPath: tempWrappedVideoPath,
-          fps: targetFps,
-        });
-        const wrapRes = await spawnFfmpeg(wrapArgs);
-        if (!clientAborted && wrapRes.code === 0) {
-          if (includeAudio && audioPath) {
-            const muxArgs = buildContainerAudioMuxArgs({
-              videoContainerPath: tempWrappedVideoPath,
-              codec: bitstreamCodec,
-              audioPath,
-              outputPath,
-              clipStartSec,
-              clipDurationSec,
-              audioQuality,
-              sourceAudioCodec: usedAudioCodecHint,
-              videoFormat: videoFormatSpec.id,
-              audioFilter,
-            });
-            result = await spawnFfmpeg(muxArgs);
-            mediaProbe =
-              !clientAborted && result.code === 0
-                ? await probeExportedMediaStreams(outputPath)
-                : null;
-
-            // If requested audio codec still didn't produce a verified audio stream, fall back to universal AAC 320k
-            if (
-              !clientAborted &&
-              (result.code !== 0 || (mediaProbe !== null && !isProbeHealthy(mediaProbe)))
-            ) {
-              console.warn('Two-step mux audio fallback to universal AAC 320k stereo 48kHz.');
-              forcedUniversalAac = true;
-              const universalMuxArgs = buildContainerAudioMuxArgs({
-                videoContainerPath: tempWrappedVideoPath,
-                codec: bitstreamCodec,
-                audioPath,
-                outputPath,
-                clipStartSec,
-                clipDurationSec,
-                audioQuality: 'aac-320',
-                sourceAudioCodec: null,
-                videoFormat: videoFormatSpec.id,
-                audioFilter,
-                forceUniversalAac: true,
-              });
-              result = await spawnFfmpeg(universalMuxArgs);
-              mediaProbe =
-                !clientAborted && result.code === 0
-                  ? await probeExportedMediaStreams(outputPath)
-                  : null;
-            }
-          } else {
-            await fs.promises.copyFile(tempWrappedVideoPath, outputPath);
-            result = wrapRes;
-            mediaProbe = await probeExportedMediaStreams(outputPath);
+          'Primary WebCodecs bitstream remux failed verification; running two-step container mux fallback (Pass 3a: strip in-band headers).',
+          {
+            code: result.code,
+            reason: mediaProbe ? evaluateProbe(mediaProbe).reason : 'ffmpeg-exit-error',
+            mediaProbe,
           }
+        );
+        await runTwoStepBitstreamFallback(true);
+
+        const pass3aHealth = mediaProbe ? evaluateProbe(mediaProbe) : null;
+        if (!clientAborted && (result.code !== 0 || (pass3aHealth !== null && !pass3aHealth.videoOk))) {
+          console.warn(
+            'Two-step Pass 3a still incomplete; retrying Pass 3b preserving in-band parameter sets (hev1).',
+            {
+              code: result.code,
+              reason: pass3aHealth?.reason ?? 'ffmpeg-exit-error',
+              mediaProbe,
+            }
+          );
+          await runTwoStepBitstreamFallback(false);
         }
       }
 
@@ -1277,12 +1291,43 @@ app.post(
         return;
       }
 
-      if (includeAudio && mediaProbe && mediaProbe.probeAvailable && !mediaProbe.hasAudio) {
-        console.error('Exported file failed final audio verification:', mediaProbe);
+      const finalHealth = mediaProbe ? evaluateProbe(mediaProbe) : null;
+      if (finalHealth && !finalHealth.videoOk) {
+        console.error('Exported file failed final video duration/frame verification:', {
+          reason: finalHealth.reason,
+          clipDurationSec,
+          targetFps,
+          bitstream: Boolean(bitstreamPath),
+          mediaProbe,
+        });
+        cleanupFiles();
+        if (!res.headersSent) {
+          if (bitstreamPath) {
+            res.status(422).json({
+              code: 'BITSTREAM_INCOMPLETE',
+              error:
+                'Hardware WebCodecs GPU bitstream failed duration/frame verification; falling back to server encoder.',
+              reason: finalHealth.reason,
+            });
+          } else {
+            res.status(500).json({
+              error: `Exported video stream was incomplete (${finalHealth.reason ?? 'unknown video verification error'}).`,
+            });
+          }
+        }
+        return;
+      }
+
+      if (includeAudio && finalHealth && !finalHealth.audioOk) {
+        console.error('Exported file failed final audio verification:', {
+          reason: finalHealth.reason,
+          mediaProbe,
+        });
         cleanupFiles();
         if (!res.headersSent) {
           res.status(500).json({
-            error: 'Audio track could not be muxed into the exported video. Please try AAC 320k or re-upload the audio file.',
+            error:
+              'Audio track could not be muxed cleanly into the exported video. Please try AAC 320k or re-upload the audio file.',
           });
         }
         return;

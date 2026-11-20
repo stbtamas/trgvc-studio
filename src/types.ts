@@ -108,6 +108,18 @@ export interface AudioMasterConfig {
   bypass: boolean;
 }
 
+export type BeatFadeMode = 'volume-duck' | 'visual-opacity' | 'both';
+
+export type BeatFadeScope = 'lyric-transitions' | 'every-kick';
+
+export interface BeatFadeConfig {
+  enabled: boolean;
+  mode: BeatFadeMode;
+  scope: BeatFadeScope;
+  depth: number; // 0.10 to 0.85 max ducking / opacity reduction
+  releaseMs: number; // 80 to 600 ms smooth recovery release time
+}
+
 export interface AudioTrimRange {
   startSec: number;
   endSec: number | null; // null means full audio duration
@@ -146,6 +158,7 @@ export interface VisualizerConfig {
   pulseIntensity: number; // 0 to 2.0 magnitude of StagePreview beat-reactive flashes
   strobeEnabled: boolean; // Optional full-opacity strobe flash on beat pulses
   strobeIntensity: number; // 0.1 to 1.0 peak strobe flash opacity
+  beatFade: BeatFadeConfig; // Kick-synchronized volume ducking & visual opacity transitions
   bpmOverride: number | null; // Manual BPM override (50..210) or null for Auto
   beatPhaseOffsetMs: number; // Beat-matching phase alignment offset (-250..+250 ms)
   audioEffects: AudioEffectsConfig;
@@ -165,6 +178,8 @@ export interface AudioMetrics {
   overall: number; // 0..1
   isBeat: boolean;
   beatPulse: number; // 0..1 decaying envelope
+  isKick?: boolean; // Dedicated low-end kick drum onset detection
+  kickPulse?: number; // 0..1 decaying kick drum envelope
   estimatedBpm: number;
   beatPhase?: number; // 0..1 current phase relative to audio clock + offset
 }

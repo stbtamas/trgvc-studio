@@ -446,6 +446,98 @@ export interface WebCodecsFramePipeline {
   abort: () => void;
 }
 
+/**
+ * Strips Annex-B End-of-Sequence (EOS) and End-of-Stream (EOB) NAL units emitted when
+ * parallel WebCodecs hardware encoders flush individual segments:
+ *   - H.264: NAL unit types 10 (EOS) and 11 (EOB)
+ *   - HEVC:  NAL unit types 36 (EOS_NUT) and 37 (EOB_NUT)
+ * Leaving EOS/EOB NAL units inside concatenated multi-worker bitstreams causes media
+ * players and demuxers to stop decoding video early while audio continues playing.
+ */
+export function stripAnnexBEosNalUnits(
+  data: Uint8Array,
+  codec: ClientWebCodecsCodec
+): Uint8Array<ArrayBuffer> {
+  const len = data.length;
+  if (len < 4) {
+    const copy = new Uint8Array(new ArrayBuffer(len));
+    copy.set(data);
+    return copy;
+  }
+
+  // Locate every Annex-B start code (00 00 01 or 00 00 00 01)
+  const units: Array<{ start: number; headerPos: number; end: number }> = [];
+  let i = 0;
+  while (i < len - 2) {
+    let scLen = 0;
+    if (data[i] === 0 && data[i + 1] === 0) {
+      if (data[i + 2] === 1) {
+        scLen = 3;
+      } else if (i + 3 < len && data[i + 2] === 0 && data[i + 3] === 1) {
+        scLen = 4;
+      }
+    }
+    if (scLen > 0) {
+      if (units.length > 0) {
+        units[units.length - 1].end = i;
+      }
+      units.push({ start: i, headerPos: i + scLen, end: len });
+      i += scLen;
+    } else {
+      i++;
+    }
+  }
+
+  if (units.length === 0) {
+    const copy = new Uint8Array(new ArrayBuffer(len));
+    copy.set(data);
+    return copy;
+  }
+
+  const isEosUnit = (headerByte: number): boolean => {
+    if (codec === 'h264') {
+      const nalType = headerByte & 0x1f;
+      return nalType === 10 || nalType === 11;
+    }
+    const nalType = (headerByte >> 1) & 0x3f;
+    return nalType === 36 || nalType === 37;
+  };
+
+  let keptBytes = units[0].start; // Preserve any leading bytes before first start code
+  let strippedAny = false;
+  for (const unit of units) {
+    const header = unit.headerPos < unit.end ? data[unit.headerPos] : -1;
+    if (header >= 0 && isEosUnit(header)) {
+      strippedAny = true;
+    } else {
+      keptBytes += unit.end - unit.start;
+    }
+  }
+
+  if (!strippedAny) {
+    const copy = new Uint8Array(new ArrayBuffer(len));
+    copy.set(data);
+    return copy;
+  }
+
+  const out = new Uint8Array(new ArrayBuffer(keptBytes));
+  let offset = 0;
+  if (units[0].start > 0) {
+    out.set(data.subarray(0, units[0].start), 0);
+    offset = units[0].start;
+  }
+  for (const unit of units) {
+    const header = unit.headerPos < unit.end ? data[unit.headerPos] : -1;
+    if (header >= 0 && isEosUnit(header)) {
+      continue;
+    }
+    const slice = data.subarray(unit.start, unit.end);
+    out.set(slice, offset);
+    offset += slice.length;
+  }
+  return out;
+}
+
 export function createWebCodecsFramePipeline(options: {
   probe: WebCodecsProbeResult;
   fps: number;
@@ -455,6 +547,7 @@ export function createWebCodecsFramePipeline(options: {
   }
 
   const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let submittedFrames = 0;
   let fatalError: Error | null = null;
   let closed = false;
   let dequeueResolver: (() => void) | null = null;
@@ -465,9 +558,12 @@ export function createWebCodecsFramePipeline(options: {
 
   const encoder = new VideoEncoder({
     output: (chunk) => {
-      const copy = new Uint8Array(new ArrayBuffer(chunk.byteLength));
-      chunk.copyTo(copy);
-      chunks.push(copy);
+      const raw = new Uint8Array(new ArrayBuffer(chunk.byteLength));
+      chunk.copyTo(raw);
+      const cleaned = stripAnnexBEosNalUnits(raw, options.probe.codec);
+      if (cleaned.byteLength > 0) {
+        chunks.push(cleaned);
+      }
     },
     error: (err) => {
       fatalError = err instanceof Error ? err : new Error(String(err));
@@ -499,6 +595,15 @@ export function createWebCodecsFramePipeline(options: {
     }
     if (chunks.length === 0) {
       throw new Error('Hardware VideoEncoder produced an empty bitstream.');
+    }
+    // Catch silent hardware MFT frame drops (e.g., vertical 9:16 encoders halting after 1 GOP / ~2s)
+    // so the export automatically falls back to Server GPU NVENC instead of writing a frozen video.
+    const minRequiredChunks =
+      submittedFrames >= 10 ? Math.floor(submittedFrames * 0.95) : Math.max(1, submittedFrames - 1);
+    if (submittedFrames > 0 && chunks.length < minRequiredChunks) {
+      throw new Error(
+        `WEBCODECS_TRUNCATED_STREAM: Hardware VideoEncoder emitted ${chunks.length} of ${submittedFrames} frames.`
+      );
     }
     return chunks;
   };
@@ -543,6 +648,7 @@ export function createWebCodecsFramePipeline(options: {
       });
 
       try {
+        submittedFrames += 1;
         encoder.encode(frame, {
           keyFrame: forceKeyFrame || frameIndex % keyFrameEvery === 0,
         });

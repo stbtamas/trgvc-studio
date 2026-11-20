@@ -4,9 +4,12 @@ import { clampBpm } from './bpmAnalyzer';
 
 export interface BeatDetectorState {
   energyHistory: number[];
+  kickHistory: number[];
   lastBeatTimeMs: number;
+  lastKickTimeMs: number;
   beatIntervalsMs: number[];
   beatPulse: number;
+  kickPulse: number;
   smoothedBass: number;
   smoothedMid: number;
   smoothedTreble: number;
@@ -20,9 +23,12 @@ export interface BeatDetectorState {
 export function createBeatDetectorState(): BeatDetectorState {
   return {
     energyHistory: [],
+    kickHistory: [],
     lastBeatTimeMs: -10000,
+    lastKickTimeMs: -10000,
     beatIntervalsMs: [],
     beatPulse: 0,
+    kickPulse: 0,
     smoothedBass: 0,
     smoothedMid: 0,
     smoothedTreble: 0,
@@ -39,6 +45,7 @@ export function createBeatDetectorState(): BeatDetectorState {
  * Assumes standard 44.1kHz-48kHz sample rate with ~1024-2048 FFT size (512-1024 bins).
  */
 export function extractFrequencyBands(frequencyData: Uint8Array): {
+  kick: number;
   bass: number;
   mid: number;
   treble: number;
@@ -46,16 +53,22 @@ export function extractFrequencyBands(frequencyData: Uint8Array): {
 } {
   const len = frequencyData.length;
   if (len === 0) {
-    return { bass: 0, mid: 0, treble: 0, overall: 0 };
+    return { kick: 0, bass: 0, mid: 0, treble: 0, overall: 0 };
   }
 
   // Approximate perceptual splits across FFT bins:
+  // Kick fundamental & punch: bottom ~3.5% of bins (~35Hz-140Hz at 2048 FFT)
   // Bass: bottom ~8% of bins (20Hz-250Hz roughly for 2048 FFT)
   // Mid: 8%..40% of bins
   // Treble: 40%..85% of bins (top 15% often near Nyquist noise)
+  const kickStart = len >= 32 ? 1 : 0;
+  const kickEnd = Math.max(kickStart + 2, Math.floor(len * 0.035));
   const bassEnd = Math.max(2, Math.floor(len * 0.08));
   const midEnd = Math.max(bassEnd + 2, Math.floor(len * 0.4));
   const trebleEnd = Math.max(midEnd + 2, Math.floor(len * 0.85));
+
+  let kickSum = 0;
+  for (let i = kickStart; i < Math.min(len, kickEnd); i++) kickSum += frequencyData[i];
 
   let bassSum = 0;
   for (let i = 0; i < bassEnd; i++) bassSum += frequencyData[i];
@@ -66,12 +79,15 @@ export function extractFrequencyBands(frequencyData: Uint8Array): {
   let trebleSum = 0;
   for (let i = midEnd; i < trebleEnd; i++) trebleSum += frequencyData[i];
 
+  const kickBins = Math.max(1, Math.min(len, kickEnd) - kickStart);
+  const kick = kickSum / (kickBins * 255);
   const bass = bassSum / (bassEnd * 255);
   const mid = midSum / ((midEnd - bassEnd) * 255);
   const treble = trebleSum / ((trebleEnd - midEnd) * 255);
   const overall = bass * 0.5 + mid * 0.35 + treble * 0.15;
 
   return {
+    kick: Math.min(1, Math.max(0, kick)),
     bass: Math.min(1, Math.max(0, bass)),
     mid: Math.min(1, Math.max(0, mid)),
     treble: Math.min(1, Math.max(0, treble)),
@@ -106,6 +122,7 @@ export function stepBeatDetector(
     state.lastGridBeatIndex = -1;
     state.anchorAudioClockMs = -10000;
     state.lastBeatTimeMs = -10000;
+    state.lastKickTimeMs = -10000;
   }
   state.lastAudioClockMs = safeClockMs;
 
@@ -231,6 +248,39 @@ export function stepBeatDetector(
     ).phase;
   }
 
+  // Dedicated kick-drum transient detection (~35-140Hz fundamental + bass dominance)
+  const kickEnergy = raw.kick * 0.72 + raw.bass * 0.28;
+  const kickAvg =
+    state.kickHistory.length > 0
+      ? state.kickHistory.reduce((acc, v) => acc + v, 0) / state.kickHistory.length
+      : kickEnergy;
+  state.kickHistory.push(kickEnergy);
+  if (state.kickHistory.length > historySize) {
+    state.kickHistory.shift();
+  }
+
+  const kickCooldownMs = 200;
+  const kickDominant = raw.kick >= raw.mid * 0.75 && raw.bass >= raw.treble * 0.85;
+  const kickTransient =
+    hasSignal &&
+    kickDominant &&
+    kickEnergy > Math.max(minEnergyFloor * 0.9, kickAvg * Math.max(1.06, thresholdMultiplier - 0.04)) &&
+    safeClockMs - state.lastKickTimeMs >= kickCooldownMs;
+
+  const isKick = Boolean(
+    kickTransient ||
+      (isBeat &&
+        hasSignal &&
+        (kickEnergy >= minEnergyFloor * 0.75 || bpmOverride !== null))
+  );
+
+  if (isKick) {
+    state.lastKickTimeMs = safeClockMs;
+    state.kickPulse = 1.0;
+  } else {
+    state.kickPulse = Math.max(0, state.kickPulse * 0.86);
+  }
+
   if (isBeat) {
     state.beatPulse = 1.0;
   } else {
@@ -244,6 +294,8 @@ export function stepBeatDetector(
     overall: Math.min(1, raw.overall * (0.85 + sensitivity * 0.25)),
     isBeat,
     beatPulse: state.beatPulse,
+    isKick,
+    kickPulse: state.kickPulse,
     estimatedBpm: state.estimatedBpm,
     beatPhase: activeBeatPhase,
   };

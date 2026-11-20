@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AnimatePresence, motion, useAnimation, useReducedMotion } from 'motion/react';
 import {
   Wand2,
@@ -17,6 +17,11 @@ import {
   Undo2,
   X,
   Magnet,
+  Layers,
+  GripVertical,
+  Link2,
+  Check,
+  ArrowDownToLine,
 } from 'lucide-react';
 import type { AudioMetrics, LyricCue } from '../types';
 import type { LyricAutoSyncAnalysis } from '../utils/lyricAutoSync';
@@ -42,7 +47,17 @@ import {
   parseTimecode,
   shiftLyricCues,
 } from '../utils/lyrics';
+import {
+  computeCardDragDeltaSec,
+  computeFlowGroupBounds,
+  computeFlowGroupGaps,
+  formatFlowDeltaSec,
+  selectFlowCuesFrom,
+  shiftSelectedCuesPreservingGaps,
+  toggleFlowCueSelection,
+} from '../utils/lyricFlowMode';
 import { createSectionEntryVariants, STUDIO_EASE } from '../utils/motionPresets';
+import { LyricFlowTrack } from './LyricFlowTrack';
 
 interface LyricsPanelProps {
   cues: LyricCue[];
@@ -128,7 +143,30 @@ export function LyricsPanel({
   const [localSnapToGrid, setLocalSnapToGrid] = useState(true);
   const [localGridDivision, setLocalGridDivision] = useState<LyricGridDivision>('beat');
   const [gridSnapFeedback, setGridSnapFeedback] = useState<string | null>(null);
+  const [flowMode, setFlowMode] = useState(false);
+  const [flowSelectedIds, setFlowSelectedIds] = useState<string[]>([]);
+  const [flowAnchorId, setFlowAnchorId] = useState<string | null>(null);
+  const [flowUndoSnapshot, setFlowUndoSnapshot] = useState<LyricCue[] | null>(null);
+  const [flowDragState, setFlowDragState] = useState<{
+    active: boolean;
+    source: 'track' | 'card';
+    anchorCueId: string;
+    rawDeltaSec: number;
+    visualOffsetPx: number;
+    dragIds: string[];
+    baseCues: LyricCue[];
+  } | null>(null);
+  const flowDragRef = useRef<{
+    active: boolean;
+    source: 'track' | 'card';
+    anchorCueId: string;
+    rawDeltaSec: number;
+    visualOffsetPx: number;
+    dragIds: string[];
+    baseCues: LyricCue[];
+  } | null>(null);
   const snapFeedbackTimerRef = useRef<number | null>(null);
+  const flowDragCleanupRef = useRef<(() => void) | null>(null);
 
   const snapToGrid = controlledSnapToGrid ?? localSnapToGrid;
   const gridDivision = controlledGridDivision ?? localGridDivision;
@@ -167,8 +205,217 @@ export function LyricsPanel({
       if (snapFeedbackTimerRef.current !== null) {
         window.clearTimeout(snapFeedbackTimerRef.current);
       }
+      flowDragCleanupRef.current?.();
+      flowDragCleanupRef.current = null;
     };
   }, []);
+
+  const orderedCueIds = useMemo(() => cues.map((c) => c.id), [cues]);
+  const validFlowSelectedIds = useMemo(() => {
+    const idSet = new Set(orderedCueIds);
+    return flowSelectedIds.filter((id) => idSet.has(id));
+  }, [flowSelectedIds, orderedCueIds]);
+  const flowSelectedSet = useMemo(() => new Set(validFlowSelectedIds), [validFlowSelectedIds]);
+
+  const flowGroupBounds = useMemo(
+    () => computeFlowGroupBounds(cues, validFlowSelectedIds, duration),
+    [cues, validFlowSelectedIds, duration]
+  );
+
+  const flowPreviewResult = useMemo(() => {
+    if (!flowDragState?.active) return null;
+    return shiftSelectedCuesPreservingGaps({
+      cues: flowDragState.baseCues,
+      selectedIds: flowDragState.dragIds,
+      rawDeltaSec: flowDragState.rawDeltaSec,
+      anchorCueId: flowDragState.anchorCueId,
+      duration,
+      grid: beatGridConfig,
+      snapEnabled: snapToGrid,
+    });
+  }, [flowDragState, duration, beatGridConfig, snapToGrid]);
+
+  const previewCueById = useMemo(() => {
+    const map = new Map<string, LyricCue>();
+    if (flowPreviewResult) {
+      for (const cue of flowPreviewResult.cues) {
+        map.set(cue.id, cue);
+      }
+    }
+    return map;
+  }, [flowPreviewResult]);
+
+  const flowGapMap = useMemo(() => {
+    const sourceCues = flowPreviewResult ? flowPreviewResult.cues : cues;
+    const sourceIds = flowDragState?.active ? flowDragState.dragIds : validFlowSelectedIds;
+    const gaps = computeFlowGroupGaps(sourceCues, sourceIds);
+    const map = new Map<string, { toId: string; gapSec: number }>();
+    for (const g of gaps) {
+      map.set(g.fromId, { toId: g.toId, gapSec: g.gapSec });
+    }
+    return map;
+  }, [flowPreviewResult, cues, flowDragState, validFlowSelectedIds]);
+
+  const handleToggleFlowMode = () => {
+    setFlowMode((prev) => {
+      const next = !prev;
+      if (next) {
+        if (validFlowSelectedIds.length === 0 && cues.length > 0) {
+          const initialIds = cues.slice(0, Math.min(2, cues.length)).map((c) => c.id);
+          setFlowSelectedIds(initialIds);
+          setFlowAnchorId(initialIds[0] ?? null);
+        }
+      } else {
+        flowDragRef.current = null;
+        setFlowDragState(null);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleFlowSelectCue = (cueId: string, shiftKey = false) => {
+    const next = toggleFlowCueSelection(validFlowSelectedIds, cueId, orderedCueIds, {
+      shiftKey,
+      anchorId: flowAnchorId,
+    });
+    setFlowSelectedIds(next);
+    setFlowAnchorId(cueId);
+  };
+
+  const handleSelectFlowFromCue = (cueId: string) => {
+    const next = selectFlowCuesFrom(cues, cueId);
+    setFlowSelectedIds(next);
+    setFlowAnchorId(cueId);
+  };
+
+  const commitFlowDrag = (commit: boolean) => {
+    const activeDrag = flowDragRef.current;
+    flowDragRef.current = null;
+    setFlowDragState(null);
+    if (!commit || !activeDrag) return;
+
+    const finalResult = shiftSelectedCuesPreservingGaps({
+      cues: activeDrag.baseCues,
+      selectedIds: activeDrag.dragIds,
+      rawDeltaSec: activeDrag.rawDeltaSec,
+      anchorCueId: activeDrag.anchorCueId,
+      duration,
+      grid: beatGridConfig,
+      snapEnabled: snapToGrid,
+    });
+
+    if (Math.abs(finalResult.appliedDeltaSec) >= 0.005) {
+      setFlowUndoSnapshot(activeDrag.baseCues);
+      onDismissAutoSyncBanner?.();
+      onUpdateCues(finalResult.cues);
+      flashSnapFeedback(
+        `Flow shifted ${finalResult.shiftedCount} ${finalResult.shiftedCount === 1 ? 'cue' : 'cues'} ${formatFlowDeltaSec(finalResult.appliedDeltaSec)} · gaps locked`
+      );
+    }
+  };
+
+  const handleNudgeFlowGroup = (direction: -1 | 1) => {
+    if (validFlowSelectedIds.length === 0) return;
+    const stepSec = snapToGrid ? resolvedBeatGrid.stepSec : 0.25;
+    const result = shiftSelectedCuesPreservingGaps({
+      cues,
+      selectedIds: validFlowSelectedIds,
+      rawDeltaSec: direction * stepSec,
+      anchorCueId: validFlowSelectedIds[0],
+      duration,
+      grid: beatGridConfig,
+      snapEnabled: snapToGrid,
+    });
+    if (Math.abs(result.appliedDeltaSec) >= 0.005) {
+      setFlowUndoSnapshot(cues);
+      onDismissAutoSyncBanner?.();
+      onUpdateCues(result.cues);
+      flashSnapFeedback(
+        `Flow shifted ${result.shiftedCount} ${result.shiftedCount === 1 ? 'cue' : 'cues'} ${formatFlowDeltaSec(result.appliedDeltaSec)} · gaps locked`
+      );
+    }
+  };
+
+  const handleUndoFlowShift = () => {
+    if (!flowUndoSnapshot) return;
+    onUpdateCues(flowUndoSnapshot);
+    setFlowUndoSnapshot(null);
+    flashSnapFeedback('Reverted last flow timing shift');
+  };
+
+  const handleStartCardFlowDrag = (
+    e: ReactPointerEvent<HTMLElement>,
+    cueId: string
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const dragIds = flowSelectedSet.has(cueId) ? [...validFlowSelectedIds] : [cueId];
+    if (!flowSelectedSet.has(cueId)) {
+      setFlowSelectedIds(dragIds);
+      setFlowAnchorId(cueId);
+    }
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const initialDrag = {
+      active: true,
+      source: 'card' as const,
+      anchorCueId: cueId,
+      rawDeltaSec: 0,
+      visualOffsetPx: 0,
+      dragIds,
+      baseCues: cues,
+    };
+    flowDragRef.current = initialDrag;
+    setFlowDragState(initialDrag);
+
+    const handleMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const rawDeltaSec = computeCardDragDeltaSec(dx, dy, 32);
+      const dominantPx = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
+      const clampedPx = Math.max(-18, Math.min(18, dominantPx * 0.25));
+      if (!flowDragRef.current) return;
+      const next = {
+        ...flowDragRef.current,
+        rawDeltaSec,
+        visualOffsetPx: clampedPx,
+      };
+      flowDragRef.current = next;
+      setFlowDragState(next);
+    };
+
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        cleanup();
+        commitFlowDrag(false);
+      }
+    };
+
+    const handleUp = () => {
+      cleanup();
+      commitFlowDrag(true);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+      window.removeEventListener('keydown', handleKeyDown);
+      if (flowDragCleanupRef.current === cleanup) {
+        flowDragCleanupRef.current = null;
+      }
+    };
+
+    flowDragCleanupRef.current?.();
+    flowDragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    window.addEventListener('keydown', handleKeyDown);
+  };
 
   const prefersReducedMotion = Boolean(useReducedMotion());
   const sectionVariants = createSectionEntryVariants(prefersReducedMotion);
@@ -691,6 +938,179 @@ export function LyricsPanel({
             </div>
           </div>
 
+          {/* Flow Mode: Simultaneous Multi-Cue Drag & Drop with Locked Relative Gaps */}
+          {cues.length > 0 && (
+            <div
+              data-testid="lyric-flow-mode-bar"
+              className={`px-2.5 py-2 rounded-md border space-y-2 transition-colors ${
+                flowMode
+                  ? 'bg-[#09101a] border-[#00d8ff]/45'
+                  : 'bg-[#07090e] border-[rgba(234,241,255,0.1)]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    data-testid="lyric-flow-mode-toggle"
+                    aria-pressed={flowMode}
+                    onClick={handleToggleFlowMode}
+                    title="Enable Flow Mode to drag and drop multiple lyric cues simultaneously while preserving the relative gap between them"
+                    className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded border transition-colors whitespace-nowrap shrink-0 ${
+                      flowMode
+                        ? 'bg-[#00d8ff]/18 text-[#82e5ff] border-[#00d8ff]/55'
+                        : 'bg-[#10131b] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.12)]'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3" aria-hidden="true" />
+                    <span>Flow Mode</span>
+                  </button>
+
+                  {flowMode ? (
+                    <span
+                      data-testid="flow-selection-count"
+                      className="text-[10px] font-mono tabular-nums text-[#9be8ff] truncate"
+                    >
+                      {validFlowSelectedIds.length} {validFlowSelectedIds.length === 1 ? 'cue' : 'cues'} · Gaps Locked
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-[#8d96aa] truncate">
+                      Multi-cue drag · keep gaps locked
+                    </span>
+                  )}
+                </div>
+
+                {flowMode && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="flow-select-all-btn"
+                      onClick={() => {
+                        setFlowSelectedIds(orderedCueIds);
+                        setFlowAnchorId(orderedCueIds[0] ?? null);
+                      }}
+                      className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.12)] transition-colors"
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="flow-select-none-btn"
+                      onClick={() => {
+                        setFlowSelectedIds([]);
+                        setFlowAnchorId(null);
+                      }}
+                      className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-[#141821] hover:bg-[#1b2130] text-[#8d96aa] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.12)] transition-colors"
+                    >
+                      None
+                    </button>
+                    {flowUndoSnapshot && (
+                      <button
+                        type="button"
+                        data-testid="flow-undo-btn"
+                        onClick={handleUndoFlowShift}
+                        title="Undo last Flow Mode timing shift"
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#00d8ff] border border-[#00d8ff]/40 transition-colors"
+                      >
+                        <Undo2 className="w-2.5 h-2.5" aria-hidden="true" />
+                        <span>Undo</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {flowMode && (
+                <>
+                  <LyricFlowTrack
+                    cues={cues}
+                    previewCues={flowPreviewResult?.cues ?? cues}
+                    selectedIds={flowDragState?.active ? flowDragState.dragIds : validFlowSelectedIds}
+                    duration={duration}
+                    beatStepSec={resolvedBeatGrid.stepSec}
+                    beatOriginSec={resolvedBeatGrid.originSec}
+                    snapToGrid={snapToGrid}
+                    isDragging={Boolean(flowDragState?.active)}
+                    activeDeltaSec={flowPreviewResult?.appliedDeltaSec ?? 0}
+                    groupBounds={flowGroupBounds}
+                    onStartTrackDrag={(_startX, _widthPx, anchorId) => {
+                      const next = {
+                        active: true,
+                        source: 'track' as const,
+                        anchorCueId: anchorId,
+                        rawDeltaSec: 0,
+                        visualOffsetPx: 0,
+                        dragIds: [...validFlowSelectedIds],
+                        baseCues: cues,
+                      };
+                      flowDragRef.current = next;
+                      setFlowDragState(next);
+                    }}
+                    onMoveTrackDrag={(rawDeltaSec) => {
+                      if (!flowDragRef.current) return;
+                      const next = {
+                        ...flowDragRef.current,
+                        rawDeltaSec,
+                      };
+                      flowDragRef.current = next;
+                      setFlowDragState(next);
+                    }}
+                    onEndTrackDrag={(commit) => commitFlowDrag(commit)}
+                  />
+
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    {flowDragState?.active ? (
+                      <span
+                        data-testid="flow-drag-delta-badge"
+                        className="font-mono tabular-nums text-[#00d8ff] font-semibold truncate"
+                      >
+                        {flowDragState.dragIds.length}{' '}
+                        {flowDragState.dragIds.length === 1 ? 'cue' : 'cues'} ·{' '}
+                        {formatFlowDeltaSec(flowPreviewResult?.appliedDeltaSec ?? 0)}
+                        {flowPreviewResult?.wasClamped ? ' (edge)' : ''} · drop
+                      </span>
+                    ) : (
+                      <span className="text-[#8d96aa] truncate">
+                        Drag cues or bar · Shift+Click
+                      </span>
+                    )}
+
+                    <div className="inline-flex items-center gap-1 shrink-0 font-mono tabular-nums">
+                      <button
+                        type="button"
+                        data-testid="flow-nudge-back-btn"
+                        disabled={validFlowSelectedIds.length === 0}
+                        onClick={() => handleNudgeFlowGroup(-1)}
+                        title={
+                          snapToGrid
+                            ? `Shift selected cues -1 ${divisionMeta.label} keeping relative gaps locked`
+                            : 'Shift selected cues -0.25s keeping relative gaps locked'
+                        }
+                        className="px-1.5 py-0.5 rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                      >
+                        {snapToGrid ? `-${divisionMeta.shortLabel}` : '-0.25s'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="flow-nudge-fwd-btn"
+                        disabled={validFlowSelectedIds.length === 0}
+                        onClick={() => handleNudgeFlowGroup(1)}
+                        title={
+                          snapToGrid
+                            ? `Shift selected cues +1 ${divisionMeta.label} keeping relative gaps locked`
+                            : 'Shift selected cues +0.25s keeping relative gaps locked'
+                        }
+                        className="px-1.5 py-0.5 rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                      >
+                        {snapToGrid ? `+${divisionMeta.shortLabel}` : '+0.25s'}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           <AnimatePresence initial={false}>
             {autoSyncAnalysis?.divergesSignificantly && !isAutoSyncSuggestionDismissed && (
               <motion.div
@@ -881,6 +1301,19 @@ export function LyricsPanel({
             <AnimatePresence initial={false}>
               {cues.map((cue, index) => {
                 const isActive = currentTime >= cue.startTime && currentTime <= cue.endTime;
+                const isFlowSelected = flowMode && flowSelectedSet.has(cue.id);
+                const isBeingFlowDragged = Boolean(
+                  flowMode &&
+                    flowDragState?.active &&
+                    flowDragState.dragIds.includes(cue.id)
+                );
+                const previewCue = isBeingFlowDragged ? previewCueById.get(cue.id) : null;
+                const nextGap = flowMode && isFlowSelected ? flowGapMap.get(cue.id) : null;
+                const nextCue = index + 1 < cues.length ? cues[index + 1] : null;
+                const showGapConnector = Boolean(
+                  nextGap && nextCue && nextGap.toId === nextCue.id && flowSelectedSet.has(nextCue.id)
+                );
+
                 return (
                   <motion.div
                     key={cue.id}
@@ -900,25 +1333,85 @@ export function LyricsPanel({
                       }}
                       data-testid={`lyric-cue-row-${index}`}
                       data-active={isActive ? 'true' : 'false'}
+                      data-flow-selected={isFlowSelected ? 'true' : 'false'}
+                      data-flow-dragging={isBeingFlowDragged ? 'true' : 'false'}
                       data-beat-active="false"
                       data-beat-scale="1"
                       data-beat-intensity="0"
-                      style={{ transformOrigin: 'center center' }}
+                      style={{
+                        transformOrigin: 'center center',
+                        ...(isBeingFlowDragged && flowDragState?.source === 'card'
+                          ? { transform: `translateY(${flowDragState.visualOffsetPx}px)` }
+                          : {}),
+                      }}
                       className={`p-3 space-y-2 transition-colors will-change-transform ${
-                        isActive ? 'bg-[#00d8ff]/[0.08]' : 'hover:bg-white/[0.025]'
+                        isBeingFlowDragged
+                          ? 'bg-[#00d8ff]/[0.16] border-l-2 border-l-[#00d8ff] shadow-[inset_0_0_0_1px_rgba(0,216,255,0.35)]'
+                          : isFlowSelected
+                            ? 'bg-[#00d8ff]/[0.09] border-l-2 border-l-[#00d8ff]/80'
+                            : isActive
+                              ? 'bg-[#00d8ff]/[0.08]'
+                              : 'hover:bg-white/[0.025]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums">
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center gap-1 text-[11px] font-mono tabular-nums min-w-0">
+                          {flowMode && (
+                            <>
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={isFlowSelected}
+                                aria-label={`Select line ${index + 1} for flow mode`}
+                                data-testid={`flow-select-cue-${index}`}
+                                onClick={(e) => handleToggleFlowSelectCue(cue.id, e.shiftKey)}
+                                title="Click to toggle · Shift+Click to select range"
+                                className={`w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center shrink-0 transition-colors ${
+                                  isFlowSelected
+                                    ? 'bg-[#00d8ff] border-[#00d8ff] text-[#07141d]'
+                                    : 'bg-[#07090e] border-[rgba(234,241,255,0.22)] hover:border-[#00d8ff]/60 text-transparent'
+                                }`}
+                              >
+                                <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`flow-drag-handle-${index}`}
+                                aria-label={`Drag line ${index + 1} and selected flow group to shift timing`}
+                                title="Drag left/right or up/down and drop to shift all selected cues together"
+                                onPointerDown={(e) => handleStartCardFlowDrag(e, cue.id)}
+                                style={{ touchAction: 'none' }}
+                                className={`p-0.5 rounded transition-colors shrink-0 ${
+                                  isBeingFlowDragged
+                                    ? 'text-[#00d8ff] bg-[#00d8ff]/20 cursor-grabbing'
+                                    : isFlowSelected
+                                      ? 'text-[#82e5ff] hover:bg-[#00d8ff]/15 cursor-grab'
+                                      : 'text-[#7b8394] hover:text-[#cbd3e3] cursor-grab'
+                                }`}
+                              >
+                                <GripVertical className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
                           <button
                             ref={(el) => {
                               if (el) cueBadgeRefs.current.set(cue.id, el);
                               else cueBadgeRefs.current.delete(cue.id);
                             }}
                             type="button"
-                            onClick={() => onSeek(cue.startTime)}
-                            title="Jump playback to this line"
-                            className={`px-1.5 py-0.5 rounded text-[11px] transition-colors ${
+                            onClick={(e) => {
+                              if (flowMode) {
+                                handleToggleFlowSelectCue(cue.id, e.shiftKey);
+                              } else {
+                                onSeek(cue.startTime);
+                              }
+                            }}
+                            title={
+                              flowMode
+                                ? 'Toggle cue in Flow Mode selection (Shift+Click for range)'
+                                : 'Jump playback to this line'
+                            }
+                            className={`px-1 py-0.5 rounded text-[10.5px] transition-colors shrink-0 ${
                               isActive
                                 ? 'bg-[#00d8ff] text-[#07141d] font-bold'
                                 : 'bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.08)]'
@@ -941,9 +1434,9 @@ export function LyricsPanel({
                               if (e.key === 'Enter') e.currentTarget.blur();
                             }}
                             onBlur={(e) => handleUpdateCueField(cue.id, 'startTime', e.target.value)}
-                            className="w-[4.4rem] px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                            className={`${flowMode ? 'w-[4.15rem] px-1 text-[10.5px]' : 'w-[4.4rem] px-1.5'} py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] text-center focus:outline-none focus:border-[#00d8ff]`}
                           />
-                          <span className="text-[#7b8394]">→</span>
+                          <span className="text-[#7b8394] text-[10px]">→</span>
                           <input
                             type="text"
                             data-testid={`lyric-end-input-${index}`}
@@ -959,17 +1452,29 @@ export function LyricsPanel({
                               if (e.key === 'Enter') e.currentTarget.blur();
                             }}
                             onBlur={(e) => handleUpdateCueField(cue.id, 'endTime', e.target.value)}
-                            className="w-[4.4rem] px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                            className={`${flowMode ? 'w-[4.15rem] px-1 text-[10.5px]' : 'w-[4.4rem] px-1.5'} py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] text-center focus:outline-none focus:border-[#00d8ff]`}
                           />
                         </div>
 
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0 shrink-0">
+                          {flowMode && (
+                            <button
+                              type="button"
+                              data-testid={`flow-select-from-${index}`}
+                              onClick={() => handleSelectFlowFromCue(cue.id)}
+                              aria-label={`Select line ${index + 1} and all following lines`}
+                              title="Select this cue and all following cues (ripple)"
+                              className="p-0.5 text-[#82e5ff]/80 hover:text-[#00d8ff] rounded hover:bg-[#00d8ff]/12 transition-colors"
+                            >
+                              <ArrowDownToLine className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleStampCurrentTime(cue.id)}
                             aria-label={`Set line ${index + 1} start to current time`}
                             title="Sync start to current playhead"
-                            className="p-1 text-[#a0a5b4] hover:text-[#f5f5f8] rounded hover:bg-white/8 transition-colors"
+                            className={`${flowMode ? 'p-0.5' : 'p-1'} text-[#a0a5b4] hover:text-[#f5f5f8] rounded hover:bg-white/8 transition-colors`}
                           >
                             <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
@@ -979,7 +1484,7 @@ export function LyricsPanel({
                             onClick={() => handleDuplicateCue(cue.id)}
                             aria-label={`Duplicate lyric line ${index + 1}`}
                             title="Duplicate line after current end time"
-                            className="p-1 text-[#a0a5b4] hover:text-[#00d8ff] rounded hover:bg-white/8 transition-colors"
+                            className={`${flowMode ? 'p-0.5' : 'p-1'} text-[#a0a5b4] hover:text-[#00d8ff] rounded hover:bg-white/8 transition-colors`}
                           >
                             <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
@@ -988,12 +1493,27 @@ export function LyricsPanel({
                             onClick={() => handleDeleteCue(cue.id)}
                             aria-label={`Delete lyric line ${index + 1}`}
                             title="Delete line"
-                            className="p-1 text-[#a0a5b4] hover:text-red-400 rounded hover:bg-white/8 transition-colors"
+                            className={`${flowMode ? 'p-0.5' : 'p-1'} text-[#a0a5b4] hover:text-red-400 rounded hover:bg-white/8 transition-colors`}
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                         </div>
                       </div>
+
+                      {previewCue && (
+                        <div
+                          data-testid={`flow-preview-time-${index}`}
+                          className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#07141d] border border-[#00d8ff]/45 text-[10px] font-mono tabular-nums text-[#82e5ff]"
+                        >
+                          <span>
+                            Drop target: {formatCueTimecode(previewCue.startTime)} →{' '}
+                            {formatCueTimecode(previewCue.endTime)}
+                          </span>
+                          <span className="font-bold text-[#00d8ff]">
+                            {formatFlowDeltaSec(flowPreviewResult?.appliedDeltaSec ?? 0)}
+                          </span>
+                        </div>
+                      )}
 
                       <input
                         ref={(el) => {
@@ -1013,6 +1533,23 @@ export function LyricsPanel({
                         }`}
                       />
                     </div>
+
+                    {showGapConnector && nextGap && (
+                      <div
+                        data-testid={`flow-gap-connector-${index}`}
+                        className="px-3 py-0.5 bg-[#08121c] border-l-2 border-l-[#00d8ff]/70 flex items-center justify-between text-[10px] font-mono tabular-nums text-[#82e5ff]/85"
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <Link2 className="w-2.5 h-2.5 text-[#00d8ff]" aria-hidden="true" />
+                          <span>
+                            {nextGap.gapSec >= 0
+                              ? `Gap ${nextGap.gapSec.toFixed(2)}s · locked`
+                              : `Overlap ${Math.abs(nextGap.gapSec).toFixed(2)}s · locked`}
+                          </span>
+                        </span>
+                        <span className="text-[#5ea8c4]">linked</span>
+                      </div>
+                    )}
                   </motion.div>
                 );
               })}

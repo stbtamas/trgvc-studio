@@ -43,6 +43,9 @@ export type ExportWorkerResponse =
       type: 'progress';
       segmentIndex: number;
       completedFrames: number;
+      frameIndex: number;
+      frameTimestampSec: number;
+      audioPlayheadSec: number;
     }
   | {
       type: 'done';
@@ -212,10 +215,15 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
         await pipeline.encodeFrame(slot.surface, localIdx, localIdx === 0);
 
         if ((localIdx + 1) % reportInterval === 0 || localIdx === frameCount - 1) {
+          const maxPcmLocalSec = sampleRate > 0 ? samples.length / sampleRate : localPcmSec;
+          const sampledAudioPlayheadSec = pcmStartSec + Math.min(localPcmSec, maxPcmLocalSec);
           self.postMessage({
             type: 'progress',
             segmentIndex,
             completedFrames: localIdx + 1,
+            frameIndex: frameIdx,
+            frameTimestampSec: tSec,
+            audioPlayheadSec: sampledAudioPlayheadSec,
           } satisfies ExportWorkerResponse);
         }
       }
@@ -311,10 +319,15 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
         });
 
       if ((localIdx + 1) % reportInterval === 0 || localIdx === frameCount - 1) {
+        const maxPcmLocalSec = sampleRate > 0 ? samples.length / sampleRate : localPcmSec;
+        const sampledAudioPlayheadSec = pcmStartSec + Math.min(localPcmSec, maxPcmLocalSec);
         self.postMessage({
           type: 'progress',
           segmentIndex,
           completedFrames: localIdx + 1,
+          frameIndex: frameIdx,
+          frameTimestampSec: tSec,
+          audioPlayheadSec: sampledAudioPlayheadSec,
         } satisfies ExportWorkerResponse);
       }
     }

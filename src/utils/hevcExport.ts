@@ -602,16 +602,21 @@ export interface BitstreamRemuxFfmpegOptions {
   includeAudio?: boolean;
   audioFilter?: string | null;
   /**
-   * Assigns deterministic 90 kHz CFR PTS/DTS via FFmpeg's `setts` bitstream filter so raw
-   * Annex-B streams never carry unset PTS values that break audio muxing in FFmpeg 6/7/8.
+   * Moves repeated in-band VPS/SPS/PPS parameter sets out of media samples into container
+   * extradata (`hvcC`/`avcC`) so `hvc1`/`avc1` MP4s never stall hardware decoders at the
+   * 2-second keyframe boundary or parallel worker segment boundaries.
    */
-  useSetts?: boolean;
+  stripInBandHeaders?: boolean;
 }
 
 /**
  * Remuxes a client GPU-encoded Annex-B elementary bitstream (H.265 or H.264) directly into
- * a faststart MP4/MOV without any video re-encoding (-c:v copy) while synthesizing exact
- * 90 kHz monotonic PTS/DTS timestamps and preserving full-duration synchronized audio.
+ * a faststart MP4/MOV without any video re-encoding (-c:v copy).
+ *
+ * Uses input `-r <fps>` with `-fflags +genpts` (instead of `-bsf:v setts` with hardcoded
+ * 90 kHz ticks, which breaks by 13.3x on FFmpeg 6/7/8 where `setts` runs in the raw
+ * demuxer's 1/1,200,000 timebase) and `extract_extradata=remove=1` so `hvc1` never carries
+ * illegal in-band parameter sets at keyframe boundaries.
  */
 export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptions): string[] {
   const fps =
@@ -620,8 +625,7 @@ export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptio
       : HEVC_EXPORT_SPEC.fps;
   const inputFormat = options.codec === 'hevc' ? 'hevc' : 'h264';
   const videoFormat = options.videoFormat ?? 'mp4-hevc';
-  const useSetts = options.useSetts !== false;
-  const ticksPerFrame = Math.round(90000 / fps);
+  const stripInBandHeaders = options.stripInBandHeaders !== false;
   const hasDuration =
     typeof options.clipDurationSec === 'number' &&
     Number.isFinite(options.clipDurationSec) &&
@@ -631,7 +635,7 @@ export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptio
     '-y',
     '-fflags',
     '+genpts',
-    '-framerate',
+    '-r',
     String(fps),
     '-f',
     inputFormat,
@@ -656,13 +660,15 @@ export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptio
     args.push('-map', '0:v:0');
   }
 
-  args.push('-c:v', 'copy', '-video_track_timescale', '90000');
-  if (useSetts) {
-    args.push('-bsf:v', `setts=dts=N*${ticksPerFrame}:pts=N*${ticksPerFrame}`);
+  args.push('-c:v', 'copy');
+  if (stripInBandHeaders) {
+    args.push('-bsf:v', 'extract_extradata=remove=1');
   }
+  args.push('-video_track_timescale', '90000');
   args.push(...BT709_COLOR_METADATA_ARGS);
   if (options.codec === 'hevc') {
-    args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
+    // ISO/IEC 14496-15: `hvc1` forbids in-band VPS/SPS/PPS; `hev1` permits them if not stripped.
+    args.push('-tag:v', stripInBandHeaders ? HEVC_EXPORT_SPEC.codecTag : 'hev1');
   }
 
   if (hasAudio) {
@@ -697,17 +703,19 @@ export function buildBitstreamVideoWrapArgs(options: {
   codec: BitstreamVideoCodec;
   outputPath: string;
   fps?: number;
+  stripInBandHeaders?: boolean;
 }): string[] {
   const fps =
     typeof options.fps === 'number' && Number.isFinite(options.fps)
       ? Math.min(60, Math.max(15, Math.round(options.fps)))
       : HEVC_EXPORT_SPEC.fps;
   const inputFormat = options.codec === 'hevc' ? 'hevc' : 'h264';
+  const stripInBandHeaders = options.stripInBandHeaders !== false;
   const args = [
     '-y',
     '-fflags',
     '+genpts',
-    '-framerate',
+    '-r',
     String(fps),
     '-f',
     inputFormat,
@@ -717,12 +725,13 @@ export function buildBitstreamVideoWrapArgs(options: {
     '0:v:0',
     '-c:v',
     'copy',
+    ...(stripInBandHeaders ? ['-bsf:v', 'extract_extradata=remove=1'] : []),
     '-video_track_timescale',
     '90000',
     ...BT709_COLOR_METADATA_ARGS,
   ];
   if (options.codec === 'hevc') {
-    args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
+    args.push('-tag:v', stripInBandHeaders ? HEVC_EXPORT_SPEC.codecTag : 'hev1');
   }
   args.push('-an', options.outputPath);
   return args;
@@ -744,6 +753,7 @@ export function buildContainerAudioMuxArgs(options: {
   videoFormat?: ExportVideoFormatId;
   audioFilter?: string | null;
   forceUniversalAac?: boolean;
+  hevcTag?: 'hvc1' | 'hev1';
 }): string[] {
   const videoFormat = options.videoFormat ?? 'mp4-hevc';
   const args: string[] = ['-y', '-i', options.videoContainerPath];
@@ -766,7 +776,7 @@ export function buildContainerAudioMuxArgs(options: {
   args.push('-i', options.audioPath, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy');
   args.push(...BT709_COLOR_METADATA_ARGS);
   if (options.codec === 'hevc') {
-    args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
+    args.push('-tag:v', options.hevcTag ?? HEVC_EXPORT_SPEC.codecTag);
   }
 
   if (options.audioFilter) {
@@ -785,6 +795,100 @@ export function buildContainerAudioMuxArgs(options: {
 
   args.push('-movflags', '+faststart', options.outputPath);
   return args;
+}
+
+export interface ExportedMediaProbe {
+  probeAvailable: boolean;
+  hasVideo: boolean;
+  videoDurationSec: number;
+  videoFrames: number;
+  hasAudio: boolean;
+  audioCodec: string | null;
+  audioDurationSec: number;
+  audioFrames: number;
+}
+
+export interface ExportedMediaHealthResult {
+  ok: boolean;
+  videoOk: boolean;
+  audioOk: boolean;
+  reason: string | null;
+}
+
+/**
+ * Strictly validates that an exported media file contains a complete video track
+ * matching the expected clip duration & frame count (catching truncated 2-second freezes
+ * or timestamp-scale mismatches) and a complete audio track when audio was requested.
+ */
+export function evaluateExportedMediaHealth(
+  probe: ExportedMediaProbe,
+  options: {
+    clipDurationSec?: number;
+    fps?: number;
+    includeAudio: boolean;
+  }
+): ExportedMediaHealthResult {
+  if (!probe.probeAvailable) {
+    return { ok: true, videoOk: true, audioOk: true, reason: null };
+  }
+  if (!probe.hasVideo) {
+    return { ok: false, videoOk: false, audioOk: !options.includeAudio || probe.hasAudio, reason: 'missing-video-stream' };
+  }
+
+  const clipDur =
+    typeof options.clipDurationSec === 'number' &&
+    Number.isFinite(options.clipDurationSec) &&
+    options.clipDurationSec > 0
+      ? options.clipDurationSec
+      : 0;
+  const fps =
+    typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0
+      ? options.fps
+      : HEVC_EXPORT_SPEC.fps;
+
+  let videoOk = true;
+  let videoReason: string | null = null;
+
+  if (clipDur >= 1.5) {
+    if (probe.videoDurationSec <= 0.1) {
+      videoOk = false;
+      videoReason = 'video-duration-empty';
+    } else if (probe.videoDurationSec < clipDur * 0.9) {
+      videoOk = false;
+      videoReason = `video-duration-truncated (${probe.videoDurationSec.toFixed(2)}s < ${clipDur.toFixed(2)}s)`;
+    } else if (probe.videoDurationSec > clipDur * 1.15 && probe.videoDurationSec - clipDur > 1.0) {
+      videoOk = false;
+      videoReason = `video-duration-stretched (${probe.videoDurationSec.toFixed(2)}s > ${clipDur.toFixed(2)}s)`;
+    }
+
+    const expectedFrames = Math.round(clipDur * fps);
+    if (videoOk && probe.videoFrames > 0 && expectedFrames >= 15 && probe.videoFrames < expectedFrames * 0.9) {
+      videoOk = false;
+      videoReason = `video-frames-truncated (${probe.videoFrames} < ${expectedFrames})`;
+    }
+  }
+
+  let audioOk = true;
+  let audioReason: string | null = null;
+  if (options.includeAudio) {
+    if (!probe.hasAudio) {
+      audioOk = false;
+      audioReason = 'missing-audio-stream';
+    } else if (probe.audioDurationSec <= 0.05 && probe.audioFrames <= 0) {
+      audioOk = false;
+      audioReason = 'empty-audio-stream';
+    } else if (clipDur >= 2.0 && probe.audioDurationSec > 0 && probe.audioDurationSec < clipDur * 0.85) {
+      audioOk = false;
+      audioReason = `audio-duration-truncated (${probe.audioDurationSec.toFixed(2)}s < ${clipDur.toFixed(2)}s)`;
+    }
+  }
+
+  return {
+    ok: videoOk && audioOk,
+    videoOk,
+    audioOk,
+    reason: videoReason ?? audioReason,
+  };
 }
 
 export function formatExportFileSize(bytes: number): string {

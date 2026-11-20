@@ -7,6 +7,7 @@ import {
   buildHevcFfmpegArgs,
   buildHevcMjpegFfmpegArgs,
   buildMp4DownloadFilename,
+  evaluateExportedMediaHealth,
   EXPORT_MAX_UPLOAD_BYTES,
   EXPORT_MAX_UPLOAD_GB,
   EXPORT_MAX_UPLOAD_MB,
@@ -146,7 +147,7 @@ test('buildHevcMjpegFfmpegArgs supports legacy nvenc fast preset fallback', () =
   assert.equal(args.includes('-tune'), false);
 });
 
-test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode 90kHz setts args with strict audio mapping for HEVC and H.264', () => {
+test('buildBitstreamRemuxFfmpegArgs uses cross-version -r +genpts + extract_extradata=remove=1 (no setts) for HEVC and H.264', () => {
   const hevcArgs = buildBitstreamRemuxFfmpegArgs({
     bitstreamPath: '/tmp/video.h265',
     codec: 'hevc',
@@ -159,13 +160,18 @@ test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode 90kHz setts args with 
     sourceAudioCodec: 'mp3',
   });
 
-  assert.ok(hevcArgs.includes('-framerate'));
+  assert.ok(hevcArgs.includes('-fflags'));
+  assert.ok(hevcArgs.includes('+genpts'));
+  assert.ok(hevcArgs.includes('-r'));
+  assert.ok(hevcArgs.includes('60'));
   assert.ok(hevcArgs.includes('hevc'));
   assert.ok(hevcArgs.includes('copy'));
+  assert.ok(hevcArgs.includes('extract_extradata=remove=1'));
   assert.ok(hevcArgs.includes('hvc1'));
   assert.ok(hevcArgs.includes('-video_track_timescale'));
   assert.ok(hevcArgs.includes('90000'));
-  assert.ok(hevcArgs.includes('setts=dts=N*1500:pts=N*1500'));
+  // Never emit hardcoded-tick setts (breaks by 13.3x on FFmpeg 6/7/8 1/1,200,000 raw demuxer TB)
+  assert.equal(hevcArgs.some((arg) => arg.includes('setts=')), false);
   assert.ok(hevcArgs.includes('1:a:0'));
   assert.equal(hevcArgs.includes('1:a:0?'), false);
   // Explicit clipDurationSec avoids FFmpeg 6/7/8 -shortest audio truncation on raw streams
@@ -173,6 +179,18 @@ test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode 90kHz setts args with 
   assert.ok(hevcArgs.includes('-ss'));
   assert.ok(hevcArgs.includes('12.000'));
   assert.ok(hevcArgs.includes('+faststart'));
+
+  // When stripInBandHeaders is disabled on HEVC fallback, emit spec-compliant hev1 tag
+  const hevcKeepHeaders = buildBitstreamRemuxFfmpegArgs({
+    bitstreamPath: '/tmp/video.h265',
+    codec: 'hevc',
+    outputPath: '/tmp/out-hev1.mp4',
+    fps: 30,
+    stripInBandHeaders: false,
+  });
+  assert.equal(hevcKeepHeaders.includes('extract_extradata=remove=1'), false);
+  assert.ok(hevcKeepHeaders.includes('hev1'));
+  assert.equal(hevcKeepHeaders.includes('hvc1'), false);
 
   const h264Args = buildBitstreamRemuxFfmpegArgs({
     bitstreamPath: '/tmp/video.h264',
@@ -186,7 +204,8 @@ test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode 90kHz setts args with 
 
   assert.ok(h264Args.includes('h264'));
   assert.ok(h264Args.includes('copy'));
-  assert.ok(h264Args.includes('setts=dts=N*3000:pts=N*3000'));
+  assert.ok(h264Args.includes('extract_extradata=remove=1'));
+  assert.equal(h264Args.some((arg) => arg.includes('setts=')), false);
   assert.equal(h264Args.includes('hvc1'), false);
   assert.ok(h264Args.includes('alac'));
   assert.ok(h264Args.includes('-shortest'));
@@ -197,9 +216,21 @@ test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode 90kHz setts args with 
     outputPath: '/tmp/wrap.mp4',
     fps: 60,
   });
-  assert.ok(wrapArgs.includes('-framerate'));
+  assert.ok(wrapArgs.includes('-r'));
+  assert.ok(wrapArgs.includes('extract_extradata=remove=1'));
+  assert.ok(wrapArgs.includes('hvc1'));
   assert.ok(wrapArgs.includes('90000'));
   assert.ok(wrapArgs.includes('-an'));
+
+  const wrapKeepHeaders = buildBitstreamVideoWrapArgs({
+    bitstreamPath: '/tmp/video.h265',
+    codec: 'hevc',
+    outputPath: '/tmp/wrap-hev1.mp4',
+    fps: 30,
+    stripInBandHeaders: false,
+  });
+  assert.equal(wrapKeepHeaders.includes('extract_extradata=remove=1'), false);
+  assert.ok(wrapKeepHeaders.includes('hev1'));
 
   const muxArgs = buildContainerAudioMuxArgs({
     videoContainerPath: '/tmp/wrap.mp4',
@@ -209,11 +240,123 @@ test('buildBitstreamRemuxFfmpegArgs builds zero-re-encode 90kHz setts args with 
     clipStartSec: 2,
     clipDurationSec: 5,
     forceUniversalAac: true,
+    hevcTag: 'hev1',
   });
   assert.ok(muxArgs.includes('1:a:0'));
+  assert.ok(muxArgs.includes('hev1'));
   assert.ok(muxArgs.includes('aac'));
   assert.ok(muxArgs.includes('48000'));
   assert.ok(muxArgs.includes('+faststart'));
+});
+
+test('evaluateExportedMediaHealth catches 2-second frozen vertical videos, stretched timestamps, dropped frames, and audio truncation', () => {
+  // Healthy 60-second vertical clip @ 30fps
+  const healthy = evaluateExportedMediaHealth(
+    {
+      probeAvailable: true,
+      hasVideo: true,
+      videoDurationSec: 60.0,
+      videoFrames: 1800,
+      hasAudio: true,
+      audioCodec: 'aac',
+      audioDurationSec: 60.02,
+      audioFrames: 2813,
+    },
+    { clipDurationSec: 60, fps: 30, includeAudio: true }
+  );
+  assert.equal(healthy.ok, true);
+  assert.equal(healthy.videoOk, true);
+  assert.equal(healthy.audioOk, true);
+
+  // Exact reported bug: video stops at 2.25s while 60s audio keeps playing
+  const truncated2s = evaluateExportedMediaHealth(
+    {
+      probeAvailable: true,
+      hasVideo: true,
+      videoDurationSec: 2.25,
+      videoFrames: 68,
+      hasAudio: true,
+      audioCodec: 'aac',
+      audioDurationSec: 60.0,
+      audioFrames: 2812,
+    },
+    { clipDurationSec: 60, fps: 30, includeAudio: true }
+  );
+  assert.equal(truncated2s.ok, false);
+  assert.equal(truncated2s.videoOk, false);
+  assert.equal(truncated2s.audioOk, true);
+  assert.ok(truncated2s.reason?.includes('video-duration-truncated'));
+
+  // Timestamp-scale bug: 6s clip stretched to 79.6s (13.3x)
+  const stretched = evaluateExportedMediaHealth(
+    {
+      probeAvailable: true,
+      hasVideo: true,
+      videoDurationSec: 79.6,
+      videoFrames: 180,
+      hasAudio: true,
+      audioCodec: 'aac',
+      audioDurationSec: 6.0,
+      audioFrames: 281,
+    },
+    { clipDurationSec: 6, fps: 30, includeAudio: true }
+  );
+  assert.equal(stretched.ok, false);
+  assert.equal(stretched.videoOk, false);
+  assert.ok(stretched.reason?.includes('video-duration-stretched'));
+
+  // Frame-count drop despite valid container duration (e.g. only 60 frames in a 60s clip)
+  const droppedFrames = evaluateExportedMediaHealth(
+    {
+      probeAvailable: true,
+      hasVideo: true,
+      videoDurationSec: 60.0,
+      videoFrames: 60,
+      hasAudio: true,
+      audioCodec: 'aac',
+      audioDurationSec: 60.0,
+      audioFrames: 2812,
+    },
+    { clipDurationSec: 60, fps: 30, includeAudio: true }
+  );
+  assert.equal(droppedFrames.ok, false);
+  assert.equal(droppedFrames.videoOk, false);
+  assert.ok(droppedFrames.reason?.includes('video-frames-truncated'));
+
+  // Truncated audio when audio requested
+  const shortAudio = evaluateExportedMediaHealth(
+    {
+      probeAvailable: true,
+      hasVideo: true,
+      videoDurationSec: 60.0,
+      videoFrames: 1800,
+      hasAudio: true,
+      audioCodec: 'aac',
+      audioDurationSec: 10.0,
+      audioFrames: 468,
+    },
+    { clipDurationSec: 60, fps: 30, includeAudio: true }
+  );
+  assert.equal(shortAudio.ok, false);
+  assert.equal(shortAudio.videoOk, true);
+  assert.equal(shortAudio.audioOk, false);
+  assert.ok(shortAudio.reason?.includes('audio-duration-truncated'));
+
+  // Video-only mode passes cleanly without audio
+  const videoOnly = evaluateExportedMediaHealth(
+    {
+      probeAvailable: true,
+      hasVideo: true,
+      videoDurationSec: 30.0,
+      videoFrames: 900,
+      hasAudio: false,
+      audioCodec: null,
+      audioDurationSec: 0,
+      audioFrames: 0,
+    },
+    { clipDurationSec: 30, fps: 30, includeAudio: false }
+  );
+  assert.equal(videoOnly.ok, true);
 });
 
 test('pickCaptureMimeType prefers high-quality supported WebM/MP4 recorder formats', () => {
