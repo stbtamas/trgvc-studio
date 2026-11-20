@@ -8,6 +8,8 @@ import {
   clampGlowBloomIntensity,
   clampMotionBlur,
   clampOuterGlowIntensity,
+  computeAlignedProxyDimensions,
+  computeAlignedShadowBlur,
   computeChromaticAberrationPlan,
   computeDynamicOuterGlow,
   computeGlowBloomPlan,
@@ -19,6 +21,7 @@ import {
   GLOW_BLOOM_LIMITS,
   MOTION_BLUR_LIMITS,
   OUTER_GLOW_LIMITS,
+  RENDER_PROXY_LIMITS,
 } from './visualizerEffects';
 import {
   drawChromaticAberrationPass,
@@ -541,3 +544,107 @@ test('renderVisualizerFrame applies dynamic outer glow, motion blur, glow bloom,
     assert.equal(ctx.shadowBlur, 0);
   }
 });
+
+test('computeAlignedProxyDimensions & computeGlowBloomPlan keep 4K 16:9 and FHD 9:16 GPU post-processing budgets identical', () => {
+  // 4K 16:9 and 4K 9:16 map to identical pixel counts under every proxy budget
+  const bloom4k16x9 = computeGlowBloomPlan(0.8, makeMetrics({ beatPulse: 0.7 }), 3840, 2160, true);
+  const bloom4k9x16 = computeGlowBloomPlan(0.8, makeMetrics({ beatPulse: 0.7 }), 2160, 3840, true);
+  const bloomFhd9x16 = computeGlowBloomPlan(0.8, makeMetrics({ beatPulse: 0.7 }), 1080, 1920, true);
+
+  assert.equal(bloom4k16x9.bufferWidth, 480);
+  assert.equal(bloom4k16x9.bufferHeight, 270);
+  assert.equal(bloom4k9x16.bufferWidth, 270);
+  assert.equal(bloom4k9x16.bufferHeight, 480);
+  assert.equal(bloomFhd9x16.bufferWidth, 270);
+  assert.equal(bloomFhd9x16.bufferHeight, 480);
+  assert.equal(
+    bloom4k16x9.bufferWidth * bloom4k16x9.bufferHeight,
+    bloomFhd9x16.bufferWidth * bloomFhd9x16.bufferHeight
+  );
+  // Pre-scaled buffer blur radii stay compact on the 480px surface instead of 200px full-4K blurs
+  assert.ok(bloom4k16x9.coreBufferBlurPx > 0 && bloom4k16x9.coreBufferBlurPx <= 15);
+  assert.ok(bloom4k16x9.wideBufferBlurPx > bloom4k16x9.coreBufferBlurPx);
+  assert.ok(bloom4k16x9.wideBufferBlurPx <= 30);
+
+  // Outer glow & motion blur history proxies align identically across 4K 16:9 and 4K 9:16
+  const glow4k = computeAlignedProxyDimensions(3840, 2160, RENDER_PROXY_LIMITS.outerGlowMaxEdge);
+  const glowFhd = computeAlignedProxyDimensions(1080, 1920, RENDER_PROXY_LIMITS.outerGlowMaxEdge);
+  assert.equal(glow4k.width * glow4k.height, glowFhd.width * glowFhd.height);
+  assert.equal(Math.max(glow4k.width, glow4k.height), RENDER_PROXY_LIMITS.outerGlowMaxEdge);
+
+  const hist4k = computeAlignedProxyDimensions(3840, 2160, RENDER_PROXY_LIMITS.motionBlurHistoryMaxEdge);
+  assert.equal(hist4k.width, 1280);
+  assert.equal(hist4k.height, 720);
+
+  // Per-primitive shadowBlur scales linearly up to 1080p and caps cleanly at 4K
+  const sb720 = computeAlignedShadowBlur(14, 720);
+  const sb1080 = computeAlignedShadowBlur(14, 1080);
+  const sb4k = computeAlignedShadowBlur(14, 2160);
+  assert.equal(sb720, 14);
+  assert.equal(sb1080, 21);
+  assert.ok(sb4k <= RENDER_PROXY_LIMITS.maxPrimitiveShadowBlurPx);
+});
+
+test('drawGlowBloomPostPass fast blurSlot path runs blurs on downsampled scratch surface with zero filter on full-4K ctx', () => {
+  const blurDraws: Array<{ filter: string; dw: number; dh: number }> = [];
+  const mainDraws: Array<{ filter: string; alpha: number; composite: string; dw: number; dh: number }> = [];
+
+  function makeMockCtx(recorder: (entry: { filter: string; alpha: number; composite: string; dw: number; dh: number }) => void) {
+    let filter = 'none';
+    let comp = 'source-over';
+    let alpha = 1;
+    const stack: Array<{ filter: string; comp: string; alpha: number }> = [];
+    return {
+      imageSmoothingEnabled: true,
+      get filter() { return filter; },
+      set filter(v: string) { filter = v; },
+      get globalCompositeOperation() { return comp; },
+      set globalCompositeOperation(v: string) { comp = v; },
+      get globalAlpha() { return alpha; },
+      set globalAlpha(v: number) { alpha = v; },
+      save() { stack.push({ filter, comp, alpha }); },
+      restore() {
+        const prev = stack.pop();
+        if (prev) {
+          filter = prev.filter;
+          comp = prev.comp;
+          alpha = prev.alpha;
+        }
+      },
+      clearRect() {},
+      drawImage(...args: unknown[]) {
+        const dw = typeof args[7] === 'number' ? args[7] : (args[3] as number);
+        const dh = typeof args[8] === 'number' ? args[8] : (args[4] as number);
+        recorder({ filter, alpha, composite: comp, dw, dh });
+      },
+    } as unknown as CanvasRenderingContext2D;
+  }
+
+  const extractCtx = makeMockCtx(() => undefined);
+  const blurCtx = makeMockCtx((e) => blurDraws.push({ filter: e.filter, dw: e.dw, dh: e.dh }));
+  const mainCtx = makeMockCtx((e) => mainDraws.push(e));
+
+  const plan = computeGlowBloomPlan(1.0, makeMetrics({ isBeat: true, beatPulse: 0.9 }), 3840, 2160, true);
+  const extractSlot = { surface: { id: 'extract' } as unknown as HTMLCanvasElement, ctx: extractCtx };
+  const blurSlot = { surface: { id: 'blur' } as unknown as HTMLCanvasElement, ctx: blurCtx };
+  const sourceFrame = { id: '4k-frame' } as unknown as CanvasImageSource;
+
+  const applied = drawGlowBloomPostPass(mainCtx, sourceFrame, 3840, 2160, plan, extractSlot, blurSlot);
+  assert.equal(applied, true);
+  // Both Gaussian blurs happened on the tiny 480x270 scratch buffer
+  assert.equal(blurDraws.length, 2);
+  assert.equal(blurDraws[0].filter, `blur(${plan.coreBufferBlurPx.toFixed(1)}px)`);
+  assert.equal(blurDraws[0].dw, 480);
+  assert.equal(blurDraws[0].dh, 270);
+  assert.equal(blurDraws[1].filter, `blur(${plan.wideBufferBlurPx.toFixed(1)}px)`);
+
+  // Full 4K destination ctx received pure hardware bilinear composites with filter === 'none'
+  assert.equal(mainDraws.length, 2);
+  assert.equal(mainDraws[0].filter, 'none');
+  assert.equal(mainDraws[0].composite, 'lighter');
+  assert.equal(mainDraws[0].dw, 3840);
+  assert.equal(mainDraws[0].dh, 2160);
+  assert.equal(mainDraws[1].filter, 'none');
+  assert.equal(mainDraws[1].composite, 'lighter');
+});
+

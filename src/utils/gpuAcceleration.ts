@@ -1,4 +1,6 @@
+import { resolveCbrTargetBitrateBps } from './exportResolution';
 import type { GpuEncoderBackend } from './hevcExport';
+import type { Canvas2DContext } from './visualizerRenderer';
 
 export type ExportCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
 
@@ -188,7 +190,7 @@ export function detectClientGpuStatus(): ClientGpuStatus {
 
 export interface ExportSurfaceBuffer {
   surface: ExportCanvasSurface;
-  ctx: CanvasRenderingContext2D;
+  ctx: Canvas2DContext;
 }
 
 /**
@@ -209,10 +211,7 @@ export function createExportCanvasSurface(
 
   if (preferGpu && typeof OffscreenCanvas !== 'undefined') {
     const offscreen = new OffscreenCanvas(width, height);
-    const ctx = offscreen.getContext(
-      '2d',
-      contextOptions
-    ) as unknown as CanvasRenderingContext2D | null;
+    const ctx = offscreen.getContext('2d', contextOptions);
     if (ctx) {
       return { surface: offscreen, ctx };
     }
@@ -281,9 +280,10 @@ export function getExportRingBufferSize(
   return 4;
 }
 
-export function getExportMjpegQuality(width: number, height: number): number {
-  const pixels = Math.max(1, Math.round(width) * Math.round(height));
-  return pixels >= 6_000_000 ? 0.88 : 0.92;
+export function getExportMjpegQuality(_width: number, _height: number): number {
+  // High-fidelity 0.95 JPEG intermediate preserves crisp typography, fine glows, and gradients
+  // for 30–50 Mbps CBR hardware encoding on the server across all resolutions.
+  return 0.95;
 }
 
 export type ClientWebCodecsCodec = 'hevc' | 'h264';
@@ -320,17 +320,12 @@ export const WEBCODECS_H264_PROFILES = [
 export function computeTargetVideoBitrate(
   width: number,
   height: number,
-  fps: number,
-  codec: ClientWebCodecsCodec
+  _fps: number,
+  _codec: ClientWebCodecsCodec
 ): number {
-  const safeW = Math.max(320, Math.round(width || 1920));
-  const safeH = Math.max(240, Math.round(height || 1080));
-  const safeFps = fps >= 50 ? 60 : 30;
-  const bpp = codec === 'hevc' ? 0.13 : 0.18;
-  const raw = Math.round(safeW * safeH * safeFps * bpp);
-  const minRate = 4_000_000;
-  const maxRate = codec === 'hevc' ? 45_000_000 : 55_000_000;
-  return Math.min(maxRate, Math.max(minRate, raw));
+  // Exact resolution-tier CBR targets (identical for landscape 16:9, vertical 9:16, and square 1:1):
+  // HD: 15 Mbps | Full HD: 30 Mbps | 2K: 40 Mbps | 4K: 50 Mbps
+  return resolveCbrTargetBitrateBps(width, height);
 }
 
 export interface WebCodecsProbeResult {
@@ -382,28 +377,22 @@ export async function probeClientWebCodecsEncoder(options: {
   // stay strictly monotonic (PTS === DTS) across parallel NVENC/MFT worker segments and
   // deliver higher GPU encode throughput with zero audio-sync drift.
   const latencyModes: Array<'realtime' | 'quality'> = ['realtime', 'quality'];
-  // Windows MediaFoundation NVENC at 4K often requires 'constant' or default bitrateMode
-  // even when 'variable' works at 1080p.
-  const bitrateModes: Array<'variable' | 'constant' | undefined> = [
-    'variable',
+  // Prefer strict Constant Bitrate ('constant' / CBR) FIRST across all resolutions (30M/40M/50M).
+  // Fall back to 'variable' or driver default only if a browser hardware encoder rejects 'constant'.
+  const bitrateModes: Array<'constant' | 'variable' | undefined> = [
     'constant',
+    'variable',
     undefined,
   ];
-  const isHighRes = options.width * options.height > 2_500_000;
+  const primaryBitrate = resolveCbrTargetBitrateBps(options.width, options.height);
+  const bitratePasses =
+    primaryBitrate > 30_000_000
+      ? [primaryBitrate, Math.max(30_000_000, Math.round(primaryBitrate * 0.8)), 28_000_000]
+      : [primaryBitrate];
 
-  for (const candidate of candidates) {
-    const primaryBitrate = computeTargetVideoBitrate(
-      options.width,
-      options.height,
-      options.fps,
-      candidate.codec
-    );
-    const bitrateCandidates =
-      isHighRes && primaryBitrate > 28_000_000
-        ? [primaryBitrate, 28_000_000]
-        : [primaryBitrate];
-
-    for (const bitrate of bitrateCandidates) {
+  // Evaluate EVERY codec profile at the full target CBR bitrate before attempting any fallback bitrate
+  for (const bitrate of bitratePasses) {
+    for (const candidate of candidates) {
       for (const latencyMode of latencyModes) {
         for (const bitrateMode of bitrateModes) {
           const baseConfig: Record<string, unknown> = {
@@ -435,7 +424,7 @@ export async function probeClientWebCodecsEncoder(options: {
               };
             }
           } catch {
-            // Try next bitrateMode, latencyMode, bitrate, or profile
+            // Try next bitrateMode, latencyMode, profile, or bitrate pass
           }
         }
       }
@@ -488,7 +477,7 @@ export function createWebCodecsFramePipeline(options: {
   });
 
   encoder.ondequeue = () => {
-    if (encoder.encodeQueueSize < RESUME_QUEUE_DEPTH && dequeueResolver) {
+    if (encoder.encodeQueueSize <= RESUME_QUEUE_DEPTH && dequeueResolver) {
       const fn = dequeueResolver;
       dequeueResolver = null;
       fn();
@@ -526,9 +515,22 @@ export function createWebCodecsFramePipeline(options: {
       if (closed) throw new Error('VideoEncoder pipeline is already closed.');
 
       while (encoder.encodeQueueSize >= MAX_QUEUE_DEPTH && !fatalError && !closed) {
+        // Event-driven ondequeue wait avoids Chromium's 1000ms background-tab setTimeout clamp
         await new Promise<void>((resolve) => {
-          dequeueResolver = resolve;
-          setTimeout(resolve, 12);
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (dequeueResolver === finish) dequeueResolver = null;
+            clearTimeout(safetyTimer);
+            resolve();
+          };
+          dequeueResolver = finish;
+          // Safety net only if a browser misses an ondequeue callback; never relies on timer cadence
+          const safetyTimer = setTimeout(finish, 250);
+          if (encoder.encodeQueueSize <= RESUME_QUEUE_DEPTH) {
+            finish();
+          }
         });
       }
 

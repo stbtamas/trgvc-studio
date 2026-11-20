@@ -316,5 +316,62 @@ test('buildHevcMjpegFfmpegArgs emits BT.709 color tags, full-to-TV normalization
   });
   assert.ok(movStudio.includes('libx264'));
   assert.ok(movStudio.includes('pcm_s24le'));
+  assert.ok(movStudio.includes('30000k'));
+  assert.ok(movStudio.includes('nal-hrd=cbr'));
 });
+
+test('buildHevcMjpegFfmpegArgs enforces strict CBR target bitrates (30M FHD / 40M 2K / 50M 4K) identically for horizontal and vertical', () => {
+  // Full HD 9:16 vertical -> 30000k CBR NVENC
+  const verticalFhdNvenc = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    outputPath: '/tmp/fhd-9x16.mp4',
+    width: 1080,
+    height: 1920,
+    gpuBackend: 'nvenc',
+  });
+  assert.ok(verticalFhdNvenc.includes('-rc'));
+  assert.ok(verticalFhdNvenc.includes('cbr'));
+  assert.ok(verticalFhdNvenc.includes('-b:v'));
+  assert.ok(verticalFhdNvenc.includes('30000k'));
+  assert.ok(verticalFhdNvenc.includes('-minrate'));
+  assert.ok(verticalFhdNvenc.includes('-maxrate'));
+  assert.ok(verticalFhdNvenc.includes('-bufsize'));
+  assert.equal(verticalFhdNvenc.includes('-cq'), false);
+
+  // 2K 9:16 vertical -> 40000k CBR libx265
+  const vertical2kCpu = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    outputPath: '/tmp/2k-9x16.mp4',
+    width: 1440,
+    height: 2560,
+    gpuBackend: 'cpu',
+  });
+  assert.ok(vertical2kCpu.includes('40000k'));
+  assert.ok(
+    vertical2kCpu.some((arg) => arg.includes('vbv-maxrate=40000:vbv-bufsize=40000:strict-cbr=1'))
+  );
+
+  // 4K 16:9 horizontal & 4K 9:16 vertical -> identical 50000k CBR
+  const landscape4k = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    outputPath: '/tmp/4k-16x9.mp4',
+    width: 3840,
+    height: 2160,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'p4-hq',
+  });
+  const vertical4k = buildHevcMjpegFfmpegArgs({
+    framesPath: '/tmp/frames.mjpeg',
+    outputPath: '/tmp/4k-9x16.mp4',
+    width: 2160,
+    height: 3840,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'p4-hq',
+  });
+  assert.ok(landscape4k.includes('50000k'));
+  assert.ok(vertical4k.includes('50000k'));
+  assert.ok(landscape4k.includes('cbr'));
+  assert.ok(vertical4k.includes('cbr'));
+});
+
 

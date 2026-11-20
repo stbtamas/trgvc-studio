@@ -53,12 +53,21 @@ import {
   getAudioFormatSpec,
   getVideoFormatSpec,
 } from '../utils/exportFormats';
-import { EXPORT_RESOLUTIONS, getResolutionDimensions } from '../utils/exportResolution';
+import {
+  EXPORT_RESOLUTIONS,
+  formatBitrateMbps,
+  getResolutionDimensions,
+} from '../utils/exportResolution';
+import {
+  createBackgroundExportKeepalive,
+  formatBackgroundExportTitle,
+} from '../utils/backgroundExportKeepalive';
 import {
   createExportCanvasSurface,
   createWebCodecsFramePipeline,
   detectClientGpuStatus,
   encodeSurfaceToJpegBlob,
+  getExportMjpegQuality,
   getRecommendedGpuWorkerCount,
   planParallelGpuExportSegments,
   probeClientWebCodecsEncoder,
@@ -78,7 +87,11 @@ import {
   computeSpectrumFrameFromPcm,
   renderFilteredPcmForExport,
 } from '../utils/offlineAudioSpectrum';
-import { renderLyricsOverlay, renderVisualizerFrame } from '../utils/visualizerRenderer';
+import {
+  releaseVisualizerEffectBuffers,
+  renderLyricsOverlay,
+  renderVisualizerFrame,
+} from '../utils/visualizerRenderer';
 import type { ExportWorkerRequest, ExportWorkerResponse } from '../workers/exportRenderWorker';
 
 interface ExportModalProps {
@@ -96,6 +109,7 @@ interface ExportModalProps {
   onChangeAudioQuality: (quality: ExportAudioQuality) => void;
   onChangeGpuAcceleration: (enabled: boolean) => void;
   onPausePlayback: () => void;
+  onExportingChange?: (isExporting: boolean) => void;
 }
 
 export function ExportModal({
@@ -113,6 +127,7 @@ export function ExportModal({
   onChangeAudioQuality,
   onChangeGpuAcceleration,
   onPausePlayback,
+  onExportingChange,
 }: ExportModalProps) {
   const [streamMode, setStreamMode] = useState<ExportStreamMode>(initialStreamMode);
   const [videoFormat, setVideoFormat] = useState<ExportVideoFormatId>('mp4-hevc');
@@ -140,6 +155,7 @@ export function ExportModal({
     gpuUsed?: boolean;
     audioMode?: string;
     audioMastered?: boolean;
+    bitrateMbps?: number;
   } | null>(null);
   const [activeEncodeCodec, setActiveEncodeCodec] = useState<'hevc' | 'h264'>('hevc');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -158,6 +174,8 @@ export function ExportModal({
   const abortControllerRef = useRef<AbortController | null>(null);
   const activeWorkersRef = useRef<Worker[]>([]);
   const cancelledRef = useRef<boolean>(false);
+  const keepaliveRef = useRef<ReturnType<typeof createBackgroundExportKeepalive> | null>(null);
+  const originalDocTitleRef = useRef<string>('');
   const exportStartMsRef = useRef<number>(0);
   const renderStartMsRef = useRef<number>(0);
   const encodeStartMsRef = useRef<number>(0);
@@ -226,10 +244,12 @@ export function ExportModal({
       cancelledRef.current = true;
       terminateActiveWorkers();
       abortControllerRef.current?.abort();
+      keepaliveRef.current?.release();
     }
     return () => {
       terminateActiveWorkers();
       abortControllerRef.current?.abort();
+      keepaliveRef.current?.release();
     };
   }, [isOpen, initialStreamMode, duration, resolvedTrim.startSec, resolvedTrim.endSec]);
 
@@ -321,6 +341,49 @@ export function ExportModal({
         activeVideoSpec.extension,
         isVideoOnly ? 'video-only' : undefined
       );
+
+  const targetBitrateLabel = `${formatBitrateMbps(dimensions.videoBitsPerSecond)} CBR`;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isBusy) {
+      if (!originalDocTitleRef.current) {
+        originalDocTitleRef.current = document.title;
+      }
+      document.title = formatBackgroundExportTitle({
+        baseTitle: originalDocTitleRef.current,
+        isBusy: true,
+        progressPct: liveProgress.progressPct,
+        resolutionLabel: dimensions.label,
+        isAudioOnly,
+      });
+    } else if (originalDocTitleRef.current) {
+      document.title = originalDocTitleRef.current;
+      originalDocTitleRef.current = '';
+    }
+    return () => {
+      if (!isBusy && originalDocTitleRef.current) {
+        document.title = originalDocTitleRef.current;
+        originalDocTitleRef.current = '';
+      }
+    };
+  }, [isBusy, liveProgress.progressPct, dimensions.label, isAudioOnly]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined' && originalDocTitleRef.current) {
+        document.title = originalDocTitleRef.current;
+        originalDocTitleRef.current = '';
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    onExportingChange?.(isOpen && isBusy);
+    return () => {
+      onExportingChange?.(false);
+    };
+  }, [isOpen, isBusy, onExportingChange]);
 
   useEffect(() => {
     if (!isBusy) return;
@@ -577,6 +640,7 @@ export function ExportModal({
     cancelledRef.current = true;
     terminateActiveWorkers();
     abortControllerRef.current?.abort();
+    keepaliveRef.current?.release();
   };
 
   const handleStartExport = async () => {
@@ -588,6 +652,12 @@ export function ExportModal({
 
     onPausePlayback();
     cancelledRef.current = false;
+    if (!keepaliveRef.current) {
+      keepaliveRef.current = createBackgroundExportKeepalive();
+    }
+    // Keep GPU workers, WebCodecs, and server upload running at full speed when tab is hidden or minimized
+    void keepaliveRef.current.acquire();
+
     exportStartMsRef.current = performance.now();
     renderStartMsRef.current = 0;
     encodeStartMsRef.current = 0;
@@ -668,6 +738,7 @@ export function ExportModal({
         );
       } finally {
         abortControllerRef.current = null;
+        keepaliveRef.current?.release();
       }
       return;
     }
@@ -758,6 +829,8 @@ export function ExportModal({
         activeWorkersRef.current = createdWorkers;
         setActiveWorkerCount(segments.length);
 
+        let lastProgressUiMs = 0;
+
         try {
           await Promise.all(
             segments.map(async (segment, idx) => {
@@ -791,11 +864,13 @@ export function ExportModal({
                   const msg = ev.data;
                   if (msg.type === 'progress') {
                     progressBySegment[idx] = msg.completedFrames;
-                    const sumDone = progressBySegment.reduce((acc, n) => acc + n, 0);
-                    setFrameProgress({ current: Math.min(totalFrames, sumDone), total: totalFrames });
-                    setElapsedRenderSec(
-                      Math.max(0, (performance.now() - renderStartMsRef.current) / 1000)
-                    );
+                    const nowMs = performance.now();
+                    if (nowMs - lastProgressUiMs >= 100) {
+                      lastProgressUiMs = nowMs;
+                      const sumDone = progressBySegment.reduce((acc, n) => acc + n, 0);
+                      setFrameProgress({ current: Math.min(totalFrames, sumDone), total: totalFrames });
+                      setElapsedRenderSec(Math.max(0, (nowMs - renderStartMsRef.current) / 1000));
+                    }
                   } else if (msg.type === 'done') {
                     progressBySegment[idx] = segment.frameCount;
                     buffersBySegment[idx] = msg.buffer;
@@ -980,6 +1055,7 @@ export function ExportModal({
             }
 
             const encoded = await pipeline.finish();
+            releaseVisualizerEffectBuffers(tracker.peakCaps);
             uploadField = { kind: 'bitstream', blob: encoded.blob, codec: encoded.codec };
           } catch (webCodecsErr) {
             pipeline?.abort();
@@ -1080,7 +1156,11 @@ export function ExportModal({
           );
 
           const targetIdx = frameIdx;
-          slotPromises[slot] = encodeSurfaceToJpegBlob(activeSurface.surface, 0.92).then((blob) => {
+          const fallbackJpegQuality = getExportMjpegQuality(dimensions.width, dimensions.height);
+          slotPromises[slot] = encodeSurfaceToJpegBlob(
+            activeSurface.surface,
+            fallbackJpegQuality
+          ).then((blob) => {
             jpegFrames[targetIdx] = blob;
           });
 
@@ -1093,6 +1173,7 @@ export function ExportModal({
         }
 
         await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
+        releaseVisualizerEffectBuffers(tracker.peakCaps);
         if (cancelledRef.current) return;
 
         uploadField = {
@@ -1160,6 +1241,9 @@ export function ExportModal({
       const audioMode = response.headers.get('X-Audio-Mode') ?? (isVideoOnly ? 'none' : exportAudioQuality);
       const audioMastered = response.headers.get('X-Audio-Mastered') === 'true';
       const exportedFps = Number(response.headers.get('X-Export-Fps')) || fps;
+      const exportedBitrateMbps =
+        Number(response.headers.get('X-Video-Bitrate-Mbps')) ||
+        Math.round(dimensions.videoBitsPerSecond / 1_000_000);
 
       const outBlob = await response.blob();
       if (cancelledRef.current) return;
@@ -1181,6 +1265,7 @@ export function ExportModal({
         gpuUsed,
         audioMode,
         audioMastered,
+        bitrateMbps: exportedBitrateMbps,
       });
       setDownloadUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -1199,6 +1284,7 @@ export function ExportModal({
       );
     } finally {
       abortControllerRef.current = null;
+      keepaliveRef.current?.release();
     }
   };
 
@@ -1343,7 +1429,9 @@ export function ExportModal({
                 data-testid="export-max-limit"
                 className="block text-[11px] font-mono tabular-nums text-[#8d96aa] truncate"
               >
-                Max {maxUploadGb} GB · {isAudioOnly ? activeAudioSpec.qualityLabel : 'BT.709 sRGB'}
+                {isAudioOnly
+                  ? `Max ${maxUploadGb} GB · ${activeAudioSpec.qualityLabel}`
+                  : `${targetBitrateLabel} · Max ${maxUploadGb} GB`}
               </span>
             </div>
           </div>
@@ -1512,8 +1600,11 @@ export function ExportModal({
                     );
                   })}
                 </div>
-                <p className="text-[11px] font-mono tabular-nums text-[#a0a5b4]">
-                  {dimensions.label} ({dimensions.qualityTag}) ·{' '}
+                <p
+                  data-testid="export-target-bitrate"
+                  className="text-[11px] font-mono tabular-nums text-[#a0a5b4]"
+                >
+                  {dimensions.label} ({dimensions.qualityTag}) · {targetBitrateLabel} ·{' '}
                   {dimensions.totalPixels.toLocaleString()} px ({dimensions.megapixelsLabel}) ·{' '}
                   {audioModeText}
                 </p>
@@ -1717,7 +1808,7 @@ export function ExportModal({
                     <p className="text-[10px] text-[#7b8394] leading-snug">
                       {gpuPipelinePreference === 'webcodecs' && !webCodecsProbe
                         ? `WebCodecs hardware encoder not reported for ${dimensions.width}×${dimensions.height} @ ${exportFps}fps in this browser; export will use Server GPU workers.`
-                        : 'Note: Windows Task Manager reports NVENC hardware load under GPU → Video Encode rather than 3D.'}
+                        : 'Background-safe: runs at full GPU speed even when minimized or in another tab (NVENC shows under GPU → Video Encode).'}
                     </p>
                   </div>
                 )}
@@ -1995,6 +2086,7 @@ export function ExportModal({
                 ) : (
                   <>
                     Exported {exportedSummary.formatLabel} ({exportedSummary.fps ?? exportFps} fps ·{' '}
+                    {exportedSummary.bitrateMbps ? `${exportedSummary.bitrateMbps} Mbps CBR · ` : ''}
                     {exportedSummary.encoder ?? 'hevc'}
                     {exportedSummary.gpuUsed ? ' GPU' : ''} ·{' '}
                     {exportedSummary.streamMode === 'video-only'

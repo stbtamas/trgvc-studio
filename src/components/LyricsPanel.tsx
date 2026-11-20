@@ -16,10 +16,23 @@ import {
   Sparkles,
   Undo2,
   X,
+  Magnet,
 } from 'lucide-react';
 import type { AudioMetrics, LyricCue } from '../types';
 import type { LyricAutoSyncAnalysis } from '../utils/lyricAutoSync';
 import { computeActiveCueBeatHighlight } from '../utils/activeCueHighlight';
+import {
+  LYRIC_GRID_DIVISIONS,
+  addLyricCueWithBeatGrid,
+  applyLyricTimestampEdit,
+  formatBeatGridSnapLabel,
+  formatCueTimecode,
+  getDivisionMeta,
+  resolveEffectiveBeatGrid,
+  stampLyricCueToPlayhead,
+  stepAllLyricCuesByGrid,
+  type LyricGridDivision,
+} from '../utils/lyricBeatGrid';
 import {
   duplicateLyricCue,
   formatSrt,
@@ -57,6 +70,14 @@ interface LyricsPanelProps {
   onDismissAutoSyncSuggestion?: () => void;
   onUndoAutoSync?: () => void;
   onDismissAutoSyncBanner?: () => void;
+  snapToGrid?: boolean;
+  gridDivision?: LyricGridDivision;
+  beatBpm?: number;
+  beatOriginSec?: number;
+  beatPhaseOffsetMs?: number;
+  onToggleSnapToGrid?: () => void;
+  onChangeGridDivision?: (division: LyricGridDivision) => void;
+  onSnapAllToGrid?: () => void;
   onAutoGenerateLyrics: () => void;
   onUpdateCues: (cues: LyricCue[]) => void;
   onResetLyrics?: () => void;
@@ -89,6 +110,14 @@ export function LyricsPanel({
   onDismissAutoSyncSuggestion,
   onUndoAutoSync,
   onDismissAutoSyncBanner,
+  snapToGrid: controlledSnapToGrid,
+  gridDivision: controlledGridDivision,
+  beatBpm = 120,
+  beatOriginSec = 0,
+  beatPhaseOffsetMs = 0,
+  onToggleSnapToGrid,
+  onChangeGridDivision,
+  onSnapAllToGrid,
   onAutoGenerateLyrics,
   onUpdateCues,
   onResetLyrics,
@@ -96,6 +125,51 @@ export function LyricsPanel({
 }: LyricsPanelProps) {
   const [showImportBox, setShowImportBox] = useState(false);
   const [importDraft, setImportDraft] = useState('');
+  const [localSnapToGrid, setLocalSnapToGrid] = useState(true);
+  const [localGridDivision, setLocalGridDivision] = useState<LyricGridDivision>('beat');
+  const [gridSnapFeedback, setGridSnapFeedback] = useState<string | null>(null);
+  const snapFeedbackTimerRef = useRef<number | null>(null);
+
+  const snapToGrid = controlledSnapToGrid ?? localSnapToGrid;
+  const gridDivision = controlledGridDivision ?? localGridDivision;
+  const toggleSnapToGrid = onToggleSnapToGrid ?? (() => setLocalSnapToGrid((v) => !v));
+  const changeGridDivision = onChangeGridDivision ?? setLocalGridDivision;
+
+  const beatGridConfig = useMemo(
+    () => ({
+      bpm: beatBpm,
+      beatOriginSec,
+      beatPhaseOffsetMs,
+      division: gridDivision,
+      duration,
+    }),
+    [beatBpm, beatOriginSec, beatPhaseOffsetMs, gridDivision, duration]
+  );
+  const resolvedBeatGrid = useMemo(
+    () => resolveEffectiveBeatGrid(beatGridConfig),
+    [beatGridConfig]
+  );
+  const divisionMeta = getDivisionMeta(gridDivision);
+
+  const flashSnapFeedback = (message: string) => {
+    if (snapFeedbackTimerRef.current !== null) {
+      window.clearTimeout(snapFeedbackTimerRef.current);
+    }
+    setGridSnapFeedback(message);
+    snapFeedbackTimerRef.current = window.setTimeout(() => {
+      setGridSnapFeedback(null);
+      snapFeedbackTimerRef.current = null;
+    }, 3600);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (snapFeedbackTimerRef.current !== null) {
+        window.clearTimeout(snapFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
   const prefersReducedMotion = Boolean(useReducedMotion());
   const sectionVariants = createSectionEntryVariants(prefersReducedMotion);
   const controls = useAnimation();
@@ -235,15 +309,17 @@ export function LyricsPanel({
   ]);
 
   const handleAddCue = () => {
-    const start = Number(currentTime.toFixed(2));
-    const end = Number(Math.min(Math.max(duration, start + 3), start + 3).toFixed(2));
-    const newCue: LyricCue = {
+    const result = addLyricCueWithBeatGrid({
+      cues,
+      rawTimeSec: Number(currentTime.toFixed(2)),
+      grid: beatGridConfig,
+      snapEnabled: snapToGrid,
       id: `cue-${Date.now()}`,
-      startTime: start,
-      endTime: end,
-      text: 'New lyric line',
-    };
-    onUpdateCues([...cues, newCue].sort((a, b) => a.startTime - b.startTime));
+    });
+    onUpdateCues(result.cues);
+    if (result.snap) {
+      flashSnapFeedback(formatBeatGridSnapLabel(result.snap, gridDivision));
+    }
   };
 
   const handleUpdateCueField = (
@@ -251,31 +327,38 @@ export function LyricsPanel({
     field: 'startTime' | 'endTime' | 'text',
     value: string
   ) => {
-    const next = cues.map((cue) => {
-      if (cue.id !== id) return cue;
-      if (field === 'text') {
-        return { ...cue, text: value };
-      }
-      const parsed = parseTimecode(value);
-      if (parsed === null) return cue;
-      if (field === 'startTime') {
-        return { ...cue, startTime: parsed, endTime: Math.max(parsed + 0.3, cue.endTime) };
-      }
-      return { ...cue, endTime: Math.max(cue.startTime + 0.3, parsed) };
+    if (field === 'text') {
+      onUpdateCues(cues.map((cue) => (cue.id === id ? { ...cue, text: value } : cue)));
+      return;
+    }
+    const parsed = parseTimecode(value);
+    if (parsed === null) return;
+    const result = applyLyricTimestampEdit({
+      cues,
+      cueId: id,
+      field,
+      rawTimeSec: parsed,
+      grid: beatGridConfig,
+      snapEnabled: snapToGrid,
     });
-    onUpdateCues(next);
+    onUpdateCues(result.cues);
+    if (result.snap) {
+      flashSnapFeedback(formatBeatGridSnapLabel(result.snap, gridDivision));
+    }
   };
 
   const handleStampCurrentTime = (id: string) => {
-    const t = Number(currentTime.toFixed(2));
-    const next = cues
-      .map((cue) => {
-        if (cue.id !== id) return cue;
-        const dur = Math.max(1.2, cue.endTime - cue.startTime);
-        return { ...cue, startTime: t, endTime: Number((t + dur).toFixed(2)) };
-      })
-      .sort((a, b) => a.startTime - b.startTime);
-    onUpdateCues(next);
+    const result = stampLyricCueToPlayhead({
+      cues,
+      cueId: id,
+      playheadSec: Number(currentTime.toFixed(2)),
+      grid: beatGridConfig,
+      snapEnabled: snapToGrid,
+    });
+    onUpdateCues(result.cues);
+    if (result.snap) {
+      flashSnapFeedback(formatBeatGridSnapLabel(result.snap, gridDivision));
+    }
   };
 
   const handleDeleteCue = (id: string) => {
@@ -286,10 +369,17 @@ export function LyricsPanel({
     onUpdateCues(duplicateLyricCue(cues, id, duration));
   };
 
-  const handleShiftAllCues = (deltaSec: number) => {
+  const handleShiftAllCues = (direction: -1 | 1) => {
     if (cues.length === 0) return;
     onDismissAutoSyncBanner?.();
-    onUpdateCues(shiftLyricCues(cues, deltaSec, duration));
+    if (snapToGrid) {
+      const stepped = stepAllLyricCuesByGrid(cues, direction, beatGridConfig);
+      onUpdateCues(stepped.cues);
+      const sign = direction > 0 ? '+1' : '-1';
+      flashSnapFeedback(`Shifted ${stepped.adjustedCount} cues ${sign} ${divisionMeta.label} on grid`);
+      return;
+    }
+    onUpdateCues(shiftLyricCues(cues, direction * 0.2, duration));
   };
 
   const handleImportSubmit = () => {
@@ -420,20 +510,28 @@ export function LyricsPanel({
                   <button
                     type="button"
                     data-testid="shift-lyrics-back-btn"
-                    onClick={() => handleShiftAllCues(-0.2)}
-                    title="Shift all lyric timestamps 0.2s earlier"
-                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors"
+                    onClick={() => handleShiftAllCues(-1)}
+                    title={
+                      snapToGrid
+                        ? `Shift all lyric cues -1 ${divisionMeta.label} on beat grid`
+                        : 'Shift all lyric timestamps 0.2s earlier'
+                    }
+                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors whitespace-nowrap"
                   >
-                    -0.2s
+                    {snapToGrid ? `-${divisionMeta.shortLabel}` : '-0.2s'}
                   </button>
                   <button
                     type="button"
                     data-testid="shift-lyrics-fwd-btn"
-                    onClick={() => handleShiftAllCues(0.2)}
-                    title="Shift all lyric timestamps 0.2s later"
-                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors"
+                    onClick={() => handleShiftAllCues(1)}
+                    title={
+                      snapToGrid
+                        ? `Shift all lyric cues +1 ${divisionMeta.label} on beat grid`
+                        : 'Shift all lyric timestamps 0.2s later'
+                    }
+                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors whitespace-nowrap"
                   >
-                    +0.2s
+                    {snapToGrid ? `+${divisionMeta.shortLabel}` : '+0.2s'}
                   </button>
                 </div>
               )}
@@ -502,6 +600,96 @@ export function LyricsPanel({
               )}
             </div>
           )}
+
+          {/* Snap to Beat Grid Controls for Lyric Cue Timestamps */}
+          <div
+            data-testid="lyric-snap-grid-bar"
+            className="px-2.5 py-2 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  data-testid="lyric-snap-grid-toggle"
+                  aria-pressed={snapToGrid}
+                  onClick={toggleSnapToGrid}
+                  title="Automatically align adjusted lyric timestamps to the nearest estimated audio beat"
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded border transition-colors whitespace-nowrap shrink-0 ${
+                    snapToGrid
+                      ? 'bg-[#00d8ff]/16 text-[#82e5ff] border-[#00d8ff]/50'
+                      : 'bg-[#10131b] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.12)]'
+                  }`}
+                >
+                  <Magnet className="w-3 h-3" aria-hidden="true" />
+                  <span>Snap to Grid</span>
+                </button>
+
+                {cues.length > 0 && onSnapAllToGrid && (
+                  <button
+                    type="button"
+                    data-testid="lyric-snap-all-btn"
+                    onClick={onSnapAllToGrid}
+                    title={`Quantize all ${cues.length} lyric cues to the nearest ${resolvedBeatGrid.bpm} BPM ${divisionMeta.label.toLowerCase()}`}
+                    className="px-2 py-1 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Snap All
+                  </button>
+                )}
+              </div>
+
+              <div
+                role="group"
+                aria-label="Beat grid subdivision"
+                className={`inline-flex items-center p-0.5 rounded bg-[#0c1018] border border-[rgba(234,241,255,0.1)] transition-opacity ${
+                  snapToGrid ? 'opacity-100' : 'opacity-50'
+                }`}
+              >
+                {LYRIC_GRID_DIVISIONS.map((div) => {
+                  const selected = gridDivision === div.id;
+                  return (
+                    <button
+                      key={div.id}
+                      type="button"
+                      data-testid={`lyric-grid-div-${div.id}`}
+                      aria-pressed={selected}
+                      onClick={() => changeGridDivision(div.id)}
+                      title={`Snap lyric cues to nearest ${div.label}`}
+                      className={`px-1.5 py-0.5 text-[10px] font-mono rounded transition-colors whitespace-nowrap ${
+                        selected
+                          ? 'bg-[#00d8ff]/20 text-[#82e5ff] font-semibold'
+                          : 'text-[#8d96aa] hover:text-[#f5f5f8]'
+                      }`}
+                    >
+                      {div.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+              {gridSnapFeedback ? (
+                <span
+                  data-testid="lyric-grid-snap-feedback"
+                  className="text-[#00d8ff] truncate"
+                >
+                  {gridSnapFeedback}
+                </span>
+              ) : (
+                <span
+                  data-testid="lyric-grid-status"
+                  className="text-[#8d96aa] truncate"
+                >
+                  {snapToGrid
+                    ? `${resolvedBeatGrid.bpm} BPM · ${resolvedBeatGrid.stepSec.toFixed(2)}s ${divisionMeta.label.toLowerCase()} grid`
+                    : 'Free timing · manual cue timestamps'}
+                </span>
+              )}
+              {snapToGrid && (
+                <span className="text-[#34d399] shrink-0">Active</span>
+              )}
+            </div>
+          </div>
 
           <AnimatePresence initial={false}>
             {autoSyncAnalysis?.divergesSignificantly && !isAutoSyncSuggestionDismissed && (
@@ -740,22 +928,38 @@ export function LyricsPanel({
                           </button>
                           <input
                             type="text"
+                            data-testid={`lyric-start-input-${index}`}
                             aria-label={`Line ${index + 1} start time`}
-                            title="Start time (MM:SS.xx)"
-                            defaultValue={formatTimecode(cue.startTime)}
+                            title={
+                              snapToGrid
+                                ? `Start time (MM:SS.xx) · Auto-snaps to nearest ${divisionMeta.label.toLowerCase()}`
+                                : 'Start time (MM:SS.xx)'
+                            }
+                            defaultValue={formatCueTimecode(cue.startTime)}
                             key={`${cue.id}-start-${cue.startTime}`}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') e.currentTarget.blur();
+                            }}
                             onBlur={(e) => handleUpdateCueField(cue.id, 'startTime', e.target.value)}
-                            className="w-16 px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                            className="w-[4.4rem] px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
                           />
                           <span className="text-[#7b8394]">→</span>
                           <input
                             type="text"
+                            data-testid={`lyric-end-input-${index}`}
                             aria-label={`Line ${index + 1} end time`}
-                            title="End time (MM:SS.xx)"
-                            defaultValue={formatTimecode(cue.endTime)}
+                            title={
+                              snapToGrid
+                                ? `End time (MM:SS.xx) · Auto-snaps to nearest ${divisionMeta.label.toLowerCase()}`
+                                : 'End time (MM:SS.xx)'
+                            }
+                            defaultValue={formatCueTimecode(cue.endTime)}
                             key={`${cue.id}-end-${cue.endTime}`}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') e.currentTarget.blur();
+                            }}
                             onBlur={(e) => handleUpdateCueField(cue.id, 'endTime', e.target.value)}
-                            className="w-16 px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                            className="w-[4.4rem] px-1.5 py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
                           />
                         </div>
 

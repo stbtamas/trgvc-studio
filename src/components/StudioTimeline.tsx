@@ -6,6 +6,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Crop,
+  Grid3x3,
   Maximize2,
   Minimize2,
   Magnet,
@@ -30,19 +31,25 @@ import {
   updateAudioTrimEnd,
   updateAudioTrimStart,
 } from '../utils/audioTrim';
+import { formatPhaseOffsetMs } from '../utils/beatAlignment';
 import { formatTimecode } from '../utils/lyrics';
 import {
+  addLyricCueWithBeatGrid,
+  formatBeatGridSnapLabel,
+  moveLyricCueWithBeatGrid,
+  resizeLyricCueWithBeatGrid,
+  resolveCombinedBeatPhaseMs,
+  splitLyricCueWithBeatGrid,
+  type LyricGridDivision,
+} from '../utils/lyricBeatGrid';
+import {
   TIMELINE_PLAYBACK_RATES,
-  addLyricCueAtTime,
   addTimelineMarker,
+  buildTimelineBeatGrid,
   findCueAtTime,
-  generateTimelineBeatMarkers,
   generateTimelineRulerTicks,
   getWindowPercentForTime,
-  moveLyricCue,
-  resizeLyricCueEdge,
   snapTimeToTimelineTargets,
-  splitLyricCueAtTime,
   stepBeatTime,
   stepFrameTime,
   type SnapTargetCandidate,
@@ -68,7 +75,11 @@ interface StudioTimelineProps {
   markers: TimelineMarker[];
   onUpdateMarkers: (nextMarkers: TimelineMarker[]) => void;
   bpm: number;
+  beatOriginSec?: number;
   beatPhaseOffsetMs: number;
+  snapToGrid?: boolean;
+  onToggleSnapToGrid?: () => void;
+  gridDivision?: LyricGridDivision;
   exportFps: number;
   isPlaying: boolean;
   isMuted: boolean;
@@ -103,7 +114,11 @@ export function StudioTimeline({
   markers,
   onUpdateMarkers,
   bpm,
+  beatOriginSec = 0,
   beatPhaseOffsetMs,
+  snapToGrid: controlledSnapToGrid,
+  onToggleSnapToGrid,
+  gridDivision = 'beat',
   exportFps,
   isPlaying,
   isMuted,
@@ -124,14 +139,32 @@ export function StudioTimeline({
   const dragMovedRef = useRef<boolean>(false);
 
   const [zoomIdx, setZoomIdx] = useState<number>(0);
-  const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
+  const [localSnapEnabled, setLocalSnapEnabled] = useState<boolean>(true);
   const [showBeatGrid, setShowBeatGrid] = useState<boolean>(true);
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [selectedCueId, setSelectedCueId] = useState<string | null>(null);
   const [snapBadge, setSnapBadge] = useState<string | null>(null);
 
+  const snapEnabled = controlledSnapToGrid ?? localSnapEnabled;
+  const toggleSnapEnabled = onToggleSnapToGrid ?? (() => setLocalSnapEnabled((v) => !v));
+
   const zoomLevel = WAVEFORM_ZOOM_LEVELS[zoomIdx] ?? 1;
   const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const combinedBeatPhaseMs = useMemo(
+    () => resolveCombinedBeatPhaseMs(bpm, beatOriginSec, beatPhaseOffsetMs),
+    [bpm, beatOriginSec, beatPhaseOffsetMs]
+  );
+  const beatGridConfig = useMemo(
+    () => ({
+      bpm,
+      beatOriginSec,
+      beatPhaseOffsetMs,
+      division: gridDivision,
+      duration: safeDuration,
+    }),
+    [bpm, beatOriginSec, beatPhaseOffsetMs, gridDivision, safeDuration]
+  );
+
   const resolvedTrim = useMemo(
     () => resolveAudioTrimRange(audioTrim, safeDuration),
     [audioTrim, safeDuration]
@@ -148,13 +181,23 @@ export function StudioTimeline({
   );
 
   const rulerTicks = useMemo(() => generateTimelineRulerTicks(waveformWindow), [waveformWindow]);
-  const beatMarkers = useMemo(
+  const beatGrid = useMemo(
     () =>
       showBeatGrid
-        ? generateTimelineBeatMarkers(waveformWindow, bpm, beatPhaseOffsetMs)
-        : [],
-    [showBeatGrid, waveformWindow, bpm, beatPhaseOffsetMs]
+        ? buildTimelineBeatGrid(waveformWindow, bpm, combinedBeatPhaseMs, 160, gridDivision)
+        : null,
+    [showBeatGrid, waveformWindow, bpm, combinedBeatPhaseMs, gridDivision]
   );
+  const beatMarkers = beatGrid?.markers ?? [];
+  const beatStrideLabel = beatGrid
+    ? beatGrid.strideBeats === 0.5
+      ? '1/2 Beat'
+      : beatGrid.strideBeats === 1
+        ? '1 Beat'
+        : beatGrid.strideBeats === 4
+          ? '1 Bar'
+          : `${beatGrid.strideBeats / 4} Bars`
+    : null;
 
   const progressPct = getPlayheadPctInWindow(currentTime, waveformWindow);
   const trimStartPct = getWindowPercentForTime(resolvedTrim.startSec, waveformWindow);
@@ -211,7 +254,7 @@ export function StudioTimeline({
       duration: safeDuration,
       windowDuration: waveformWindow.windowDuration,
       bpm,
-      phaseOffsetMs: beatPhaseOffsetMs,
+      phaseOffsetMs: combinedBeatPhaseMs,
       snapEnabled,
       extraTargets: buildSnapTargets(options.excludeCueId),
       trackWidthPx: rect.width,
@@ -261,38 +304,45 @@ export function StudioTimeline({
     if (session.kind === 'cue-move') {
       const rawPointerTime = clientXToTimelineTime(e.clientX, { allowSnap: false });
       const proposedStart = rawPointerTime - session.grabOffsetSec;
-      const el = lanesRef.current;
-      const snapped = snapTimeToTimelineTargets({
-        rawTime: proposedStart,
-        duration: Math.max(0, safeDuration - session.cueSpanSec),
-        windowDuration: waveformWindow.windowDuration,
-        bpm,
-        phaseOffsetMs: beatPhaseOffsetMs,
+      const moved = moveLyricCueWithBeatGrid({
+        cues,
+        cueId: session.cueId,
+        proposedStartSec: proposedStart,
+        grid: beatGridConfig,
         snapEnabled,
-        extraTargets: buildSnapTargets(session.cueId),
-        trackWidthPx: el?.getBoundingClientRect().width ?? 640,
-        thresholdPx: 9,
       });
-      setSnapBadge(snapped.snapped ? `Snapped (${snapped.snappedKind})` : null);
-      onUpdateCues(moveLyricCue(cues, session.cueId, snapped.timeSec, safeDuration));
+      setSnapBadge(moved.snap ? formatBeatGridSnapLabel(moved.snap, gridDivision) : null);
+      onUpdateCues(moved.cues);
       return;
     }
 
     if (session.kind === 'cue-start') {
-      const targetTime = clientXToTimelineTime(e.clientX, {
-        allowSnap: true,
-        excludeCueId: session.cueId,
+      const rawTime = clientXToTimelineTime(e.clientX, { allowSnap: false });
+      const resized = resizeLyricCueWithBeatGrid({
+        cues,
+        cueId: session.cueId,
+        edge: 'start',
+        proposedTimeSec: rawTime,
+        grid: beatGridConfig,
+        snapEnabled,
       });
-      onUpdateCues(resizeLyricCueEdge(cues, session.cueId, 'start', targetTime, safeDuration));
+      setSnapBadge(resized.snap ? formatBeatGridSnapLabel(resized.snap, gridDivision) : null);
+      onUpdateCues(resized.cues);
       return;
     }
 
     if (session.kind === 'cue-end') {
-      const targetTime = clientXToTimelineTime(e.clientX, {
-        allowSnap: true,
-        excludeCueId: session.cueId,
+      const rawTime = clientXToTimelineTime(e.clientX, { allowSnap: false });
+      const resized = resizeLyricCueWithBeatGrid({
+        cues,
+        cueId: session.cueId,
+        edge: 'end',
+        proposedTimeSec: rawTime,
+        grid: beatGridConfig,
+        snapEnabled,
       });
-      onUpdateCues(resizeLyricCueEdge(cues, session.cueId, 'end', targetTime, safeDuration));
+      setSnapBadge(resized.snap ? formatBeatGridSnapLabel(resized.snap, gridDivision) : null);
+      onUpdateCues(resized.cues);
     }
   };
 
@@ -323,7 +373,12 @@ export function StudioTimeline({
   };
 
   const handleSplitCue = () => {
-    const res = splitLyricCueAtTime(cues, currentTime);
+    const res = splitLyricCueWithBeatGrid({
+      cues,
+      rawTimeSec: currentTime,
+      grid: beatGridConfig,
+      snapEnabled,
+    });
     if (res.splitCueId) {
       onUpdateCues(res.cues);
       setSelectedCueId(res.splitCueId);
@@ -331,9 +386,16 @@ export function StudioTimeline({
   };
 
   const handleAddCue = () => {
-    const res = addLyricCueAtTime(cues, currentTime, safeDuration);
+    const res = addLyricCueWithBeatGrid({
+      cues,
+      rawTimeSec: currentTime,
+      grid: beatGridConfig,
+      snapEnabled,
+    });
     onUpdateCues(res.cues);
-    setSelectedCueId(res.createdId);
+    if (res.createdId) {
+      setSelectedCueId(res.createdId);
+    }
   };
 
   const handleAddMarker = () => {
@@ -366,6 +428,20 @@ export function StudioTimeline({
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0 truncate">
             <span className="font-semibold text-[#f5f5f8] shrink-0">Timeline</span>
+            {showBeatGrid && beatGrid && (
+              <span
+                data-testid="timeline-beat-grid-readout"
+                className="hidden md:inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-[#8d96aa] shrink-0"
+              >
+                <span className="text-[#c9d2e3]">{Math.round(beatGrid.effectiveBpm)} BPM</span>
+                {beatPhaseOffsetMs !== 0 && (
+                  <span className="text-[#e273ee]">{formatPhaseOffsetMs(beatPhaseOffsetMs)}</span>
+                )}
+                {beatStrideLabel && beatGrid.strideBeats !== 1 && (
+                  <span className="text-[#7b8394]">· {beatStrideLabel}</span>
+                )}
+              </span>
+            )}
             {resolvedTrim.isTrimmed && (
               <span
                 data-testid="stage-trim-readout"
@@ -394,8 +470,8 @@ export function StudioTimeline({
               type="button"
               data-testid="timeline-snap-btn"
               aria-pressed={snapEnabled}
-              onClick={() => setSnapEnabled((v) => !v)}
-              title="Snap trim handles and cue edges to beats, cues, and markers"
+              onClick={toggleSnapEnabled}
+              title="Snap to Grid: align lyric cues and trim handles to detected audio beats"
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 snapEnabled
                   ? 'bg-[#00d8ff]/12 text-[#00d8ff] border-[#00d8ff]/40'
@@ -403,7 +479,8 @@ export function StudioTimeline({
               }`}
             >
               <Magnet className="w-3 h-3" aria-hidden="true" />
-              <span>Snap</span>
+              <span className="hidden sm:inline">Snap to Grid</span>
+              <span className="sm:hidden">Snap</span>
             </button>
 
             <button
@@ -411,14 +488,16 @@ export function StudioTimeline({
               data-testid="timeline-beat-grid-btn"
               aria-pressed={showBeatGrid}
               onClick={() => setShowBeatGrid((v) => !v)}
-              title="Show or hide BPM beat grid markers on timeline"
-              className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
+              title={`Toggle vertical beat grid overlay (${Math.round(bpm)} BPM · ${formatPhaseOffsetMs(beatPhaseOffsetMs)})`}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 showBeatGrid
-                  ? 'bg-[#e273ee]/12 text-[#e273ee] border-[#e273ee]/40'
+                  ? 'bg-[#e273ee]/14 text-[#e273ee] border-[#e273ee]/40'
                   : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.11)] hover:text-[#f5f5f8]'
               }`}
             >
-              Beats
+              <Grid3x3 className="w-3 h-3" aria-hidden="true" />
+              <span className="hidden sm:inline">Beat Grid</span>
+              <span className="sm:hidden">Grid</span>
             </button>
 
             <div className="flex items-center gap-0.5 pl-1 border-l border-[rgba(234,241,255,0.1)]">
@@ -716,18 +795,6 @@ export function StudioTimeline({
                 isExpanded ? 'h-16' : 'h-11'
               } flex items-center gap-[2px] px-0.5 border-b border-[rgba(234,241,255,0.08)] cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-[#00d8ff]`}
             >
-              {/* Beat Grid Overlay Lines */}
-              {beatMarkers.map((beat, idx) => (
-                <div
-                  key={`beat-${idx}`}
-                  aria-hidden="true"
-                  className={`absolute top-0 bottom-0 w-px pointer-events-none ${
-                    beat.isDownbeat ? 'bg-[#e273ee]/30' : 'bg-[#00d8ff]/12'
-                  }`}
-                  style={{ left: `${beat.pct}%` }}
-                />
-              ))}
-
               {/* Waveform Bars */}
               {visiblePeaks.map((peak, idx) => {
                 const barPct = (idx / Math.max(1, visiblePeaks.length - 1)) * 100;
@@ -924,6 +991,42 @@ export function StudioTimeline({
               )}
             </div>
 
+            {/* Unified Full-Height Faint Vertical Beat Grid Overlay (Ruler + Audio + Lyrics) */}
+            {showBeatGrid && beatGrid && beatMarkers.length > 0 && (
+              <div
+                aria-hidden="true"
+                data-testid="timeline-beat-grid-overlay"
+                data-bpm={Math.round(beatGrid.effectiveBpm)}
+                data-phase-offset-ms={beatGrid.phaseOffsetMs}
+                data-stride-beats={beatGrid.strideBeats}
+                data-division={gridDivision}
+                data-marker-count={beatMarkers.length}
+                className="pointer-events-none absolute inset-0 z-[15] overflow-hidden"
+              >
+                {beatMarkers.map((beat, idx) => (
+                  <div
+                    key={`grid-${beat.timeSec}-${idx}`}
+                    data-beat-kind={
+                      beat.isDownbeat ? 'downbeat' : beat.isSubBeat ? 'subbeat' : 'beat'
+                    }
+                    data-beat-time={beat.timeSec}
+                    className={`absolute top-0 bottom-0 w-px ${
+                      beat.isDownbeat
+                        ? 'bg-[#e273ee]/[0.20]'
+                        : beat.isSubBeat
+                          ? 'bg-[rgba(234,241,255,0.055)]'
+                          : 'bg-[#00d8ff]/[0.10]'
+                    }`}
+                    style={{ left: `${beat.pct}%` }}
+                  >
+                    {beat.isDownbeat && (
+                      <span className="block w-[2px] h-1.5 -ml-[0.5px] bg-[#e273ee]/55 rounded-b-[1px]" />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Unified Multi-Track Playhead Needle */}
             <div
               aria-hidden="true"
@@ -953,7 +1056,7 @@ export function StudioTimeline({
             type="button"
             data-testid="timeline-step-beat-back"
             onClick={() =>
-              onSeek(stepBeatTime(currentTime, -1, bpm, beatPhaseOffsetMs, safeDuration))
+              onSeek(stepBeatTime(currentTime, -1, bpm, combinedBeatPhaseMs, safeDuration))
             }
             aria-label="Previous beat"
             title="Jump backward 1 beat"
@@ -1008,7 +1111,7 @@ export function StudioTimeline({
             type="button"
             data-testid="timeline-step-beat-fwd"
             onClick={() =>
-              onSeek(stepBeatTime(currentTime, 1, bpm, beatPhaseOffsetMs, safeDuration))
+              onSeek(stepBeatTime(currentTime, 1, bpm, combinedBeatPhaseMs, safeDuration))
             }
             aria-label="Next beat"
             title="Jump forward 1 beat"

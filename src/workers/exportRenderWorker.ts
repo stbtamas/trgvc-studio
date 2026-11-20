@@ -9,7 +9,11 @@ import {
   type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
 import { computeSpectrumFrameFromPcm } from '../utils/offlineAudioSpectrum';
-import { renderLyricsOverlay, renderVisualizerFrame } from '../utils/visualizerRenderer';
+import {
+  releaseVisualizerEffectBuffers,
+  renderLyricsOverlay,
+  renderVisualizerFrame,
+} from '../utils/visualizerRenderer';
 
 export interface ExportWorkerRequest {
   mode: 'webcodecs' | 'mjpeg';
@@ -54,7 +58,7 @@ export type ExportWorkerResponse =
     };
 
 function createOffscreenRingBuffer(width: number, height: number, count: number) {
-  const surfaces: Array<{ surface: OffscreenCanvas; ctx: CanvasRenderingContext2D }> = [];
+  const surfaces: Array<{ surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D }> = [];
   for (let i = 0; i < count; i++) {
     const surface = new OffscreenCanvas(width, height);
     const ctx = surface.getContext('2d', {
@@ -62,7 +66,7 @@ function createOffscreenRingBuffer(width: number, height: number, count: number)
       desynchronized: true,
       willReadFrequently: false,
       colorSpace: 'srgb',
-    }) as unknown as CanvasRenderingContext2D | null;
+    });
     if (!ctx) {
       throw new Error('GPU OffscreenCanvas 2D context is unavailable inside worker.');
     }
@@ -94,6 +98,8 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
   } = req;
 
   let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
+  const peakCaps = new Float32Array(64);
+  let activeRing: Array<{ surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D }> = [];
 
   try {
     const frameCount = Math.max(0, endFrame - startFrame);
@@ -101,7 +107,6 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
 
     // 1. Warm up beat detector & spectrum smoothing over the 2s window before startFrame
     const beatState = createBeatDetectorState();
-    const peakCaps = new Float32Array(64);
     const freqBuffer = new Uint8Array(512);
     const timeBuffer = new Uint8Array(512);
     let prevMagnitudes: Float32Array | null = null;
@@ -143,6 +148,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
       // Resolution-aware GPU ring buffer avoids single-texture fence stalls and 4K VRAM thrashing
       const ringSize = getExportRingBufferSize(width, height, 'webcodecs');
       const ring = createOffscreenRingBuffer(width, height, ringSize);
+      activeRing = ring;
       pipeline = createWebCodecsFramePipeline({ probe, fps });
 
       for (let localIdx = 0; localIdx < frameCount; localIdx++) {
@@ -230,6 +236,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
     const poolSize = getExportRingBufferSize(width, height, 'mjpeg');
     const jpegQuality = getExportMjpegQuality(width, height);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
+    activeRing = ring;
     const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
     const jpegChunks: Uint8Array[] = new Array<Uint8Array>(frameCount);
 
@@ -342,6 +349,12 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
     };
     self.postMessage(response);
   } finally {
+    releaseVisualizerEffectBuffers(peakCaps);
+    for (const slot of activeRing) {
+      slot.surface.width = 1;
+      slot.surface.height = 1;
+    }
+    activeRing = [];
     if (backgroundBitmap) {
       try {
         backgroundBitmap.close();

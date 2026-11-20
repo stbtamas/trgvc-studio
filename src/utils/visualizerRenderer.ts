@@ -25,11 +25,14 @@ import {
   traceClosedSmoothLoop,
 } from './visualizerSmoothing';
 import {
+  computeAlignedProxyDimensions,
+  computeAlignedShadowBlur,
   computeChromaticAberrationPlan,
   computeDynamicOuterGlow,
   computeGlowBloomPlan,
   computeMotionBlurPlan,
   MOTION_BLUR_LIMITS,
+  RENDER_PROXY_LIMITS,
   type ChromaticAberrationPlan,
   type DynamicOuterGlowParams,
   type GlowBloomPlan,
@@ -44,11 +47,12 @@ import {
 } from './waveformStyle';
 import type { WaveformStyleId } from '../types';
 
-type RenderSurface = HTMLCanvasElement | OffscreenCanvas;
+export type RenderCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
+export type Canvas2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 interface SurfaceSlot {
-  surface: RenderSurface;
-  ctx: CanvasRenderingContext2D;
+  surface: RenderCanvasSurface;
+  ctx: Canvas2DContext;
 }
 
 interface VisualizerEffectBuffers {
@@ -56,42 +60,138 @@ interface VisualizerEffectBuffers {
   height: number;
   lastTemplate: string;
   lastTime: number;
-  frameSurface: RenderSurface;
-  frameCtx: CanvasRenderingContext2D;
-  /** Ring buffer storing previously rendered visualizer frames for semi-transparent motion trails */
+  frameSurface: RenderCanvasSurface;
+  frameCtx: Canvas2DContext;
+  /** Ring buffer storing previously rendered visualizer frames (proxy-capped for 4K VRAM parity) */
   historySlots: SurfaceSlot[];
+  historyWidth: number;
+  historyHeight: number;
   historyHead: number;
   historyCount: number;
-  /** Lazily allocated tint buffers for subtle RGB film chromatic aberration */
+  /** Lazily allocated tint buffers for subtle RGB film chromatic aberration (capped <= 1920px) */
   chromaRedSlot?: SurfaceSlot;
   chromaCyanSlot?: SurfaceSlot;
-  /** Lazily allocated downscaled buffer for fast 4K/2K outer-glow Gaussian blur passes */
+  chromaWidth?: number;
+  chromaHeight?: number;
+  /** Lazily allocated downscaled buffer for fast FHD/2K/4K outer-glow Gaussian blur passes */
   outerGlowSlot?: { width: number; height: number; slot: SurfaceSlot };
 }
 
 const effectBuffersByStream = new WeakMap<Float32Array, VisualizerEffectBuffers>();
 
-interface BloomPostBuffer {
+interface BloomPostBuffers {
   width: number;
   height: number;
-  slot: SurfaceSlot;
+  extractSlot: SurfaceSlot;
+  blurSlot: SurfaceSlot;
 }
 
-const bloomBufferByStream = new WeakMap<Float32Array, BloomPostBuffer>();
+const bloomBufferByStream = new WeakMap<Float32Array, BloomPostBuffers>();
 
-function getOrCreateBloomBuffer(
+function getOrCreateBloomBuffers(
   streamKey: Float32Array,
   width: number,
   height: number
-): SurfaceSlot | null {
+): BloomPostBuffers | null {
   const existing = bloomBufferByStream.get(streamKey);
   if (existing && existing.width === width && existing.height === height) {
-    return existing.slot;
+    return existing;
   }
-  const slot = createOffscreen2DSurface(width, height);
+  const extractSlot = createOffscreen2DSurface(width, height);
+  const blurSlot = createOffscreen2DSurface(width, height);
+  if (!extractSlot || !blurSlot) return null;
+  const created: BloomPostBuffers = { width, height, extractSlot, blurSlot };
+  bloomBufferByStream.set(streamKey, created);
+  return created;
+}
+
+interface BlurredBackgroundCache {
+  image: RenderBackgroundImage;
+  width: number;
+  height: number;
+  fit: string;
+  blurPx: number;
+  cacheWidth: number;
+  cacheHeight: number;
+  slot: SurfaceSlot;
+}
+
+const blurredBgCacheByStream = new WeakMap<Float32Array, BlurredBackgroundCache>();
+
+function getOrCreateBlurredBackground(
+  streamKey: Float32Array,
+  backgroundImage: RenderBackgroundImage,
+  bgDims: { width: number; height: number },
+  width: number,
+  height: number,
+  fit: 'cover' | 'contain',
+  blurPx: number
+): BlurredBackgroundCache | null {
+  const existing = blurredBgCacheByStream.get(streamKey);
+  if (
+    existing &&
+    existing.image === backgroundImage &&
+    existing.width === width &&
+    existing.height === height &&
+    existing.fit === fit &&
+    existing.blurPx === blurPx
+  ) {
+    return existing;
+  }
+
+  const proxy = computeAlignedProxyDimensions(
+    width,
+    height,
+    RENDER_PROXY_LIMITS.blurredBackgroundMaxEdge
+  );
+  const slot = createOffscreen2DSurface(proxy.width, proxy.height);
   if (!slot) return null;
-  bloomBufferByStream.set(streamKey, { width, height, slot });
-  return slot;
+
+  const drawRect = computeBackgroundDrawRect(
+    bgDims.width,
+    bgDims.height,
+    proxy.width,
+    proxy.height,
+    fit
+  );
+  const proxyMinDim = Math.min(proxy.width, proxy.height);
+  const scaledBlur = blurPx > 0 ? blurPx * (proxyMinDim / 720) : 0;
+  const bleed = fit === 'cover' && scaledBlur > 0 ? scaledBlur * 2 : 0;
+
+  slot.ctx.save();
+  slot.ctx.globalCompositeOperation = 'source-over';
+  slot.ctx.globalAlpha = 1;
+  slot.ctx.clearRect(0, 0, proxy.width, proxy.height);
+  slot.ctx.imageSmoothingEnabled = true;
+  if (scaledBlur > 0) {
+    slot.ctx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
+  }
+  slot.ctx.drawImage(
+    backgroundImage,
+    drawRect.sx,
+    drawRect.sy,
+    drawRect.sw,
+    drawRect.sh,
+    drawRect.dx - bleed,
+    drawRect.dy - bleed,
+    drawRect.dw + bleed * 2,
+    drawRect.dh + bleed * 2
+  );
+  slot.ctx.filter = 'none';
+  slot.ctx.restore();
+
+  const created: BlurredBackgroundCache = {
+    image: backgroundImage,
+    width,
+    height,
+    fit,
+    blurPx,
+    cacheWidth: proxy.width,
+    cacheHeight: proxy.height,
+    slot,
+  };
+  blurredBgCacheByStream.set(streamKey, created);
+  return created;
 }
 
 function isDrawableCanvasSource(candidate: unknown): candidate is CanvasImageSource {
@@ -105,21 +205,73 @@ function isDrawableCanvasSource(candidate: unknown): candidate is CanvasImageSou
   return false;
 }
 
+function shrinkSurfaceForImmediateGpuRelease(surface: RenderCanvasSurface | undefined): void {
+  if (!surface) return;
+  try {
+    surface.width = 1;
+    surface.height = 1;
+  } catch {
+    // Ignore non-resizable test stubs
+  }
+}
+
+/**
+ * Releases cached OffscreenCanvas scratch buffers (motion-blur history, outer glow,
+ * chromatic aberration, glow bloom, and blurred background proxy) associated with a
+ * render stream (`peakCaps`). Shrinking OffscreenCanvas surfaces to 1×1 prompts
+ * Chromium/Skia to reclaim GPU VRAM immediately—vital before starting 4K exports.
+ */
+export function releaseVisualizerEffectBuffers(streamKey: Float32Array): void {
+  const fx = effectBuffersByStream.get(streamKey);
+  if (fx) {
+    shrinkSurfaceForImmediateGpuRelease(fx.frameSurface);
+    for (const slot of fx.historySlots) {
+      shrinkSurfaceForImmediateGpuRelease(slot.surface);
+    }
+    fx.historySlots.length = 0;
+    fx.historyCount = 0;
+    fx.historyHead = 0;
+    shrinkSurfaceForImmediateGpuRelease(fx.chromaRedSlot?.surface);
+    shrinkSurfaceForImmediateGpuRelease(fx.chromaCyanSlot?.surface);
+    shrinkSurfaceForImmediateGpuRelease(fx.outerGlowSlot?.slot.surface);
+    effectBuffersByStream.delete(streamKey);
+  }
+
+  const bloom = bloomBufferByStream.get(streamKey);
+  if (bloom) {
+    shrinkSurfaceForImmediateGpuRelease(bloom.extractSlot.surface);
+    shrinkSurfaceForImmediateGpuRelease(bloom.blurSlot.surface);
+    bloomBufferByStream.delete(streamKey);
+  }
+
+  const cachedBg = blurredBgCacheByStream.get(streamKey);
+  if (cachedBg) {
+    shrinkSurfaceForImmediateGpuRelease(cachedBg.slot.surface);
+    blurredBgCacheByStream.delete(streamKey);
+  }
+}
+
 function createOffscreen2DSurface(
   width: number,
-  height: number
+  height: number,
+  alpha = true
 ): SurfaceSlot | null {
+  const contextOptions: CanvasRenderingContext2DSettings = {
+    alpha,
+    willReadFrequently: false,
+    colorSpace: 'srgb',
+  };
   try {
     if (typeof OffscreenCanvas !== 'undefined') {
       const surface = new OffscreenCanvas(width, height);
-      const ctx = surface.getContext('2d') as unknown as CanvasRenderingContext2D | null;
+      const ctx = surface.getContext('2d', contextOptions);
       if (ctx) return { surface, ctx };
     }
     if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
       const surface = document.createElement('canvas');
       surface.width = width;
       surface.height = height;
-      const ctx = surface.getContext('2d');
+      const ctx = surface.getContext('2d', contextOptions);
       if (ctx) return { surface, ctx };
     }
   } catch {
@@ -151,6 +303,12 @@ function getOrCreateEffectBuffers(
   const frame = createOffscreen2DSurface(width, height);
   if (!frame) return null;
 
+  const historyDims = computeAlignedProxyDimensions(
+    width,
+    height,
+    RENDER_PROXY_LIMITS.motionBlurHistoryMaxEdge
+  );
+
   const created: VisualizerEffectBuffers = {
     width,
     height,
@@ -159,6 +317,8 @@ function getOrCreateEffectBuffers(
     frameSurface: frame.surface,
     frameCtx: frame.ctx,
     historySlots: [],
+    historyWidth: historyDims.width,
+    historyHeight: historyDims.height,
     historyHead: 0,
     historyCount: 0,
   };
@@ -169,7 +329,7 @@ function getOrCreateEffectBuffers(
 function ensureHistoryCapacity(buffers: VisualizerEffectBuffers, desiredFrames: number): void {
   const target = Math.max(0, Math.min(MOTION_BLUR_LIMITS.maxTrailFrames, desiredFrames));
   while (buffers.historySlots.length < target) {
-    const slot = createOffscreen2DSurface(buffers.width, buffers.height);
+    const slot = createOffscreen2DSurface(buffers.historyWidth, buffers.historyHeight);
     if (!slot) break;
     buffers.historySlots.push(slot);
   }
@@ -180,20 +340,35 @@ function ensureHistoryCapacity(buffers: VisualizerEffectBuffers, desiredFrames: 
  * onto the target canvas context at semi-transparent alpha levels.
  */
 export function drawTrailingPreviousFrames(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   previousFramesOldestToNewest: readonly CanvasImageSource[],
   frameAlphasOldestToNewest: readonly number[],
-  layerOpacity: number
+  layerOpacity: number,
+  targetWidth?: number,
+  targetHeight?: number
 ): number {
   const count = Math.min(previousFramesOldestToNewest.length, frameAlphasOldestToNewest.length);
   if (count <= 0 || layerOpacity <= 0.001) return 0;
 
+  const scaleToTarget =
+    typeof targetWidth === 'number' &&
+    typeof targetHeight === 'number' &&
+    targetWidth > 0 &&
+    targetHeight > 0;
+
   ctx.save();
+  if (scaleToTarget) {
+    ctx.imageSmoothingEnabled = true;
+  }
   for (let i = 0; i < count; i++) {
     const alpha = Math.max(0, Math.min(1, frameAlphasOldestToNewest[i] * layerOpacity));
     if (alpha <= 0.002) continue;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(previousFramesOldestToNewest[i], 0, 0);
+    if (scaleToTarget) {
+      ctx.drawImage(previousFramesOldestToNewest[i], 0, 0, targetWidth, targetHeight);
+    } else {
+      ctx.drawImage(previousFramesOldestToNewest[i], 0, 0);
+    }
   }
   ctx.restore();
   return count;
@@ -202,20 +377,39 @@ export function drawTrailingPreviousFrames(
 function ensureChromaticSlots(buffers: VisualizerEffectBuffers): {
   redSlot: SurfaceSlot;
   cyanSlot: SurfaceSlot;
+  slotWidth: number;
+  slotHeight: number;
 } | null {
-  if (!buffers.chromaRedSlot) {
-    const slot = createOffscreen2DSurface(buffers.width, buffers.height);
+  const proxy = computeAlignedProxyDimensions(
+    buffers.width,
+    buffers.height,
+    RENDER_PROXY_LIMITS.chromaticMaxEdge
+  );
+  if (
+    !buffers.chromaRedSlot ||
+    buffers.chromaWidth !== proxy.width ||
+    buffers.chromaHeight !== proxy.height
+  ) {
+    const slot = createOffscreen2DSurface(proxy.width, proxy.height);
     if (!slot) return null;
     buffers.chromaRedSlot = slot;
   }
-  if (!buffers.chromaCyanSlot) {
-    const slot = createOffscreen2DSurface(buffers.width, buffers.height);
+  if (
+    !buffers.chromaCyanSlot ||
+    buffers.chromaWidth !== proxy.width ||
+    buffers.chromaHeight !== proxy.height
+  ) {
+    const slot = createOffscreen2DSurface(proxy.width, proxy.height);
     if (!slot) return null;
     buffers.chromaCyanSlot = slot;
   }
+  buffers.chromaWidth = proxy.width;
+  buffers.chromaHeight = proxy.height;
   return {
     redSlot: buffers.chromaRedSlot,
     cyanSlot: buffers.chromaCyanSlot,
+    slotWidth: proxy.width,
+    slotHeight: proxy.height,
   };
 }
 
@@ -224,19 +418,24 @@ function ensureOuterGlowSlot(
   width: number,
   height: number
 ): { width: number; height: number; slot: SurfaceSlot } | null {
-  const maxEdge = Math.max(width, height);
-  // Downscale outer glow blur surface above 1280px (e.g. 2K/4K -> 960px long edge):
-  // Gaussian blur removes high-frequency detail anyway, giving 4-8x faster 4K GPU rasterization.
-  const scale = maxEdge > 1280 ? 960 / maxEdge : 1;
-  if (scale >= 0.95) return null;
-  const gw = Math.max(64, Math.round(width * scale));
-  const gh = Math.max(64, Math.round(height * scale));
-  if (buffers.outerGlowSlot && buffers.outerGlowSlot.width === gw && buffers.outerGlowSlot.height === gh) {
+  // Align outer glow Gaussian blur to a consistent <= 640px long-edge budget across FHD, 2K, and 4K
+  // (16:9 and 9:16), keeping GPU glow rasterization fast and identical across every resolution profile.
+  const proxy = computeAlignedProxyDimensions(
+    width,
+    height,
+    RENDER_PROXY_LIMITS.outerGlowMaxEdge
+  );
+  if (!proxy.isDownscaled) return null;
+  if (
+    buffers.outerGlowSlot &&
+    buffers.outerGlowSlot.width === proxy.width &&
+    buffers.outerGlowSlot.height === proxy.height
+  ) {
     return buffers.outerGlowSlot;
   }
-  const slot = createOffscreen2DSurface(gw, gh);
+  const slot = createOffscreen2DSurface(proxy.width, proxy.height);
   if (!slot) return null;
-  buffers.outerGlowSlot = { width: gw, height: gh, slot };
+  buffers.outerGlowSlot = { width: proxy.width, height: proxy.height, slot };
   return buffers.outerGlowSlot;
 }
 
@@ -245,14 +444,16 @@ function ensureOuterGlowSlot(
  * slightly offset horizontally around the visualizer frame without affecting background or lyrics.
  */
 export function drawChromaticAberrationPass(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   frameSurface: CanvasImageSource,
   width: number,
   height: number,
   plan: ChromaticAberrationPlan,
   layerOpacity: number,
   redSlot: SurfaceSlot,
-  cyanSlot: SurfaceSlot
+  cyanSlot: SurfaceSlot,
+  slotWidth?: number,
+  slotHeight?: number
 ): boolean {
   if (!plan.enabled || plan.offsetXPx <= 0.05 || layerOpacity <= 0.001) {
     return false;
@@ -261,34 +462,76 @@ export function drawChromaticAberrationPass(
   const alpha = Math.max(0, Math.min(1, plan.fringeAlpha * layerOpacity));
   if (alpha <= 0.002) return false;
 
+  const sw =
+    typeof slotWidth === 'number' && slotWidth > 0 ? slotWidth : width;
+  const sh =
+    typeof slotHeight === 'number' && slotHeight > 0 ? slotHeight : height;
+  const isScaled = sw !== width || sh !== height;
+
   // Prepare crimson-red optical fringe channel
   redSlot.ctx.save();
   redSlot.ctx.globalCompositeOperation = 'source-over';
   redSlot.ctx.globalAlpha = 1;
-  redSlot.ctx.clearRect(0, 0, width, height);
-  redSlot.ctx.drawImage(frameSurface, 0, 0);
+  redSlot.ctx.clearRect(0, 0, sw, sh);
+  if (isScaled) {
+    redSlot.ctx.imageSmoothingEnabled = true;
+    redSlot.ctx.drawImage(frameSurface, 0, 0, width, height, 0, 0, sw, sh);
+  } else {
+    redSlot.ctx.drawImage(frameSurface, 0, 0);
+  }
   redSlot.ctx.globalCompositeOperation = 'source-in';
   redSlot.ctx.fillStyle = plan.redTint;
-  redSlot.ctx.fillRect(0, 0, width, height);
+  redSlot.ctx.fillRect(0, 0, sw, sh);
   redSlot.ctx.restore();
 
   // Prepare cyan-blue optical fringe channel
   cyanSlot.ctx.save();
   cyanSlot.ctx.globalCompositeOperation = 'source-over';
   cyanSlot.ctx.globalAlpha = 1;
-  cyanSlot.ctx.clearRect(0, 0, width, height);
-  cyanSlot.ctx.drawImage(frameSurface, 0, 0);
+  cyanSlot.ctx.clearRect(0, 0, sw, sh);
+  if (isScaled) {
+    cyanSlot.ctx.imageSmoothingEnabled = true;
+    cyanSlot.ctx.drawImage(frameSurface, 0, 0, width, height, 0, 0, sw, sh);
+  } else {
+    cyanSlot.ctx.drawImage(frameSurface, 0, 0);
+  }
   cyanSlot.ctx.globalCompositeOperation = 'source-in';
   cyanSlot.ctx.fillStyle = plan.cyanTint;
-  cyanSlot.ctx.fillRect(0, 0, width, height);
+  cyanSlot.ctx.fillRect(0, 0, sw, sh);
   cyanSlot.ctx.restore();
 
   // Composite red shifted left/up and cyan shifted right/down with screen blend for crisp film optics
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   ctx.globalAlpha = alpha;
-  ctx.drawImage(redSlot.surface as CanvasImageSource, -plan.offsetXPx, -plan.offsetYPx);
-  ctx.drawImage(cyanSlot.surface as CanvasImageSource, plan.offsetXPx, plan.offsetYPx);
+  if (isScaled) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(
+      redSlot.surface as CanvasImageSource,
+      0,
+      0,
+      sw,
+      sh,
+      -plan.offsetXPx,
+      -plan.offsetYPx,
+      width,
+      height
+    );
+    ctx.drawImage(
+      cyanSlot.surface as CanvasImageSource,
+      0,
+      0,
+      sw,
+      sh,
+      plan.offsetXPx,
+      plan.offsetYPx,
+      width,
+      height
+    );
+  } else {
+    ctx.drawImage(redSlot.surface as CanvasImageSource, -plan.offsetXPx, -plan.offsetYPx);
+    ctx.drawImage(cyanSlot.surface as CanvasImageSource, plan.offsetXPx, plan.offsetYPx);
+  }
   ctx.restore();
 
   return true;
@@ -296,16 +539,18 @@ export function drawChromaticAberrationPass(
 
 /**
  * Post-processing Glow Bloom pass: extracts the brightest frame highlights onto a
- * downsampled offscreen buffer and composites dual-radius soft additive blurs
- * ('lighter') back over the frame for an ethereal, cinema-polished glow.
+ * downsampled offscreen buffer and runs both Gaussian blur passes inside the downsampled
+ * `blurSlot` (<= 480px long edge) before hardware-upscaling onto `ctx` with `filter = 'none'`.
+ * This keeps 4K 16:9 bloom cost identical to Full HD instead of running 200px full-4K blurs.
  */
 export function drawGlowBloomPostPass(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   sourceFrame: CanvasImageSource,
   width: number,
   height: number,
   plan: GlowBloomPlan,
-  bloomSlot: SurfaceSlot
+  bloomSlot: SurfaceSlot,
+  blurSlot?: SurfaceSlot
 ): boolean {
   if (!plan.enabled || (plan.coreAlpha <= 0.002 && plan.wideAlpha <= 0.002)) {
     return false;
@@ -326,6 +571,49 @@ export function drawGlowBloomPostPass(
   bloomSlot.ctx.restore();
 
   // 2. Dual-stage additive blur compositing (tight high-intensity core + wide ethereal wash)
+  if (blurSlot) {
+    // Fast resolution-aligned path: run Gaussian blurs on the tiny <=480px scratch buffer,
+    // then composite onto the full-resolution canvas with filter = 'none' (pure GPU bilinear blit).
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.filter = 'none';
+
+    if (plan.coreAlpha > 0.002) {
+      blurSlot.ctx.save();
+      blurSlot.ctx.globalCompositeOperation = 'source-over';
+      blurSlot.ctx.globalAlpha = 1;
+      blurSlot.ctx.clearRect(0, 0, bw, bh);
+      blurSlot.ctx.imageSmoothingEnabled = true;
+      blurSlot.ctx.filter = `blur(${plan.coreBufferBlurPx.toFixed(1)}px)`;
+      blurSlot.ctx.drawImage(bloomSlot.surface as CanvasImageSource, 0, 0, bw, bh);
+      blurSlot.ctx.filter = 'none';
+      blurSlot.ctx.restore();
+
+      ctx.globalAlpha = plan.coreAlpha;
+      ctx.drawImage(blurSlot.surface as CanvasImageSource, 0, 0, bw, bh, 0, 0, width, height);
+    }
+
+    if (plan.wideAlpha > 0.002) {
+      blurSlot.ctx.save();
+      blurSlot.ctx.globalCompositeOperation = 'source-over';
+      blurSlot.ctx.globalAlpha = 1;
+      blurSlot.ctx.clearRect(0, 0, bw, bh);
+      blurSlot.ctx.imageSmoothingEnabled = true;
+      blurSlot.ctx.filter = `blur(${plan.wideBufferBlurPx.toFixed(1)}px)`;
+      blurSlot.ctx.drawImage(bloomSlot.surface as CanvasImageSource, 0, 0, bw, bh);
+      blurSlot.ctx.filter = 'none';
+      blurSlot.ctx.restore();
+
+      ctx.globalAlpha = plan.wideAlpha;
+      ctx.drawImage(blurSlot.surface as CanvasImageSource, 0, 0, bw, bh, 0, 0, width, height);
+    }
+
+    ctx.restore();
+    return true;
+  }
+
+  // Legacy single-buffer fallback (used only when caller omits blurSlot)
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.globalCompositeOperation = 'lighter';
@@ -349,7 +637,7 @@ export function drawGlowBloomPostPass(
 }
 
 function drawBreathingOuterCorona(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   visCx: number,
@@ -404,7 +692,7 @@ function drawBreathingOuterCorona(
 export type RenderBackgroundImage = HTMLImageElement | ImageBitmap;
 
 export interface RenderFrameParams {
-  ctx: CanvasRenderingContext2D;
+  ctx: Canvas2DContext;
   width: number;
   height: number;
   currentTime: number;
@@ -451,7 +739,7 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 function wrapTextLines(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   text: string,
   maxWidth: number
 ): string[] {
@@ -520,23 +808,51 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     if (drawRect.dw > 0 && drawRect.dh > 0) {
       ctx.save();
       ctx.globalAlpha = computeBeatBackgroundAlpha(opacity, metrics, pulseIntensity);
-      const scaledBlur = blurPx > 0 ? blurPx * (minDim / 720) : 0;
-      if (scaledBlur > 0) {
-        ctx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
+      const cachedBlurred =
+        blurPx > 0
+          ? getOrCreateBlurredBackground(
+              peakCaps,
+              backgroundImage,
+              bgDims,
+              width,
+              height,
+              fit,
+              blurPx
+            )
+          : null;
+      if (cachedBlurred) {
+        // Static blurred background cached once per export worker: zero per-frame 4K Gaussian blur!
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(
+          cachedBlurred.slot.surface as CanvasImageSource,
+          0,
+          0,
+          cachedBlurred.cacheWidth,
+          cachedBlurred.cacheHeight,
+          0,
+          0,
+          width,
+          height
+        );
+      } else {
+        const scaledBlur = blurPx > 0 ? blurPx * (minDim / 720) : 0;
+        if (scaledBlur > 0) {
+          ctx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
+        }
+        // Expand cover draw slightly when blurred so edge pixels don't bleed inward
+        const bleed = fit === 'cover' && scaledBlur > 0 ? scaledBlur * 2 : 0;
+        ctx.drawImage(
+          backgroundImage,
+          drawRect.sx,
+          drawRect.sy,
+          drawRect.sw,
+          drawRect.sh,
+          drawRect.dx - bleed,
+          drawRect.dy - bleed,
+          drawRect.dw + bleed * 2,
+          drawRect.dh + bleed * 2
+        );
       }
-      // Expand cover draw slightly when blurred so edge pixels don't bleed inward
-      const bleed = fit === 'cover' && scaledBlur > 0 ? scaledBlur * 2 : 0;
-      ctx.drawImage(
-        backgroundImage,
-        drawRect.sx,
-        drawRect.sy,
-        drawRect.sw,
-        drawRect.sh,
-        drawRect.dx - bleed,
-        drawRect.dy - bleed,
-        drawRect.dw + bleed * 2,
-        drawRect.dh + bleed * 2
-      );
       ctx.restore();
 
       // Measured contrast scrim so visualizer templates & lyrics stay legible over photos
@@ -629,7 +945,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   const waveformStyle = normalizeWaveformStyle(config.waveformStyle);
   const templateCacheKey = `${activeTemplate}:${waveformStyle}`;
 
-  const drawActiveTemplateToContext = (targetCtx: CanvasRenderingContext2D) => {
+  const drawActiveTemplateToContext = (targetCtx: Canvas2DContext) => {
     targetCtx.save();
     targetCtx.translate(visCx, visCy);
     if (visChanges.rotationDeg !== 0) {
@@ -759,14 +1075,37 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
         const alignedAlphas = motionBlurPlan.frameAlphas.slice(
           motionBlurPlan.frameAlphas.length - availablePrev
         );
-        drawTrailingPreviousFrames(ctx, orderedSurfaces, alignedAlphas, visChanges.opacity);
+        const isProxyHistory = buffers.historyWidth !== width || buffers.historyHeight !== height;
+        drawTrailingPreviousFrames(
+          ctx,
+          orderedSurfaces,
+          alignedAlphas,
+          visChanges.opacity,
+          isProxyHistory ? width : undefined,
+          isProxyHistory ? height : undefined
+        );
       }
 
       // Record the current visualizer frame into the next ring-buffer slot for subsequent frames
       if (slotCap > 0) {
         const writeSlot = buffers.historySlots[buffers.historyHead % slotCap];
-        writeSlot.ctx.clearRect(0, 0, width, height);
-        writeSlot.ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+        writeSlot.ctx.clearRect(0, 0, buffers.historyWidth, buffers.historyHeight);
+        if (buffers.historyWidth !== width || buffers.historyHeight !== height) {
+          writeSlot.ctx.imageSmoothingEnabled = true;
+          writeSlot.ctx.drawImage(
+            frameSurface as CanvasImageSource,
+            0,
+            0,
+            width,
+            height,
+            0,
+            0,
+            buffers.historyWidth,
+            buffers.historyHeight
+          );
+        } else {
+          writeSlot.ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+        }
         buffers.historyHead = (buffers.historyHead + 1) % slotCap;
         buffers.historyCount = Math.min(slotCap, buffers.historyCount + 1);
       }
@@ -891,7 +1230,9 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
           chromaticPlan,
           visChanges.opacity,
           chromaSlots.redSlot,
-          chromaSlots.cyanSlot
+          chromaSlots.cyanSlot,
+          chromaSlots.slotWidth,
+          chromaSlots.slotHeight
         );
       }
     }
@@ -928,13 +1269,21 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     typeof ctx.drawImage === 'function' &&
     isDrawableCanvasSource(ctx.canvas)
   ) {
-    const bloomSlot = getOrCreateBloomBuffer(
+    const bloomBuffers = getOrCreateBloomBuffers(
       peakCaps,
       glowBloomPlan.bufferWidth,
       glowBloomPlan.bufferHeight
     );
-    if (bloomSlot) {
-      drawGlowBloomPostPass(ctx, ctx.canvas, width, height, glowBloomPlan, bloomSlot);
+    if (bloomBuffers) {
+      drawGlowBloomPostPass(
+        ctx,
+        ctx.canvas,
+        width,
+        height,
+        glowBloomPlan,
+        bloomBuffers.extractSlot,
+        bloomBuffers.blurSlot
+      );
     }
   }
 
@@ -982,7 +1331,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
 }
 
 export function renderLyricsOverlay(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   currentTime: number,
@@ -1032,7 +1381,7 @@ export function renderLyricsOverlay(
   const slideDistancePx = Math.max(8, Math.round(baseSize * 0.42));
   const scale = minDim / 720;
 
-  const canvasWithLetterSpacing = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
+  const canvasWithLetterSpacing = ctx as Canvas2DContext & { letterSpacing?: string };
   canvasWithLetterSpacing.letterSpacing = `${(textAppearance.letterSpacingPx * scale).toFixed(2)}px`;
 
   ctx.font = `${fontWeight} ${baseSize}px "Bricolage Grotesque", sans-serif`;
@@ -1218,8 +1567,65 @@ export function renderLyricsOverlay(
   ctx.restore();
 }
 
+export interface RenderOffscreenSceneParams extends Omit<RenderFrameParams, 'ctx'> {
+  surface: RenderCanvasSurface;
+  ctx?: Canvas2DContext | null;
+  cues?: LyricCue[];
+}
+
+/**
+ * OffscreenCanvas-first composite entrypoint: ensures the target surface matches
+ * `(width, height)`, acquires a GPU-hinted 2D context (`desynchronized: true`,
+ * `willReadFrequently: false`), and executes both `renderVisualizerFrame` and
+ * `renderLyricsOverlay` on the offscreen surface.
+ */
+export function renderVisualizerSceneToOffscreen(
+  params: RenderOffscreenSceneParams
+): Canvas2DContext | null {
+  const { surface, width, height, cues = [], ...frameRest } = params;
+  const targetWidth = Math.max(1, Math.round(width));
+  const targetHeight = Math.max(1, Math.round(height));
+
+  if (surface.width !== targetWidth || surface.height !== targetHeight) {
+    surface.width = targetWidth;
+    surface.height = targetHeight;
+  }
+
+  const ctx =
+    params.ctx ??
+    (surface.getContext('2d', {
+      alpha: false,
+      willReadFrequently: false,
+      colorSpace: 'srgb',
+    }) as Canvas2DContext | null);
+
+  if (!ctx) return null;
+
+  renderVisualizerFrame({
+    ...frameRest,
+    ctx,
+    width: targetWidth,
+    height: targetHeight,
+  });
+
+  if (cues.length > 0) {
+    renderLyricsOverlay(
+      ctx,
+      targetWidth,
+      targetHeight,
+      frameRest.currentTime,
+      cues,
+      frameRest.metrics,
+      frameRest.config,
+      frameRest.palette
+    );
+  }
+
+  return ctx;
+}
+
 function drawRadialPulse(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   cx: number,
   cy: number,
   minDim: number,
@@ -1339,7 +1745,7 @@ function drawRadialPulse(
     0
   );
   ctx.shadowColor = hexToRgba(palette.secondary, 0.65);
-  ctx.shadowBlur = 10 * scale;
+  ctx.shadowBlur = computeAlignedShadowBlur(10, minDim);
   ctx.beginPath();
   traceClosedSmoothLoop(ctx, tipPoints);
   ctx.strokeStyle = hexToRgba(palette.text, 0.55 + metrics.beatPulse * 0.3);
@@ -1350,7 +1756,7 @@ function drawRadialPulse(
 }
 
 function drawSpectrumBars(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   minDim: number,
@@ -1430,7 +1836,7 @@ function drawSpectrumBars(
 }
 
 function drawWaveformHorizon(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   cy: number,
@@ -1508,7 +1914,7 @@ function drawWaveformHorizon(
 }
 
 function drawKineticVinyl(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   cx: number,
   cy: number,
   minDim: number,
@@ -1592,7 +1998,7 @@ function drawKineticVinyl(
 }
 
 function traceSmoothBezierCurve(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   points: Array<{ x: number; y: number }>,
   moveToFirst: boolean
 ): void {
@@ -1618,7 +2024,7 @@ function traceSmoothBezierCurve(
  * to draw a closed, mirrored frequency-envelope ribbon with glowing harmonic contour waves.
  */
 function drawNeonWave(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   cy: number,
@@ -1678,7 +2084,7 @@ function drawNeonWave(
   const scale = minDim / 720;
   // 2. Luminous primary Bezier contour outlines
   ctx.shadowColor = hexToRgba(palette.primary, 0.75);
-  ctx.shadowBlur = (14 + metrics.beatPulse * 12) * scale;
+  ctx.shadowBlur = computeAlignedShadowBlur(14 + metrics.beatPulse * 12, minDim);
   ctx.strokeStyle = palette.primary;
   ctx.lineWidth = Math.max(2, minDim * 0.0045);
   ctx.lineCap = 'round';
@@ -1707,7 +2113,7 @@ function drawNeonWave(
   });
 
   ctx.shadowColor = hexToRgba(palette.secondary, 0.6);
-  ctx.shadowBlur = 8 * scale;
+  ctx.shadowBlur = computeAlignedShadowBlur(8, minDim);
   ctx.strokeStyle = hexToRgba(palette.secondary, 0.85);
   ctx.lineWidth = Math.max(1.5, minDim * 0.0028);
 
@@ -1736,7 +2142,7 @@ function drawNeonWave(
  * perimeter arcs, flowing orbital motion trails, and zero center clutter.
  */
 function drawOrbitParticles(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   cx: number,
   cy: number,
   minDim: number,
@@ -1867,7 +2273,7 @@ function drawOrbitParticles(
  * Mirror Matrix template: symmetric top/bottom segmented LED studio meter grid.
  */
 function drawMirrorMatrix(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   cy: number,
@@ -1940,7 +2346,7 @@ function drawMirrorMatrix(
  * smoothly outward from a clean, unobstructed empty central portal.
  */
 function drawDepthTunnel(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   cx: number,
   cy: number,
   minDim: number,
@@ -2031,7 +2437,7 @@ function drawDepthTunnel(
 
     const strokeColor = i % 2 === 0 ? palette.primary : palette.secondary;
     ctx.shadowColor = hexToRgba(strokeColor, alpha * 0.55);
-    ctx.shadowBlur = (4 + depth * 10) * scale;
+    ctx.shadowBlur = computeAlignedShadowBlur(4 + depth * 10, minDim);
     ctx.strokeStyle = hexToRgba(strokeColor, Math.min(0.95, alpha));
     ctx.lineWidth = (1.1 + easeDepth * 2.8 + metrics.beatPulse * 1.1) * scale;
     ctx.stroke();
@@ -2045,7 +2451,7 @@ function drawDepthTunnel(
  * shaped live by the Audio Effects High-Pass and Low-Pass filter cutoff nodes.
  */
 function drawFilterFloor(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   minDim: number,
@@ -2198,7 +2604,7 @@ function drawFilterFloor(
  * Gaussian-smoothed spectrum modulation, soft vertical alpha fades, and drifting motes.
  */
 function drawSilkAurora(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   cy: number,
@@ -2305,7 +2711,7 @@ function drawSilkAurora(
 
     // Luminous top silk crest
     ctx.shadowColor = hexToRgba(layer.colorTop, 0.65);
-    ctx.shadowBlur = (10 + metrics.beatPulse * 8) * scale;
+    ctx.shadowBlur = computeAlignedShadowBlur(10 + metrics.beatPulse * 8, minDim);
     ctx.beginPath();
     traceSmoothBezierCurve(ctx, topPts, true);
     ctx.strokeStyle = hexToRgba(layer.colorTop, layer.strokeAlpha);
@@ -2339,7 +2745,7 @@ function drawSilkAurora(
  * counter-flowing C1-continuous radial Bezier waves and beat-reactive ripples.
  */
 function drawHaloEclipse(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   cx: number,
   cy: number,
   minDim: number,
@@ -2446,7 +2852,7 @@ function drawHaloEclipse(
   ctx.fill('evenodd');
 
   ctx.shadowColor = hexToRgba(palette.primary, 0.72);
-  ctx.shadowBlur = (12 + metrics.beatPulse * 10) * scale;
+  ctx.shadowBlur = computeAlignedShadowBlur(12 + metrics.beatPulse * 10, minDim);
   ctx.beginPath();
   traceClosedSmoothLoop(ctx, priPts);
   ctx.strokeStyle = palette.primary;
@@ -2483,7 +2889,7 @@ function drawHaloEclipse(
  * Gaussian spatial smoothing, luminous horizon glow, and floating peak beads.
  */
 function drawHarmonicBars(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   cy: number,
@@ -2588,7 +2994,7 @@ function drawHarmonicBars(
  * ridge highlights and a glassy mirror reflection below the waterline.
  */
 function drawPrismCrest(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   minDim: number,
@@ -2677,7 +3083,7 @@ function drawPrismCrest(
     // Specular ridge crest stroke
     if (idx === 1) {
       ctx.shadowColor = hexToRgba(layer.color, 0.65);
-      ctx.shadowBlur = (10 + metrics.beatPulse * 8) * scale;
+      ctx.shadowBlur = computeAlignedShadowBlur(10 + metrics.beatPulse * 8, minDim);
     }
     ctx.beginPath();
     traceSmoothBezierCurve(ctx, crestPts, true);
@@ -2719,7 +3125,7 @@ function drawPrismCrest(
  * arcs, smooth harmonic outer petals, and outward-drifting starlight (middle stays empty).
  */
 function drawStarfieldRing(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   cx: number,
   cy: number,
   minDim: number,
@@ -2829,7 +3235,7 @@ function drawStarfieldRing(
 }
 
 function drawBeatPulseBloom(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   cx: number,
@@ -2858,7 +3264,7 @@ function drawBeatPulseBloom(
 }
 
 function drawBeatPulseOverlay(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   width: number,
   height: number,
   cx: number,
@@ -2904,7 +3310,7 @@ function drawBeatPulseOverlay(
 }
 
 function drawSmoothOpenCurve(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   points: ReadonlyArray<{ x: number; y: number }>
 ): void {
   if (points.length < 2) return;
@@ -2924,7 +3330,7 @@ function drawSmoothOpenCurve(
  * directly from live audio amplitude (`timeDomainData` + `frequencyData` + `metrics`).
  */
 export function drawWaveformStyleLayer(
-  ctx: CanvasRenderingContext2D,
+  ctx: Canvas2DContext,
   style: Exclude<WaveformStyleId, 'auto'>,
   width: number,
   height: number,
@@ -2976,7 +3382,7 @@ export function drawWaveformStyleLayer(
 
     // Soft outer luminous stroke
     ctx.shadowColor = hexToRgba(palette.primary, 0.72);
-    ctx.shadowBlur = 16 * scale;
+    ctx.shadowBlur = computeAlignedShadowBlur(16, minDim);
     drawSmoothOpenCurve(ctx, mainPts);
     ctx.strokeStyle = grad;
     ctx.lineWidth = Math.max(2.5, 4.4 * scale);
@@ -3004,7 +3410,7 @@ export function drawWaveformStyleLayer(
 
       ctx.fillStyle = barGrad;
       ctx.shadowColor = hexToRgba(palette.primary, 0.35 + r.intensity * 0.45);
-      ctx.shadowBlur = (6 + r.intensity * 10) * scale;
+      ctx.shadowBlur = computeAlignedShadowBlur(6 + r.intensity * 10, minDim);
       ctx.beginPath();
       const radius = Math.min(r.width * 0.5, 6 * scale);
       if (typeof ctx.roundRect === 'function') {
@@ -3066,7 +3472,7 @@ export function drawWaveformStyleLayer(
 
     // Primary luminous outer circular waveform spline
     ctx.shadowColor = hexToRgba(palette.primary, 0.78);
-    ctx.shadowBlur = 16 * scale;
+    ctx.shadowBlur = computeAlignedShadowBlur(16, minDim);
     traceClosedSmoothLoop(ctx, outerPts);
     ctx.strokeStyle = palette.primary;
     ctx.lineWidth = Math.max(2.2, 3.6 * scale);

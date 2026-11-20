@@ -85,18 +85,28 @@ import {
 } from './utils/projectLibrary';
 import {
   addTimelineMarker,
-  splitLyricCueAtTime,
   stepFrameTime,
   type TimelinePlaybackRate,
 } from './utils/timelineEditor';
+import {
+  getDivisionMeta,
+  snapAllLyricCuesToBeatGrid,
+  splitLyricCueWithBeatGrid,
+  type LyricGridDivision,
+} from './utils/lyricBeatGrid';
 import { useAppAutoUpdate } from './utils/usePWAInstall';
+import { getResolutionDimensions } from './utils/exportResolution';
+import {
+  computeStagePreviewDimensions,
+  getOrCreateStageOffscreenController,
+  type StageOffscreenController,
+} from './utils/offscreenStagePipeline';
 import {
   clampVisualizerScale,
   normalizeVisualizerChanges,
   resolveActiveVisualizerTemplate,
   stepVisualizerScale,
 } from './utils/visualizerChanges';
-import { renderLyricsOverlay, renderVisualizerFrame } from './utils/visualizerRenderer';
 
 export default function App() {
   const [config, setConfig] = useState<VisualizerConfig>(() =>
@@ -130,6 +140,8 @@ export default function App() {
   const [transcriptionError, setTranscriptionError] = useState<string | null>(null);
   const [transcriptionMeta, setTranscriptionMeta] = useState<string | null>('Demo Sync');
   const [autoShiftOnDiverge, setAutoShiftOnDiverge] = useState<boolean>(false);
+  const [lyricSnapToGrid, setLyricSnapToGrid] = useState<boolean>(true);
+  const [lyricGridDivision, setLyricGridDivision] = useState<LyricGridDivision>('beat');
   const [dismissedAutoSyncSig, setDismissedAutoSyncSig] = useState<string | null>(null);
   const [autoSyncBanner, setAutoSyncBanner] = useState<{
     prevCues: LyricCue[] | null;
@@ -137,6 +149,7 @@ export default function App() {
   } | null>(null);
 
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportInitialMode, setExportInitialMode] = useState<ExportStreamMode>('both');
   const [isProjectManagerOpen, setIsProjectManagerOpen] = useState<boolean>(false);
   const [savedProjects, setSavedProjects] = useState<SavedStudioProject[]>(() =>
@@ -210,6 +223,7 @@ export default function App() {
   const isPlayingRef = useRef(isPlaying);
   const isLoopingRef = useRef(isLooping);
   const durationRef = useRef(duration);
+  const rhythmProfileRef = useRef<AudioRhythmProfile | null>(null);
   const resolvedTrimRef = useRef(resolvedTrim);
   const bgImageElRef = useRef(bgImageEl);
   configRef.current = config;
@@ -220,8 +234,13 @@ export default function App() {
   resolvedTrimRef.current = resolvedTrim;
   bgImageElRef.current = bgImageEl;
 
+  const isExportingRef = useRef(isExporting);
+  isExportingRef.current = isExporting;
+
   const beatStateRef = useRef(createBeatDetectorState());
-  const peakCapsRef = useRef(new Float32Array(64));
+  const stageControllerRef = useRef<StageOffscreenController | null>(null);
+  const freqBufferRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(512));
+  const timeBufferRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(512));
   const metricsListenersRef = useRef<Set<(metrics: AudioMetrics) => void>>(new Set());
   const frequencyListenersRef = useRef<
     Set<(frequencyData: Uint8Array, sampleRate: number, isPlaying: boolean) => void>
@@ -534,14 +553,58 @@ export default function App() {
     return mediaDestRef.current?.stream ?? null;
   }, [ensureAudioGraph]);
 
+  // Initialize dedicated OffscreenCanvas render worker once for the stage <canvas>
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const initDims = getResolutionDimensions(
+      configRef.current.aspectRatio,
+      configRef.current.exportResolution
+    );
+    const controller = getOrCreateStageOffscreenController(
+      canvas,
+      initDims.width,
+      initDims.height
+    );
+    stageControllerRef.current = controller;
+    controller.setBackgroundImage(bgImageElRef.current);
+    controller.setSuspendedForExport(isExportingRef.current);
+    return () => {
+      controller.dispose();
+      if (stageControllerRef.current === controller) {
+        stageControllerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Transfer background image to OffscreenCanvas worker as a zero-copy ImageBitmap once per change
+  useEffect(() => {
+    stageControllerRef.current?.setBackgroundImage(bgImageEl);
+  }, [bgImageEl]);
+
   const drawSingleFrame = useCallback((nowMs: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
 
-    const freqBuffer = new Uint8Array(512);
-    const timeBuffer = new Uint8Array(512);
+    const activeConfig = configRef.current;
+    const exportDims = getResolutionDimensions(
+      activeConfig.aspectRatio,
+      activeConfig.exportResolution
+    );
+    const previewDims = computeStagePreviewDimensions(exportDims.width, exportDims.height);
+
+    const controller =
+      stageControllerRef.current ??
+      getOrCreateStageOffscreenController(canvas, exportDims.width, exportDims.height);
+    stageControllerRef.current = controller;
+
+    // Free main thread and stage GPU textures completely while high-resolution exports run
+    if (isExportingRef.current) {
+      return beatStateRef.current.estimatedBpm;
+    }
+
+    const freqBuffer = freqBufferRef.current;
+    const timeBuffer = timeBufferRef.current;
     const analyser = analyserRef.current;
 
     if (analyser && isPlayingRef.current) {
@@ -552,9 +615,7 @@ export default function App() {
       timeBuffer.fill(128);
     }
 
-    const activeConfig = configRef.current;
     const palette = resolveActivePalette(activeConfig);
-
     const playhead = audioRef.current ? audioRef.current.currentTime : 0;
 
     const metrics = stepBeatDetector(
@@ -592,10 +653,11 @@ export default function App() {
       );
     }
 
-    renderVisualizerFrame({
-      ctx,
-      width: canvas.width,
-      height: canvas.height,
+    // Offload all heavy Canvas 2D drawing (visualizer templates, glow bloom, motion blur,
+    // chromatic aberration, and synced lyrics) to the dedicated OffscreenCanvas pipeline.
+    controller.renderFrame({
+      width: previewDims.width,
+      height: previewDims.height,
       currentTime: playhead,
       duration: durationRef.current,
       isPlaying: isPlayingRef.current,
@@ -604,29 +666,32 @@ export default function App() {
       metrics,
       config: activeConfig,
       palette,
-      peakCaps: peakCapsRef.current,
+      cues: cuesRef.current,
       sampleRate,
-      backgroundImage: bgImageElRef.current,
     });
-
-    renderLyricsOverlay(
-      ctx,
-      canvas.width,
-      canvas.height,
-      playhead,
-      cuesRef.current,
-      metrics,
-      activeConfig,
-      palette
-    );
 
     return metrics.estimatedBpm;
   }, []);
 
+  // Suspend stage OffscreenCanvas worker & release GPU VRAM during active exports;
+  // resume and repaint cleanly as soon as export finishes.
+  const handleExportingChange = useCallback(
+    (exporting: boolean) => {
+      isExportingRef.current = exporting;
+      setIsExporting(exporting);
+      stageControllerRef.current?.setSuspendedForExport(exporting);
+      if (!exporting) {
+        drawSingleFrame(performance.now());
+      }
+    },
+    [drawSingleFrame]
+  );
+
   // Draw immediately whenever configuration, cues, seek time, play state, or background image changes
   useEffect(() => {
+    if (isExporting) return;
     drawSingleFrame(performance.now());
-  }, [config, cues, currentTime, isPlaying, duration, bgImageEl, drawSingleFrame]);
+  }, [config, cues, currentTime, isPlaying, duration, bgImageEl, isExporting, drawSingleFrame]);
 
   // Re-analyze ONLY the trimmed PCM segment when trim start/end changes
   useEffect(() => {
@@ -660,13 +725,14 @@ export default function App() {
     }
   }, [playbackRate]);
 
-  // Run 60fps Canvas Render Loop only while audio is actively playing
+  // Run 60fps Canvas Render Loop only while audio is actively playing and no export is running
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isPlaying || isExporting) return;
     let rafId = 0;
     let lastBpmUpdateMs = 0;
 
     const renderLoop = (nowMs: number) => {
+      if (isExportingRef.current) return;
       const audioEl = audioRef.current;
       const activeTrim = resolvedTrimRef.current;
       if (audioEl && activeTrim.endSec > 0 && audioEl.currentTime >= activeTrim.endSec) {
@@ -706,14 +772,14 @@ export default function App() {
         lastBpmUpdateMs = nowMs;
         setEstimatedBpm((prev) => (prev === bpm ? prev : bpm));
       }
-      if (isPlayingRef.current) {
+      if (isPlayingRef.current && !isExportingRef.current) {
         rafId = requestAnimationFrame(renderLoop);
       }
     };
 
     rafId = requestAnimationFrame(renderLoop);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, drawSingleFrame]);
+  }, [isPlaying, isExporting, drawSingleFrame]);
 
   const handleTogglePlay = useCallback(async () => {
     const audioEl = audioRef.current;
@@ -860,7 +926,22 @@ export default function App() {
       } else if (action.type === 'split-cue-at-playhead') {
         e.preventDefault();
         const current = audioRef.current ? audioRef.current.currentTime : 0;
-        setCues((prev) => splitLyricCueAtTime(prev, current).cues);
+        const profile = rhythmProfileRef.current;
+        const activeBpm = configRef.current.bpmOverride ?? profile?.detectedBpm ?? estimatedBpm;
+        setCues((prev) =>
+          splitLyricCueWithBeatGrid({
+            cues: prev,
+            rawTimeSec: current,
+            grid: {
+              bpm: activeBpm,
+              beatOriginSec: profile?.beatOriginSec ?? 0,
+              beatPhaseOffsetMs: configRef.current.beatPhaseOffsetMs,
+              division: lyricGridDivision,
+              duration: durationRef.current,
+            },
+            snapEnabled: lyricSnapToGrid,
+          }).cues
+        );
       } else if (action.type === 'add-timeline-marker') {
         e.preventDefault();
         const current = audioRef.current ? audioRef.current.currentTime : 0;
@@ -888,6 +969,9 @@ export default function App() {
     isShortcutsOpen,
     handleTogglePlay,
     handleSeek,
+    lyricSnapToGrid,
+    lyricGridDivision,
+    estimatedBpm,
   ]);
 
   const handleSeekAndPlay = async (startSec: number) => {
@@ -1088,6 +1172,7 @@ export default function App() {
     resolvedTrim.endSec,
     resolvedTrim.trimmedDuration,
   ]);
+  rhythmProfileRef.current = rhythmProfile;
 
   const lyricAutoSyncAnalysis = useMemo<LyricAutoSyncAnalysis | null>(() => {
     if (!rhythmProfile) return null;
@@ -1136,6 +1221,41 @@ export default function App() {
     setCues(autoSyncBanner.prevCues);
     setAutoSyncBanner(null);
   }, [autoSyncBanner]);
+
+  const effectiveBeatGridBpm =
+    config.bpmOverride ?? rhythmProfile?.detectedBpm ?? estimatedBpm;
+  const effectiveBeatGridOriginSec = rhythmProfile?.beatOriginSec ?? 0;
+
+  const handleSnapAllCuesToGrid = useCallback(() => {
+    const prevCues = cuesRef.current;
+    if (prevCues.length === 0) return;
+    const result = snapAllLyricCuesToBeatGrid(prevCues, {
+      bpm: effectiveBeatGridBpm,
+      beatOriginSec: effectiveBeatGridOriginSec,
+      beatPhaseOffsetMs: config.beatPhaseOffsetMs,
+      division: lyricGridDivision,
+      duration: durationRef.current,
+    });
+    const divLabel = getDivisionMeta(lyricGridDivision).label.toLowerCase();
+    if (result.adjustedCount === 0) {
+      setAutoSyncBanner({
+        prevCues: null,
+        message: `All ${prevCues.length} cues already aligned to ${effectiveBeatGridBpm} BPM ${divLabel} grid`,
+      });
+      return;
+    }
+    setCues(result.cues);
+    setDismissedAutoSyncSig(null);
+    setAutoSyncBanner({
+      prevCues,
+      message: `Snapped ${result.adjustedCount} ${result.adjustedCount === 1 ? 'cue' : 'cues'} to ${effectiveBeatGridBpm} BPM ${divLabel} grid (avg ±${result.avgDeltaMs}ms)`,
+    });
+  }, [
+    effectiveBeatGridBpm,
+    effectiveBeatGridOriginSec,
+    config.beatPhaseOffsetMs,
+    lyricGridDivision,
+  ]);
 
   // Automatically shift lyric timestamps when Auto-Shift mode is enabled and rhythm diverges significantly
   useEffect(() => {
@@ -1513,12 +1633,16 @@ export default function App() {
               rawCurrentTime={currentTime}
               duration={resolvedTrim.trimmedDuration}
               totalDuration={duration}
-              estimatedBpm={config.bpmOverride ?? estimatedBpm}
+              estimatedBpm={effectiveBeatGridBpm}
+              beatOriginSec={effectiveBeatGridOriginSec}
               isManualBpm={config.bpmOverride !== null}
               beatPhaseOffsetMs={config.beatPhaseOffsetMs}
               onChangeBeatPhaseOffset={(beatPhaseOffsetMs) =>
                 setConfig((prev) => ({ ...prev, beatPhaseOffsetMs }))
               }
+              lyricSnapToGrid={lyricSnapToGrid}
+              onToggleLyricSnapToGrid={() => setLyricSnapToGrid((v) => !v)}
+              lyricGridDivision={lyricGridDivision}
               subscribeBeatMetrics={subscribeBeatMetrics}
               isMuted={isMuted}
               isLooping={isLooping}
@@ -1622,6 +1746,14 @@ export default function App() {
                   }}
                   onUndoAutoSync={handleUndoAutoSync}
                   onDismissAutoSyncBanner={() => setAutoSyncBanner(null)}
+                  snapToGrid={lyricSnapToGrid}
+                  gridDivision={lyricGridDivision}
+                  beatBpm={effectiveBeatGridBpm}
+                  beatOriginSec={effectiveBeatGridOriginSec}
+                  beatPhaseOffsetMs={config.beatPhaseOffsetMs}
+                  onToggleSnapToGrid={() => setLyricSnapToGrid((v) => !v)}
+                  onChangeGridDivision={setLyricGridDivision}
+                  onSnapAllToGrid={handleSnapAllCuesToGrid}
                   onAutoGenerateLyrics={handleAutoGenerateLyrics}
                   onUpdateCues={setCues}
                   onResetLyrics={handleResetLyrics}
@@ -1655,6 +1787,7 @@ export default function App() {
             setConfig((prev) => ({ ...prev, exportGpuAcceleration }))
           }
           onPausePlayback={handlePause}
+          onExportingChange={handleExportingChange}
         />
 
         <ProjectManagerModal

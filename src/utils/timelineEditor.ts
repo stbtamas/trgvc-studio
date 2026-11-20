@@ -13,11 +13,23 @@ export interface TimelineRulerTick {
   label: string;
 }
 
+export type TimelineBeatGridSubdivision = 'half-beat' | 'beat' | 'bar';
+
 export interface TimelineBeatMarker {
   timeSec: number;
   pct: number;
   beatNumber: number; // 1..4 within bar
+  barNumber: number; // 1-indexed musical bar
   isDownbeat: boolean;
+  isSubBeat?: boolean;
+}
+
+export interface TimelineBeatGridResult {
+  markers: TimelineBeatMarker[];
+  strideBeats: number; // 0.5 for half-beat, 1 for every beat, 2/4/8/16/32 when zoomed out
+  beatPeriodSec: number;
+  effectiveBpm: number;
+  phaseOffsetMs: number;
 }
 
 export interface SnapTargetCandidate {
@@ -69,39 +81,102 @@ export function generateTimelineRulerTicks(window: WaveformWindow): TimelineRule
   return ticks;
 }
 
+const ADAPTIVE_BEAT_STRIDES = [1, 2, 4, 8, 16, 32] as const;
+
+/**
+ * Generates vertical beat grid lines for the visible timeline window from the active BPM
+ * and phase offset. Automatically adapts musical stride (beats -> bars) on long tracks so
+ * the visual beat grid stays legible and never disappears when zoomed out.
+ */
+export function buildTimelineBeatGrid(
+  window: WaveformWindow,
+  bpm: number,
+  phaseOffsetMs = 0,
+  maxMarkers = 160,
+  subdivision: TimelineBeatGridSubdivision = 'beat'
+): TimelineBeatGridResult {
+  const safePhaseMs = Number.isFinite(phaseOffsetMs) ? Math.round(phaseOffsetMs) : 0;
+  if (window.windowDuration <= 0 || !Number.isFinite(bpm) || bpm <= 0) {
+    return {
+      markers: [],
+      strideBeats: 1,
+      beatPeriodSec: 0.5,
+      effectiveBpm: 120,
+      phaseOffsetMs: safePhaseMs,
+    };
+  }
+
+  const effectiveBpm = Math.max(40, Math.min(240, bpm));
+  const beatPeriodSec = 60 / effectiveBpm;
+  const phaseSec = safePhaseMs / 1000;
+  const cap = Math.max(16, maxMarkers);
+
+  const rawBeatSpan = window.windowDuration / beatPeriodSec;
+  let strideBeats: number = 1;
+
+  if (subdivision === 'bar') {
+    strideBeats = 4;
+    for (const candidate of [4, 8, 16, 32] as const) {
+      if (rawBeatSpan / candidate + 2 <= cap) {
+        strideBeats = candidate;
+        break;
+      }
+      strideBeats = candidate;
+    }
+  } else if (subdivision === 'half-beat' && rawBeatSpan * 2 + 2 <= cap) {
+    strideBeats = 0.5;
+  } else {
+    for (const candidate of ADAPTIVE_BEAT_STRIDES) {
+      strideBeats = candidate;
+      if (rawBeatSpan / candidate + 2 <= cap) {
+        break;
+      }
+    }
+  }
+
+  const stepSec = beatPeriodSec * strideBeats;
+  const firstStepIdx = Math.ceil((window.startTime - phaseSec - 1e-6) / stepSec);
+  const lastStepIdx = Math.floor((window.endTime - phaseSec + 1e-6) / stepSec);
+  const markers: TimelineBeatMarker[] = [];
+
+  for (let stepIdx = firstStepIdx; stepIdx <= lastStepIdx; stepIdx++) {
+    const timeSec = roundMillis(phaseSec + stepIdx * stepSec);
+    if (timeSec < window.startTime - 1e-4 || timeSec > window.endTime + 1e-4) continue;
+    const pct = ((timeSec - window.startTime) / window.windowDuration) * 100;
+
+    const beatFloat = stepIdx * strideBeats;
+    const isSubBeat = strideBeats === 0.5 && Math.abs(beatFloat - Math.round(beatFloat)) > 0.01;
+    const wholeBeatIdx = Math.floor(beatFloat + 1e-6);
+    const mod = ((wholeBeatIdx % 4) + 4) % 4;
+    const barNumber = Math.floor(wholeBeatIdx / 4) + 1;
+
+    markers.push({
+      timeSec: Math.max(0, timeSec),
+      pct: Math.max(0, Math.min(100, pct)),
+      beatNumber: mod + 1,
+      barNumber,
+      isDownbeat: !isSubBeat && mod === 0,
+      ...(isSubBeat ? { isSubBeat: true } : {}),
+    });
+  }
+
+  return {
+    markers,
+    strideBeats,
+    beatPeriodSec,
+    effectiveBpm,
+    phaseOffsetMs: safePhaseMs,
+  };
+}
+
 export function generateTimelineBeatMarkers(
   window: WaveformWindow,
   bpm: number,
   phaseOffsetMs = 0,
-  maxMarkers = 160
+  maxMarkers = 160,
+  subdivision: TimelineBeatGridSubdivision = 'beat'
 ): TimelineBeatMarker[] {
-  if (window.windowDuration <= 0 || !Number.isFinite(bpm) || bpm <= 0) {
-    return [];
-  }
-  const beatPeriodSec = 60 / Math.max(40, Math.min(240, bpm));
-  const phaseSec = (Number.isFinite(phaseOffsetMs) ? phaseOffsetMs : 0) / 1000;
-
-  const firstBeatIdx = Math.ceil((window.startTime - phaseSec - 1e-6) / beatPeriodSec);
-  const lastBeatIdx = Math.floor((window.endTime - phaseSec + 1e-6) / beatPeriodSec);
-  const count = lastBeatIdx - firstBeatIdx + 1;
-  if (count <= 0 || count > maxMarkers) {
-    return [];
-  }
-
-  const markers: TimelineBeatMarker[] = [];
-  for (let idx = firstBeatIdx; idx <= lastBeatIdx; idx++) {
-    const timeSec = roundMillis(phaseSec + idx * beatPeriodSec);
-    if (timeSec < window.startTime || timeSec > window.endTime) continue;
-    const pct = ((timeSec - window.startTime) / window.windowDuration) * 100;
-    const mod = ((idx % 4) + 4) % 4;
-    markers.push({
-      timeSec,
-      pct: Math.max(0, Math.min(100, pct)),
-      beatNumber: mod + 1,
-      isDownbeat: mod === 0,
-    });
-  }
-  return markers;
+  return buildTimelineBeatGrid(window, bpm, phaseOffsetMs, maxMarkers, subdivision).markers;
 }
 
 export function snapTimeToTimelineTargets(params: {

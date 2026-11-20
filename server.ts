@@ -40,6 +40,7 @@ import {
   getVideoFormatSpec,
   normalizeExportStreamMode,
 } from './src/utils/exportFormats';
+import { resolveCbrTargetBitrateBps } from './src/utils/exportResolution';
 import type { AudioMasterConfig } from './src/types';
 import { createZipBuffer, type ZipEntryInput } from './src/utils/zipBuilder';
 import {
@@ -925,6 +926,7 @@ app.post(
 
     const targetWidth = normalizeEvenDimension(widthRaw, 1920);
     const targetHeight = normalizeEvenDimension(heightRaw, 1080);
+    const targetBitrateBps = resolveCbrTargetBitrateBps(targetWidth, targetHeight);
     const targetFps = normalizeExportFps(req.body?.fps);
     const audioQuality = normalizeExportAudioQuality(req.body?.audioQuality);
     const gpuRequested =
@@ -1006,6 +1008,7 @@ app.post(
               clipStartSec,
               clipDurationSec,
               crf: 21,
+              videoBitrateBps: targetBitrateBps,
               preset: 'veryfast',
               audioQuality,
               sourceAudioCodec: codecForAudio,
@@ -1024,6 +1027,7 @@ app.post(
               height: Number.isFinite(heightRaw) && heightRaw > 0 ? targetHeight : undefined,
               fps: targetFps,
               crf: 21,
+              videoBitrateBps: targetBitrateBps,
               preset: 'veryfast',
               audioQuality,
               sourceAudioCodec: codecForAudio,
@@ -1210,6 +1214,7 @@ app.post(
               clipStartSec,
               clipDurationSec,
               crf: 21,
+              videoBitrateBps: targetBitrateBps,
               preset: 'veryfast',
               audioQuality: 'aac-320',
               sourceAudioCodec: null,
@@ -1228,6 +1233,7 @@ app.post(
               height: Number.isFinite(heightRaw) && heightRaw > 0 ? targetHeight : undefined,
               fps: targetFps,
               crf: 21,
+              videoBitrateBps: targetBitrateBps,
               preset: 'veryfast',
               audioQuality: 'aac-320',
               sourceAudioCodec: null,
@@ -1327,6 +1333,8 @@ app.post(
         includeAudio && hasActiveAudioMasterProcessing(audioMaster) ? 'true' : 'false'
       );
       res.setHeader('X-Export-Fps', String(targetFps));
+      res.setHeader('X-Video-Rate-Control', 'CBR');
+      res.setHeader('X-Video-Bitrate-Mbps', String(Math.round(targetBitrateBps / 1_000_000)));
 
       const stream = fs.createReadStream(outputPath);
       stream.on('error', (streamErr) => {

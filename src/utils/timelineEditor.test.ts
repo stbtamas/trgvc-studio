@@ -4,6 +4,7 @@ import type { LyricCue } from '../types';
 import {
   addLyricCueAtTime,
   addTimelineMarker,
+  buildTimelineBeatGrid,
   generateTimelineBeatMarkers,
   generateTimelineRulerTicks,
   moveLyricCue,
@@ -39,6 +40,46 @@ test('generateTimelineBeatMarkers marks 4-beat downbeats with phase offset', () 
     [2, 4, 6]
   );
   assert.equal(downbeats[0].beatNumber, 1);
+  assert.equal(downbeats[0].barNumber, 2);
+});
+
+test('buildTimelineBeatGrid dynamically updates with BPM, phase offset, subdivisions, and long tracks', () => {
+  const full20s = getWaveformWindow(20, 0, 1);
+
+  // Changing BPM changes beat spacing and count dynamically
+  const grid120 = buildTimelineBeatGrid(full20s, 120, 0);
+  const grid150 = buildTimelineBeatGrid(full20s, 150, 0);
+  assert.equal(grid120.strideBeats, 1);
+  assert.equal(grid120.markers.length, 41); // 0.0, 0.5, ..., 20.0
+  assert.equal(grid150.markers.length, 51); // 0.0, 0.4, ..., 20.0
+
+  // Phase offset shifts every vertical beat line cleanly
+  const shiftedPlus100 = buildTimelineBeatGrid(full20s, 120, 100);
+  assert.equal(shiftedPlus100.markers[0].timeSec, 0.1);
+  assert.equal(shiftedPlus100.markers[1].timeSec, 0.6);
+  assert.ok(Math.abs(shiftedPlus100.markers[0].pct - 0.5) < 1e-6);
+
+  // Subdivision modes: 'bar' emits downbeats only; 'half-beat' includes faint sub-beats
+  const barOnly = buildTimelineBeatGrid(full20s, 120, 0, 160, 'bar');
+  assert.equal(barOnly.strideBeats, 4);
+  assert.ok(barOnly.markers.every((m) => m.isDownbeat));
+  assert.deepEqual(
+    barOnly.markers.slice(0, 4).map((m) => m.timeSec),
+    [0, 2, 4, 6]
+  );
+
+  const halfBeat = buildTimelineBeatGrid(full20s, 120, 0, 160, 'half-beat');
+  assert.equal(halfBeat.strideBeats, 0.5);
+  assert.equal(halfBeat.markers.length, 81);
+  assert.equal(halfBeat.markers[1].isSubBeat, true);
+  assert.equal(halfBeat.markers[1].timeSec, 0.25);
+
+  // Long 4-minute song (240s @ 128 BPM = 512 beats) adapts stride to bar level instead of returning []
+  const longTrack = getWaveformWindow(240, 0, 1);
+  const longGrid = buildTimelineBeatGrid(longTrack, 128, 0, 160, 'beat');
+  assert.ok(longGrid.markers.length > 0 && longGrid.markers.length <= 160);
+  assert.equal(longGrid.strideBeats, 4);
+  assert.ok(longGrid.markers.every((m) => m.isDownbeat));
 });
 
 test('snapTimeToTimelineTargets snaps magnetically to nearest beat or trim boundary', () => {

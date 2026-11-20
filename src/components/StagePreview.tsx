@@ -39,6 +39,7 @@ import {
   getVisualizerCenterNorm,
   snapOffsetToBeatGrid,
 } from '../utils/snapBeatGuide';
+import type { LyricGridDivision } from '../utils/lyricBeatGrid';
 import type { TimelinePlaybackRate } from '../utils/timelineEditor';
 import {
   applyCanvasDragDelta,
@@ -66,9 +67,13 @@ interface StagePreviewProps {
   duration: number;
   totalDuration: number;
   estimatedBpm: number;
+  beatOriginSec?: number;
   isManualBpm?: boolean;
   beatPhaseOffsetMs?: number;
   onChangeBeatPhaseOffset?: (nextMs: number) => void;
+  lyricSnapToGrid?: boolean;
+  onToggleLyricSnapToGrid?: () => void;
+  lyricGridDivision?: LyricGridDivision;
   subscribeBeatMetrics?: (listener: (metrics: AudioMetrics) => void) => () => void;
   isMuted: boolean;
   isLooping?: boolean;
@@ -118,9 +123,13 @@ export function StagePreview({
   rawCurrentTime,
   totalDuration,
   estimatedBpm,
+  beatOriginSec = 0,
   isManualBpm = false,
   beatPhaseOffsetMs = 0,
   onChangeBeatPhaseOffset,
+  lyricSnapToGrid,
+  onToggleLyricSnapToGrid,
+  lyricGridDivision = 'beat',
   subscribeBeatMetrics,
   isMuted,
   isLooping = false,
@@ -582,8 +591,8 @@ export function StagePreview({
               data-lyric-offset-x={normalizedLyricOffset.x.toFixed(2)}
               data-lyric-offset-y={normalizedLyricOffset.y.toFixed(2)}
               data-lyric-position={lyricPosition}
-              width={dimensions.width}
-              height={dimensions.height}
+              data-export-width={dimensions.width}
+              data-export-height={dimensions.height}
               title={
                 dragTargetMode === 'lyrics'
                   ? 'Drag anywhere on stage to move lyrics freely'
@@ -651,7 +660,11 @@ export function StagePreview({
         markers={timelineMarkers}
         onUpdateMarkers={onUpdateTimelineMarkers}
         bpm={estimatedBpm}
+        beatOriginSec={beatOriginSec}
         beatPhaseOffsetMs={beatPhaseOffsetMs}
+        snapToGrid={lyricSnapToGrid}
+        onToggleSnapToGrid={onToggleLyricSnapToGrid}
+        gridDivision={lyricGridDivision}
         exportFps={exportFps}
         isPlaying={isPlaying}
         isMuted={isMuted}

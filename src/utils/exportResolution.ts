@@ -10,6 +10,13 @@ export interface ExportResolutionSpec {
   videoBitsPerSecond: number;
 }
 
+export const EXPORT_CBR_BITRATES_BPS = {
+  hd: 15_000_000,
+  fhd: 30_000_000,
+  '2k': 40_000_000,
+  '4k': 50_000_000,
+} as const satisfies Record<ExportResolutionId, number>;
+
 export const EXPORT_RESOLUTIONS: ExportResolutionSpec[] = [
   {
     id: 'hd',
@@ -18,7 +25,7 @@ export const EXPORT_RESOLUTIONS: ExportResolutionSpec[] = [
     qualityTag: '720p',
     shortEdge: 720,
     longEdge: 1280,
-    videoBitsPerSecond: 5_000_000,
+    videoBitsPerSecond: EXPORT_CBR_BITRATES_BPS.hd,
   },
   {
     id: 'fhd',
@@ -27,7 +34,7 @@ export const EXPORT_RESOLUTIONS: ExportResolutionSpec[] = [
     qualityTag: '1080p / FHD',
     shortEdge: 1080,
     longEdge: 1920,
-    videoBitsPerSecond: 8_000_000,
+    videoBitsPerSecond: EXPORT_CBR_BITRATES_BPS.fhd,
   },
   {
     id: '2k',
@@ -36,7 +43,7 @@ export const EXPORT_RESOLUTIONS: ExportResolutionSpec[] = [
     qualityTag: '1440p / QHD',
     shortEdge: 1440,
     longEdge: 2560,
-    videoBitsPerSecond: 12_000_000,
+    videoBitsPerSecond: EXPORT_CBR_BITRATES_BPS['2k'],
   },
   {
     id: '4k',
@@ -45,7 +52,7 @@ export const EXPORT_RESOLUTIONS: ExportResolutionSpec[] = [
     qualityTag: '2160p / UHD',
     shortEdge: 2160,
     longEdge: 3840,
-    videoBitsPerSecond: 24_000_000,
+    videoBitsPerSecond: EXPORT_CBR_BITRATES_BPS['4k'],
   },
 ];
 
@@ -63,6 +70,38 @@ export function getExportResolutionSpec(resolution: ExportResolutionId): ExportR
     EXPORT_RESOLUTIONS.find((item) => item.id === resolution) ??
     EXPORT_RESOLUTIONS[1]
   );
+}
+
+/**
+ * Resolves the exact CBR target bitrate (bits/sec) from output dimensions.
+ * Orientation-agnostic so vertical (9:16), square (1:1), and horizontal (16:9) videos
+ * receive identical bitrates per tier:
+ *   - 4K (3840x2160 / 2160x3840 / 2160x2160): 50 Mbps CBR
+ *   - 2K (2560x1440 / 1440x2560 / 1440x1440): 40 Mbps CBR
+ *   - Full HD (1920x1080 / 1080x1920 / 1080x1080): 30 Mbps CBR
+ *   - HD (1280x720 / 720x1280 / 720x720): 15 Mbps CBR
+ */
+export function resolveCbrTargetBitrateBps(width: number, height: number): number {
+  const safeW = Number.isFinite(width) && width > 0 ? Math.round(width) : 1920;
+  const safeH = Number.isFinite(height) && height > 0 ? Math.round(height) : 1080;
+  const longEdge = Math.max(safeW, safeH);
+  const shortEdge = Math.min(safeW, safeH);
+
+  if (longEdge >= 3840 || shortEdge >= 2160) {
+    return EXPORT_CBR_BITRATES_BPS['4k'];
+  }
+  if (longEdge >= 2560 || shortEdge >= 1440) {
+    return EXPORT_CBR_BITRATES_BPS['2k'];
+  }
+  if (longEdge >= 1920 || shortEdge >= 1080) {
+    return EXPORT_CBR_BITRATES_BPS.fhd;
+  }
+  return EXPORT_CBR_BITRATES_BPS.hd;
+}
+
+export function formatBitrateMbps(bitsPerSecond: number): string {
+  const mbps = Math.max(1, Math.round(bitsPerSecond / 1_000_000));
+  return `${mbps} Mbps`;
 }
 
 export interface CanvasDimensions {
@@ -113,4 +152,5 @@ export function getResolutionDimensions(
     videoBitsPerSecond: spec.videoBitsPerSecond,
   };
 }
+
 

@@ -187,7 +187,7 @@ export function buildClosedRadialSplinePoints(
  * with zero corner or start/end seam.
  */
 export function traceClosedSmoothLoop(
-  ctx: CanvasRenderingContext2D,
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   points: readonly Point2D[]
 ): void {
   const n = points.length;

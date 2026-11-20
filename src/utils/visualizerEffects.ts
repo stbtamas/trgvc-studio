@@ -34,7 +34,76 @@ export const GLOW_BLOOM_LIMITS = {
   default: 0.6,
   defaultEnabled: true,
   downsampleFactor: 4,
+  /** Caps bloom bright-pass & blur surfaces identically across FHD, 2K, and 4K (16:9 and 9:16) */
+  maxBufferEdge: 480,
 } as const;
+
+/**
+ * Aligned processing budgets ensure 4K 16:9, 4K 9:16, 2K, and Full HD perform consistent
+ * GPU post-processing & VRAM work without starving hardware video encoders.
+ */
+export const RENDER_PROXY_LIMITS = {
+  glowBloomMaxEdge: GLOW_BLOOM_LIMITS.maxBufferEdge,
+  outerGlowMaxEdge: 640,
+  motionBlurHistoryMaxEdge: 1280,
+  chromaticMaxEdge: 1920,
+  blurredBackgroundMaxEdge: 1280,
+  maxPrimitiveShadowBlurPx: 24,
+} as const;
+
+export interface AlignedProxyDimensions {
+  width: number;
+  height: number;
+  scale: number;
+  isDownscaled: boolean;
+}
+
+/**
+ * Computes aspect-ratio-preserving proxy buffer dimensions capped at `maxLongEdge`.
+ * Orientation-agnostic so 16:9 (3840x2160) and 9:16 (2160x3840) receive identical pixel budgets.
+ */
+export function computeAlignedProxyDimensions(
+  width: number,
+  height: number,
+  maxLongEdge: number
+): AlignedProxyDimensions {
+  const safeW = Math.max(32, Math.round(Number.isFinite(width) ? width : 1280));
+  const safeH = Math.max(32, Math.round(Number.isFinite(height) ? height : 720));
+  const safeMax = Math.max(32, Math.round(Number.isFinite(maxLongEdge) ? maxLongEdge : 640));
+  const longEdge = Math.max(safeW, safeH);
+
+  if (longEdge <= safeMax) {
+    return {
+      width: safeW,
+      height: safeH,
+      scale: 1,
+      isDownscaled: false,
+    };
+  }
+
+  const scale = safeMax / longEdge;
+  return {
+    width: Math.max(32, Math.round(safeW * scale)),
+    height: Math.max(32, Math.round(safeH * scale)),
+    scale,
+    isDownscaled: true,
+  };
+}
+
+/**
+ * Scales per-primitive Canvas 2D shadowBlur proportionally up to 1080p, then applies a smooth
+ * ceiling at 2K/4K so per-shape Skia blurs never choke GPU throughput (the downsampled Outer Glow
+ * and Glow Bloom passes provide wide 4K luminous halos at constant cost).
+ */
+export function computeAlignedShadowBlur(basePxAt720: number, minDim: number): number {
+  if (!Number.isFinite(basePxAt720) || basePxAt720 <= 0) return 0;
+  const safeDim = Math.max(64, Number.isFinite(minDim) ? minDim : 720);
+  const rawScale = safeDim / 720;
+  const effectiveScale = rawScale <= 1.5 ? rawScale : 1.5 + (rawScale - 1.5) * 0.25;
+  return Number(
+    Math.min(RENDER_PROXY_LIMITS.maxPrimitiveShadowBlurPx, basePxAt720 * effectiveScale).toFixed(2)
+  );
+}
 
 export interface DynamicOuterGlowParams {
   enabled: boolean;
@@ -92,15 +161,19 @@ export interface GlowBloomPlan {
   enabled: boolean;
   /** Clamped intensity (0..1.5) */
   intensity: number;
-  /** Downsampled bright-pass buffer dimensions */
+  /** Downsampled bright-pass & blur buffer dimensions (capped <= 480px long edge) */
   bufferWidth: number;
   bufferHeight: number;
   /** Hardware bright-pass highlight extraction filter string */
   brightPassFilter: string;
-  /** Tight high-intensity specular core blur radius in px */
+  /** Tight high-intensity specular core blur radius in full-canvas px */
   coreBlurPx: number;
-  /** Wide ethereal atmospheric bloom blur radius in px */
+  /** Wide ethereal atmospheric bloom blur radius in full-canvas px */
   wideBlurPx: number;
+  /** Tight core blur radius scaled to the downsampled bloom buffer coordinate space */
+  coreBufferBlurPx: number;
+  /** Wide bloom blur radius scaled to the downsampled bloom buffer coordinate space */
+  wideBufferBlurPx: number;
   /** Additive ('lighter') alpha for the tight highlight core pass */
   coreAlpha: number;
   /** Additive ('lighter') alpha for the wide atmospheric bloom pass */
@@ -360,8 +433,15 @@ export function computeGlowBloomPlan(
   const intensity = clampGlowBloomIntensity(glowBloomIntensity);
   const safeW = Math.max(64, Math.round(Number.isFinite(width) ? width : 1280));
   const safeH = Math.max(64, Math.round(Number.isFinite(height) ? height : 720));
-  const bufferWidth = Math.max(32, Math.round(safeW / GLOW_BLOOM_LIMITS.downsampleFactor));
-  const bufferHeight = Math.max(32, Math.round(safeH / GLOW_BLOOM_LIMITS.downsampleFactor));
+  const downsampledW = Math.max(32, Math.round(safeW / GLOW_BLOOM_LIMITS.downsampleFactor));
+  const downsampledH = Math.max(32, Math.round(safeH / GLOW_BLOOM_LIMITS.downsampleFactor));
+  const aligned = computeAlignedProxyDimensions(
+    downsampledW,
+    downsampledH,
+    GLOW_BLOOM_LIMITS.maxBufferEdge
+  );
+  const bufferWidth = aligned.width;
+  const bufferHeight = aligned.height;
 
   if (!glowBloomEnabled || intensity <= 0.001) {
     return {
@@ -372,6 +452,8 @@ export function computeGlowBloomPlan(
       brightPassFilter: 'none',
       coreBlurPx: 0,
       wideBlurPx: 0,
+      coreBufferBlurPx: 0,
+      wideBufferBlurPx: 0,
       coreAlpha: 0,
       wideAlpha: 0,
     };
@@ -395,6 +477,12 @@ export function computeGlowBloomPlan(
     Math.min(68 * scale, (19 + intensity * 18 + energyBoost * 9) * scale).toFixed(2)
   );
 
+  // Scale Gaussian blur radii directly into the downsampled buffer space so blurs run on
+  // a constant <= 480px surface instead of full 4K (8.3 MP), delivering identical soft bloom 30x+ faster.
+  const bufferScale = bufferWidth / safeW;
+  const coreBufferBlurPx = Number(Math.max(1.0, coreBlurPx * bufferScale).toFixed(2));
+  const wideBufferBlurPx = Number(Math.max(2.0, wideBlurPx * bufferScale).toFixed(2));
+
   const coreAlpha = Number(
     Math.min(0.72, (0.22 + intensity * 0.32) * (0.9 + energyBoost * 0.22)).toFixed(4)
   );
@@ -410,6 +498,8 @@ export function computeGlowBloomPlan(
     brightPassFilter,
     coreBlurPx,
     wideBlurPx,
+    coreBufferBlurPx,
+    wideBufferBlurPx,
     coreAlpha,
     wideAlpha,
   };

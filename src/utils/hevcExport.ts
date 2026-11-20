@@ -1,4 +1,5 @@
 import type { ExportAudioQuality, ExportFps, ExportVideoFormatId } from '../types';
+import { resolveCbrTargetBitrateBps } from './exportResolution';
 
 export type GpuEncoderBackend = 'nvenc' | 'amf' | 'qsv' | 'videotoolbox' | 'vaapi' | 'cpu';
 
@@ -177,19 +178,32 @@ function buildVideoCodecArgsForBackend(
   width: number | undefined,
   height: number | undefined,
   fps: number,
-  crf: number,
+  _crf: number,
   preset: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium',
   options?: {
     skipScale?: boolean;
     nvencPreset?: NvencPreset;
     videoFormat?: ExportVideoFormatId;
     fromMjpeg?: boolean;
+    videoBitrateBps?: number;
   }
 ): { preInputArgs: string[]; outputArgs: string[] } {
   const videoFormat = options?.videoFormat ?? 'mp4-hevc';
   const hasDims = Boolean(width && height) && !options?.skipScale;
   const evenW = normalizeEvenDimension(width, 1920);
   const evenH = normalizeEvenDimension(height, 1080);
+
+  // Strict Constant Bitrate (CBR) target identical for horizontal (16:9), vertical (9:16), and square (1:1):
+  // HD: 15 Mbps | Full HD: 30 Mbps | 2K: 40 Mbps | 4K: 50 Mbps
+  const targetBitrateBps =
+    typeof options?.videoBitrateBps === 'number' &&
+    Number.isFinite(options.videoBitrateBps) &&
+    options.videoBitrateBps > 0
+      ? Math.round(options.videoBitrateBps)
+      : resolveCbrTargetBitrateBps(evenW, evenH);
+  const kbps = Math.max(1000, Math.round(targetBitrateBps / 1000));
+  const rateArg = `${kbps}k`;
+  const cbrRateArgs = ['-b:v', rateArg, '-minrate', rateArg, '-maxrate', rateArg, '-bufsize', rateArg];
 
   // Convert full-range JPEG/sRGB canvas frames accurately to BT.709 TV range so blacks & glow stay identical to preview.
   // When skipScale is true (no pixel resize), fast_bilinear avoids expensive software resampling at 4K.
@@ -206,10 +220,7 @@ function buildVideoCodecArgsForBackend(
     const out = [
       '-c:v',
       'libvpx-vp9',
-      '-crf',
-      String(Math.min(34, Math.max(18, crf + 4))),
-      '-b:v',
-      '0',
+      ...cbrRateArgs,
       '-row-mt',
       '1',
       '-deadline',
@@ -255,11 +266,8 @@ function buildVideoCodecArgsForBackend(
             ? ['-tune', 'hq']
             : []),
         '-rc',
-        'vbr',
-        '-cq',
-        String(useH264 ? Math.max(16, crf - 2) : crf),
-        '-b:v',
-        '0',
+        'cbr',
+        ...cbrRateArgs,
         '-pix_fmt',
         'yuv420p',
         ...BT709_COLOR_METADATA_ARGS,
@@ -276,11 +284,8 @@ function buildVideoCodecArgsForBackend(
         '-quality',
         'quality',
         '-rc',
-        'cqp',
-        '-qp_i',
-        String(crf),
-        '-qp_p',
-        String(crf),
+        'cbr',
+        ...cbrRateArgs,
         '-pix_fmt',
         'yuv420p',
         ...BT709_COLOR_METADATA_ARGS,
@@ -296,8 +301,7 @@ function buildVideoCodecArgsForBackend(
         useH264 ? 'h264_qsv' : 'hevc_qsv',
         '-preset',
         'medium',
-        '-global_quality',
-        String(crf),
+        ...cbrRateArgs,
         '-pix_fmt',
         'yuv420p',
         ...BT709_COLOR_METADATA_ARGS,
@@ -311,8 +315,12 @@ function buildVideoCodecArgsForBackend(
       const out = [
         '-c:v',
         useH264 ? 'h264_videotoolbox' : 'hevc_videotoolbox',
-        '-q:v',
-        '68',
+        '-b:v',
+        rateArg,
+        '-maxrate',
+        rateArg,
+        '-bufsize',
+        rateArg,
         '-pix_fmt',
         'yuv420p',
         ...BT709_COLOR_METADATA_ARGS,
@@ -333,8 +341,14 @@ function buildVideoCodecArgsForBackend(
           vaapiFilter,
           '-c:v',
           useH264 ? 'h264_vaapi' : 'hevc_vaapi',
-          '-qp',
-          String(crf),
+          '-rc_mode',
+          'CBR',
+          '-b:v',
+          rateArg,
+          '-maxrate',
+          rateArg,
+          '-bufsize',
+          rateArg,
           ...BT709_COLOR_METADATA_ARGS,
           ...(useH264 ? [] : ['-tag:v', HEVC_EXPORT_SPEC.codecTag]),
           '-r',
@@ -352,8 +366,9 @@ function buildVideoCodecArgsForBackend(
           '0',
           '-preset',
           preset,
-          '-crf',
-          String(Math.max(15, crf - 2)),
+          ...cbrRateArgs,
+          '-x264-params',
+          'nal-hrd=cbr',
           '-pix_fmt',
           'yuv420p',
           '-profile:v',
@@ -372,15 +387,14 @@ function buildVideoCodecArgsForBackend(
         '0',
         '-preset',
         preset,
-        '-crf',
-        String(crf),
+        ...cbrRateArgs,
         '-pix_fmt',
         'yuv420p',
         ...BT709_COLOR_METADATA_ARGS,
         '-tag:v',
         HEVC_EXPORT_SPEC.codecTag,
         '-x265-params',
-        'log-level=error:colorprim=bt709:transfer=bt709:colormatrix=bt709',
+        `log-level=error:colorprim=bt709:transfer=bt709:colormatrix=bt709:vbv-maxrate=${kbps}:vbv-bufsize=${kbps}:strict-cbr=1`,
       ];
       if (scaleFilter) out.push('-vf', scaleFilter);
       out.push('-r', String(fps));
@@ -396,6 +410,7 @@ export interface HevcFfmpegOptions {
   height?: number;
   fps?: number;
   crf?: number;
+  videoBitrateBps?: number;
   preset?: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium';
   audioQuality?: ExportAudioQuality;
   sourceAudioCodec?: string | null;
@@ -427,7 +442,11 @@ export function buildHevcFfmpegArgs(options: HevcFfmpegOptions): string[] {
     fps,
     crf,
     preset,
-    { nvencPreset: options.nvencPreset, videoFormat }
+    {
+      nvencPreset: options.nvencPreset,
+      videoFormat,
+      videoBitrateBps: options.videoBitrateBps,
+    }
   );
   const audioSpec = resolveMp4AudioEncodeArgs(
     options.audioQuality ?? 'original',
@@ -476,6 +495,7 @@ export interface HevcMjpegFfmpegOptions {
   clipStartSec?: number;
   clipDurationSec?: number;
   crf?: number;
+  videoBitrateBps?: number;
   preset?: 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium';
   audioQuality?: ExportAudioQuality;
   sourceAudioCodec?: string | null;
@@ -508,6 +528,7 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
     nvencPreset: options.nvencPreset,
     videoFormat,
     fromMjpeg: options.normalizeColorRange ?? !options.skipScale,
+    videoBitrateBps: options.videoBitrateBps,
   });
 
   const args: string[] = [
