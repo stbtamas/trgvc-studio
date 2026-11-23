@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildStreamConcatMuxFfmpegArgs,
+  buildStreamSegmentFfmpegArgs,
+  escapeFfmpegConcatPath,
+  getMaxConcurrentLiveServerEncoders,
+  getRecommendedStreamingWorkerCount,
+  getStreamChunkFrameCount,
+  isValidStreamSessionId,
+} from './streamingExport';
+
+test('isValidStreamSessionId accepts strict UUIDs and rejects path traversal or arbitrary strings', () => {
+  assert.equal(isValidStreamSessionId('550e8400-e29b-41d4-a716-446655440000'), true);
+  assert.equal(isValidStreamSessionId('A1B2C3D4-E5F6-4789-ABCD-0123456789EF'), true);
+  assert.equal(isValidStreamSessionId('../etc/passwd'), false);
+  assert.equal(isValidStreamSessionId('not-a-uuid'), false);
+  assert.equal(isValidStreamSessionId('550e8400-e29b-41d4-a716-446655440000/../../x'), false);
+  assert.equal(isValidStreamSessionId(''), false);
+  assert.equal(isValidStreamSessionId(null), false);
+});
+
+test('getStreamChunkFrameCount keeps per-worker chunk RAM bounded across 4K, 2K, FHD, and WebCodecs', () => {
+  assert.equal(getStreamChunkFrameCount(3840, 2160, 'mjpeg'), 16);
+  assert.equal(getStreamChunkFrameCount(2160, 3840, 'mjpeg'), 16);
+  assert.equal(getStreamChunkFrameCount(2560, 1440, 'mjpeg'), 24);
+  assert.equal(getStreamChunkFrameCount(1920, 1080, 'mjpeg'), 36);
+  assert.equal(getStreamChunkFrameCount(1280, 720, 'mjpeg'), 36);
+  assert.equal(getStreamChunkFrameCount(3840, 2160, 'webcodecs'), 60);
+});
+
+test('getRecommendedStreamingWorkerCount scales up to 6 workers at 4K MJPEG on 12+ thread systems', () => {
+  assert.equal(getRecommendedStreamingWorkerCount(16, 3840, 2160, 'mjpeg'), 6);
+  assert.equal(getRecommendedStreamingWorkerCount(12, 3840, 2160, 'mjpeg'), 6);
+  assert.equal(getRecommendedStreamingWorkerCount(8, 3840, 2160, 'mjpeg'), 4);
+  assert.equal(getRecommendedStreamingWorkerCount(16, 1920, 1080, 'mjpeg'), 4);
+  assert.equal(getRecommendedStreamingWorkerCount(16, 3840, 2160, 'webcodecs'), 4);
+  assert.equal(getRecommendedStreamingWorkerCount(4, 3840, 2160, 'mjpeg'), 2);
+});
+
+test('getMaxConcurrentLiveServerEncoders caps parallel live server encoders safely per backend', () => {
+  assert.equal(getMaxConcurrentLiveServerEncoders('nvenc', 6), 4);
+  assert.equal(getMaxConcurrentLiveServerEncoders('nvenc', 2), 2);
+  assert.equal(getMaxConcurrentLiveServerEncoders('amf', 6), 2);
+  assert.equal(getMaxConcurrentLiveServerEncoders('qsv', 4), 2);
+  assert.equal(getMaxConcurrentLiveServerEncoders('videotoolbox', 4), 2);
+  assert.equal(getMaxConcurrentLiveServerEncoders('vaapi', 4), 2);
+  assert.equal(getMaxConcurrentLiveServerEncoders('cpu', 6), 1);
+});
+
+test('escapeFfmpegConcatPath normalizes Windows backslashes and escapes single quotes safely', () => {
+  assert.equal(
+    escapeFfmpegConcatPath("C:\\Users\\O'Connor\\AppData\\Temp\\seg-0.mkv"),
+    "C:/Users/O'\\''Connor/AppData/Temp/seg-0.mkv"
+  );
+});
+
+test('buildStreamSegmentFfmpegArgs strips MP4 hvc1 tag for Matroska and trims VRAM surfaces in multi-session NVENC', () => {
+  const args = buildStreamSegmentFfmpegArgs({
+    inputPath: 'pipe:0',
+    outputPath: '/tmp/seg-0.mkv',
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'p4-hq',
+    videoFormat: 'mp4-hevc',
+    multiSession: true,
+  });
+
+  assert.ok(args.includes('pipe:0'));
+  assert.ok(args.includes('hevc_nvenc'));
+  assert.ok(args.includes('matroska'));
+  assert.ok(args.includes('-an'));
+  assert.equal(args.includes('-tag:v'), false, 'Matroska intermediate should not set MP4 hvc1 tag');
+
+  const surfacesIdx = args.indexOf('-surfaces');
+  assert.ok(surfacesIdx >= 0 && args[surfacesIdx + 1] === '16', 'Multi-session NVENC should use 16 surfaces');
+  const lookaheadIdx = args.indexOf('-rc-lookahead');
+  assert.ok(lookaheadIdx >= 0 && args[lookaheadIdx + 1] === '8', 'Multi-session NVENC should use lookahead 8');
+});
+
+test('buildStreamConcatMuxFfmpegArgs uses lossless -c:v copy, applies hvc1 for mp4-hevc, and preserves audio mastering + faststart', () => {
+  const args = buildStreamConcatMuxFfmpegArgs({
+    concatListPath: '/tmp/concat.txt',
+    audioPath: '/tmp/audio.wav',
+    outputPath: '/tmp/out.mp4',
+    clipStartSec: 10.5,
+    clipDurationSec: 45,
+    audioQuality: 'original',
+    sourceAudioCodec: 'pcm_s16le',
+    videoFormat: 'mp4-hevc',
+    includeAudio: true,
+    audioFilter: 'loudnorm=I=-14:TP=-1:LRA=11',
+  });
+
+  assert.ok(args.includes('concat'));
+  const cvIdx = args.indexOf('-c:v');
+  assert.ok(cvIdx >= 0 && args[cvIdx + 1] === 'copy');
+  const tagIdx = args.indexOf('-tag:v');
+  assert.ok(tagIdx >= 0 && args[tagIdx + 1] === 'hvc1');
+  const afIdx = args.indexOf('-af');
+  assert.ok(afIdx >= 0 && args[afIdx + 1] === 'loudnorm=I=-14:TP=-1:LRA=11');
+  assert.ok(args.includes('-movflags'));
+  assert.ok(args.includes('+faststart'));
+  assert.ok(args.includes('-shortest'));
+
+  const videoOnlyArgs = buildStreamConcatMuxFfmpegArgs({
+    concatListPath: '/tmp/concat.txt',
+    audioPath: null,
+    outputPath: '/tmp/silent.mp4',
+    videoFormat: 'mp4-h264',
+    includeAudio: false,
+  });
+  assert.ok(videoOnlyArgs.includes('-an'));
+  assert.equal(videoOnlyArgs.includes('-tag:v'), false);
+});

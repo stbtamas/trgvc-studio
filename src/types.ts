@@ -12,7 +12,35 @@ export type VisualizerTemplateId =
   | 'halo-eclipse'
   | 'harmonic-bars'
   | 'prism-crest'
-  | 'starfield-ring';
+  | 'starfield-ring'
+  | 'cyber-grid'
+  | 'dna-helix'
+  | 'liquid-orb'
+  | 'poly-mandala';
+
+export type CinemaMirrorMode = 'off' | 'mirror-x' | 'mirror-y' | 'quad';
+
+export type CinemaLetterboxMode = 'off' | '2.35:1' | '1.85:1';
+
+export type WatermarkPositionId = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
+
+export type SafeAreaGuideMode = 'off' | 'broadcast-16-9' | 'reels-9-16';
+
+export interface CinemaFxConfig {
+  vignette: number; // 0..1
+  filmGrain: number; // 0..0.6
+  scanlines: number; // 0..0.65
+  ambientParticles: number; // 0..1
+  beatCameraShake: number; // 0..1
+  beatCameraZoom: number; // 0..1
+  mirrorMode: CinemaMirrorMode;
+  hueShiftDeg: number; // -180..180
+  saturationPct: number; // 40..180
+  letterbox: CinemaLetterboxMode;
+  watermarkText: string;
+  watermarkOpacity: number; // 0.1..0.85
+  watermarkPosition: WatermarkPositionId;
+}
 
 export type WaveformStyleId = 'auto' | 'line' | 'bars' | 'circular' | 'particles';
 
@@ -176,6 +204,7 @@ export interface VisualizerConfig {
   backgroundImage: BackgroundImageSettings;
   visualizerOffset: VisualizerOffset;
   visualizerChanges: VisualizerChangesConfig;
+  cinemaFx?: CinemaFxConfig;
   trackTitle: string;
   artistName: string;
 }

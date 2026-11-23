@@ -9,7 +9,12 @@ import {
   Check,
   Circle,
   CircleDot,
+  Compass,
   Disc3,
+  Film,
+  Flame,
+  GitBranch,
+  Grid3x3,
   BarChart3,
   Headphones,
   Hexagon,
@@ -204,6 +209,13 @@ import {
   normalizeLyricTextAppearance,
 } from '../utils/lyricTextAppearance';
 import { createTapTempoState, recordTapTempo, type TapTempoState } from '../utils/tapTempo';
+import {
+  buildCustomAccentPalette,
+  isDefaultCinemaFx,
+  normalizeCinemaFx,
+} from '../utils/studioCinemaFx';
+import { resolveActivePalette } from '../utils/albumArtPalette';
+import { CinemaFxInspectorSection } from './CinemaFxInspectorSection';
 import { FrequencyBarGraph } from './FrequencyBarGraph';
 import { InspectorSectionDropdown } from './InspectorSectionDropdown';
 
@@ -269,6 +281,14 @@ function TemplateIcon({ id }: { id: VisualizerTemplateId }) {
       return <Mountain className="w-4 h-4" aria-hidden="true" />;
     case 'starfield-ring':
       return <Sun className="w-4 h-4" aria-hidden="true" />;
+    case 'cyber-grid':
+      return <Grid3x3 className="w-4 h-4" aria-hidden="true" />;
+    case 'dna-helix':
+      return <GitBranch className="w-4 h-4" aria-hidden="true" />;
+    case 'liquid-orb':
+      return <Flame className="w-4 h-4" aria-hidden="true" />;
+    case 'poly-mandala':
+      return <Compass className="w-4 h-4" aria-hidden="true" />;
   }
 }
 
@@ -325,6 +345,8 @@ function SectionIcon({ id }: { id: InspectorSectionId }) {
       return <Sparkles className="w-4 h-4" />;
     case 'lighting-motion':
       return <Sun className="w-4 h-4" />;
+    case 'cinema-fx':
+      return <Film className="w-4 h-4" />;
     case 'appearance':
       return <Palette className="w-4 h-4" />;
     case 'background':
@@ -469,6 +491,7 @@ export function InspectorSidebar({
     'audio-effects': isSectionModified('audio-effects', config, sectionStateCtx),
     templates: isSectionModified('templates', config, sectionStateCtx),
     'lighting-motion': isSectionModified('lighting-motion', config, sectionStateCtx),
+    'cinema-fx': isSectionModified('cinema-fx', config, sectionStateCtx),
     appearance: isSectionModified('appearance', config, sectionStateCtx),
     background: isSectionModified('background', config, sectionStateCtx),
     transform: isSectionModified('transform', config, sectionStateCtx),
@@ -595,6 +618,18 @@ export function InspectorSidebar({
       case 'lighting-motion': {
         const base = `${formatOuterGlowPct(config.outerGlowIntensity)} · ${formatMotionBlurPct(config.motionBlur, config.motionBlurEnabled)}`;
         return config.chromaticAberrationEnabled ? `${base} · CA` : base;
+      }
+      case 'cinema-fx': {
+        const fx = normalizeCinemaFx(config.cinemaFx);
+        if (isDefaultCinemaFx(fx)) return 'Standard Optics';
+        const tags: string[] = [];
+        if (fx.letterbox !== 'off') tags.push(fx.letterbox);
+        if (fx.mirrorMode !== 'off') tags.push(fx.mirrorMode === 'quad' ? 'Quad' : 'Mirror');
+        if (fx.filmGrain > 0.01) tags.push('Grain');
+        if (fx.scanlines > 0.01) tags.push('CRT');
+        if (fx.hueShiftDeg !== 0 || fx.saturationPct !== 100) tags.push('Grade');
+        if (fx.watermarkText) tags.push('Tag');
+        return tags.length > 0 ? tags.slice(0, 3).join(' · ') : 'Custom Optics';
       }
       case 'appearance':
         return `${config.aspectRatio} · ${activeDimensions.label}`;
@@ -2080,6 +2115,22 @@ export function InspectorSidebar({
           </div>
         </InspectorSectionDropdown>
 
+        {/* 4c. Cinema & Atmosphere FX */}
+        <InspectorSectionDropdown
+          {...sectionMeta('cinema-fx')}
+          icon={<SectionIcon id="cinema-fx" />}
+          summary={getSectionSummary('cinema-fx')}
+          isOpen={openSections['cinema-fx']}
+          isModified={modifiedMap['cinema-fx']}
+          onToggle={handleToggleSection}
+          onReset={handleResetSection}
+        >
+          <CinemaFxInspectorSection
+            cinemaFx={config.cinemaFx}
+            onChange={(cinemaFx) => onUpdateConfig({ cinemaFx })}
+          />
+        </InspectorSectionDropdown>
+
         {/* 3. Frame, Size & Colors */}
         <InspectorSectionDropdown
           {...sectionMeta('appearance')}
@@ -2163,19 +2214,28 @@ export function InspectorSidebar({
               <span className="text-xs font-medium text-neutral-200">Color Palette</span>
               <span className="text-[11px] text-[#8d96aa]">Background &amp; accent colors</span>
             </div>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-6 gap-1.5">
               {PALETTE_PRESETS.map((pal) => {
-                const active = !config.syncWithAlbumArt && config.paletteId === pal.id;
+                const active =
+                  !config.syncWithAlbumArt &&
+                  !config.customPalette &&
+                  config.paletteId === pal.id;
                 return (
                   <button
                     key={pal.id}
                     type="button"
                     data-testid={`palette-preset-${pal.id}`}
-                    onClick={() => onUpdateConfig({ paletteId: pal.id, syncWithAlbumArt: false })}
+                    onClick={() =>
+                      onUpdateConfig({
+                        paletteId: pal.id,
+                        syncWithAlbumArt: false,
+                        customPalette: null,
+                      })
+                    }
                     aria-label={`Select ${pal.name} palette`}
                     aria-pressed={active}
                     title={pal.name}
-                    className={`h-9 rounded-lg border flex items-center justify-center transition-transform ${
+                    className={`h-8 rounded-md border flex items-center justify-center transition-transform ${
                       active
                         ? 'border-white scale-105'
                         : 'border-white/12 hover:border-white/30'
@@ -2183,7 +2243,7 @@ export function InspectorSidebar({
                     style={{ backgroundColor: pal.background }}
                   >
                     <span
-                      className="w-4 h-4 rounded-full"
+                      className="w-3.5 h-3.5 rounded-full"
                       style={{
                         background: `linear-gradient(135deg, ${pal.primary} 50%, ${pal.secondary} 50%)`,
                       }}
@@ -2192,6 +2252,83 @@ export function InspectorSidebar({
                 );
               })}
             </div>
+
+            {/* Custom Primary & Secondary Accent Color Pickers */}
+            {(() => {
+              const currentPal = resolveActivePalette(config);
+              const isCustomAccent = Boolean(!config.syncWithAlbumArt && config.customPalette);
+              return (
+                <div
+                  data-testid="custom-accent-pickers"
+                  className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-1.5"
+                >
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[#cbd3e3] font-medium">Custom Accent Hex</span>
+                    {isCustomAccent && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateConfig({ customPalette: null })}
+                        className="text-[10px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                      >
+                        Reset to Preset
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex items-center gap-2 px-2 py-1 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)] cursor-pointer">
+                      <input
+                        type="color"
+                        data-testid="custom-primary-color"
+                        aria-label="Primary accent color"
+                        value={currentPal.primary}
+                        onChange={(e) =>
+                          onUpdateConfig({
+                            syncWithAlbumArt: false,
+                            customPalette: buildCustomAccentPalette(
+                              currentPal,
+                              e.target.value,
+                              currentPal.secondary
+                            ),
+                          })
+                        }
+                        className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                      />
+                      <span className="flex flex-col leading-tight min-w-0">
+                        <span className="text-[9px] text-[#7b8394] uppercase">Primary</span>
+                        <span className="font-mono text-[10px] text-[#e6edf7] truncate">
+                          {currentPal.primary.toUpperCase()}
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2 px-2 py-1 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)] cursor-pointer">
+                      <input
+                        type="color"
+                        data-testid="custom-secondary-color"
+                        aria-label="Secondary accent color"
+                        value={currentPal.secondary}
+                        onChange={(e) =>
+                          onUpdateConfig({
+                            syncWithAlbumArt: false,
+                            customPalette: buildCustomAccentPalette(
+                              currentPal,
+                              currentPal.primary,
+                              e.target.value
+                            ),
+                          })
+                        }
+                        className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                      />
+                      <span className="flex flex-col leading-tight min-w-0">
+                        <span className="text-[9px] text-[#7b8394] uppercase">Secondary</span>
+                        <span className="font-mono text-[10px] text-[#e6edf7] truncate">
+                          {currentPal.secondary.toUpperCase()}
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Sync with Album Art Toggle */}
             <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-2">

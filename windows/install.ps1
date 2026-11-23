@@ -1,7 +1,9 @@
 param(
   [switch]$Unattended,
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC'),
-  [string]$LiveLogPath = ''
+  [string]$LiveLogPath = '',
+  [switch]$NoDesktopShortcut,
+  [switch]$SkipLaunch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -113,7 +115,7 @@ function Ensure-NodeRuntime {
   Install-PortableNodeLts
   $afterMajor = Get-WorkingNodeMajorVersion
   if ($afterMajor -lt 20) {
-    throw 'Node.js runtime setup did not complete cleanly. Check your internet connection and re-run installer.exe.'
+    throw 'Node.js runtime setup did not complete cleanly. Check your internet connection and re-run setup.exe.'
   }
 }
 
@@ -145,7 +147,7 @@ function Ensure-PortableFfmpeg {
       Write-SetupLog -Progress 46 -Message '[OK] Portable FFmpeg ready for GPU/HEVC exports.' -Color Green
     }
   } catch {
-    Write-SetupLog -Message "[INFO] Optional FFmpeg download skipped ($_). Browser studio & WebCodecs still work; you can re-run installer.exe online anytime." -Color Yellow
+    Write-SetupLog -Message "[INFO] Optional FFmpeg download skipped ($_). Browser studio & WebCodecs still work; you can re-run setup.exe online anytime." -Color Yellow
   } finally {
     Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
   }
@@ -349,12 +351,14 @@ try {
     $sc.Save()
   }
 
-  New-ShortcutFile `
-    -ShortcutPath (Join-Path $desktopDir 'VEXORA - TRGVC Studio.lnk') `
-    -TargetPath 'wscript.exe' `
-    -Arguments "`"$vbsLauncher`"" `
-    -WorkingDirectory $InstallDir `
-    -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
+  if (-not $NoDesktopShortcut) {
+    New-ShortcutFile `
+      -ShortcutPath (Join-Path $desktopDir 'VEXORA - TRGVC Studio.lnk') `
+      -TargetPath 'wscript.exe' `
+      -Arguments "`"$vbsLauncher`"" `
+      -WorkingDirectory $InstallDir `
+      -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
+  }
 
   New-ShortcutFile `
     -ShortcutPath (Join-Path $startMenuDir 'VEXORA - TRGVC Studio.lnk') `
@@ -392,7 +396,7 @@ try {
     -Description 'Uninstall VEXORA by TRGVC Studio'
 
   # 7. Register in Windows Installed Apps (per-user, no Admin UAC prompt)
-  $pkgVersion = '1.4.0'
+  $pkgVersion = '2.0.0'
   $pkgJsonPath = Join-Path $InstallDir 'package.json'
   if (Test-Path -LiteralPath $pkgJsonPath) {
     try {
@@ -414,8 +418,10 @@ try {
   Set-ItemProperty -Path $uninstallRegPath -Name 'NoModify' -Value 1 -Type DWord
   Set-ItemProperty -Path $uninstallRegPath -Name 'NoRepair' -Value 1 -Type DWord
 
-  Write-SetupLog -Progress 97 -Message 'Launching VEXORA by TRGVC Studio...' -Color Cyan
-  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
+  if (-not $SkipLaunch) {
+    Write-SetupLog -Progress 97 -Message 'Launching VEXORA by TRGVC Studio...' -Color Cyan
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
+  }
   Write-SetupLog -Progress 100 -Message '[OK] Installation complete! VEXORA Studio is ready.' -Color Green
 } catch {
   Write-SetupLog -Message "[ERROR] $($_.Exception.Message)" -Color Red

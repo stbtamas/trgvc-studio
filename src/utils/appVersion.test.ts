@@ -18,7 +18,7 @@ test('parseSemver and compareSemver handle v-prefixed and bare semantic versions
   assert.equal(compareSemver('v1.4.0', '1.4.0'), 0);
   assert.ok(compareSemver('1.3.9', '1.4.0') < 0);
 
-  assert.equal(isNewerVersion('1.4.1', APP_VERSION), true);
+  assert.equal(isNewerVersion('2.0.1', APP_VERSION), true);
   assert.equal(isNewerVersion(APP_VERSION, APP_VERSION), false);
 });
 

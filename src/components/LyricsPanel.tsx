@@ -22,6 +22,7 @@ import {
   Link2,
   Check,
   ArrowDownToLine,
+  Search,
 } from 'lucide-react';
 import type { AudioMetrics, LyricCue } from '../types';
 import type { LyricAutoSyncAnalysis } from '../utils/lyricAutoSync';
@@ -56,6 +57,12 @@ import {
   shiftSelectedCuesPreservingGaps,
   toggleFlowCueSelection,
 } from '../utils/lyricFlowMode';
+import {
+  filterLyricCues,
+  formatLrc,
+  transformLyricCuesCase,
+  type LyricCaseMode,
+} from '../utils/studioWorkflow';
 import { createSectionEntryVariants, STUDIO_EASE } from '../utils/motionPresets';
 import { LyricFlowTrack } from './LyricFlowTrack';
 
@@ -140,6 +147,7 @@ export function LyricsPanel({
 }: LyricsPanelProps) {
   const [showImportBox, setShowImportBox] = useState(false);
   const [importDraft, setImportDraft] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [localSnapToGrid, setLocalSnapToGrid] = useState(true);
   const [localGridDivision, setLocalGridDivision] = useState<LyricGridDivision>('beat');
   const [gridSnapFeedback, setGridSnapFeedback] = useState<string | null>(null);
@@ -650,6 +658,40 @@ export function LyricsPanel({
     URL.revokeObjectURL(url);
   };
 
+  const handleExportLrc = () => {
+    if (cues.length === 0) return;
+    const lrcContent = formatLrc(cues);
+    const blob = new Blob([lrcContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'lyrics.lrc';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleFineShiftAll = (deltaSec: number) => {
+    if (cues.length === 0) return;
+    onDismissAutoSyncBanner?.();
+    onUpdateCues(shiftLyricCues(cues, deltaSec, duration));
+    flashSnapFeedback(`Shifted all cues ${deltaSec > 0 ? `+${deltaSec}s` : `${deltaSec}s`}`);
+  };
+
+  const handleTransformCase = (mode: LyricCaseMode) => {
+    if (cues.length === 0) return;
+    onUpdateCues(transformLyricCuesCase(cues, mode));
+    flashSnapFeedback(
+      `Formatted ${cues.length} lines to ${
+        mode === 'upper' ? 'UPPERCASE' : mode === 'title' ? 'Title Case' : 'Sentence case'
+      }`
+    );
+  };
+
+  const visibleCues = useMemo(
+    () => filterLyricCues(cues, searchQuery),
+    [cues, searchQuery]
+  );
+
   const activeBannerCue = activeLyricState.current;
 
   return (
@@ -784,15 +826,92 @@ export function LyricsPanel({
               )}
               <button
                 type="button"
+                data-testid="export-srt-btn"
                 onClick={handleExportSrt}
                 disabled={cues.length === 0}
-                className="inline-flex items-center gap-1.5 text-[#a0a5b4] hover:text-[#f5f5f8] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 text-[#a0a5b4] hover:text-[#f5f5f8] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Export .SRT</span>
+                <span>.SRT</span>
+              </button>
+              <button
+                type="button"
+                data-testid="export-lrc-btn"
+                onClick={handleExportLrc}
+                disabled={cues.length === 0}
+                title="Download timed lyrics in .LRC format"
+                className="inline-flex items-center gap-1 text-[#00d8ff] hover:text-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>.LRC</span>
               </button>
             </div>
           </div>
+
+          {/* Search, Fine Timing Shift & Batch Case Utilities */}
+          {cues.length > 0 && (
+            <div className="space-y-1.5" data-testid="lyrics-pro-utilities">
+              <div className="relative flex items-center">
+                <Search className="w-3 h-3 text-[#7b8394] absolute left-2.5 pointer-events-none" aria-hidden="true" />
+                <input
+                  type="text"
+                  data-testid="lyrics-search-input"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search lyric lines..."
+                  aria-label="Search lyric lines"
+                  className="w-full pl-7 pr-7 py-1 text-[11px] bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder-[#687185] focus:outline-none focus:border-[#00d8ff]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear lyric search"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 text-[#8d96aa] hover:text-[#f5f5f8]"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-1.5 flex-wrap text-[10px]">
+                <div className="inline-flex items-center gap-1 font-mono tabular-nums">
+                  {([-0.5, -0.1, 0.1, 0.5] as const).map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      data-testid={`lyrics-fine-shift-${delta}`}
+                      onClick={() => handleFineShiftAll(delta)}
+                      title={`Shift all lyric cues by ${delta > 0 ? `+${delta}` : delta}s`}
+                      className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.1)] transition-colors"
+                    >
+                      {delta > 0 ? `+${delta}s` : `${delta}s`}
+                    </button>
+                  ))}
+                </div>
+                <div className="inline-flex items-center gap-1">
+                  {(
+                    [
+                      { mode: 'upper', label: 'UPPER' },
+                      { mode: 'title', label: 'Title' },
+                      { mode: 'sentence', label: 'Sent.' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.mode}
+                      type="button"
+                      data-testid={`lyrics-case-${item.mode}`}
+                      onClick={() => handleTransformCase(item.mode)}
+                      title={`Transform all lyric cues to ${item.label} case`}
+                      className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#e273ee] border border-[rgba(234,241,255,0.1)] transition-colors"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           {hasAudio && cues.length > 0 && (
             <div
@@ -1297,9 +1416,20 @@ export function LyricsPanel({
                 or add timed lines manually.
               </p>
             </div>
+          ) : visibleCues.length === 0 ? (
+            <div className="p-6 text-center space-y-1.5">
+              <p className="text-xs font-medium text-neutral-300">No matching lyric lines</p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff]"
+              >
+                Clear search filter
+              </button>
+            </div>
           ) : (
             <AnimatePresence initial={false}>
-              {cues.map((cue, index) => {
+              {visibleCues.map((cue, index) => {
                 const isActive = currentTime >= cue.startTime && currentTime <= cue.endTime;
                 const isFlowSelected = flowMode && flowSelectedSet.has(cue.id);
                 const isBeingFlowDragged = Boolean(
@@ -1309,7 +1439,7 @@ export function LyricsPanel({
                 );
                 const previewCue = isBeingFlowDragged ? previewCueById.get(cue.id) : null;
                 const nextGap = flowMode && isFlowSelected ? flowGapMap.get(cue.id) : null;
-                const nextCue = index + 1 < cues.length ? cues[index + 1] : null;
+                const nextCue = index + 1 < visibleCues.length ? visibleCues[index + 1] : null;
                 const showGapConnector = Boolean(
                   nextGap && nextCue && nextGap.toId === nextCue.id && flowSelectedSet.has(nextCue.id)
                 );

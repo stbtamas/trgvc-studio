@@ -59,6 +59,18 @@ import {
   sampleWaveformAmplitudes,
 } from './waveformStyle';
 import type { VisualizerTemplateId, WaveformStyleId } from '../types';
+import {
+  buildCinemaColorGradeFilter,
+  computeBeatCameraMotion,
+  drawAmbientParticlesLayer,
+  drawAnalogFilmGrainPass,
+  drawCinemaLetterboxPass,
+  drawCinemaVignettePass,
+  drawMirrorSymmetryPass,
+  drawStageWatermarkPass,
+  drawStudioScanlinesPass,
+  normalizeCinemaFx,
+} from './studioCinemaFx';
 
 export type RenderCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
 export type Canvas2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -949,6 +961,9 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   // Gentle idle animation fallback when paused so templates remain visually expressive
   const idleWave = isPlaying ? 0 : 0.18 + Math.sin(currentTime * 1.4 + performance.now() * 0.002) * 0.06;
 
+  // Studio Cinema FX & Optics configuration
+  const cinemaFx = normalizeCinemaFx(config.cinemaFx);
+
   // Beat pulse computed directly from AudioMetrics (isBeat / beatPulse) & Pulse Intensity
   const beatPulseVisuals = computeBeatPulseVisuals(metrics, pulseIntensity);
   if (beatPulseVisuals.active) {
@@ -973,6 +988,27 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     effectiveBpm,
     config.beatPhaseOffsetMs
   );
+
+  // Ambient floating dust / starfield particles behind visualizer (respects open-center aperture)
+  if (cinemaFx.ambientParticles > 0.01) {
+    const clearRadius = EMPTY_CENTER_TEMPLATES.has(activeTemplate)
+      ? computeEmptyCenterApertureRadius(minDim, activeTemplate, metrics.beatPulse) *
+        Math.max(0.65, visChanges.scale)
+      : 0;
+    drawAmbientParticlesLayer(
+      ctx,
+      width,
+      height,
+      currentTime,
+      metrics,
+      palette,
+      cinemaFx.ambientParticles,
+      clearRadius > 0 ? { cx: visCx, cy: visCy, radius: clearRadius } : null
+    );
+  }
+
+  const cameraMotion = computeBeatCameraMotion(cinemaFx, metrics, minDim, currentTime);
+  const colorGradeFilter = buildCinemaColorGradeFilter(cinemaFx);
 
   // Resolve active transition: explicit live manual switch takes precedence,
   // otherwise deterministically compute Auto-Switch boundary transitions (works in 4K exports too).
@@ -1048,12 +1084,13 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     templateId: VisualizerTemplateId
   ) => {
     targetCtx.save();
-    targetCtx.translate(visCx, visCy);
+    targetCtx.translate(visCx + cameraMotion.offsetX, visCy + cameraMotion.offsetY);
     if (visChanges.rotationDeg !== 0) {
       targetCtx.rotate((visChanges.rotationDeg * Math.PI) / 180);
     }
-    if (visChanges.scale !== 1) {
-      targetCtx.scale(visChanges.scale, visChanges.scale);
+    const combinedScale = visChanges.scale * cameraMotion.scale;
+    if (Math.abs(combinedScale - 1) > 0.0005) {
+      targetCtx.scale(combinedScale, combinedScale);
     }
     targetCtx.translate(-cx, -cy);
 
@@ -1120,6 +1157,18 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       case 'starfield-ring':
         drawStarfieldRing(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
         break;
+      case 'cyber-grid':
+        drawCyberGrid(targetCtx, width, height, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'dna-helix':
+        drawDnaHelix(targetCtx, width, height, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'liquid-orb':
+        drawLiquidOrb(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'poly-mandala':
+        drawPolyMandala(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
     }
 
     if (waveformStyle !== 'auto') {
@@ -1182,9 +1231,13 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     targetCtx.restore();
   };
 
-  // 2. Render Audio Visualizer Template with Isolated Motion Blur Trails, Outer Glow & Film Chromatic Aberration
+  // 2. Render Audio Visualizer Template with Isolated Motion Blur Trails, Outer Glow, Mirror & Film Chromatic Aberration
   const useOffscreenFx =
-    (outerGlow.enabled || motionBlurPlan.enabled || chromaticPlan.enabled || hasActiveTransition) &&
+    (outerGlow.enabled ||
+      motionBlurPlan.enabled ||
+      chromaticPlan.enabled ||
+      hasActiveTransition ||
+      cinemaFx.mirrorMode !== 'off') &&
     typeof ctx.drawImage === 'function';
   const buffers = useOffscreenFx
     ? getOrCreateEffectBuffers(peakCaps, width, height, templateCacheKey, currentTime)
@@ -1412,8 +1465,27 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       }
     }
 
-    // Crisp live foreground visualizer pass
-    ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+    // Crisp live foreground visualizer pass (with optional color grading & kaleidoscope mirror symmetry)
+    if (colorGradeFilter) {
+      ctx.save();
+      ctx.filter = colorGradeFilter;
+    }
+    if (cinemaFx.mirrorMode !== 'off') {
+      drawMirrorSymmetryPass(
+        ctx,
+        frameSurface as CanvasImageSource,
+        width,
+        height,
+        cinemaFx.mirrorMode,
+        1
+      );
+    } else {
+      ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
+    }
+    if (colorGradeFilter) {
+      ctx.filter = 'none';
+      ctx.restore();
+    }
 
     // Optional film-aesthetic RGB Chromatic Aberration color-fringe pass
     if (chromaticPlan.enabled) {
@@ -1439,6 +1511,9 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     // Fallback for minimal headless test contexts without OffscreenCanvas
     ctx.save();
     ctx.globalAlpha = effectiveVisOpacity;
+    if (colorGradeFilter) {
+      ctx.filter = colorGradeFilter;
+    }
     if (outerGlow.enabled) {
       ctx.shadowColor = hexToRgba(palette.primary, Math.min(0.95, 0.45 + outerGlow.beatStrength * 0.45));
       ctx.shadowBlur = outerGlow.shadowBlurPx;
@@ -1459,6 +1534,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     } else {
       drawTemplateToContext(ctx, activeTemplate);
     }
+    ctx.filter = 'none';
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'transparent';
     ctx.restore();
@@ -1526,7 +1602,14 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     ctx.restore();
   }
 
-  // 3b. Optional Beat-Synced Full-Opacity Strobe Flash
+  // 3b. Studio Cinema FX Post-Processing (Vignette, Scanlines, 35mm Grain, Letterbox & Stage Watermark)
+  drawCinemaVignettePass(ctx, width, height, cinemaFx.vignette);
+  drawStudioScanlinesPass(ctx, width, height, cinemaFx.scanlines);
+  drawAnalogFilmGrainPass(ctx, width, height, currentTime, cinemaFx.filmGrain);
+  drawCinemaLetterboxPass(ctx, width, height, cinemaFx.letterbox);
+  drawStageWatermarkPass(ctx, width, height, minDim, cinemaFx, palette);
+
+  // 3c. Optional Beat-Synced Full-Opacity Strobe Flash
   const strobeVisuals = computeStrobeFlashVisuals(
     metrics,
     Boolean(config.strobeEnabled),
@@ -3796,6 +3879,464 @@ export function drawWaveformStyleLayer(
         ctx.fill();
       }
     }
+  }
+
+  ctx.restore();
+}
+
+// ============================================================================
+// VEXORA v2.0 New Studio Visualizer Templates
+// ============================================================================
+
+/**
+ * 15. Retro Horizon Grid (cyber-grid)
+ * Synthwave perspective plane with beat-driven traveling grid lines, sliced solar orb,
+ * and glowing FFT mountain ridges along the horizon.
+ */
+function drawCyberGrid(
+  ctx: Canvas2DContext,
+  width: number,
+  height: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const horizonY = cy + height * 0.04;
+  const sunRadius = minDim * (0.145 + metrics.beatPulse * 0.022 + metrics.bass * 0.018);
+  const sunCy = horizonY - sunRadius * 0.52;
+  const cx = width * 0.5;
+
+  ctx.save();
+
+  // Sliced Retro Horizon Sun
+  const sunGrad = ctx.createLinearGradient(cx, sunCy - sunRadius, cx, horizonY);
+  sunGrad.addColorStop(0, palette.secondary);
+  sunGrad.addColorStop(0.55, palette.primary);
+  sunGrad.addColorStop(1, hexToRgba(palette.primary, 0.25));
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, sunCy, sunRadius, 0, Math.PI * 2);
+  if (typeof ctx.clip === 'function') {
+    ctx.clip();
+  }
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(cx - sunRadius, sunCy - sunRadius, sunRadius * 2, sunRadius * 2);
+
+  // Horizontal retro sun cutouts
+  ctx.fillStyle = palette.background;
+  for (let s = 0; s < 6; s++) {
+    const sliceY = sunCy + sunRadius * (0.08 + s * 0.145);
+    const sliceH = Math.max(1.5, (1.6 + s * 1.35) * scale);
+    ctx.fillRect(cx - sunRadius - 2, sliceY, sunRadius * 2 + 4, sliceH);
+  }
+  ctx.restore();
+
+  // FFT Mountain Ridge Silhouette on the Horizon
+  const ridgeBins = sampleSmoothSpectrum(frequencyData, 48, {
+    symmetric: true,
+    smoothingPasses: 2,
+    idleWave,
+    phase: currentTime * 1.4,
+    beatBoost: metrics.beatPulse * 0.28,
+  });
+
+  ctx.beginPath();
+  ctx.moveTo(0, horizonY);
+  for (let i = 0; i < ridgeBins.length; i++) {
+    const x = (i / (ridgeBins.length - 1)) * width;
+    const edgeFade = Math.sin((i / (ridgeBins.length - 1)) * Math.PI);
+    const peakH = ridgeBins[i] * minDim * 0.22 * (0.35 + edgeFade * 0.65);
+    ctx.lineTo(x, horizonY - peakH);
+  }
+  ctx.lineTo(width, horizonY);
+  ctx.closePath();
+
+  const ridgeFill = ctx.createLinearGradient(0, horizonY - minDim * 0.24, 0, horizonY);
+  ridgeFill.addColorStop(0, hexToRgba(palette.secondary, 0.42));
+  ridgeFill.addColorStop(1, hexToRgba(palette.background, 0.92));
+  ctx.fillStyle = ridgeFill;
+  ctx.fill();
+
+  ctx.strokeStyle = palette.primary;
+  ctx.lineWidth = Math.max(1.5, 2.2 * scale);
+  ctx.shadowColor = hexToRgba(palette.primary, 0.75);
+  ctx.shadowBlur = computeAlignedShadowBlur(10, minDim);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Perspective Traveling Floor Grid
+  const floorHeight = Math.max(1, height - horizonY);
+  const travel = (currentTime * (0.85 + metrics.bass * 0.5)) % 1;
+
+  // Perspective radial depth lines
+  const colCount = 16;
+  ctx.strokeStyle = hexToRgba(palette.primary, 0.44 + metrics.beatPulse * 0.24);
+  ctx.lineWidth = Math.max(1, 1.35 * scale);
+  ctx.beginPath();
+  for (let i = -colCount / 2; i <= colCount / 2; i++) {
+    const norm = i / (colCount / 2);
+    const topX = cx + norm * width * 0.16;
+    const botX = cx + norm * width * 1.38;
+    ctx.moveTo(topX, horizonY);
+    ctx.lineTo(botX, height);
+  }
+  ctx.stroke();
+
+  // Perspective horizontal scan ribs accelerating toward viewer
+  const rowCount = 12;
+  for (let r = 0; r < rowCount; r++) {
+    const t = (r + travel) / rowCount;
+    const persp = t * t * t;
+    const y = horizonY + persp * floorHeight;
+    const alpha = Math.min(0.9, 0.16 + persp * 0.62 + metrics.beatPulse * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.strokeStyle = hexToRgba(r % 2 === 0 ? palette.secondary : palette.primary, alpha);
+    ctx.lineWidth = Math.max(1, (1 + persp * 1.8) * scale);
+    ctx.stroke();
+  }
+
+  // Horizon Laser Line
+  ctx.beginPath();
+  ctx.moveTo(0, horizonY);
+  ctx.lineTo(width, horizonY);
+  ctx.strokeStyle = hexToRgba(palette.text, 0.72 + metrics.beatPulse * 0.24);
+  ctx.lineWidth = Math.max(1.5, 2.2 * scale);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * 16. Harmonic Helix (dna-helix)
+ * Counter-rotating twin sinusoidal energy strands with spectrum-modulated harmonic rungs
+ * and depth-shaded glowing nucleotide nodes.
+ */
+function drawDnaHelix(
+  ctx: Canvas2DContext,
+  width: number,
+  _height: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const nodeCount = 36;
+  const spectrum = sampleSmoothSpectrum(frequencyData, nodeCount, {
+    symmetric: true,
+    smoothingPasses: 2,
+    idleWave,
+    phase: currentTime * 1.6,
+    beatBoost: metrics.beatPulse * 0.3,
+  });
+
+  const marginX = width * 0.08;
+  const spanW = width - marginX * 2;
+  const baseAmp = minDim * (0.145 + metrics.bass * 0.045 + metrics.beatPulse * 0.025);
+  const spin = currentTime * 2.15;
+
+  const strandA: Array<{ x: number; y: number; depth: number; energy: number }> = [];
+  const strandB: Array<{ x: number; y: number; depth: number; energy: number }> = [];
+
+  for (let i = 0; i < nodeCount; i++) {
+    const t = i / (nodeCount - 1);
+    const x = marginX + t * spanW;
+    const energy = spectrum[i];
+    const amp = baseAmp * (0.65 + energy * 0.65);
+    const angle = t * Math.PI * 3.5 + spin;
+    const sinV = Math.sin(angle);
+    const cosV = Math.cos(angle);
+    strandA.push({ x, y: cy + sinV * amp, depth: cosV, energy });
+    strandB.push({ x, y: cy - sinV * amp, depth: -cosV, energy });
+  }
+
+  ctx.save();
+  ctx.lineCap = 'round';
+
+  // Harmonic Cross-Rungs connecting both strands
+  for (let i = 0; i < nodeCount; i++) {
+    const a = strandA[i];
+    const b = strandB[i];
+    const rungGrad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+    rungGrad.addColorStop(0, hexToRgba(palette.primary, 0.35 + a.energy * 0.5));
+    rungGrad.addColorStop(0.5, hexToRgba(palette.text, 0.25 + a.energy * 0.45));
+    rungGrad.addColorStop(1, hexToRgba(palette.secondary, 0.35 + b.energy * 0.5));
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = rungGrad;
+    ctx.lineWidth = Math.max(1.2, (1.4 + a.energy * 2.2) * scale);
+    ctx.stroke();
+  }
+
+  // Smooth Luminous Backbone Ribbons
+  const drawRibbon = (pts: typeof strandA, color: string) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const midX = (pts[i].x + pts[i + 1].x) * 0.5;
+      const midY = (pts[i].y + pts[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x, last.y);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2.2, 3.2 * scale);
+    ctx.shadowColor = hexToRgba(color, 0.72);
+    ctx.shadowBlur = computeAlignedShadowBlur(12, minDim);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  };
+
+  drawRibbon(strandA, palette.primary);
+  drawRibbon(strandB, palette.secondary);
+
+  // Depth-shaded Nucleotide Nodes
+  for (let i = 0; i < nodeCount; i++) {
+    for (const [pt, color] of [
+      [strandA[i], palette.primary],
+      [strandB[i], palette.secondary],
+    ] as const) {
+      const depthNorm = (pt.depth + 1) * 0.5;
+      const r = Math.max(2, (2.8 + depthNorm * 3.8 + pt.energy * 3.2) * scale);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(color, 0.35 + depthNorm * 0.65);
+      ctx.fill();
+      if (depthNorm > 0.65) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r * 0.42, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(palette.text, 0.85);
+        ctx.fill();
+      }
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * 17. Plasma Core (liquid-orb)
+ * Organic multi-lobe harmonic morphing energy orb with layered radial plasma gradients
+ * and beat-reactive orbiting filaments.
+ */
+function drawLiquidOrb(
+  ctx: Canvas2DContext,
+  cx: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const spectrum = sampleSmoothSpectrum(frequencyData, 64, {
+    circular: true,
+    smoothingPasses: 3,
+    idleWave,
+    phase: currentTime * 1.4,
+    beatBoost: metrics.beatPulse * 0.32,
+  });
+
+  const baseRadius = minDim * (0.165 + metrics.bass * 0.038 + metrics.beatPulse * 0.025);
+  const amp = minDim * (0.095 + metrics.overall * 0.045);
+
+  ctx.save();
+
+  // 3 Concentric Morphing Plasma Shells
+  const layers = [
+    { rot: currentTime * 0.35, radiusScale: 1.18, ampScale: 1.15, color: palette.secondary, alpha: 0.24 },
+    { rot: -currentTime * 0.55, radiusScale: 1.0, ampScale: 1.0, color: palette.primary, alpha: 0.48 },
+    { rot: currentTime * 0.8, radiusScale: 0.76, ampScale: 0.72, color: palette.text, alpha: 0.22 },
+  ];
+
+  for (const layer of layers) {
+    const deformed = new Float32Array(spectrum.length);
+    for (let i = 0; i < spectrum.length; i++) {
+      const a = (i / spectrum.length) * Math.PI * 2;
+      const harmonic =
+        0.18 * Math.sin(a * 3 + currentTime * 1.8) +
+        0.12 * Math.cos(a * 5 - currentTime * 1.3);
+      deformed[i] = Math.max(0, spectrum[i] * layer.ampScale + harmonic * 0.45);
+    }
+
+    const pts = buildClosedRadialSplinePoints(
+      cx,
+      cy,
+      baseRadius * layer.radiusScale,
+      deformed,
+      amp,
+      layer.rot
+    );
+
+    const grad = ctx.createRadialGradient(
+      cx - baseRadius * 0.22,
+      cy - baseRadius * 0.22,
+      baseRadius * 0.08,
+      cx,
+      cy,
+      baseRadius * layer.radiusScale + amp
+    );
+    grad.addColorStop(0, hexToRgba(palette.text, layer.alpha * 1.15));
+    grad.addColorStop(0.45, hexToRgba(layer.color, layer.alpha));
+    grad.addColorStop(1, hexToRgba(layer.color, 0.04));
+
+    ctx.beginPath();
+    traceClosedSmoothLoop(ctx, pts);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.strokeStyle = hexToRgba(layer.color, Math.min(0.95, layer.alpha * 1.65));
+    ctx.lineWidth = Math.max(1.5, 2.4 * scale);
+    ctx.shadowColor = hexToRgba(layer.color, 0.7);
+    ctx.shadowBlur = computeAlignedShadowBlur(14, minDim);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  // Specular Core Pulse Highlight
+  const coreR = baseRadius * (0.42 + metrics.beatPulse * 0.14);
+  const coreGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
+  coreGrad.addColorStop(0, hexToRgba(palette.text, 0.72));
+  coreGrad.addColorStop(0.5, hexToRgba(palette.primary, 0.35));
+  coreGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.beginPath();
+  ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+  ctx.fillStyle = coreGrad;
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * 18. Sacred Geometry (poly-mandala) — Empty-Center Template
+ * Counter-rotating hexagonal & dodecagonal geometric rings strictly outside the open
+ * center aperture so logos or cover art remain crystal clear.
+ */
+function drawPolyMandala(
+  ctx: Canvas2DContext,
+  cx: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const aperture = computeEmptyCenterApertureRadius(minDim, 'poly-mandala', metrics.beatPulse);
+  const spectrum = sampleSmoothSpectrum(frequencyData, 24, {
+    circular: true,
+    smoothingPasses: 2,
+    idleWave,
+    phase: currentTime * 1.2,
+    beatBoost: metrics.beatPulse * 0.35,
+  });
+
+  ctx.save();
+
+  const drawPolygonRing = (
+    sides: number,
+    radius: number,
+    rot: number,
+    color: string,
+    lineW: number,
+    energyScale: number
+  ) => {
+    ctx.beginPath();
+    for (let i = 0; i <= sides; i++) {
+      const idx = i % sides;
+      const spec = spectrum[idx % spectrum.length];
+      const angle = (idx / sides) * Math.PI * 2 + rot;
+      const r = radius + spec * minDim * energyScale;
+      const x = cx + Math.cos(angle) * r;
+      const y = cy + Math.sin(angle) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineW;
+    ctx.stroke();
+  };
+
+  // Clean open-center boundary ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, aperture, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(palette.primary, 0.55 + metrics.beatPulse * 0.3);
+  ctx.lineWidth = Math.max(1.5, 2 * scale);
+  ctx.stroke();
+
+  // Inner counter-rotating twin hexagrams (strictly >= aperture * 1.06)
+  ctx.shadowColor = hexToRgba(palette.primary, 0.72);
+  ctx.shadowBlur = computeAlignedShadowBlur(12, minDim);
+  drawPolygonRing(
+    6,
+    aperture * 1.12,
+    currentTime * 0.28,
+    palette.primary,
+    Math.max(2, 2.8 * scale),
+    0.055
+  );
+  drawPolygonRing(
+    6,
+    aperture * 1.12,
+    -currentTime * 0.28 + Math.PI / 6,
+    palette.secondary,
+    Math.max(1.8, 2.4 * scale),
+    0.055
+  );
+
+  // Outer rotating dodecagon & filigree radial spokes
+  const outerBase = aperture * 1.48;
+  drawPolygonRing(
+    12,
+    outerBase,
+    currentTime * 0.16,
+    hexToRgba(palette.text, 0.55 + metrics.beatPulse * 0.32),
+    Math.max(1.4, 1.8 * scale),
+    0.085
+  );
+  ctx.shadowBlur = 0;
+
+  // Radial vertex nodes & spokes strictly outside aperture
+  const spokes = 12;
+  for (let i = 0; i < spokes; i++) {
+    const spec = spectrum[(i * 2) % spectrum.length];
+    const angle = (i / spokes) * Math.PI * 2 + currentTime * 0.16;
+    const r0 = aperture * 1.04;
+    const r1 = outerBase + spec * minDim * 0.105;
+    const x0 = cx + Math.cos(angle) * r0;
+    const y0 = cy + Math.sin(angle) * r0;
+    const x1 = cx + Math.cos(angle) * r1;
+    const y1 = cy + Math.sin(angle) * r1;
+
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.strokeStyle = hexToRgba(i % 2 === 0 ? palette.primary : palette.secondary, 0.42 + spec * 0.48);
+    ctx.lineWidth = Math.max(1.2, 1.7 * scale);
+    ctx.stroke();
+
+    // Glowing geometric node at outer tip
+    ctx.beginPath();
+    ctx.arc(x1, y1, Math.max(2, (2.6 + spec * 3.4) * scale), 0, Math.PI * 2);
+    ctx.fillStyle = i % 2 === 0 ? palette.primary : palette.secondary;
+    ctx.fill();
   }
 
   ctx.restore();

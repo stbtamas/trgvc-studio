@@ -62,6 +62,12 @@ import {
   scrubRatioToTime,
   slicePeaksForWindow,
 } from '../utils/waveformZoom';
+import {
+  EMPTY_AB_LOOP,
+  isABLoopActive,
+  setABLoopPoint,
+  type ABLoopRegion,
+} from '../utils/studioWorkflow';
 import { KeyboardShortcutsPopover } from './KeyboardShortcutsPopover';
 
 interface StudioTimelineProps {
@@ -93,6 +99,8 @@ interface StudioTimelineProps {
   isShortcutsOpen: boolean;
   onToggleShortcuts: () => void;
   onCloseShortcuts: () => void;
+  abLoop?: ABLoopRegion;
+  onChangeABLoop?: (next: ABLoopRegion) => void;
 }
 
 type DragSession =
@@ -132,6 +140,8 @@ export function StudioTimeline({
   isShortcutsOpen,
   onToggleShortcuts,
   onCloseShortcuts,
+  abLoop = EMPTY_AB_LOOP,
+  onChangeABLoop,
 }: StudioTimelineProps) {
   const lanesRef = useRef<HTMLDivElement>(null);
   const dragSessionRef = useRef<DragSession | null>(null);
@@ -204,6 +214,11 @@ export function StudioTimeline({
   const trimEndPct = getWindowPercentForTime(resolvedTrim.endSec, waveformWindow);
   const clampedTrimStartPct = Math.max(0, Math.min(100, trimStartPct));
   const clampedTrimEndPct = Math.max(clampedTrimStartPct, Math.min(100, trimEndPct));
+  const abLoopActive = isABLoopActive(abLoop);
+  const abStartPct =
+    abLoop.startSec !== null ? getWindowPercentForTime(abLoop.startSec, waveformWindow) : null;
+  const abEndPct =
+    abLoop.endSec !== null ? getWindowPercentForTime(abLoop.endSec, waveformWindow) : null;
 
   const activeCueUnderPlayhead = useMemo(
     () => findCueAtTime(cues, currentTime),
@@ -592,6 +607,53 @@ export function StudioTimeline({
               </button>
             )}
 
+            {onChangeABLoop && (
+              <>
+                <span className="h-3.5 w-px bg-[rgba(234,241,255,0.1)] mx-0.5" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-testid="timeline-set-loop-a-btn"
+                  onClick={() =>
+                    onChangeABLoop(setABLoopPoint(abLoop, 'A', currentTime, safeDuration))
+                  }
+                  title="Set A-B Loop start point at playhead"
+                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors whitespace-nowrap ${
+                    abLoop.startSec !== null
+                      ? 'bg-emerald-500/14 text-emerald-300 border-emerald-400/45'
+                      : 'bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] border-[rgba(234,241,255,0.12)]'
+                  }`}
+                >
+                  A
+                </button>
+                <button
+                  type="button"
+                  data-testid="timeline-set-loop-b-btn"
+                  onClick={() =>
+                    onChangeABLoop(setABLoopPoint(abLoop, 'B', currentTime, safeDuration))
+                  }
+                  title="Set A-B Loop end point at playhead"
+                  className={`px-1.5 py-0.5 rounded border font-mono text-[10px] transition-colors whitespace-nowrap ${
+                    abLoopActive
+                      ? 'bg-emerald-500/14 text-emerald-300 border-emerald-400/45'
+                      : 'bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] border-[rgba(234,241,255,0.12)]'
+                  }`}
+                >
+                  B
+                </button>
+                {(abLoop.startSec !== null || abLoop.endSec !== null) && (
+                  <button
+                    type="button"
+                    data-testid="timeline-clear-ab-btn"
+                    onClick={() => onChangeABLoop(EMPTY_AB_LOOP)}
+                    title="Clear A-B loop region"
+                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-emerald-300 border border-emerald-400/35 font-mono text-[10px] whitespace-nowrap"
+                  >
+                    Clear A-B
+                  </button>
+                )}
+              </>
+            )}
+
             <span className="h-3.5 w-px bg-[rgba(234,241,255,0.1)] mx-0.5" aria-hidden="true" />
 
             <button
@@ -841,6 +903,22 @@ export function StudioTimeline({
                   width: `${Math.max(0, clampedTrimEndPct - clampedTrimStartPct)}%`,
                 }}
               />
+
+              {/* Active A-B Loop Region Highlight */}
+              {abLoopActive && abStartPct !== null && abEndPct !== null && (
+                <div
+                  aria-hidden="true"
+                  data-testid="timeline-ab-loop-highlight"
+                  className="absolute top-0 bottom-0 bg-emerald-400/15 border-x-2 border-emerald-400/80 pointer-events-none z-10"
+                  style={{
+                    left: `${Math.max(0, Math.min(100, abStartPct))}%`,
+                    width: `${Math.max(
+                      0.5,
+                      Math.min(100, abEndPct) - Math.max(0, Math.min(100, abStartPct))
+                    )}%`,
+                  }}
+                />
+              )}
 
               {/* Draggable Trim In Handle */}
               {trimStartPct >= -2 && trimStartPct <= 102 && (

@@ -1,38 +1,40 @@
 # VEXORA by TRGVC — Audio Visualizer, Mastering & Lyric Video Studio
 
-**VEXORA by TRGVC** (`v1.4.0`) is a standalone desktop & web studio for building beat-reactive music visualizers, mastering audio tracks, syncing animated lyrics, and exporting GPU-accelerated video & lossless audio masters up to **4K 60 FPS** and **100 GB**.
+**VEXORA by TRGVC** (`v2.0.0`) is a standalone desktop & web studio for building beat-reactive music visualizers, cinema-grade FX, mastered audio tracks, synced animated lyrics, and GPU-accelerated video & lossless audio masters up to **4K 60 FPS** and **100 GB**.
 
 ---
 
 ## Table of Contents
 
-1. [One-Click Windows Installer (`installer.exe`)](#1-one-click-windows-installer-installerexe)
+1. [One-Click Native Windows Installer (`setup.exe`)](#1-one-click-native-windows-installer-setupexe)
 2. [Local Development & Verification](#2-local-development--verification)
-3. [Key Studio Features](#3-key-studio-features)
-   - [14 Beat-Reactive Visualizer Templates & 5 Waveform Styles](#14-beat-reactive-visualizer-templates--5-waveform-styles)
+3. [Key Studio Features (v2.0.0)](#3-key-studio-features-v200)
+   - [18 Beat-Reactive Visualizer Templates & 5 Waveform Styles](#18-beat-reactive-visualizer-templates--5-waveform-styles)
+   - [Cinema & Atmosphere FX Engine (Live + 4K Export Parity)](#cinema--atmosphere-fx-engine-live--4k-export-parity)
    - [Template Transitions (Cut, Fade, Zoom & Slide)](#template-transitions-cut-fade-zoom--slide)
+   - [Pro Stage Workflow, Meters, Command Palette & Undo/Redo](#pro-stage-workflow-meters-command-palette--undoredo)
    - [Post-Processing, Beat-Fade & Film Optics](#post-processing-beat-fade--film-optics)
    - [Pro Audio Mastering, Key Detection & Visualizer EQ](#pro-audio-mastering-key-detection--visualizer-eq)
-   - [Synced Lyrics Studio, Flow Mode & AI Auto-Lyrics](#synced-lyrics-studio-flow-mode--ai-auto-lyrics)
-   - [Preset Gallery & Project Manager](#preset-gallery--project-manager)
+   - [Synced Lyrics Studio, Flow Mode, Search, Case, `.LRC` & AI Auto-Lyrics](#synced-lyrics-studio-flow-mode-search-case-lrc--ai-auto-lyrics)
+   - [11 Curated Palettes, Custom Accent Pickers, 8 Presets & Project Manager](#11-curated-palettes-custom-accent-pickers-8-presets--project-manager)
    - [GPU-Accelerated Multi-Format Export, 5s Preview & Diagnostics](#gpu-accelerated-multi-format-export-5s-preview--diagnostics)
-4. [Keyboard Shortcuts (`?`)](#4-keyboard-shortcuts-)
+4. [Keyboard Shortcuts (`?` / `Ctrl+K`)](#4-keyboard-shortcuts---ctrlk)
 5. [Configuring Gemini AI Auto-Lyrics (Optional)](#5-configuring-gemini-ai-auto-lyrics-optional)
 6. [Architecture, Directory Layout & API Endpoints](#6-architecture-directory-layout--api-endpoints)
 
 ---
 
-## 1. One-Click Windows Installer (`installer.exe`)
+## 1. One-Click Native Windows Installer (`setup.exe`)
 
-Install **VEXORA by TRGVC Studio** on **Windows 10/11 (64-bit)** using a single self-extracting executable — no manual unzipping, multi-step wizard, or terminal commands required.
+Install **VEXORA by TRGVC Studio v2.0.0** on **Windows 10/11 (64-bit)** using a single self-extracting native executable — no manual unzipping, multi-step wizard, or terminal commands required.
 
-### Download & Run `installer.exe`
-1. Click **Windows App** in the top header of the running studio (or download directly from `/api/installer/installer.exe`) and click **Download installer.exe**.
-2. Double-click **`installer.exe`** *(if Windows SmartScreen prompts for an unsigned local build, click **More info → Run anyway**)*.
-3. In the setup window, optionally paste your **Gemini API key** (for AI Auto-Lyrics) — or leave it blank to skip — and click **Install VEXORA Studio**. The native PE32+ x64 installer automatically:
+### Download & Run `setup.exe`
+1. Click **setup.exe** in the top header of the running studio (or download directly from `/api/installer/setup.exe`) and click **Download setup.exe**.
+2. Double-click **`setup.exe`** *(if Windows SmartScreen prompts for an unsigned local build, click **More info → Run anyway**)*.
+3. In the native Windows setup dialog, optionally pick a custom **Install Folder** (`Browse...`), toggle **Create Desktop shortcut** / **Launch after install**, paste your optional **Gemini API key** (or leave blank to skip), and click **Install VEXORA Studio**. The native PE32+ x64 installer automatically:
    - Extracts the embedded VEXORA studio bundle into a temporary staging folder and cleans it up on completion.
    - Prepares portable **Node.js LTS (v20+)** and **FFmpeg** (with NVENC/AMF/QSV & H.265 support) automatically without requiring `winget` or Administrator rights.
-   - Installs per-user into `%LOCALAPPDATA%\Programs\VEXORA-TRGVC` *(zero UAC prompts)* while preserving any existing `.env` configuration on upgrades.
+   - Installs per-user into your selected folder (default `%LOCALAPPDATA%\Programs\VEXORA-TRGVC`, *zero UAC prompts*) while preserving any existing `.env` configuration on upgrades.
    - Generates the **TRGVC** desktop icon, creates **Desktop (`VEXORA - TRGVC Studio`)** and **Start Menu** shortcuts (*Configure Gemini API Key*, *Check for VEXORA Updates*, *Stop VEXORA Server*, *Uninstall VEXORA*), registers an entry in Windows **Installed Apps**, and opens VEXORA immediately in a hardware-accelerated standalone window.
 
 ### Manual `.zip` Kit (Enterprise / Restricted Networks)
@@ -79,10 +81,10 @@ Open **`http://localhost:3000`** in Chrome or Edge for full WebCodecs GPU accele
 
 ---
 
-## 3. Key Studio Features
+## 3. Key Studio Features (v2.0.0)
 
-### 14 Beat-Reactive Visualizer Templates & 5 Waveform Styles
-Every template uses Gaussian and temporal spectrum smoothing for fluid studio motion. Five templates feature an **Empty Core** center aperture crafted to frame logos, album art, or centered lyrics cleanly:
+### 18 Beat-Reactive Visualizer Templates & 5 Waveform Styles
+Every template uses Gaussian and temporal spectrum smoothing for fluid studio motion. Six templates feature an **Empty Core** center aperture crafted to frame logos, album art, or centered lyrics cleanly:
 
 | Template | Style Tag | Highlights |
 | :--- | :--- | :--- |
@@ -91,6 +93,10 @@ Every template uses Gaussian and temporal spectrum smoothing for fluid studio mo
 | **Depth Tunnel** | `Empty Core` | Open-portal perspective tunnel expanding outward from a clear central aperture on every beat |
 | **Halo Eclipse** | `Empty Core` | Empty-center liquid corona ring with counter-flowing harmonic splines & beat ripples |
 | **Celestial Ring** | `Empty Core` | Open-center orbital arc ring with sweeping comet trails & outward starlight |
+| **Sacred Geometry** | `Empty Core` | Counter-rotating polygonal star mandala with golden-ratio concentric geometry |
+| **Retro Horizon Grid** | `Synthwave` | Perspective neon laser floor, synthwave sunset disc & bass-reactive mountain ridges |
+| **Harmonic Helix** | `Twin DNA` | Counter-rotating sinusoidal energy strands linked by spectrum-driven harmonic rungs |
+| **Plasma Core** | `Liquid Orb` | Morphing fluid energy sphere pulsing with multi-harmonic sine ripples & luminous core |
 | **Spectrum Columns** | `64-Band EQ` | Precision studio analyzer bars with peak-hold caps & sub-bass glow |
 | **Harmonic Spectrum** | `Pro Mirror` | Broadcast-grade mirrored capsule spectrum with Gaussian smoothing & floating peak beads |
 | **Waveform Horizon** | `Oscilloscope` | Layered ribbon oscillators across a rhythmic harmonic horizon |
@@ -103,43 +109,53 @@ Every template uses Gaussian and temporal spectrum smoothing for fluid studio mo
 
 - **5 Waveform Styles** (`Visualizer Style` panel): Switch between **Auto** (*Template Default*), **Line**, **Bars**, **Circular**, and **Particle Stream** to layer custom amplitude geometry over any template.
 
+### Cinema & Atmosphere FX Engine (Live + 4K Export Parity)
+Dedicated **Cinema & Atmosphere** section inside the Inspector renders identically on the live stage and in 4K exports:
+- **Cinema Vignette** (`0–100%`), **Analog 35mm Film Grain** (`0–60%`), and **CRT / Studio Scanlines** (`0–65%`).
+- **Ambient Floating Particles / Starfield** (`0–100%`) accelerated by beats while respecting open-center apertures.
+- **Beat Camera Shake** (`0–100%`) & **Beat Camera Zoom Punch** (`0–100%`) triggered precisely on kick impulses.
+- **Kaleidoscope / Mirror Symmetry** (`Off`, `Mirror X`, `Mirror Y`, `Quad`).
+- **Real-Time Color Grading**: Live **Hue Shift** (`-180°` to `+180°`) and **Saturation** (`40%` to `180%`).
+- **Cinema Letterbox Bars** (`Off`, `1.85:1`, `2.35:1`) and **Custom Stage Watermark / Channel Tag** (text, opacity, 4 corner placements).
+
 ### Template Transitions (Cut, Fade, Zoom & Slide)
 - **4 Transition Styles**: Choose **Cut** (*Instant*), **Fade** (*Crossfade dissolve*), **Zoom** (*Outgoing expand + incoming focus morph*), or **Slide** (*Directional stage glide*) inside **Visualizer Style → Template Transition**.
 - **Configurable Duration**: Fine-tune duration from `0.15s` to `2.5s` via slider or quick presets (`0.3s`, `0.6s`, `1.0s`, `1.8s`), with a one-click **Preview** button to test transitions live on stage.
-- **Studio & Export Parity**: Smooth 60 FPS dual-layer offscreen compositing animates live template switching (whether playing or paused) and renders deterministically on **Auto-Switch** boundaries (`Every 15s`, `Every 30s`, `Every 16 Beats`, `Every 32 Beats`) during both live playback and full video exports.
+- **Studio & Export Parity**: Smooth 60 FPS dual-layer offscreen compositing animates live template switching (whether playing or paused) and renders deterministically on **Auto-Switch** boundaries during both live playback and full video exports.
+
+### Pro Stage Workflow, Meters, Command Palette & Undo/Redo
+- **Studio Command Palette (`Ctrl+K` / `Cmd+K`)**: Fuzzy instant launcher across all 18 templates, 11 palettes, 8 presets, stage tools, Inspector sections, and export actions.
+- **Full Undo / Redo History (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`)**: 40-snapshot history stack covering visual settings and lyric edits.
+- **A/B Visual Compare (`A ↔ B`)**: Compare two complete visual setups live on the same track.
+- **Smart Look Randomizer (`Remix`, `R`)**: Curated instant visual remixer (undoable via `Ctrl+Z`).
+- **Instant High-Res PNG Stage Snapshot (`P`)**: Download a crisp rendered still frame with all Cinema FX & lyrics applied.
+- **Cinema Full-Stage Mode (`F`)**: Collapse sidebars for distraction-free full-stage preview.
+- **Safe-Area Guides (`16:9 Broadcast` / `9:16 Reels & TikTok`)**: Non-exported alignment guides overlaid on stage.
+- **Live Bass / Mid / High / Peak dB Meter Strip**: Real-time zero-re-render audio telemetry HUD docked beside the stage.
+- **Timeline A-B Loop Region**: Set `A` and `B` markers on the waveform timeline to loop any chorus or verse automatically.
 
 ### Post-Processing, Beat-Fade & Film Optics
 - **Beat Pulse Overlay**: Toggleable screen-wide chromatic aberration impulse synced directly to every detected kick drum hit for high-energy visual punch.
 - **Beat-Fade**: Kick-drum-synchronized **Volume Duck**, **Visual Opacity**, or **Duck + Opacity** transitions scoped to **Lyric Transitions** or **Every Kick**, with adjustable **Depth** (`10%–85%`) and **Release** (`80–600 ms`).
-- **Dynamic Breathing Outer Glow**: Scales halo intensity and spread organically with live beat strength.
-- **Glow Bloom Post-Processing**: Toggleable downsampled bright-pass extraction and dual-stage additive blur for luminous highlights without heavy 4K GPU overhead.
-- **Motion Blur**: Toggle and intensity slider (`0–85%`) rendering semi-transparent trailing visualizer frames while keeping background artwork and lyrics crisp.
-- **Chromatic Aberration**: Toggleable film-optics RGB color-fringe pass scaled to output resolution and beat energy.
-- **Beat Strobe Flash & Pulse**: Optional beat-triggered stage flash and pulse intensity controls.
+- **Dynamic Breathing Outer Glow**, **Glow Bloom Post-Processing**, **Motion Blur** (`0–85%`), **Chromatic Aberration**, and **Beat Strobe Flash**.
 - **Direct Stage Control**: Drag the visualizer or lyrics directly on canvas, scroll to scale (`50%–300%`), rotate (`-180°` to `+180°`), adjust opacity, and snap to the **Beat Guide** overlay.
-- **Background Art & Color Sync**: Upload cover art (`Cover` / `Contain`, opacity, blur) and enable **Sync with Album Art** (`node-vibrant`) or pick from 5 curated studio palettes (*TRGVC Nocturne*, *Orchid Haze*, *Cyan Drift*, *Spotify Signal*, *Nocturne Silver*).
 
 ### Pro Audio Mastering, Key Detection & Visualizer EQ
-- **Pro Audio Editor (Live Preview + Export)**: Shapes both real-time Web Audio playback and exported FFmpeg audio tracks:
-  - **Output Volume** (`-24 dB` to `+12 dB`) & **Stereo Pan** (`100% L` to `100% R`)
-  - **3-Band Mastering EQ**: Bass (`120 Hz` shelf), Mid (`1.2 kHz` bell), Treble (`6.5 kHz` shelf), each `±12 dB`
-  - **Dynamics Compressor**: *Off*, *Gentle Glue*, *Broadcast*, and *Club Punch*
-  - **Loudness Normalization**: Broadcast-safe `-14 LUFS` / `-1.0 dBTP` leveling
-  - **Fade In / Fade Out**: `0–10s` smooth clip fades
-  - **One-Click Mastering Presets** (*Flat Studio*, *Vocal Clarity*, *Deep Bass*, *Warm Master*) + instant **A/B Bypass**
-- **Visualizer Frequency Filter**: Independent **High-Pass**, **Low-Pass**, and **Input Gain** controls that sculpt visualizer reactivity without altering your exported master audio.
-- **BPM, Musical Key & Timeline Editor**: Automatic BPM and musical key detection with Camelot notation badge (`A Minor 8A`, etc.) in the stage bar, Tap Tempo, manual BPM override, `±10 ms` beat-phase alignment, zoomable waveform timeline, draggable Start/End trim handles, frame stepping, and timeline markers.
+- **Pro Audio Editor (Live Preview + Export)**: Output Volume (`-24 dB` to `+12 dB`), Stereo Pan, 3-Band Mastering EQ (`120 Hz` / `1.2 kHz` / `6.5 kHz`), 4-mode Dynamics Compressor, `-14 LUFS` Loudness Normalization, Fade In/Out (`0–10s`), 4 Mastering Presets, and A/B Bypass.
+- **Visualizer Frequency Filter**: Independent High-Pass, Low-Pass, and Input Gain controls.
+- **BPM, Musical Key & Timeline Editor**: Automatic BPM and musical key detection with Camelot badge, Tap Tempo, manual BPM override, `±10 ms` phase offset, zoomable waveform timeline, A-B Loop Region, draggable trim handles, frame stepping, and markers.
 
-### Synced Lyrics Studio, Flow Mode & AI Auto-Lyrics
-- **Flow Mode (Multi-Cue Drag)**: Enable **Flow Mode** in the Synced Lyrics panel to select and drag multiple lyric cues together while keeping the exact relative timing gaps between them locked.
-- **Beat-Grid Snapping & Rhythm Auto-Sync**: Snap cues individually or click **Snap All** to align to `1/2 Beat`, `1 Beat`, or `Bar` subdivisions, nudge all cues by `-1 Beat` / `+1 Beat`, or run automatic rhythm sync.
-- **6 Animated Caption Styles**: *Karaoke*, *Editorial*, *Impact*, *Typewriter*, *Caption Box*, and *Neon Outline* with smooth cue entry/exit animations and customizable font weight (`400–900`), letter spacing, shadow intensity, and stage placement.
-- **AI Auto-Generate Lyrics**: Transcribes vocals via Gemini and generates timed lyric cues scoped to your active trim range (supports uploads up to **500 MB** in `.mp3`, `.wav`, `.m4a`, `.ogg`, `.flac`, `.aac`, `.webm`).
-- **Offline Lyric Tools**: Paste `.LRC` or plain text, live tap-sync (*Set start to current time*), split cues at playhead (`S`), duplicate/edit lines inline, and export `.SRT` subtitles.
+### Synced Lyrics Studio, Flow Mode, Search, Case, `.LRC` & AI Auto-Lyrics
+- **Flow Mode (Multi-Cue Drag)**: Select and drag multiple lyric cues together while keeping exact relative timing gaps locked.
+- **Lyrics Productivity Bar**: Live **Search & Jump** filter, quick fine time-shift (`-0.5s`, `-0.1s`, `+0.1s`, `+0.5s`), batch case transformer (`UPPER`, `Title`, `Sent.`), and one-click **`.LRC`** + **`.SRT`** subtitle export.
+- **Beat-Grid Snapping & Rhythm Auto-Sync**: Snap cues to `1/2 Beat`, `1 Beat`, or `Bar` subdivisions, or run automatic rhythm sync.
+- **6 Animated Caption Styles**: *Karaoke*, *Editorial*, *Impact*, *Typewriter*, *Caption Box*, and *Neon Outline* with customizable font weight, letter spacing, shadow intensity, and stage placement.
+- **AI Auto-Generate Lyrics**: Transcribes vocals via Gemini scoped to your active trim range (supports uploads up to **500 MB**).
 
-### Preset Gallery & Project Manager
-- **Preset Gallery**: Apply complete visualizer, transition, post-processing, lyric, palette, and audio-filter setups in one click — includes 4 built-in studio presets (*Nocturne Halo*, *Neon Bass Club*, *Cyber Depth Tunnel*, *Editorial Vinyl*) plus unlimited saved custom presets.
-- **Project Manager & Auto-Backup**: Save, load, duplicate, and organize projects locally, rely on automatic localStorage recovery backups, or exchange portable **Project JSON** (`.json`) files.
+### 11 Curated Palettes, Custom Accent Pickers, 8 Presets & Project Manager
+- **11 Curated Palettes + Custom Accent Pickers**: *TRGVC Nocturne*, *Orchid Haze*, *Cyan Drift*, *Spotify Signal*, *Nocturne Silver*, *Solar Flare*, *Tokyo Crimson*, *Emerald Matrix*, *Royal Cobalt*, *Velvet Gold*, and *Ultraviolet Mist* — plus live **Custom Primary & Secondary Hex Color Pickers** and **Sync with Album Art** (`node-vibrant`).
+- **8 Built-In Studio Presets**: *Nocturne Halo*, *Neon Bass Club*, *Cyber Depth Tunnel*, *Editorial Vinyl*, *Anamorphic Cinema*, *Synthwave Sunset*, *Sacred Meditation*, and *Tokyo Neon Rush* — plus unlimited custom presets.
+- **Project Manager & Auto-Backup**: Save, load, duplicate, auto-recover, or exchange portable `.json` project files.
 
 ### GPU-Accelerated Multi-Format Export, 5s Preview & Diagnostics
 - **5-Second Preview Export**: Run the exact export render pipeline over a short **5-second buffer** (with one-click jump to the first lyric cue) to play back and verify lyric, beat-reactive effect, and audio sync before committing to a full-length render.
@@ -159,9 +175,9 @@ Every template uses Gaussian and temporal spectrum smoothing for fluid studio mo
 
 ---
 
-## 4. Keyboard Shortcuts (`?`)
+## 4. Keyboard Shortcuts (`?` / `Ctrl+K`)
 
-Press **`?`** anywhere in the studio (or click **Shortcuts** on the timeline bar) to open the searchable **Keyboard Shortcuts** panel:
+Press **`?`** for the searchable Keyboard Shortcuts panel, or **`Ctrl+K` / `Cmd+K`** for the Studio Command Palette:
 
 | Category | Shortcut | Action |
 | :--- | :--- | :--- |
@@ -178,22 +194,27 @@ Press **`?`** anywhere in the studio (or click **Shortcuts** on the timeline bar
 | **Stage & Visuals** | `G` | Toggle Beat Guide overlay |
 | | `[` / `]` | Scale visualizer `-10%` / `+10%` |
 | | `0` | Reset visualizer scale to `100%` |
-| **Workspace & Panels** | `?` | Open / Close Keyboard Shortcuts panel |
+| | `F` | Toggle Cinema Full-Stage Mode |
+| | `P` | Capture High-Res PNG Stage Snapshot |
+| | `R` | Remix Look (Smart Randomizer) |
+| **Workspace & Panels** | `Ctrl+K` / `Cmd+K` | Open Studio Command Palette |
+| | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo Studio Edit |
+| | `?` | Open / Close Keyboard Shortcuts panel |
 | | `Esc` | Close active overlay or modal |
 
 ---
 
 ## 5. Configuring Gemini AI Auto-Lyrics (Optional)
 
-All visualizers, template transitions, mastering controls, Flow Mode, manual/LRC lyrics, and video/audio exports work **100% offline** with no API key. To enable **Auto-Generate Lyrics from Audio**, create a free key at **[Google AI Studio — API Keys](https://aistudio.google.com/apikey)** and add it using whichever method fits your setup:
+All visualizers, Cinema FX, template transitions, mastering controls, Flow Mode, manual/LRC lyrics, and video/audio exports work **100% offline** with no API key. To enable **Auto-Generate Lyrics from Audio**, create a free key at **[Google AI Studio — API Keys](https://aistudio.google.com/apikey)** and add it using whichever method fits your setup:
 
-### Option A — During Windows Installation (`installer.exe`)
-- Double-click `installer.exe`, paste your Gemini API key into the masked **Gemini API Key (Optional)** box (or click **Paste** / **Get a free key**), and click **Install VEXORA Studio**. Your key is written directly to your private local `.env` file and AI Auto-Lyrics is ready on first launch.
+### Option A — During Windows Installation (`setup.exe`)
+- Double-click `setup.exe`, paste your Gemini API key into the masked **Gemini API Key (Optional)** box (or click **Paste** / **Get a free key**), pick your install folder, and click **Install VEXORA Studio**. Your key is written directly to your private local `.env` file and AI Auto-Lyrics is ready on first launch.
 
 ### Option B — Anytime After Windows Installation (Start Menu)
 1. Open **Start Menu → VEXORA - TRGVC Studio → Configure Gemini API Key**.
 2. View your current masked key status, click **Paste** to add or replace your key (or **Remove Key** to clear it), and click **Save & Apply**.
-3. The menu saves directly to `%LOCALAPPDATA%\Programs\VEXORA-TRGVC\.env` and restarts VEXORA Studio automatically.
+3. The menu saves directly to `%LOCALAPPDATA%\Programs\VEXORA-TRGVC\.env` (or your custom install folder) and restarts VEXORA Studio automatically.
 
 ### Option C — Manual / Local Development (`.env`)
 1. Add the key to `.env` in your project folder:
@@ -207,23 +228,12 @@ All visualizers, template transitions, mastering controls, Flow Mode, manual/LRC
 ## 6. Architecture, Directory Layout & API Endpoints
 
 - **Frontend**: React 19, TypeScript, Tailwind CSS v4, Vite 8, Web Audio API, Canvas 2D / `OffscreenCanvas` Web Workers, WebCodecs, Motion, `vite-plugin-pwa`.
-- **Backend (`server.ts`)**: Express server running on port `3000` with FFmpeg GPU/CPU video & audio export pipelines, server-side Gemini transcription, auto-update manifest, and dynamic PE32+ x64 Windows `installer.exe` packaging.
-
-```text
-├── server.ts                  # Express API, FFmpeg GPU export, Gemini lyrics & Windows installer endpoints
-├── src/
-│   ├── App.tsx                # Studio workspace state, Web Audio graph & live stage orchestration
-│   ├── components/            # InspectorSidebar, StagePreview, LyricsPanel, ExportModal, StudioTimeline, etc.
-│   ├── workers/               # OffscreenCanvas live stage & offline export Web Workers
-│   ├── constants/             # Visualizer templates, palettes & studio presets
-│   └── utils/                 # Pure DSP, beat/key detection, transitions, export diagnostics & 250 unit tests
-└── windows/                   # PowerShell installer, updater & desktop shortcut scripts
-```
+- **Backend (`server.ts`)**: Express server running on port `3000` with FFmpeg GPU/CPU video & audio export pipelines, server-side Gemini transcription, auto-update manifest, and dynamic PE32+ x64 Windows `setup.exe` packaging.
 
 | Endpoint | Description |
 | :--- | :--- |
-| `GET /api/health` | Server health check |
-| `GET /api/installer/installer.exe` | Generates and downloads the single-file PE32+ x64 Windows installer (`install.exe` also aliased) |
+| `GET /api/health` | Server health check (`version: "2.0.0"`) |
+| `GET /api/installer/setup.exe` | Generates and downloads the single-file PE32+ x64 Windows installer (`installer.exe` & `install.exe` also aliased) |
 | `GET /api/installer/info` | Reports Windows installer bundle metadata and build availability |
 | `GET /api/installer/windows-kit.zip` | Downloads the manual Windows setup kit archive |
 | `GET /api/export/capabilities` | Probes available hardware GPU encoders (NVENC, AMF, QSV, VideoToolbox, VAAPI) & FFmpeg |

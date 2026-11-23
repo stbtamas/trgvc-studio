@@ -128,6 +128,7 @@ export const EMPTY_CENTER_TEMPLATES: ReadonlySet<VisualizerTemplateId> = new Set
   'orbit-particles',
   'halo-eclipse',
   'starfield-ring',
+  'poly-mandala',
 ]);
 
 /**
@@ -153,6 +154,8 @@ export function computeEmptyCenterApertureRadius(
       return safeMinDim * (0.185 + safePulse * 0.018);
     case 'starfield-ring':
       return safeMinDim * (0.19 + safePulse * 0.015);
+    case 'poly-mandala':
+      return safeMinDim * (0.185 + safePulse * 0.016);
     default:
       return 0;
   }

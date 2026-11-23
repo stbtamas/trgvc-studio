@@ -159,6 +159,123 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
       visualizerChanges: { autoChangeMode: 'off', scale: 0.96, rotationDeg: 0, opacity: 0.95 },
     }),
   },
+  {
+    id: 'studio-anamorphic-cinema',
+    name: 'Anamorphic Cinema',
+    description: 'Plasma Core in velvet gold with 2.35:1 theatrical letterbox, optical vignette, and 35mm grain.',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'liquid-orb',
+      paletteId: 'velvet-gold',
+      lyricStyle: 'editorial-fade',
+      outerGlowIntensity: 1.15,
+      glowBloomEnabled: true,
+      glowBloomIntensity: 0.72,
+      cinemaFx: {
+        vignette: 0.52,
+        filmGrain: 0.22,
+        scanlines: 0,
+        ambientParticles: 0.45,
+        beatCameraShake: 0,
+        beatCameraZoom: 0.28,
+        mirrorMode: 'off',
+        hueShiftDeg: 0,
+        saturationPct: 108,
+        letterbox: '2.35:1',
+        watermarkText: '',
+        watermarkOpacity: 0.45,
+        watermarkPosition: 'bottom-right',
+      },
+    }),
+  },
+  {
+    id: 'studio-synthwave-sunset',
+    name: 'Synthwave Sunset',
+    description: 'Retro Horizon Grid bathed in Solar Flare amber with broadcast scanlines and beat camera zoom.',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'cyber-grid',
+      paletteId: 'solar-flare',
+      lyricStyle: 'neon-outline',
+      outerGlowIntensity: 1.35,
+      chromaticAberrationEnabled: true,
+      cinemaFx: {
+        vignette: 0.4,
+        filmGrain: 0.14,
+        scanlines: 0.34,
+        ambientParticles: 0.55,
+        beatCameraShake: 0.15,
+        beatCameraZoom: 0.38,
+        mirrorMode: 'off',
+        hueShiftDeg: 0,
+        saturationPct: 118,
+        letterbox: '1.85:1',
+        watermarkText: '',
+        watermarkOpacity: 0.45,
+        watermarkPosition: 'bottom-right',
+      },
+    }),
+  },
+  {
+    id: 'studio-sacred-meditation',
+    name: 'Sacred Meditation',
+    description: 'Open-core Sacred Geometry in Emerald Matrix with gentle ambient starlight and smooth dissolve.',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'poly-mandala',
+      paletteId: 'emerald-matrix',
+      lyricStyle: 'karaoke-glow',
+      motionSmoothing: 0.78,
+      outerGlowIntensity: 0.95,
+      cinemaFx: {
+        vignette: 0.32,
+        filmGrain: 0,
+        scanlines: 0,
+        ambientParticles: 0.75,
+        beatCameraShake: 0,
+        beatCameraZoom: 0.14,
+        mirrorMode: 'off',
+        hueShiftDeg: 0,
+        saturationPct: 100,
+        letterbox: 'off',
+        watermarkText: '',
+        watermarkOpacity: 0.45,
+        watermarkPosition: 'bottom-right',
+      },
+    }),
+  },
+  {
+    id: 'studio-tokyo-neon-rush',
+    name: 'Tokyo Neon Rush',
+    description: 'Harmonic Helix in Tokyo Crimson with Quad Mirror symmetry and kick-driven camera shake.',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'dna-helix',
+      paletteId: 'tokyo-crimson',
+      lyricStyle: 'bold-impact',
+      beatPulseOverlayEnabled: true,
+      outerGlowIntensity: 1.45,
+      cinemaFx: {
+        vignette: 0.38,
+        filmGrain: 0.1,
+        scanlines: 0.18,
+        ambientParticles: 0.6,
+        beatCameraShake: 0.48,
+        beatCameraZoom: 0.5,
+        mirrorMode: 'quad',
+        hueShiftDeg: 0,
+        saturationPct: 120,
+        letterbox: 'off',
+        watermarkText: '',
+        watermarkOpacity: 0.45,
+        watermarkPosition: 'bottom-right',
+      },
+    }),
+  },
 ];
 
 /**
@@ -228,7 +345,9 @@ export function doesConfigMatchPreset(
     curr.visualizerChanges.autoChangeMode === target.visualizerChanges.autoChangeMode &&
     approxEq(curr.visualizerChanges.scale, target.visualizerChanges.scale, 0.02) &&
     curr.visualizerChanges.rotationDeg === target.visualizerChanges.rotationDeg &&
-    approxEq(curr.visualizerChanges.opacity, target.visualizerChanges.opacity, 0.02)
+    approxEq(curr.visualizerChanges.opacity, target.visualizerChanges.opacity, 0.02) &&
+    (curr.cinemaFx?.mirrorMode ?? 'off') === (target.cinemaFx?.mirrorMode ?? 'off') &&
+    (curr.cinemaFx?.letterbox ?? 'off') === (target.cinemaFx?.letterbox ?? 'off')
   );
 }
 

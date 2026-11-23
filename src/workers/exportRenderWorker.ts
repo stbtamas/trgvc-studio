@@ -9,6 +9,7 @@ import {
   type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
 import { computeSpectrumFrameFromPcm } from '../utils/offlineAudioSpectrum';
+import { getStreamChunkFrameCount } from '../utils/streamingExport';
 import {
   applyScreenWideBeatPulseOverlay,
   releaseVisualizerEffectBuffers,
@@ -17,7 +18,10 @@ import {
 } from '../utils/visualizerRenderer';
 
 export interface ExportWorkerRequest {
+  type?: 'start';
   mode: 'webcodecs' | 'mjpeg';
+  streaming?: boolean;
+  chunkFrameCount?: number;
   segmentIndex: number;
   startFrame: number;
   endFrame: number;
@@ -39,6 +43,14 @@ export interface ExportWorkerRequest {
   backgroundBitmap?: ImageBitmap | null;
 }
 
+export interface ExportWorkerChunkAck {
+  type: 'chunk-ack';
+  chunkSeq: number;
+  error?: string;
+}
+
+export type ExportWorkerInboundMessage = ExportWorkerRequest | ExportWorkerChunkAck;
+
 export type ExportWorkerResponse =
   | {
       type: 'progress';
@@ -49,11 +61,21 @@ export type ExportWorkerResponse =
       audioPlayheadSec: number;
     }
   | {
+      type: 'chunk';
+      segmentIndex: number;
+      mode: 'webcodecs' | 'mjpeg';
+      chunkSeq: number;
+      frameCount: number;
+      codec?: ClientWebCodecsCodec;
+      buffer: ArrayBuffer;
+    }
+  | {
       type: 'done';
       segmentIndex: number;
       mode: 'webcodecs' | 'mjpeg';
       codec?: ClientWebCodecsCodec;
-      buffer: ArrayBuffer;
+      buffer?: ArrayBuffer;
+      totalChunks?: number;
     }
   | {
       type: 'error';
@@ -79,10 +101,71 @@ function createOffscreenRingBuffer(width: number, height: number, count: number)
   return surfaces;
 }
 
-self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
-  const req = event.data;
+function mergeByteChunks(chunks: Uint8Array[]): ArrayBuffer {
+  let totalBytes = 0;
+  for (const chunk of chunks) {
+    totalBytes += chunk ? chunk.byteLength : 0;
+  }
+  const merged = new Uint8Array(new ArrayBuffer(totalBytes));
+  let offset = 0;
+  for (const chunk of chunks) {
+    if (!chunk || chunk.byteLength === 0) continue;
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged.buffer;
+}
+
+// Per-worker chunk acknowledgement tracker for bounded-memory live streaming
+let inFlightChunkAcks = 0;
+let chunkAckError: Error | null = null;
+let ackWaiters: Array<() => void> = [];
+
+function notifyAckWaiters() {
+  const waiters = ackWaiters;
+  ackWaiters = [];
+  for (const fn of waiters) fn();
+}
+
+function waitForInFlightBelow(maxAllowed: number): Promise<void> {
+  if (chunkAckError) return Promise.reject(chunkAckError);
+  if (inFlightChunkAcks <= maxAllowed) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const check = () => {
+      if (chunkAckError) {
+        reject(chunkAckError);
+        return;
+      }
+      if (inFlightChunkAcks <= maxAllowed) {
+        resolve();
+        return;
+      }
+      ackWaiters.push(check);
+    };
+    ackWaiters.push(check);
+  });
+}
+
+self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
+  const incoming = event.data;
+  if (incoming && incoming.type === 'chunk-ack') {
+    inFlightChunkAcks = Math.max(0, inFlightChunkAcks - 1);
+    if (incoming.error && !chunkAckError) {
+      chunkAckError = new Error(incoming.error);
+    }
+    notifyAckWaiters();
+    return;
+  }
+
+  const req = incoming as ExportWorkerRequest;
+  inFlightChunkAcks = 0;
+  chunkAckError = null;
+  ackWaiters = [];
+
   const {
     mode,
+    streaming = false,
+    chunkFrameCount: requestedChunkFrames,
     segmentIndex,
     startFrame,
     endFrame,
@@ -104,6 +187,39 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
   let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
   const peakCaps = new Float32Array(64);
   let activeRing: Array<{ surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D }> = [];
+
+  // Allow 1 chunk uploading to server NVENC while worker renders the next chunk on GPU:
+  // zero idle stalls + strictly bounded RAM (< 20 MB per worker even for 4K 60fps).
+  const MAX_IN_FLIGHT_CHUNKS = 1;
+  const effectiveChunkFrames = Math.max(
+    4,
+    requestedChunkFrames ?? getStreamChunkFrameCount(width, height, mode)
+  );
+  let nextChunkSeq = 0;
+
+  const postStreamChunk = async (
+    chunksToFlush: Uint8Array[],
+    framesInBatch: number,
+    codec?: ClientWebCodecsCodec
+  ) => {
+    if (chunksToFlush.length === 0) return;
+    await waitForInFlightBelow(MAX_IN_FLIGHT_CHUNKS);
+    const buffer = mergeByteChunks(chunksToFlush);
+    chunksToFlush.length = 0;
+    if (buffer.byteLength === 0) return;
+    const seq = nextChunkSeq++;
+    inFlightChunkAcks += 1;
+    const msg: ExportWorkerResponse = {
+      type: 'chunk',
+      segmentIndex,
+      mode,
+      chunkSeq: seq,
+      frameCount: framesInBatch,
+      codec,
+      buffer,
+    };
+    self.postMessage(msg, [buffer]);
+  };
 
   try {
     const frameCount = Math.max(0, endFrame - startFrame);
@@ -149,13 +265,29 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
         throw new Error('Missing WebCodecs probe configuration for GPU worker.');
       }
 
-      // Resolution-aware GPU ring buffer avoids single-texture fence stalls and 4K VRAM thrashing
       const ringSize = getExportRingBufferSize(width, height, 'webcodecs');
       const ring = createOffscreenRingBuffer(width, height, ringSize);
       activeRing = ring;
-      pipeline = createWebCodecsFramePipeline({ probe, fps });
+
+      const pendingWebCodecsChunks: Uint8Array[] = [];
+      let pendingWebCodecsBytes = 0;
+      let pendingWebCodecsFrames = 0;
+      const WEBCODECS_FLUSH_BYTE_THRESHOLD = 6 * 1024 * 1024; // ~6 MB flush cap
+
+      pipeline = createWebCodecsFramePipeline({
+        probe,
+        fps,
+        onChunk: streaming
+          ? (chunk) => {
+              pendingWebCodecsChunks.push(chunk);
+              pendingWebCodecsBytes += chunk.byteLength;
+              pendingWebCodecsFrames += 1;
+            }
+          : undefined,
+      });
 
       for (let localIdx = 0; localIdx < frameCount; localIdx++) {
+        if (chunkAckError) throw chunkAckError;
         const frameIdx = startFrame + localIdx;
         const tSec = clipStart + frameIdx / fps;
         const tMs = tSec * 1000;
@@ -221,9 +353,19 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
           peakCaps
         );
 
-        // Force IDR keyframe + Annex-B parameter sets on the first frame of every segment
-        // so parallel worker bitstreams concatenate into one valid continuous elementary stream.
         await pipeline.encodeFrame(slot.surface, localIdx, localIdx === 0);
+
+        if (
+          streaming &&
+          (pendingWebCodecsFrames >= effectiveChunkFrames ||
+            pendingWebCodecsBytes >= WEBCODECS_FLUSH_BYTE_THRESHOLD)
+        ) {
+          const batch = pendingWebCodecsChunks.splice(0, pendingWebCodecsChunks.length);
+          const flushedFrames = pendingWebCodecsFrames;
+          pendingWebCodecsBytes = 0;
+          pendingWebCodecsFrames = 0;
+          await postStreamChunk(batch, flushedFrames, probe.codec);
+        }
 
         if ((localIdx + 1) % reportInterval === 0 || localIdx === frameCount - 1) {
           const maxPcmLocalSec = sampleRate > 0 ? samples.length / sampleRate : localPcmSec;
@@ -239,6 +381,27 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
         }
       }
 
+      if (streaming) {
+        const finished = await pipeline.finishBuffer();
+        if (pendingWebCodecsChunks.length > 0) {
+          const batch = pendingWebCodecsChunks.splice(0, pendingWebCodecsChunks.length);
+          const flushedFrames = pendingWebCodecsFrames;
+          pendingWebCodecsBytes = 0;
+          pendingWebCodecsFrames = 0;
+          await postStreamChunk(batch, flushedFrames, finished.codec);
+        }
+        await waitForInFlightBelow(0);
+        const response: ExportWorkerResponse = {
+          type: 'done',
+          segmentIndex,
+          mode: 'webcodecs',
+          codec: finished.codec,
+          totalChunks: nextChunkSeq,
+        };
+        self.postMessage(response);
+        return;
+      }
+
       const finished = await pipeline.finishBuffer();
       const response: ExportWorkerResponse = {
         type: 'done',
@@ -251,15 +414,39 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
       return;
     }
 
-    // Parallel MJPEG mode: resolution-tuned GPU OffscreenCanvas feeding server hevc_nvenc / HW encoder
+    // Parallel MJPEG mode: GPU OffscreenCanvas streaming bounded chunks straight to live Server NVENC
     const poolSize = getExportRingBufferSize(width, height, 'mjpeg');
     const jpegQuality = getExportMjpegQuality(width, height);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
     activeRing = ring;
     const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
-    const jpegChunks: Uint8Array[] = new Array<Uint8Array>(frameCount);
+
+    const jpegBatch: Uint8Array[] = streaming
+      ? new Array<Uint8Array>(effectiveChunkFrames)
+      : new Array<Uint8Array>(frameCount);
+    let batchWriteCursor = 0;
+
+    const flushMjpegBatch = async () => {
+      if (batchWriteCursor <= 0) return;
+      // Ensure every in-flight convertToBlob belonging to this batch has finished before merging
+      for (let s = 0; s < poolSize; s++) {
+        if (slotPromises[s]) {
+          await slotPromises[s];
+          slotPromises[s] = null;
+        }
+      }
+      const readySlice = jpegBatch.slice(0, batchWriteCursor);
+      const count = batchWriteCursor;
+      batchWriteCursor = 0;
+      for (let i = 0; i < count; i++) {
+        // Release references immediately for GC
+        jpegBatch[i] = undefined as unknown as Uint8Array;
+      }
+      await postStreamChunk(readySlice, count);
+    };
 
     for (let localIdx = 0; localIdx < frameCount; localIdx++) {
+      if (chunkAckError) throw chunkAckError;
       const frameIdx = startFrame + localIdx;
       const tSec = clipStart + frameIdx / fps;
       const tMs = tSec * 1000;
@@ -331,13 +518,17 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
         peakCaps
       );
 
-      const targetIdx = localIdx;
+      const targetIdx = streaming ? batchWriteCursor++ : localIdx;
       slotPromises[slotIndex] = activeSurface.surface
         .convertToBlob({ type: 'image/jpeg', quality: jpegQuality })
         .then((blob) => blob.arrayBuffer())
         .then((ab) => {
-          jpegChunks[targetIdx] = new Uint8Array(ab);
+          jpegBatch[targetIdx] = new Uint8Array(ab);
         });
+
+      if (streaming && batchWriteCursor >= effectiveChunkFrames) {
+        await flushMjpegBatch();
+      }
 
       if ((localIdx + 1) % reportInterval === 0 || localIdx === frameCount - 1) {
         const maxPcmLocalSec = sampleRate > 0 ? samples.length / sampleRate : localPcmSec;
@@ -353,27 +544,29 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
       }
     }
 
-    await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
+    if (streaming) {
+      await flushMjpegBatch();
+      await waitForInFlightBelow(0);
+      const response: ExportWorkerResponse = {
+        type: 'done',
+        segmentIndex,
+        mode: 'mjpeg',
+        totalChunks: nextChunkSeq,
+      };
+      self.postMessage(response);
+      return;
+    }
 
-    let totalBytes = 0;
-    for (const chunk of jpegChunks) {
-      totalBytes += chunk ? chunk.byteLength : 0;
-    }
-    const merged = new Uint8Array(new ArrayBuffer(totalBytes));
-    let offset = 0;
-    for (const chunk of jpegChunks) {
-      if (!chunk) continue;
-      merged.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
+    await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
+    const mergedBuffer = mergeByteChunks(jpegBatch);
 
     const response: ExportWorkerResponse = {
       type: 'done',
       segmentIndex,
       mode: 'mjpeg',
-      buffer: merged.buffer,
+      buffer: mergedBuffer,
     };
-    self.postMessage(response, [merged.buffer]);
+    self.postMessage(response, [mergedBuffer]);
   } catch (err) {
     pipeline?.abort();
     const response: ExportWorkerResponse = {

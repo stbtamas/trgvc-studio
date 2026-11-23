@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { ExportModal } from './components/ExportModal';
 import { InspectorSidebar } from './components/InspectorSidebar';
 import { KeyboardShortcutsPanel } from './components/KeyboardShortcutsPanel';
@@ -9,11 +10,12 @@ import { OfflineIndicator } from './components/PWAInstallButton';
 import { StagePreview } from './components/StagePreview';
 import { TopHeader, type MobilePaneId } from './components/TopHeader';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
-import { VISUALIZER_TEMPLATES } from './constants/presets';
+import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import type {
   AudioMetrics,
   ExportStreamMode,
   LyricCue,
+  SafeAreaGuideMode,
   TimelineMarker,
   VisualizerConfig,
 } from './types';
@@ -72,8 +74,30 @@ import {
 } from './utils/lyricAutoSync';
 import { formatTimecode } from './utils/lyrics';
 import { createPanelContainerVariants } from './utils/motionPresets';
+import { BUILTIN_STUDIO_PRESETS } from './utils/presetGallery';
 import { readSavedPresets, savePreset } from './utils/presetStorage';
 import { saveProjectBackup, loadProjectBackup } from './utils/projectBackup';
+import {
+  createInitialABSlots,
+  createStudioHistory,
+  EMPTY_AB_LOOP,
+  generateRemixLookPatch,
+  isABLoopActive,
+  pushStudioHistory,
+  redoStudioHistory,
+  switchABSlot,
+  undoStudioHistory,
+  type ABCompareSlots,
+  type ABLoopRegion,
+  type ABSlotId,
+  type StudioCommandItem,
+  type StudioHistoryState,
+} from './utils/studioWorkflow';
+import {
+  releaseVisualizerEffectBuffers,
+  renderLyricsOverlay,
+  renderVisualizerFrame,
+} from './utils/visualizerRenderer';
 import {
   buildProjectJsonFilename,
   parseProjectImportJson,
@@ -168,6 +192,28 @@ export default function App() {
   const [activeProjectName, setActiveProjectName] = useState<string | null>(null);
   const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+  const [history, setHistory] = useState<StudioHistoryState>(() => createStudioHistory());
+  const historyRef = useRef<StudioHistoryState>(history);
+  historyRef.current = history;
+  const lastHistoryPushMsRef = useRef<number>(0);
+  const [abSlots, setAbSlots] = useState<ABCompareSlots>(() => createInitialABSlots());
+  const [isCinemaMode, setIsCinemaMode] = useState<boolean>(false);
+  const preCinemaPanelsRef = useRef<{ inspector: boolean; lyrics: boolean } | null>(null);
+  const [safeAreaMode, setSafeAreaMode] = useState<SafeAreaGuideMode>('off');
+  const [abLoop, setAbLoop] = useState<ABLoopRegion>(EMPTY_AB_LOOP);
+  const abLoopRef = useRef<ABLoopRegion>(abLoop);
+  abLoopRef.current = abLoop;
+  const lastMetricsRef = useRef<AudioMetrics>({
+    bass: 0,
+    mid: 0,
+    treble: 0,
+    overall: 0,
+    beatPulse: 0,
+    isBeat: false,
+    beatPhase: 0,
+    estimatedBpm: 120,
+  });
   const [projectSyncFeedback, setProjectSyncFeedback] = useState<{
     kind: 'ok' | 'error';
     message: string;
@@ -334,6 +380,7 @@ export default function App() {
       }
       if (!preserveSavedFields) {
         setTimelineMarkers([]);
+        setAbLoop(EMPTY_AB_LOOP);
       }
 
       const decoded = await decodeAudioForStudio(blob);
@@ -652,6 +699,7 @@ export default function App() {
       activeConfig.beatPhaseOffsetMs,
       playhead * 1000
     );
+    lastMetricsRef.current = metrics;
 
     const frameHighlight = computeBeatFrameHighlight(
       metrics,
@@ -889,7 +937,17 @@ export default function App() {
       if (isExportingRef.current) return;
       const audioEl = audioRef.current;
       const activeTrim = resolvedTrimRef.current;
-      if (audioEl && activeTrim.endSec > 0 && audioEl.currentTime >= activeTrim.endSec) {
+      const activeAb = abLoopRef.current;
+      if (
+        audioEl &&
+        isABLoopActive(activeAb) &&
+        activeAb.startSec !== null &&
+        activeAb.endSec !== null &&
+        audioEl.currentTime >= activeAb.endSec
+      ) {
+        audioEl.currentTime = activeAb.startSec;
+        setCurrentTime(activeAb.startSec);
+      } else if (audioEl && activeTrim.endSec > 0 && audioEl.currentTime >= activeTrim.endSec) {
         if (isLoopingRef.current) {
           audioEl.currentTime = activeTrim.startSec;
           setCurrentTime(activeTrim.startSec);
@@ -966,10 +1024,207 @@ export default function App() {
     setCurrentTime(clamped);
   }, []);
 
-  // Global keyboard shortcuts: Space (Play/Pause), ArrowLeft/ArrowRight (Seek), and '?' (Shortcuts)
+  const showTemporaryProjectFeedback = useCallback(
+    (kind: 'ok' | 'error', message: string) => {
+      if (projectFeedbackTimerRef.current !== null) {
+        window.clearTimeout(projectFeedbackTimerRef.current);
+      }
+      setProjectSyncFeedback({ kind, message });
+      projectFeedbackTimerRef.current = window.setTimeout(() => {
+        setProjectSyncFeedback(null);
+        projectFeedbackTimerRef.current = null;
+      }, 2800);
+    },
+    []
+  );
+
+  const pushHistoryCheckpoint = useCallback((force = false) => {
+    const now = performance.now();
+    if (!force && now - lastHistoryPushMsRef.current < 350) return;
+    lastHistoryPushMsRef.current = now;
+    setHistory((prev) =>
+      pushStudioHistory(prev, {
+        config: configRef.current,
+        cues: cuesRef.current,
+      })
+    );
+  }, []);
+
+  const updateConfigWithHistory = useCallback(
+    (patchOrUpdater: Partial<VisualizerConfig> | ((prev: VisualizerConfig) => VisualizerConfig), forceCheckpoint = false) => {
+      pushHistoryCheckpoint(forceCheckpoint);
+      setConfig((prev) =>
+        typeof patchOrUpdater === 'function' ? patchOrUpdater(prev) : { ...prev, ...patchOrUpdater }
+      );
+    },
+    [pushHistoryCheckpoint]
+  );
+
+  const updateCuesWithHistory = useCallback(
+    (nextCues: LyricCue[]) => {
+      pushHistoryCheckpoint(true);
+      setCues(nextCues);
+    },
+    [pushHistoryCheckpoint]
+  );
+
+  const handleUndo = useCallback(() => {
+    const res = undoStudioHistory(historyRef.current, {
+      config: configRef.current,
+      cues: cuesRef.current,
+    });
+    if (!res) return;
+    setHistory(res.history);
+    setConfig(res.snapshot.config);
+    setCues(res.snapshot.cues);
+    showTemporaryProjectFeedback('ok', 'Undone');
+  }, [showTemporaryProjectFeedback]);
+
+  const handleRedo = useCallback(() => {
+    const res = redoStudioHistory(historyRef.current, {
+      config: configRef.current,
+      cues: cuesRef.current,
+    });
+    if (!res) return;
+    setHistory(res.history);
+    setConfig(res.snapshot.config);
+    setCues(res.snapshot.cues);
+    showTemporaryProjectFeedback('ok', 'Redone');
+  }, [showTemporaryProjectFeedback]);
+
+  const handleSwitchABSlot = useCallback(
+    (slot: ABSlotId) => {
+      pushHistoryCheckpoint(true);
+      setAbSlots((prev) => {
+        const result = switchABSlot(prev, slot, configRef.current);
+        setConfig(result.nextConfig);
+        return result.slots;
+      });
+      showTemporaryProjectFeedback('ok', `Slot ${slot} active`);
+    },
+    [pushHistoryCheckpoint, showTemporaryProjectFeedback]
+  );
+
+  const handleRemixLook = useCallback(() => {
+    const patch = generateRemixLookPatch(configRef.current);
+    updateConfigWithHistory(patch, true);
+    showTemporaryProjectFeedback('ok', 'Look remixed');
+  }, [updateConfigWithHistory, showTemporaryProjectFeedback]);
+
+  const handleToggleCinemaMode = useCallback(() => {
+    setIsCinemaMode((prev) => {
+      if (!prev) {
+        preCinemaPanelsRef.current = { inspector: showInspector, lyrics: showLyricsPanel };
+        setShowInspector(false);
+        setShowLyricsPanel(false);
+        return true;
+      }
+      const restored = preCinemaPanelsRef.current;
+      setShowInspector(restored ? restored.inspector : true);
+      setShowLyricsPanel(restored ? restored.lyrics : true);
+      preCinemaPanelsRef.current = null;
+      return false;
+    });
+  }, [showInspector, showLyricsPanel]);
+
+  const handleCycleSafeAreaMode = useCallback(() => {
+    setSafeAreaMode((prev) => {
+      if (prev === 'off') return 'broadcast-16-9';
+      if (prev === 'broadcast-16-9') return 'reels-9-16';
+      return 'off';
+    });
+  }, []);
+
+  const handleCaptureSnapshot = useCallback(() => {
+    try {
+      const activeConfig = configRef.current;
+      const exportDims = getResolutionDimensions(
+        activeConfig.aspectRatio,
+        activeConfig.exportResolution
+      );
+      const scaleDown = Math.min(1, 1920 / Math.max(exportDims.width, exportDims.height));
+      const snapWidth = Math.max(640, Math.round((exportDims.width * scaleDown) / 2) * 2);
+      const snapHeight = Math.max(360, Math.round((exportDims.height * scaleDown) / 2) * 2);
+
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = snapWidth;
+      snapCanvas.height = snapHeight;
+      const snapCtx = snapCanvas.getContext('2d');
+      if (!snapCtx) {
+        showTemporaryProjectFeedback('error', 'Snapshot failed');
+        return;
+      }
+
+      const snapPeaks = new Float32Array(256);
+      const playhead = audioRef.current ? audioRef.current.currentTime : 0;
+      const palette = resolveActivePalette(activeConfig);
+
+      renderVisualizerFrame({
+        ctx: snapCtx,
+        width: snapWidth,
+        height: snapHeight,
+        currentTime: playhead,
+        duration: durationRef.current,
+        isPlaying: isPlayingRef.current,
+        frequencyData: freqBufferRef.current,
+        timeDomainData: timeBufferRef.current,
+        metrics: lastMetricsRef.current,
+        config: activeConfig,
+        palette,
+        peakCaps: snapPeaks,
+        sampleRate: audioCtxRef.current?.sampleRate ?? 48000,
+        backgroundImage: bgImageElRef.current,
+        cues: cuesRef.current,
+      });
+      renderLyricsOverlay(
+        snapCtx,
+        snapWidth,
+        snapHeight,
+        playhead,
+        cuesRef.current,
+        lastMetricsRef.current,
+        activeConfig,
+        palette
+      );
+      releaseVisualizerEffectBuffers(snapPeaks);
+
+      const dataUrl = snapCanvas.toDataURL('image/png');
+      const safeSlug = (activeConfig.trackTitle || 'vexora-stage')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40) || 'vexora-stage';
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `${safeSlug}-frame.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showTemporaryProjectFeedback('ok', 'Saved PNG');
+    } catch {
+      showTemporaryProjectFeedback('error', 'Snapshot failed');
+    }
+  }, [showTemporaryProjectFeedback]);
+
+  // Global keyboard shortcuts: Space, Arrows, Ctrl+K, Ctrl+Z/Y, F, P, R, and '?'
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (isExportOpen || isProjectManagerOpen) return;
+
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsShortcutsOpen(false);
+        setIsWindowsInstallerOpen(false);
+        setIsCommandPaletteOpen((open) => !open);
+        return;
+      }
+
+      if (e.key === 'Escape' && isCommandPaletteOpen) {
+        e.preventDefault();
+        setIsCommandPaletteOpen(false);
+        return;
+      }
+      if (isCommandPaletteOpen) return;
 
       if (e.key === 'Escape' && isWindowsInstallerOpen) {
         e.preventDefault();
@@ -1020,7 +1275,25 @@ export default function App() {
 
       if (!action) return;
 
-      if (action.type === 'toggle-shortcuts') {
+      if (action.type === 'open-command-palette') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((open) => !open);
+      } else if (action.type === 'undo') {
+        e.preventDefault();
+        handleUndo();
+      } else if (action.type === 'redo') {
+        e.preventDefault();
+        handleRedo();
+      } else if (action.type === 'toggle-cinema-mode') {
+        e.preventDefault();
+        handleToggleCinemaMode();
+      } else if (action.type === 'capture-snapshot') {
+        e.preventDefault();
+        handleCaptureSnapshot();
+      } else if (action.type === 'remix-look') {
+        e.preventDefault();
+        handleRemixLook();
+      } else if (action.type === 'toggle-shortcuts') {
         e.preventDefault();
         setIsShortcutsOpen((open) => !open);
       } else if (action.type === 'toggle-play') {
@@ -1041,7 +1314,7 @@ export default function App() {
         setShowBeatGuide((prev) => !prev);
       } else if (action.type === 'scale-visualizer') {
         e.preventDefault();
-        setConfig((prev) => {
+        updateConfigWithHistory((prev) => {
           const normalized = normalizeVisualizerChanges(prev.visualizerChanges);
           return {
             ...prev,
@@ -1053,7 +1326,7 @@ export default function App() {
         });
       } else if (action.type === 'reset-visualizer-scale') {
         e.preventDefault();
-        setConfig((prev) => {
+        updateConfigWithHistory((prev) => {
           const normalized = normalizeVisualizerChanges(prev.visualizerChanges);
           return {
             ...prev,
@@ -1062,26 +1335,27 @@ export default function App() {
               scale: 1,
             },
           };
-        });
+        }, true);
       } else if (action.type === 'set-trim-in') {
         e.preventDefault();
         const current = audioRef.current ? audioRef.current.currentTime : 0;
-        setConfig((prev) => ({
+        updateConfigWithHistory((prev) => ({
           ...prev,
           audioTrim: updateAudioTrimStart(prev.audioTrim, current, durationRef.current),
-        }));
+        }), true);
       } else if (action.type === 'set-trim-out') {
         e.preventDefault();
         const current = audioRef.current ? audioRef.current.currentTime : durationRef.current;
-        setConfig((prev) => ({
+        updateConfigWithHistory((prev) => ({
           ...prev,
           audioTrim: updateAudioTrimEnd(prev.audioTrim, current, durationRef.current),
-        }));
+        }), true);
       } else if (action.type === 'split-cue-at-playhead') {
         e.preventDefault();
         const current = audioRef.current ? audioRef.current.currentTime : 0;
         const profile = rhythmProfileRef.current;
         const activeBpm = configRef.current.bpmOverride ?? profile?.detectedBpm ?? estimatedBpm;
+        pushHistoryCheckpoint(true);
         setCues((prev) =>
           splitLyricCueWithBeatGrid({
             cues: prev,
@@ -1121,8 +1395,16 @@ export default function App() {
     isProjectManagerOpen,
     isWindowsInstallerOpen,
     isShortcutsOpen,
+    isCommandPaletteOpen,
     handleTogglePlay,
     handleSeek,
+    handleUndo,
+    handleRedo,
+    handleToggleCinemaMode,
+    handleCaptureSnapshot,
+    handleRemixLook,
+    updateConfigWithHistory,
+    pushHistoryCheckpoint,
     lyricSnapToGrid,
     lyricGridDivision,
     estimatedBpm,
@@ -1429,6 +1711,7 @@ export default function App() {
     setTranscriptionError(null);
     setAutoSyncBanner(null);
     setDismissedAutoSyncSig(null);
+    pushHistoryCheckpoint(true);
     if (isDemoTrack) {
       setCues(DEMO_LYRICS);
       setTranscriptionMeta('Demo Sync');
@@ -1436,21 +1719,7 @@ export default function App() {
       setCues([]);
       setTranscriptionMeta(null);
     }
-  }, [isDemoTrack]);
-
-  const showTemporaryProjectFeedback = useCallback(
-    (kind: 'ok' | 'error', message: string) => {
-      if (projectFeedbackTimerRef.current !== null) {
-        window.clearTimeout(projectFeedbackTimerRef.current);
-      }
-      setProjectSyncFeedback({ kind, message });
-      projectFeedbackTimerRef.current = window.setTimeout(() => {
-        setProjectSyncFeedback(null);
-        projectFeedbackTimerRef.current = null;
-      }, 2800);
-    },
-    []
-  );
+  }, [isDemoTrack, pushHistoryCheckpoint]);
 
   const handleExportProjectJson = useCallback(() => {
     const jsonText = serializeProjectJson({
@@ -1577,25 +1846,235 @@ export default function App() {
     }
   }, []);
 
-  const handleJumpToSection = (sectionId: string, pane: MobilePaneId) => {
-    handleSelectMobilePane(pane);
-    if (isDesktop) {
-      if (pane === 'customize' && !showInspector) {
-        setShowInspector(true);
-      } else if (pane === 'lyrics' && !showLyricsPanel) {
-        setShowLyricsPanel(true);
+  const handleJumpToSection = useCallback(
+    (sectionId: string, pane: MobilePaneId) => {
+      handleSelectMobilePane(pane);
+      if (isDesktop) {
+        if (pane === 'customize' && !showInspector) {
+          setShowInspector(true);
+        } else if (pane === 'lyrics' && !showLyricsPanel) {
+          setShowLyricsPanel(true);
+        }
       }
+      const resolvedSection = resolveSectionIdFromDomId(sectionId);
+      if (resolvedSection) {
+        const expandIds: InspectorSectionId[] =
+          sectionId === 'section-style' ? ['appearance', 'beat'] : [resolvedSection];
+        setRequestedExpand({ ids: expandIds, tick: Date.now() });
+      }
+      window.setTimeout(() => {
+        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    },
+    [handleSelectMobilePane, isDesktop, showInspector, showLyricsPanel]
+  );
+
+  const commandItems = useMemo<StudioCommandItem[]>(() => {
+    const items: StudioCommandItem[] = [
+      {
+        id: 'stage-play',
+        label: isPlaying ? 'Pause Playback' : 'Play Track',
+        category: 'Stage',
+        keywords: 'play pause audio transport',
+        shortcut: 'Space',
+        isActive: isPlaying,
+        onSelect: () => void handleTogglePlay(),
+      },
+      {
+        id: 'stage-remix',
+        label: 'Remix Look (Smart Randomizer)',
+        category: 'Stage',
+        keywords: 'randomize remix palette template cinema fx',
+        shortcut: 'R',
+        onSelect: handleRemixLook,
+      },
+      {
+        id: 'stage-snapshot',
+        label: 'Capture High-Res PNG Stage Snapshot',
+        category: 'Stage',
+        keywords: 'screenshot frame capture image png download',
+        shortcut: 'P',
+        onSelect: handleCaptureSnapshot,
+      },
+      {
+        id: 'stage-cinema',
+        label: isCinemaMode ? 'Exit Cinema Full-Stage Mode' : 'Enter Cinema Full-Stage Mode',
+        category: 'Stage',
+        keywords: 'fullscreen distraction free hide panels focus',
+        shortcut: 'F',
+        isActive: isCinemaMode,
+        onSelect: handleToggleCinemaMode,
+      },
+      {
+        id: 'stage-safe-area',
+        label: `Cycle Safe-Area Guide (Current: ${safeAreaMode === 'off' ? 'Off' : safeAreaMode})`,
+        category: 'Stage',
+        keywords: 'broadcast reels tiktok 16:9 9:16 overlay margins',
+        isActive: safeAreaMode !== 'off',
+        onSelect: handleCycleSafeAreaMode,
+      },
+      {
+        id: 'stage-slot-a',
+        label: 'Compare Visual Slot A',
+        category: 'Stage',
+        keywords: 'ab compare snapshot slot a',
+        isActive: abSlots.active === 'A',
+        onSelect: () => handleSwitchABSlot('A'),
+      },
+      {
+        id: 'stage-slot-b',
+        label: 'Compare Visual Slot B',
+        category: 'Stage',
+        keywords: 'ab compare snapshot slot b',
+        isActive: abSlots.active === 'B',
+        onSelect: () => handleSwitchABSlot('B'),
+      },
+      {
+        id: 'stage-undo',
+        label: 'Undo Last Studio Edit',
+        category: 'Stage',
+        keywords: 'undo history revert back',
+        shortcut: 'Ctrl+Z',
+        onSelect: handleUndo,
+      },
+      {
+        id: 'stage-redo',
+        label: 'Redo Studio Edit',
+        category: 'Stage',
+        keywords: 'redo history forward',
+        shortcut: 'Ctrl+Y',
+        onSelect: handleRedo,
+      },
+      {
+        id: 'nav-cinema-fx',
+        label: 'Open Cinema & Atmosphere FX Inspector',
+        category: 'Navigation',
+        keywords: 'vignette grain scanlines particles camera shake zoom mirror letterbox watermark hue saturation',
+        onSelect: () => handleJumpToSection('section-cinema-fx', 'customize'),
+      },
+      {
+        id: 'nav-visual-style',
+        label: 'Open Visual Style & Templates',
+        category: 'Navigation',
+        keywords: 'template visualizer transitions glow',
+        onSelect: () => handleJumpToSection('section-visualizer', 'customize'),
+      },
+      {
+        id: 'nav-beat',
+        label: 'Open Beat, Pulse & Transitions',
+        category: 'Navigation',
+        keywords: 'bpm beat fade pulse overlay strobe transition',
+        onSelect: () => handleJumpToSection('section-beat', 'customize'),
+      },
+      {
+        id: 'nav-audio',
+        label: 'Open Pro Audio Editor & Mastering',
+        category: 'Navigation',
+        keywords: 'eq compressor trim fade volume pan',
+        onSelect: () => handleJumpToSection('section-audio-master', 'customize'),
+      },
+      {
+        id: 'nav-lyrics',
+        label: 'Focus Synced Lyrics Panel',
+        category: 'Navigation',
+        keywords: 'lyrics cues srt lrc subtitles',
+        onSelect: () => handleJumpToSection('section-lyrics', 'lyrics'),
+      },
+      {
+        id: 'export-video',
+        label: 'Export Studio Video (MP4 / WebM / MOV)',
+        category: 'Export',
+        keywords: 'render 4k mp4 hevc video download',
+        onSelect: () => {
+          setExportInitialMode('both');
+          setIsExportOpen(true);
+        },
+      },
+      {
+        id: 'export-audio',
+        label: 'Export Mastered Audio Only (WAV / MP3 / FLAC)',
+        category: 'Export',
+        keywords: 'master audio wav mp3 flac download',
+        onSelect: () => {
+          setExportInitialMode('audio-only');
+          setIsExportOpen(true);
+        },
+      },
+      {
+        id: 'export-windows-setup',
+        label: 'Download Native Windows setup.exe (v2.0)',
+        category: 'Export',
+        keywords: 'windows installer setup exe desktop pc offline',
+        onSelect: () => setIsWindowsInstallerOpen(true),
+      },
+    ];
+
+    for (const tpl of VISUALIZER_TEMPLATES) {
+      items.push({
+        id: `tpl-${tpl.id}`,
+        label: `Template: ${tpl.name}`,
+        category: 'Template',
+        keywords: `${tpl.id} ${tpl.description}`,
+        isActive: config.template === tpl.id,
+        onSelect: () => updateConfigWithHistory({ template: tpl.id }, true),
+      });
     }
-    const resolvedSection = resolveSectionIdFromDomId(sectionId);
-    if (resolvedSection) {
-      const expandIds: InspectorSectionId[] =
-        sectionId === 'section-style' ? ['appearance', 'beat'] : [resolvedSection];
-      setRequestedExpand({ ids: expandIds, tick: Date.now() });
+
+    for (const preset of BUILTIN_STUDIO_PRESETS) {
+      items.push({
+        id: `preset-${preset.id}`,
+        label: `Preset: ${preset.name}`,
+        category: 'Preset',
+        keywords: `${preset.description} ${preset.config.template} ${preset.config.paletteId}`,
+        onSelect: () =>
+          updateConfigWithHistory(
+            (prev) => ({
+              ...preset.config,
+              trackTitle: prev.trackTitle,
+              artistName: prev.artistName,
+              audioTrim: prev.audioTrim,
+            }),
+            true
+          ),
+      });
     }
-    window.setTimeout(() => {
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
-  };
+
+    for (const pal of PALETTE_PRESETS) {
+      items.push({
+        id: `pal-${pal.id}`,
+        label: `Palette: ${pal.name}`,
+        category: 'Palette',
+        keywords: `${pal.id} ${pal.primary} ${pal.secondary} color`,
+        isActive: !config.syncWithAlbumArt && !config.customPalette && config.paletteId === pal.id,
+        onSelect: () =>
+          updateConfigWithHistory(
+            { paletteId: pal.id, syncWithAlbumArt: false, customPalette: null },
+            true
+          ),
+      });
+    }
+
+    return items;
+  }, [
+    isPlaying,
+    isCinemaMode,
+    safeAreaMode,
+    abSlots.active,
+    config.template,
+    config.paletteId,
+    config.syncWithAlbumArt,
+    config.customPalette,
+    handleTogglePlay,
+    handleRemixLook,
+    handleCaptureSnapshot,
+    handleToggleCinemaMode,
+    handleCycleSafeAreaMode,
+    handleSwitchABSlot,
+    handleUndo,
+    handleRedo,
+    handleJumpToSection,
+    updateConfigWithHistory,
+  ]);
 
   const activeTemplateId = resolveActiveVisualizerTemplate(
     config.template,
@@ -1636,7 +2115,19 @@ export default function App() {
           }}
           onTimeUpdate={(e) => {
             const activeTrim = resolvedTrimRef.current;
+            const activeAb = abLoopRef.current;
             const t = e.currentTarget.currentTime;
+            if (
+              isPlayingRef.current &&
+              isABLoopActive(activeAb) &&
+              activeAb.startSec !== null &&
+              activeAb.endSec !== null &&
+              t >= activeAb.endSec
+            ) {
+              e.currentTarget.currentTime = activeAb.startSec;
+              setCurrentTime(activeAb.startSec);
+              return;
+            }
             if (isPlayingRef.current && activeTrim.endSec > 0 && t >= activeTrim.endSec) {
               if (isLoopingRef.current) {
                 e.currentTarget.currentTime = activeTrim.startSec;
@@ -1731,6 +2222,11 @@ export default function App() {
           activeProjectName={activeProjectName}
           projectSyncFeedback={projectSyncFeedback}
           hasAudio={Boolean(audioUrl)}
+          canUndo={history.past.length > 0}
+          canRedo={history.future.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         />
 
         <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
@@ -1760,7 +2256,7 @@ export default function App() {
                   subscribeBeatMetrics={subscribeBeatMetrics}
                   cuesCount={cues.length}
                   requestedExpand={requestedExpand}
-                  onUpdateConfig={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
+                  onUpdateConfig={(patch) => updateConfigWithHistory(patch)}
                   onPreviewTemplateTransition={handlePreviewTemplateTransition}
                   onUploadFile={handleUploadFile}
                   onLoadDemo={handleLoadDemo}
@@ -1852,6 +2348,16 @@ export default function App() {
               onTogglePlay={handleTogglePlay}
               onSeek={handleSeek}
               onToggleMute={handleToggleMute}
+              abActiveSlot={abSlots.active}
+              onSwitchABSlot={handleSwitchABSlot}
+              onRemixLook={handleRemixLook}
+              onCaptureSnapshot={handleCaptureSnapshot}
+              isCinemaMode={isCinemaMode}
+              onToggleCinemaMode={handleToggleCinemaMode}
+              safeAreaMode={safeAreaMode}
+              onCycleSafeAreaMode={handleCycleSafeAreaMode}
+              abLoop={abLoop}
+              onChangeABLoop={setAbLoop}
             />
           </div>
 
@@ -1913,7 +2419,7 @@ export default function App() {
                   onChangeGridDivision={setLyricGridDivision}
                   onSnapAllToGrid={handleSnapAllCuesToGrid}
                   onAutoGenerateLyrics={handleAutoGenerateLyrics}
-                  onUpdateCues={setCues}
+                  onUpdateCues={updateCuesWithHistory}
                   onResetLyrics={handleResetLyrics}
                   onSeek={handleSeek}
                 />
@@ -1978,6 +2484,12 @@ export default function App() {
           }}
         />
 
+        <CommandPaletteModal
+          isOpen={isCommandPaletteOpen}
+          onClose={() => setIsCommandPaletteOpen(false)}
+          items={commandItems}
+        />
+
         <KeyboardShortcutsPanel
           isOpen={isShortcutsOpen}
           onClose={() => setIsShortcutsOpen(false)}
@@ -1993,6 +2505,9 @@ export default function App() {
               (cue) => currentTime >= cue.startTime && currentTime <= cue.endTime
             ),
             isShortcutsOpen,
+            isCinemaMode,
+            canUndo: history.past.length > 0,
+            canRedo: history.future.length > 0,
           }}
         />
 

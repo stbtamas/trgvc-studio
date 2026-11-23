@@ -173,7 +173,7 @@ export const BT709_COLOR_METADATA_ARGS = [
   'tv',
 ] as const;
 
-function buildVideoCodecArgsForBackend(
+export function buildVideoCodecArgsForBackend(
   backend: GpuEncoderBackend,
   width: number | undefined,
   height: number | undefined,

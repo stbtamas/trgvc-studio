@@ -69,7 +69,7 @@ import {
   detectClientGpuStatus,
   encodeSurfaceToJpegBlob,
   getExportMjpegQuality,
-  getRecommendedGpuWorkerCount,
+  getExportRingBufferSize,
   planParallelGpuExportSegments,
   probeClientWebCodecsEncoder,
   selectExportGpuPipelineMode,
@@ -77,6 +77,10 @@ import {
   type ExportGpuPipelinePreference,
   type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
+import {
+  getRecommendedStreamingWorkerCount,
+  getStreamChunkFrameCount,
+} from '../utils/streamingExport';
 import {
   EXPORT_FPS_OPTIONS,
   EXPORT_MAX_UPLOAD_GB,
@@ -112,7 +116,11 @@ import {
   resolvePreviewExportWindow,
   type ExportRangeMode,
 } from '../utils/exportPreviewBuffer';
-import type { ExportWorkerRequest, ExportWorkerResponse } from '../workers/exportRenderWorker';
+import type {
+  ExportWorkerChunkAck,
+  ExportWorkerRequest,
+  ExportWorkerResponse,
+} from '../workers/exportRenderWorker';
 import { ExportDiagnosticPanel } from './ExportDiagnosticPanel';
 import { PreviewExportResultCard } from './PreviewExportResultCard';
 
@@ -213,6 +221,7 @@ export function ExportModal({
   const [isWebCodecsStageActive, setIsWebCodecsStageActive] = useState<boolean>(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeStreamSessionIdRef = useRef<string | null>(null);
   const activeWorkersRef = useRef<Worker[]>([]);
   const cancelledRef = useRef<boolean>(false);
   const keepaliveRef = useRef<ReturnType<typeof createBackgroundExportKeepalive> | null>(null);
@@ -235,6 +244,16 @@ export function ExportModal({
     samples: Float32Array;
     sampleRate: number;
   } | null>(null);
+
+  const abortActiveStreamSession = () => {
+    const sid = activeStreamSessionIdRef.current;
+    if (!sid) return;
+    activeStreamSessionIdRef.current = null;
+    void fetch(`/api/export/stream/${encodeURIComponent(sid)}`, {
+      method: 'DELETE',
+      keepalive: true,
+    }).catch(() => undefined);
+  };
 
   const terminateActiveWorkers = () => {
     for (const worker of activeWorkersRef.current) {
@@ -317,11 +336,13 @@ export function ExportModal({
       cancelledRef.current = true;
       terminateActiveWorkers();
       abortControllerRef.current?.abort();
+      abortActiveStreamSession();
       keepaliveRef.current?.release();
     }
     return () => {
       terminateActiveWorkers();
       abortControllerRef.current?.abort();
+      abortActiveStreamSession();
       keepaliveRef.current?.release();
     };
   }, [isOpen, initialStreamMode, duration, resolvedTrim.startSec, resolvedTrim.endSec]);
@@ -382,7 +403,6 @@ export function ExportModal({
   const hasAudioMastering = !isVideoOnly && hasActiveAudioMasterProcessing(config.audioMaster);
   const plannedTotalFrames = isAudioOnly ? 0 : Math.max(1, Math.round(clipDuration * exportFps));
   const activeTotalFrames = frameProgress.total > 0 ? frameProgress.total : plannedTotalFrames;
-  const recommendedWorkers = getRecommendedGpuWorkerCount();
   const maxUploadGb = capabilities?.maxUploadMb
     ? Math.round(capabilities.maxUploadMb / 1024)
     : EXPORT_MAX_UPLOAD_GB;
@@ -398,6 +418,12 @@ export function ExportModal({
     preference: gpuPipelinePreference,
   });
   const useWebCodecsEstimate = resolvedPipelineMode === 'webcodecs-parallel';
+  const recommendedWorkers = getRecommendedStreamingWorkerCount(
+    typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
+    dimensions.width,
+    dimensions.height,
+    useWebCodecsEstimate ? 'webcodecs' : 'mjpeg'
+  );
   const exportEstimate = estimateExportTiming({
     totalFrames: activeTotalFrames,
     width: dimensions.width,
@@ -811,6 +837,7 @@ export function ExportModal({
     stallFallbackRejectRef.current = null;
     terminateActiveWorkers();
     abortControllerRef.current?.abort();
+    abortActiveStreamSession();
     keepaliveRef.current?.release();
     setStallState(INITIAL_PIPELINE_STALL_STATE);
     setIsWebCodecsStageActive(false);
@@ -1157,27 +1184,181 @@ export function ExportModal({
         return { beatState, peakCaps, freqBuffer, timeBuffer, prevMagnitudes };
       };
 
-      let uploadField:
+      type ExportUploadPayload =
+        | {
+            kind: 'stream-session';
+            sessionId: string;
+            inputKind: 'mjpeg' | 'bitstream';
+            codec?: 'hevc' | 'h264';
+            liveEncoderCount: number;
+            encoder: string;
+            uploadedBytes: number;
+          }
         | { kind: 'bitstream'; blob: Blob; codec: 'hevc' | 'h264' }
-        | { kind: 'frames'; blob: Blob }
-        | null = null;
+        | { kind: 'frames'; blob: Blob };
 
-      // Helper to run parallel GPU Web Workers (both WebCodecs multi-session NVENC and parallel MJPEG for server NVENC)
+      let uploadField: ExportUploadPayload | null = null;
+
+      interface StreamSessionStartMeta {
+        sessionId: string;
+        backend: string;
+        encoder: string;
+        liveEncoderCount: number;
+        maxConcurrentEncoders: number;
+      }
+
+      const startStreamSession = async (opts: {
+        inputKind: 'mjpeg' | 'bitstream';
+        bitstreamCodec?: 'hevc' | 'h264';
+        segmentCount: number;
+        signal: AbortSignal;
+      }): Promise<StreamSessionStartMeta> => {
+        const formData = new FormData();
+        if (!isVideoOnly) {
+          formData.append('audio', audioBlob, audioFileName || 'audio.wav');
+          formData.append('audioMaster', JSON.stringify(config.audioMaster));
+        }
+        formData.append('streamMode', streamMode);
+        formData.append('videoFormat', videoFormat);
+        formData.append('width', String(dimensions.width));
+        formData.append('height', String(dimensions.height));
+        formData.append('fps', String(fps));
+        formData.append('audioQuality', exportAudioQuality);
+        formData.append('gpuAcceleration', exportGpuAcceleration ? 'true' : 'false');
+        formData.append('clipStart', String(runClipStart));
+        formData.append('clipDuration', String(runClipDuration));
+        formData.append('filename', trackTitle || 'trgvc-clip');
+        formData.append('inputKind', opts.inputKind);
+        formData.append('segmentCount', String(opts.segmentCount));
+        if (opts.bitstreamCodec) {
+          formData.append('bitstreamCodec', opts.bitstreamCodec);
+        }
+
+        const res = await fetch('/api/export/stream/start', {
+          method: 'POST',
+          body: formData,
+          signal: opts.signal,
+        });
+        if (!res.ok) {
+          let message = `Failed to initialize live GPU export session (${res.status}).`;
+          try {
+            const payload = (await res.json()) as { error?: string };
+            if (payload.error) message = payload.error;
+          } catch {
+            // Keep fallback message
+          }
+          throw new Error(message);
+        }
+        const meta = (await res.json()) as StreamSessionStartMeta;
+        activeStreamSessionIdRef.current = meta.sessionId;
+        return meta;
+      };
+
+      const uploadStreamChunk = async (opts: {
+        sessionId: string;
+        segmentIndex: number;
+        chunkSeq: number;
+        buffer: ArrayBuffer;
+        signal: AbortSignal;
+      }): Promise<void> => {
+        const res = await fetch(
+          `/api/export/stream/${encodeURIComponent(opts.sessionId)}/chunk?segment=${opts.segmentIndex}&seq=${opts.chunkSeq}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: opts.buffer,
+            signal: opts.signal,
+          }
+        );
+        if (!res.ok) {
+          let message = `Live export chunk upload failed (${res.status}).`;
+          try {
+            const payload = (await res.json()) as { error?: string };
+            if (payload.error) message = payload.error;
+          } catch {
+            // Keep fallback message
+          }
+          throw new Error(message);
+        }
+      };
+
+      const markStreamSegmentDone = async (opts: {
+        sessionId: string;
+        segmentIndex: number;
+        signal: AbortSignal;
+      }): Promise<void> => {
+        const res = await fetch(
+          `/api/export/stream/${encodeURIComponent(opts.sessionId)}/segment-done?segment=${opts.segmentIndex}`,
+          {
+            method: 'POST',
+            signal: opts.signal,
+          }
+        );
+        if (!res.ok) {
+          let message = `Failed to finalize live export segment #${opts.segmentIndex + 1} (${res.status}).`;
+          try {
+            const payload = (await res.json()) as { error?: string };
+            if (payload.error) message = payload.error;
+          } catch {
+            // Keep fallback message
+          }
+          throw new Error(message);
+        }
+      };
+
+      const finishStreamSession = async (opts: {
+        sessionId: string;
+        signal: AbortSignal;
+      }): Promise<Response> => {
+        try {
+          return await fetch(
+            `/api/export/stream/${encodeURIComponent(opts.sessionId)}/finish`,
+            {
+              method: 'POST',
+              signal: opts.signal,
+            }
+          );
+        } finally {
+          if (activeStreamSessionIdRef.current === opts.sessionId) {
+            activeStreamSessionIdRef.current = null;
+          }
+        }
+      };
+
+      // Helper to run parallel GPU Web Workers with live server-piped streaming (bounded RAM + live NVENC from frame #1)
       const runParallelGpuWorkers = async (
         workerMode: 'webcodecs' | 'mjpeg',
         probeForWorkers?: WebCodecsProbeResult
-      ): Promise<
-        | { kind: 'bitstream'; blob: Blob; codec: 'hevc' | 'h264' }
-        | { kind: 'frames'; blob: Blob }
-      > => {
+      ): Promise<ExportUploadPayload> => {
         if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
           throw new Error('Parallel GPU Web Workers are unavailable in this browser.');
         }
 
-        const segments = planParallelGpuExportSegments(totalFrames, fps, recommendedWorkers);
+        const workerCount = getRecommendedStreamingWorkerCount(
+          typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
+          dimensions.width,
+          dimensions.height,
+          workerMode
+        );
+        const segments = planParallelGpuExportSegments(totalFrames, fps, workerCount);
+        const chunkFrameCount = getStreamChunkFrameCount(
+          dimensions.width,
+          dimensions.height,
+          workerMode
+        );
         const progressBySegment = new Array<number>(segments.length).fill(0);
-        const buffersBySegment = new Array<ArrayBuffer | null>(segments.length).fill(null);
         let resolvedCodec: 'hevc' | 'h264' = probeForWorkers?.codec ?? 'hevc';
+        let totalStreamedBytes = 0;
+
+        const streamAbortController = new AbortController();
+        abortControllerRef.current = streamAbortController;
+
+        const streamMeta = await startStreamSession({
+          inputKind: workerMode === 'webcodecs' ? 'bitstream' : 'mjpeg',
+          bitstreamCodec: workerMode === 'webcodecs' ? resolvedCodec : undefined,
+          segmentCount: segments.length,
+          signal: streamAbortController.signal,
+        });
 
         const hasLoadedBg = Boolean(
           backgroundImage && backgroundImage.complete && backgroundImage.naturalWidth > 0
@@ -1207,10 +1388,11 @@ export function ExportModal({
           workerLabel: `${segments.length}× GPU`,
           message:
             workerMode === 'webcodecs'
-              ? `${runTag}Launched ${segments.length} WebCodecs GPU workers (${(probeForWorkers?.codec ?? 'hevc').toUpperCase()} Annex-B)`
-              : `${runTag}Launched ${segments.length} OffscreenCanvas GPU frame workers -> Server encoder`,
+              ? `${runTag}Launched ${segments.length} WebCodecs GPU workers (${(probeForWorkers?.codec ?? 'hevc').toUpperCase()} Annex-B · live streaming)`
+              : `${runTag}Launched ${segments.length} GPU Canvas workers → ${streamMeta.liveEncoderCount} live ${streamMeta.encoder} encoder${streamMeta.liveEncoderCount === 1 ? '' : 's'} (${chunkFrameCount}-frame bursts · bounded RAM)`,
         });
 
+        let succeeded = false;
         try {
           const allWorkersPromise = Promise.all(
             segments.map(async (segment, idx) => {
@@ -1240,7 +1422,19 @@ export function ExportModal({
                 );
                 createdWorkers.push(worker);
 
+                let settled = false;
+                let uploadChain: Promise<void> = Promise.resolve();
+                let nextFallbackSeq = 0;
+
+                const failWorker = (err: Error) => {
+                  if (settled) return;
+                  settled = true;
+                  worker.terminate();
+                  reject(err);
+                };
+
                 worker.onmessage = (ev: MessageEvent<ExportWorkerResponse>) => {
+                  if (settled) return;
                   const msg = ev.data;
                   if (msg.type === 'progress') {
                     progressBySegment[idx] = msg.completedFrames;
@@ -1263,36 +1457,109 @@ export function ExportModal({
                       setFrameProgress({ current: sumDone, total: totalFrames });
                       setElapsedRenderSec(Math.max(0, (nowMs - renderStartMsRef.current) / 1000));
                     }
-                  } else if (msg.type === 'done') {
-                    progressBySegment[idx] = segment.frameCount;
-                    buffersBySegment[idx] = msg.buffer;
+                  } else if (msg.type === 'chunk') {
                     if (msg.codec) resolvedCodec = msg.codec;
-                    const sumDone = Math.min(
-                      totalFrames,
-                      progressBySegment.reduce((acc, n) => acc + n, 0)
-                    );
-                    const segEndTimeSec = runClipStart + (segment.endFrame - 1) / fps;
-                    recordFrameDiagnosticSample({
-                      completedTotal: sumDone,
-                      totalFrames,
-                      frameIndex: Math.max(0, segment.endFrame - 1),
-                      frameTimestampSec: segEndTimeSec,
-                      audioPlayheadSec: Math.min(segEndTimeSec, decodedAudioDurationSec),
-                      workerLabel: `GPU #${idx + 1}`,
-                      forceLog: true,
+                    totalStreamedBytes += msg.buffer.byteLength;
+                    nextFallbackSeq = Math.max(nextFallbackSeq, msg.chunkSeq + 1);
+                    const chunkBuffer = msg.buffer;
+                    const chunkSeq = msg.chunkSeq;
+
+                    uploadChain = uploadChain.then(async () => {
+                      if (cancelledRef.current || settled) return;
+                      try {
+                        await uploadStreamChunk({
+                          sessionId: streamMeta.sessionId,
+                          segmentIndex: idx,
+                          chunkSeq,
+                          buffer: chunkBuffer,
+                          signal: streamAbortController.signal,
+                        });
+                        if (!settled) {
+                          const ack: ExportWorkerChunkAck = {
+                            type: 'chunk-ack',
+                            chunkSeq,
+                          };
+                          worker.postMessage(ack);
+                        }
+                      } catch (uploadErr) {
+                        const errMessage =
+                          uploadErr instanceof Error ? uploadErr.message : String(uploadErr);
+                        if (!settled) {
+                          try {
+                            const ack: ExportWorkerChunkAck = {
+                              type: 'chunk-ack',
+                              chunkSeq,
+                              error: errMessage,
+                            };
+                            worker.postMessage(ack);
+                          } catch {
+                            // Ignore postMessage failures after termination
+                          }
+                        }
+                        failWorker(
+                          uploadErr instanceof Error ? uploadErr : new Error(errMessage)
+                        );
+                      }
                     });
-                    setFrameProgress({ current: sumDone, total: totalFrames });
-                    worker.terminate();
-                    resolve();
+                  } else if (msg.type === 'done') {
+                    if (msg.codec) resolvedCodec = msg.codec;
+                    const tailBuffer = msg.buffer;
+
+                    uploadChain = uploadChain
+                      .then(async () => {
+                        if (cancelledRef.current || settled) return;
+                        if (tailBuffer && tailBuffer.byteLength > 0) {
+                          totalStreamedBytes += tailBuffer.byteLength;
+                          await uploadStreamChunk({
+                            sessionId: streamMeta.sessionId,
+                            segmentIndex: idx,
+                            chunkSeq: nextFallbackSeq++,
+                            buffer: tailBuffer,
+                            signal: streamAbortController.signal,
+                          });
+                        }
+                        await markStreamSegmentDone({
+                          sessionId: streamMeta.sessionId,
+                          segmentIndex: idx,
+                          signal: streamAbortController.signal,
+                        });
+                      })
+                      .then(() => {
+                        if (settled) return;
+                        settled = true;
+                        progressBySegment[idx] = segment.frameCount;
+                        const sumDone = Math.min(
+                          totalFrames,
+                          progressBySegment.reduce((acc, n) => acc + n, 0)
+                        );
+                        const segEndTimeSec = runClipStart + (segment.endFrame - 1) / fps;
+                        recordFrameDiagnosticSample({
+                          completedTotal: sumDone,
+                          totalFrames,
+                          frameIndex: Math.max(0, segment.endFrame - 1),
+                          frameTimestampSec: segEndTimeSec,
+                          audioPlayheadSec: Math.min(segEndTimeSec, decodedAudioDurationSec),
+                          workerLabel: `GPU #${idx + 1}`,
+                          forceLog: true,
+                        });
+                        setFrameProgress({ current: sumDone, total: totalFrames });
+                        worker.terminate();
+                        resolve();
+                      })
+                      .catch((finalErr) => {
+                        failWorker(
+                          finalErr instanceof Error ? finalErr : new Error(String(finalErr))
+                        );
+                      });
                   } else if (msg.type === 'error') {
-                    worker.terminate();
-                    reject(new Error(msg.message));
+                    failWorker(new Error(msg.message));
                   }
                 };
 
                 worker.onerror = (err) => {
-                  worker.terminate();
-                  reject(new Error(err.message || 'GPU export worker encountered an error.'));
+                  failWorker(
+                    new Error(err.message || 'GPU export worker encountered an unexpected error.')
+                  );
                 };
 
                 const payload: ExportWorkerRequest = {
@@ -1313,6 +1580,8 @@ export function ExportModal({
                   cues,
                   probe: probeForWorkers,
                   backgroundBitmap: bgBitmap,
+                  streaming: true,
+                  chunkFrameCount,
                 };
 
                 const transferables: Transferable[] = [pcmSlice.buffer];
@@ -1327,27 +1596,31 @@ export function ExportModal({
           } else {
             await allWorkersPromise;
           }
+          succeeded = !cancelledRef.current;
         } finally {
           if (stallFallbackRejectRef.current === rejectManualSwitch) {
             stallFallbackRejectRef.current = null;
           }
           terminateActiveWorkers();
+          if (!succeeded) {
+            streamAbortController.abort();
+            abortActiveStreamSession();
+          }
         }
 
         if (cancelledRef.current) {
           throw new DOMException('Export cancelled', 'AbortError');
         }
 
-        const orderedBuffers = buffersBySegment.filter((b): b is ArrayBuffer => b !== null);
-        if (orderedBuffers.length !== segments.length) {
-          throw new Error('One or more parallel GPU worker segments did not complete.');
-        }
-
-        const mergedBlob = new Blob(orderedBuffers, { type: 'application/octet-stream' });
-        if (workerMode === 'webcodecs') {
-          return { kind: 'bitstream', blob: mergedBlob, codec: resolvedCodec };
-        }
-        return { kind: 'frames', blob: mergedBlob };
+        return {
+          kind: 'stream-session',
+          sessionId: streamMeta.sessionId,
+          inputKind: workerMode === 'webcodecs' ? 'bitstream' : 'mjpeg',
+          codec: workerMode === 'webcodecs' ? resolvedCodec : undefined,
+          liveEncoderCount: streamMeta.liveEncoderCount,
+          encoder: streamMeta.encoder,
+          uploadedBytes: totalStreamedBytes,
+        };
       };
 
       const activeProbe =
@@ -1373,7 +1646,7 @@ export function ExportModal({
         preference: gpuPipelinePreference,
       });
 
-      const renderMjpegFramesForServer = async (): Promise<{ kind: 'frames'; blob: Blob } | null> => {
+      const renderMjpegFramesForServer = async (): Promise<ExportUploadPayload | null> => {
         setIsWebCodecsStageActive(false);
         setActiveEncodeCodec('hevc');
         setFrameProgress({ current: 0, total: totalFrames });
@@ -1384,38 +1657,104 @@ export function ExportModal({
         stallStartedAtMsRef.current = 0;
         setStallState(INITIAL_PIPELINE_STALL_STATE);
 
-        // 2B. Parallel GPU OffscreenCanvas Workers -> Server NVENC (hevc_nvenc) / HW Encoder
+        // 2B. Parallel GPU OffscreenCanvas Workers -> Live-Piped Server NVENC / HW Encoder
         if (exportGpuAcceleration && !cancelledRef.current) {
           try {
-            const parallelFrames = await runParallelGpuWorkers('mjpeg');
-            if (parallelFrames.kind === 'frames') {
-              return parallelFrames;
-            }
+            const parallelStream = await runParallelGpuWorkers('mjpeg');
+            return parallelStream;
           } catch (mjpegWorkerErr) {
             if (cancelledRef.current) return null;
+            const workerReason =
+              mjpegWorkerErr instanceof Error ? mjpegWorkerErr.message : String(mjpegWorkerErr);
             console.warn(
-              'Parallel GPU frame workers fell back to main-thread quad-buffered renderer:',
+              'Parallel GPU frame workers fell back to main-thread streaming renderer:',
               mjpegWorkerErr
             );
             pushDiagnostic({
               level: 'warn',
               phase: 'fallback',
-              message: 'Parallel MJPEG workers unavailable; switching to main-thread quad-buffered renderer',
+              message: `Parallel GPU workers failed (${workerReason}); switching to main-thread live streaming renderer`,
             });
           }
         }
 
         if (cancelledRef.current) return null;
 
-        // 2C. Main-Thread Quad-Buffered Renderer Fallback (CPU mode or browsers without Worker OffscreenCanvas)
-        const poolSize = exportGpuAcceleration ? 4 : 2;
+        // Reset render timing & frame counters cleanly so fallback FPS/ETA starts accurately from 0
+        renderStartMsRef.current = performance.now();
+        lastProgressMsRef.current = renderStartMsRef.current;
+        lastProgressFrameRef.current = 0;
+        lastDiagSampleMsRef.current = 0;
+        setFrameProgress({ current: 0, total: totalFrames });
+        setElapsedRenderSec(0);
+
+        // 2C. Main-Thread Live-Streaming Renderer (bounded RAM + live NVENC/FFmpeg encode)
+        const poolSize = exportGpuAcceleration
+          ? getExportRingBufferSize(dimensions.width, dimensions.height, 'mjpeg')
+          : 2;
+        const chunkFrameCount = getStreamChunkFrameCount(dimensions.width, dimensions.height, 'mjpeg');
+        const fallbackJpegQuality = getExportMjpegQuality(dimensions.width, dimensions.height);
+
+        const fallbackAbort = new AbortController();
+        abortControllerRef.current = fallbackAbort;
+        const streamMeta = await startStreamSession({
+          inputKind: 'mjpeg',
+          segmentCount: 1,
+          signal: fallbackAbort.signal,
+        });
+
         const surfaces = Array.from({ length: poolSize }, () =>
           createExportCanvasSurface(dimensions.width, dimensions.height, exportGpuAcceleration)
         );
         const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
-        const jpegFrames: Blob[] = new Array<Blob>(totalFrames);
+        let batchBuffers: Array<Uint8Array | null> = new Array(chunkFrameCount).fill(null);
+        let batchStartFrame = 0;
+        let batchFilled = 0;
+        let chunkSeq = 0;
+        let totalStreamedBytes = 0;
+        let inFlightUpload: Promise<void> = Promise.resolve();
+        let fallbackSucceeded = false;
         const tracker = createInitializedTracker();
         const yieldInterval = fps === 60 ? 12 : 6;
+
+        const flushMainThreadBatch = async (frameCountInBatch: number) => {
+          if (frameCountInBatch <= 0) return;
+          // Wait for any in-flight surface JPEG encodes in this batch before copying
+          await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
+          for (let s = 0; s < slotPromises.length; s++) slotPromises[s] = null;
+
+          let totalBytes = 0;
+          for (let i = 0; i < frameCountInBatch; i++) {
+            const part = batchBuffers[i];
+            if (part) totalBytes += part.byteLength;
+          }
+          const merged = new Uint8Array(totalBytes);
+          let offset = 0;
+          for (let i = 0; i < frameCountInBatch; i++) {
+            const part = batchBuffers[i];
+            if (part) {
+              merged.set(part, offset);
+              offset += part.byteLength;
+            }
+          }
+          // Release batch references immediately so GC can reclaim frame buffers
+          batchBuffers = new Array(chunkFrameCount).fill(null);
+          batchFilled = 0;
+
+          if (totalBytes === 0) return;
+
+          // Backpressure: wait for previous chunk upload before launching the next one
+          await inFlightUpload;
+          const seq = chunkSeq++;
+          totalStreamedBytes += totalBytes;
+          inFlightUpload = uploadStreamChunk({
+            sessionId: streamMeta.sessionId,
+            segmentIndex: 0,
+            chunkSeq: seq,
+            buffer: merged.buffer,
+            signal: fallbackAbort.signal,
+          });
+        };
 
         pushDiagnostic({
           level: 'info',
@@ -1425,119 +1764,150 @@ export function ExportModal({
           frameTimestampSec: runClipStart,
           audioPlayheadSec: Math.min(runClipStart, decodedAudioDurationSec),
           workerLabel: 'Main',
-          message: `${runTag}Main-thread ${poolSize}× buffered frame renderer started`,
+          message: `${runTag}Main-thread ${poolSize}× live-streaming renderer → ${streamMeta.encoder} (${chunkFrameCount}-frame bursts · bounded RAM)`,
         });
 
-        for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
-          if (cancelledRef.current) return null;
+        try {
+          for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
+            if (cancelledRef.current) return null;
 
-          const tSec = runClipStart + frameIdx / fps;
-          const tMs = tSec * 1000;
+            const tSec = runClipStart + frameIdx / fps;
+            const tMs = tSec * 1000;
 
-          tracker.prevMagnitudes = computeSpectrumFrameFromPcm(
-            samples,
-            sampleRate,
-            tSec,
-            tracker.prevMagnitudes,
-            tracker.freqBuffer,
-            tracker.timeBuffer
-          );
+            tracker.prevMagnitudes = computeSpectrumFrameFromPcm(
+              samples,
+              sampleRate,
+              tSec,
+              tracker.prevMagnitudes,
+              tracker.freqBuffer,
+              tracker.timeBuffer
+            );
 
-          const metrics = stepBeatDetector(
-            tracker.beatState,
-            tracker.freqBuffer,
-            tMs,
-            config.beatSensitivity,
-            config.motionSmoothing,
-            config.bpmOverride,
-            config.beatPhaseOffsetMs,
-            tMs
-          );
+            const metrics = stepBeatDetector(
+              tracker.beatState,
+              tracker.freqBuffer,
+              tMs,
+              config.beatSensitivity,
+              config.motionSmoothing,
+              config.bpmOverride,
+              config.beatPhaseOffsetMs,
+              tMs
+            );
 
-          const slot = frameIdx % poolSize;
-          if (slotPromises[slot]) {
-            await slotPromises[slot];
-            slotPromises[slot] = null;
+            const slot = frameIdx % poolSize;
+            if (slotPromises[slot]) {
+              await slotPromises[slot];
+              slotPromises[slot] = null;
+            }
+
+            const activeSurface = surfaces[slot];
+
+            renderVisualizerFrame({
+              ctx: activeSurface.ctx,
+              width: dimensions.width,
+              height: dimensions.height,
+              currentTime: tSec,
+              duration,
+              isPlaying: true,
+              frequencyData: tracker.freqBuffer,
+              timeDomainData: tracker.timeBuffer,
+              metrics,
+              config,
+              palette,
+              peakCaps: tracker.peakCaps,
+              sampleRate,
+              backgroundImage,
+              cues,
+            });
+
+            renderLyricsOverlay(
+              activeSurface.ctx,
+              dimensions.width,
+              dimensions.height,
+              tSec,
+              cues,
+              metrics,
+              config,
+              palette
+            );
+
+            applyScreenWideBeatPulseOverlay(
+              activeSurface.ctx,
+              dimensions.width,
+              dimensions.height,
+              metrics,
+              config,
+              tracker.peakCaps
+            );
+
+            const localIdx = frameIdx - batchStartFrame;
+            const currentBatch = batchBuffers;
+            slotPromises[slot] = encodeSurfaceToJpegBlob(
+              activeSurface.surface,
+              fallbackJpegQuality
+            )
+              .then((blob) => blob.arrayBuffer())
+              .then((buf) => {
+                currentBatch[localIdx] = new Uint8Array(buf);
+              });
+            batchFilled += 1;
+
+            if (batchFilled >= chunkFrameCount) {
+              await flushMainThreadBatch(batchFilled);
+              batchStartFrame = frameIdx + 1;
+            }
+
+            if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
+              const doneCount = frameIdx + 1;
+              recordFrameDiagnosticSample({
+                completedTotal: doneCount,
+                totalFrames,
+                frameIndex: frameIdx,
+                frameTimestampSec: tSec,
+                audioPlayheadSec: Math.min(tSec, decodedAudioDurationSec),
+                workerLabel: 'Main',
+                forceLog: frameIdx === totalFrames - 1,
+              });
+              setFrameProgress({ current: doneCount, total: totalFrames });
+              setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
+              await yieldToEventLoop();
+            }
           }
 
-          const activeSurface = surfaces[slot];
+          if (batchFilled > 0) {
+            await flushMainThreadBatch(batchFilled);
+          }
+          await inFlightUpload;
+          if (cancelledRef.current) return null;
 
-          renderVisualizerFrame({
-            ctx: activeSurface.ctx,
-            width: dimensions.width,
-            height: dimensions.height,
-            currentTime: tSec,
-            duration,
-            isPlaying: true,
-            frequencyData: tracker.freqBuffer,
-            timeDomainData: tracker.timeBuffer,
-            metrics,
-            config,
-            palette,
-            peakCaps: tracker.peakCaps,
-            sampleRate,
-            backgroundImage,
-            cues,
+          await markStreamSegmentDone({
+            sessionId: streamMeta.sessionId,
+            segmentIndex: 0,
+            signal: fallbackAbort.signal,
           });
-
-          renderLyricsOverlay(
-            activeSurface.ctx,
-            dimensions.width,
-            dimensions.height,
-            tSec,
-            cues,
-            metrics,
-            config,
-            palette
-          );
-
-          applyScreenWideBeatPulseOverlay(
-            activeSurface.ctx,
-            dimensions.width,
-            dimensions.height,
-            metrics,
-            config,
-            tracker.peakCaps
-          );
-
-          const targetIdx = frameIdx;
-          const fallbackJpegQuality = getExportMjpegQuality(dimensions.width, dimensions.height);
-          slotPromises[slot] = encodeSurfaceToJpegBlob(
-            activeSurface.surface,
-            fallbackJpegQuality
-          ).then((blob) => {
-            jpegFrames[targetIdx] = blob;
-          });
-
-          if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
-            const doneCount = frameIdx + 1;
-            recordFrameDiagnosticSample({
-              completedTotal: doneCount,
-              totalFrames,
-              frameIndex: frameIdx,
-              frameTimestampSec: tSec,
-              audioPlayheadSec: Math.min(tSec, decodedAudioDurationSec),
-              workerLabel: 'Main',
-              forceLog: frameIdx === totalFrames - 1,
-            });
-            setFrameProgress({ current: doneCount, total: totalFrames });
-            setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
-            await yieldToEventLoop();
+          fallbackSucceeded = true;
+        } finally {
+          releaseVisualizerEffectBuffers(tracker.peakCaps);
+          if (!fallbackSucceeded) {
+            fallbackAbort.abort();
+            abortActiveStreamSession();
           }
         }
 
-        await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
-        releaseVisualizerEffectBuffers(tracker.peakCaps);
         if (cancelledRef.current) return null;
 
         return {
-          kind: 'frames',
-          blob: new Blob(jpegFrames, { type: 'application/octet-stream' }),
+          kind: 'stream-session',
+          sessionId: streamMeta.sessionId,
+          inputKind: 'mjpeg',
+          liveEncoderCount: streamMeta.liveEncoderCount,
+          encoder: streamMeta.encoder,
+          uploadedBytes: totalStreamedBytes,
         };
       };
 
       // 2A. Preferred Path: Parallel Multi-Worker Hardware WebCodecs GPU VideoEncoder
-      // Saturates RTX 40-series dual NVENC engines + GPU rasterization with up to 4 concurrent sessions
+      // Saturates RTX 40-series dual NVENC engines + GPU rasterization with live streaming chunks
       if (selectedPipeline === 'webcodecs-parallel' && activeProbe && !cancelledRef.current) {
         setIsWebCodecsStageActive(true);
         setActiveEncodeCodec(activeProbe.codec);
@@ -1582,8 +1952,9 @@ export function ExportModal({
             let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
             try {
               pipeline = createWebCodecsFramePipeline({ probe: activeProbe, fps });
-              const gpuRing = Array.from({ length: 4 }, () =>
-                createExportCanvasSurface(dimensions.width, dimensions.height, true)
+              const gpuRing = Array.from(
+                { length: getExportRingBufferSize(dimensions.width, dimensions.height, 'webcodecs') },
+                () => createExportCanvasSurface(dimensions.width, dimensions.height, true)
               );
               const tracker = createInitializedTracker();
               const yieldInterval = fps === 60 ? 12 : 6;
@@ -1701,7 +2072,7 @@ export function ExportModal({
         }
       }
 
-      // 2B / 2C. Server GPU / CPU MJPEG Frame Pipeline
+      // 2B / 2C. Server GPU / CPU Live-Streaming MJPEG Pipeline
       if (!uploadField && !cancelledRef.current) {
         uploadField = await renderMjpegFramesForServer();
       }
@@ -1709,9 +2080,13 @@ export function ExportModal({
       if (cancelledRef.current || !uploadField) return;
 
       const postExportToServer = async (
-        field: NonNullable<typeof uploadField>,
+        field: ExportUploadPayload,
         signal: AbortSignal
       ): Promise<Response> => {
+        if (field.kind === 'stream-session') {
+          return finishStreamSession({ sessionId: field.sessionId, signal });
+        }
+
         const formData = new FormData();
         if (field.kind === 'bitstream') {
           formData.append(
@@ -1745,7 +2120,7 @@ export function ExportModal({
         });
       };
 
-      // 3. Mux hardware GPU bitstream (-c:v copy) or transcode frames + pristine audio into .mp4
+      // 3. Finalize live-encoded stream (lossless concat + audio sync) or legacy monolithic upload
       setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
       encodeStartMsRef.current = performance.now();
       setElapsedEncodeSec(0);
@@ -1760,9 +2135,11 @@ export function ExportModal({
         audioPlayheadSec: Math.min(runClipEnd, decodedAudioDurationSec),
         workerLabel: 'Server',
         message:
-          uploadField.kind === 'bitstream'
-            ? `${runTag}Uploading ${formatExportFileSize(uploadField.blob.size)} ${uploadField.codec.toUpperCase()} bitstream for container remux + audio sync`
-            : `${runTag}Uploading ${formatExportFileSize(uploadField.blob.size)} frame stream (${totalFrames} frames) for server CBR encode`,
+          uploadField.kind === 'stream-session'
+            ? `${runTag}Finalizing live-streamed ${uploadField.inputKind === 'bitstream' ? (uploadField.codec ?? 'hevc').toUpperCase() : uploadField.encoder} segments (${formatExportFileSize(uploadField.uploadedBytes)} streamed) — lossless concat + audio sync`
+            : uploadField.kind === 'bitstream'
+              ? `${runTag}Uploading ${formatExportFileSize(uploadField.blob.size)} ${uploadField.codec.toUpperCase()} bitstream for container remux + audio sync`
+              : `${runTag}Uploading ${formatExportFileSize(uploadField.blob.size)} frame stream (${totalFrames} frames) for server CBR encode`,
       });
       let controller = new AbortController();
       abortControllerRef.current = controller;
@@ -1770,9 +2147,12 @@ export function ExportModal({
       let response = await postExportToServer(uploadField, controller.signal);
 
       // Automatic full-clip recovery: if server ffprobe rejected a truncated/malformed client
-      // WebCodecs bitstream (HTTP 422 BITSTREAM_INCOMPLETE), re-render frames cleanly via 2B/2C
-      // MJPEG and re-encode on the Server GPU/CPU encoder so the user never receives a 2-second clip.
-      if (!response.ok && uploadField.kind === 'bitstream' && response.status === 422) {
+      // WebCodecs bitstream (HTTP 422 BITSTREAM_INCOMPLETE), re-render cleanly via live-streamed
+      // Server GPU/CPU MJPEG so the user never receives a truncated clip.
+      const isUploadedBitstream =
+        uploadField.kind === 'bitstream' ||
+        (uploadField.kind === 'stream-session' && uploadField.inputKind === 'bitstream');
+      if (!response.ok && isUploadedBitstream && response.status === 422) {
         let rejectCode: string | undefined;
         let rejectReason: string | undefined;
         try {
@@ -1784,20 +2164,20 @@ export function ExportModal({
         }
         if (rejectCode === 'BITSTREAM_INCOMPLETE' || response.status === 422) {
           console.warn(
-            'Server rejected incomplete WebCodecs bitstream; transparently retrying with Server GPU/CPU MJPEG pipeline.',
+            'Server rejected incomplete WebCodecs bitstream; transparently retrying with live Server GPU/CPU MJPEG pipeline.',
             { rejectCode, rejectReason }
           );
           pushDiagnostic({
             level: 'warn',
             phase: 'fallback',
             workerLabel: 'Server',
-            message: `Server rejected incomplete GPU bitstream (${rejectReason ?? 'duration/frame mismatch'}); auto-retrying via Server MJPEG pipeline`,
+            message: `Server rejected incomplete GPU bitstream (${rejectReason ?? 'duration/frame mismatch'}); auto-retrying via live Server MJPEG pipeline`,
           });
           if (cancelledRef.current) return;
           setStatus('rendering');
-          const fallbackFrames = await renderMjpegFramesForServer();
-          if (cancelledRef.current || !fallbackFrames) return;
-          uploadField = fallbackFrames;
+          const fallbackStream = await renderMjpegFramesForServer();
+          if (cancelledRef.current || !fallbackStream) return;
+          uploadField = fallbackStream;
           setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
           encodeStartMsRef.current = performance.now();
           setElapsedEncodeSec(0);
@@ -1810,7 +2190,10 @@ export function ExportModal({
             frameTimestampSec: runClipEnd,
             audioPlayheadSec: Math.min(runClipEnd, decodedAudioDurationSec),
             workerLabel: 'Server',
-            message: `${runTag}Uploading fallback MJPEG stream (${formatExportFileSize(uploadField.blob.size)}) for server encode`,
+            message:
+              uploadField.kind === 'stream-session'
+                ? `${runTag}Finalizing live-streamed fallback ${uploadField.encoder} segments (${formatExportFileSize(uploadField.uploadedBytes)} streamed)`
+                : `${runTag}Uploading fallback MJPEG stream for server encode`,
           });
           controller = new AbortController();
           abortControllerRef.current = controller;
@@ -2356,14 +2739,14 @@ export function ExportModal({
                             : clientGpu.hasOffscreenCanvas
                               ? 'GPU OffscreenCanvas'
                               : 'GPU 2D Canvas'
-                        } · ${recommendedWorkers}× Parallel GPU Workers · ${
+                        } · ${recommendedWorkers}× Live Streaming GPU Workers · ${
                           resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe
                             ? `WebCodecs GPU (${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'}) + Copy Mux`
                             : capabilities
-                              ? `Encoder: ${capabilities.label}`
+                              ? `Live ${capabilities.label}`
                               : 'Detecting hardware encoder...'
                         }`
-                      : 'CPU rendering & multi-core software encoding.'}
+                      : 'CPU rendering & live-streamed multi-core software encoding.'}
                 </p>
                 {exportGpuAcceleration && videoFormat !== 'webm-vp9' && (
                   <div className="space-y-1.5 pt-1">
@@ -2700,10 +3083,10 @@ export function ExportModal({
                     {isAudioOnly
                       ? `Mastering & encoding ${activeAudioSpec.label}...`
                       : status === 'rendering'
-                        ? `Rendering ${exportFps} fps${activeWorkerCount > 1 ? ` · ${activeWorkerCount}× GPU` : ''} (${frameProgress.current} / ${activeTotalFrames})...`
+                        ? `Rendering & Live-Encoding ${exportFps} fps${activeWorkerCount > 1 ? ` · ${activeWorkerCount}× GPU` : ''} (${frameProgress.current} / ${activeTotalFrames})...`
                         : resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe && exportGpuAcceleration
                           ? `Muxing GPU .${activeVideoSpec.extension} (${activeEncodeCodec === 'hevc' ? 'H.265' : 'H.264'} · ${exportFps} fps)...`
-                          : `Encoding ${activeVideoSpec.label} (${exportFps} fps)...`}
+                          : `Finalizing ${activeVideoSpec.label} (${exportFps} fps)...`}
                   </span>
                 </span>
                 <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">

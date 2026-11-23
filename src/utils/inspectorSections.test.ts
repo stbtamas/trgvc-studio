@@ -13,8 +13,8 @@ import {
 } from './inspectorSections';
 import type { VisualizerConfig } from '../types';
 
-test('INSPECTOR_SECTIONS defines 12 titled sections organized into 5 clear workspace groups', () => {
-  assert.equal(INSPECTOR_SECTIONS.length, 12);
+test('INSPECTOR_SECTIONS defines 13 titled sections organized into 5 clear workspace groups', () => {
+  assert.equal(INSPECTOR_SECTIONS.length, 13);
   assert.equal(INSPECTOR_GROUPS.length, 5);
   const validGroups = new Set(INSPECTOR_GROUPS.map((g) => g.id));
   for (const section of INSPECTOR_SECTIONS) {
@@ -66,12 +66,18 @@ test('isSectionModified detects changes accurately across all 12 sections includ
     textAppearance: { fontWeight: 900, letterSpacingPx: 4, shadowIntensity: 1.5 },
     audioTrim: { startSec: 2, endSec: 15 },
     backgroundImage: { opacity: 0.6, blurPx: 8, fit: 'contain' },
+    cinemaFx: {
+      ...DEFAULT_STUDIO_CONFIG.cinemaFx!,
+      vignette: 0.55,
+      letterbox: '2.35:1',
+    },
   };
 
   assert.equal(isSectionModified('audio', modified, baseCtx), true);
   assert.equal(isSectionModified('audio-editor', modified, baseCtx), true);
   assert.equal(isSectionModified('templates', modified, baseCtx), true);
   assert.equal(isSectionModified('lighting-motion', modified, baseCtx), true);
+  assert.equal(isSectionModified('cinema-fx', modified, baseCtx), true);
   assert.equal(isSectionModified('appearance', modified, baseCtx), true);
   assert.equal(isSectionModified('background', modified, baseCtx), true);
   assert.equal(isSectionModified('transform', modified, baseCtx), true);
@@ -206,12 +212,14 @@ test('resolveSectionIdFromDomId and resolveGroupIdForSection map cleanly', () =>
   assert.equal(resolveSectionIdFromDomId('section-audio-editor'), 'audio-editor');
   assert.equal(resolveSectionIdFromDomId('section-templates'), 'templates');
   assert.equal(resolveSectionIdFromDomId('section-lighting-motion'), 'lighting-motion');
+  assert.equal(resolveSectionIdFromDomId('section-cinema-fx'), 'cinema-fx');
   assert.equal(resolveSectionIdFromDomId('section-style'), 'appearance');
   assert.equal(resolveSectionIdFromDomId('section-beat'), 'beat');
   assert.equal(resolveSectionIdFromDomId('section-text-appearance'), 'text-appearance');
   assert.equal(resolveSectionIdFromDomId('unknown-section'), null);
 
   assert.equal(resolveGroupIdForSection('lighting-motion'), 'visuals');
+  assert.equal(resolveGroupIdForSection('cinema-fx'), 'visuals');
   assert.equal(resolveGroupIdForSection('audio-editor'), 'audio');
   assert.equal(resolveGroupIdForSection('beat'), 'beat');
   assert.equal(resolveGroupIdForSection('text-appearance'), 'lyrics');

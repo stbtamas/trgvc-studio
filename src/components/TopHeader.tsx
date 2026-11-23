@@ -4,6 +4,7 @@ import {
   Bookmark,
   Check,
   ChevronDown,
+  Command,
   FileJson,
   FilePlus2,
   Film,
@@ -15,12 +16,14 @@ import {
   Music2,
   PanelLeft,
   PanelRight,
+  Redo2,
   RotateCcw,
   Save,
   Sliders,
   Sparkles,
   Sun,
   Type,
+  Undo2,
   Video,
 } from 'lucide-react';
 import type { ExportStreamMode } from '../types';
@@ -51,6 +54,11 @@ interface TopHeaderProps {
   activeProjectName?: string | null;
   projectSyncFeedback?: { kind: 'ok' | 'error'; message: string } | null;
   hasAudio: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onOpenCommandPalette?: () => void;
 }
 
 export function TopHeader({
@@ -75,6 +83,11 @@ export function TopHeader({
   activeProjectName = null,
   projectSyncFeedback,
   hasAudio,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
+  onOpenCommandPalette,
 }: TopHeaderProps) {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const menuBarRef = useRef<HTMLDivElement | null>(null);
@@ -330,6 +343,20 @@ export function TopHeader({
                   <span className="inline-flex items-center gap-2">
                     <Sun className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
                     <span>Glow &amp; Motion Blur</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-edit-cinema-fx"
+                  onClick={() =>
+                    runMenuAction(() => onJumpToSection('section-cinema-fx', 'customize'))
+                  }
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Film className="w-3.5 h-3.5 text-[#e273ee]" aria-hidden="true" />
+                    <span>Cinema &amp; Atmosphere</span>
                   </span>
                 </button>
                 <button
@@ -611,6 +638,48 @@ export function TopHeader({
           }}
         />
 
+        {onUndo && onRedo && (
+          <div className="hidden md:inline-flex items-center rounded-[5px] bg-[#10131b] border border-[rgba(234,241,255,0.12)] overflow-hidden shrink-0">
+            <button
+              type="button"
+              data-testid="header-undo-btn"
+              onClick={onUndo}
+              disabled={!canUndo}
+              aria-label="Undo last studio change"
+              title="Undo (Ctrl+Z)"
+              className="p-1.5 text-[#cbd3e3] hover:text-[#f5f5f8] hover:bg-[#181e2c] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+            >
+              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <span className="h-3.5 w-px bg-[rgba(234,241,255,0.1)]" aria-hidden="true" />
+            <button
+              type="button"
+              data-testid="header-redo-btn"
+              onClick={onRedo}
+              disabled={!canRedo}
+              aria-label="Redo last undone change"
+              title="Redo (Ctrl+Y)"
+              className="p-1.5 text-[#cbd3e3] hover:text-[#f5f5f8] hover:bg-[#181e2c] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+            >
+              <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            data-testid="open-command-palette-btn"
+            onClick={onOpenCommandPalette}
+            aria-label="Open Studio Command Palette"
+            title="Command Palette (Ctrl+K)"
+            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#cbd3e3] hover:text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
+          >
+            <Command className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+            <kbd className="font-mono text-[10px] text-[#8d96aa]">Ctrl+K</kbd>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onOpenProjectManager}
@@ -628,12 +697,12 @@ export function TopHeader({
           type="button"
           onClick={onOpenWindowsInstaller}
           data-testid="open-windows-installer-btn"
-          aria-label="Download Windows installer.exe"
-          title="Download 1-File Windows installer.exe"
+          aria-label="Download 1-file Windows setup.exe"
+          title="Download 1-File Native Windows setup.exe"
           className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#d6dce8] hover:text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
         >
           <MonitorDown className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-          <span className="hidden xl:inline">Windows App</span>
+          <span className="hidden xl:inline">setup.exe</span>
         </button>
 
         <button

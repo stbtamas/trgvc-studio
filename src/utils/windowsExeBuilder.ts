@@ -111,7 +111,7 @@ export function buildOneClickBootstrapScript(
     'try{',
     'Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem',
     '$x=$env:VEXORA_INSTALLER_EXE',
-    "if(!$x -or !(Test-Path -Lit $x)){throw 'Unable to locate installer.exe.'}",
+    "if(!$x -or !(Test-Path -Lit $x)){throw 'Unable to locate setup.exe.'}",
     "$t=Join-Path $env:TEMP ('VEXORA-Setup-'+$PID)",
     '[IO.Directory]::CreateDirectory($t)|Out-Null',
     "$r=([IO.Path]::GetFullPath($t)).TrimEnd('\\')+'\\'",

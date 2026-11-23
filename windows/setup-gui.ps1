@@ -64,8 +64,8 @@ $textOk      = [System.Drawing.Color]::FromArgb(52, 211, 153)
 $hasExistingKey = Test-HasSavedGeminiKey $InstallDir
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'VEXORA by TRGVC — Windows Installer'
-$form.ClientSize = New-Object System.Drawing.Size(540, 346)
+$form.Text = 'VEXORA by TRGVC v2.0.0 — Windows Setup'
+$form.ClientSize = New-Object System.Drawing.Size(560, 424)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
 $form.MaximizeBox = $false
@@ -83,7 +83,7 @@ $lblBrand.AutoSize = $true
 $form.Controls.Add($lblBrand)
 
 $lblSub = New-Object System.Windows.Forms.Label
-$lblSub.Text = 'Audio Visualizer & Lyric Video Studio — Windows Setup'
+$lblSub.Text = 'Audio Visualizer & Lyric Video Studio · v2.0.0 Native Windows Setup (setup.exe)'
 $lblSub.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblSub.ForeColor = $textMuted
 $lblSub.Location = New-Object System.Drawing.Point(24, 46)
@@ -91,17 +91,17 @@ $lblSub.AutoSize = $true
 $form.Controls.Add($lblSub)
 
 # ==============================================================================
-# STEP 1: Optional Gemini API Key Setup Panel (1-Click Ready)
+# STEP 1: Native Setup Options + Optional Gemini API Key (1-Click Ready)
 # ==============================================================================
 $setupPanel = New-Object System.Windows.Forms.Panel
 $setupPanel.Location = New-Object System.Drawing.Point(0, 74)
-$setupPanel.Size = New-Object System.Drawing.Size(540, 272)
+$setupPanel.Size = New-Object System.Drawing.Size(560, 350)
 $setupPanel.BackColor = $bgDark
 $form.Controls.Add($setupPanel)
 
 $apiCard = New-Object System.Windows.Forms.Panel
 $apiCard.Location = New-Object System.Drawing.Point(24, 6)
-$apiCard.Size = New-Object System.Drawing.Size(492, 168)
+$apiCard.Size = New-Object System.Drawing.Size(512, 168)
 $apiCard.BackColor = $surfaceDark
 $apiCard.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 $setupPanel.Controls.Add($apiCard)
@@ -120,7 +120,7 @@ $lnkGetKey.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $lnkGetKey.LinkColor = $accentCyan
 $lnkGetKey.ActiveLinkColor = $textPrimary
 $lnkGetKey.VisitedLinkColor = $accentCyan
-$lnkGetKey.Location = New-Object System.Drawing.Point(378, 13)
+$lnkGetKey.Location = New-Object System.Drawing.Point(398, 13)
 $lnkGetKey.Size = New-Object System.Drawing.Size(98, 18)
 $lnkGetKey.TextAlign = [System.Drawing.ContentAlignment]::TopRight
 $lnkGetKey.Add_LinkClicked({
@@ -138,12 +138,12 @@ if ($hasExistingKey) {
 }
 $lblApiNote.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $lblApiNote.Location = New-Object System.Drawing.Point(14, 36)
-$lblApiNote.Size = New-Object System.Drawing.Size(462, 34)
+$lblApiNote.Size = New-Object System.Drawing.Size(482, 34)
 $apiCard.Controls.Add($lblApiNote)
 
 $txtApiKey = New-Object System.Windows.Forms.TextBox
 $txtApiKey.Location = New-Object System.Drawing.Point(14, 78)
-$txtApiKey.Size = New-Object System.Drawing.Size(384, 26)
+$txtApiKey.Size = New-Object System.Drawing.Size(404, 26)
 $txtApiKey.BackColor = $inputDark
 $txtApiKey.ForeColor = $textPrimary
 $txtApiKey.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
@@ -153,7 +153,7 @@ $apiCard.Controls.Add($txtApiKey)
 
 $btnPasteKey = New-Object System.Windows.Forms.Button
 $btnPasteKey.Text = 'Paste'
-$btnPasteKey.Location = New-Object System.Drawing.Point(406, 77)
+$btnPasteKey.Location = New-Object System.Drawing.Point(426, 77)
 $btnPasteKey.Size = New-Object System.Drawing.Size(70, 27)
 $btnPasteKey.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnPasteKey.BackColor = $bgDark
@@ -190,17 +190,68 @@ $lblLaterTip.Size = New-Object System.Drawing.Size(462, 26)
 $apiCard.Controls.Add($lblLaterTip)
 
 $lblInstallLoc = New-Object System.Windows.Forms.Label
-$lblInstallLoc.Text = "Install folder: $InstallDir"
-$lblInstallLoc.Font = New-Object System.Drawing.Font('Segoe UI', 8)
-$lblInstallLoc.ForeColor = $textMuted
-$lblInstallLoc.Location = New-Object System.Drawing.Point(24, 186)
-$lblInstallLoc.Size = New-Object System.Drawing.Size(492, 18)
+$lblInstallLoc.Text = 'Install destination folder:'
+$lblInstallLoc.Font = New-Object System.Drawing.Font('Segoe UI', 8.5, [System.Drawing.FontStyle]::Bold)
+$lblInstallLoc.ForeColor = $textPrimary
+$lblInstallLoc.Location = New-Object System.Drawing.Point(24, 184)
+$lblInstallLoc.AutoSize = $true
 $setupPanel.Controls.Add($lblInstallLoc)
+
+$txtInstallDir = New-Object System.Windows.Forms.TextBox
+$txtInstallDir.Text = $InstallDir
+$txtInstallDir.Location = New-Object System.Drawing.Point(24, 206)
+$txtInstallDir.Size = New-Object System.Drawing.Size(418, 26)
+$txtInstallDir.BackColor = $inputDark
+$txtInstallDir.ForeColor = $textPrimary
+$txtInstallDir.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+$txtInstallDir.Font = New-Object System.Drawing.Font('Consolas', 9)
+$setupPanel.Controls.Add($txtInstallDir)
+
+$btnBrowseDir = New-Object System.Windows.Forms.Button
+$btnBrowseDir.Text = 'Browse...'
+$btnBrowseDir.Location = New-Object System.Drawing.Point(450, 205)
+$btnBrowseDir.Size = New-Object System.Drawing.Size(86, 27)
+$btnBrowseDir.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$btnBrowseDir.BackColor = $surfaceDark
+$btnBrowseDir.ForeColor = $textPrimary
+$btnBrowseDir.FlatAppearance.BorderColor = $borderCol
+$btnBrowseDir.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$btnBrowseDir.Add_Click({
+  $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+  $dlg.Description = 'Choose where to install VEXORA by TRGVC Studio'
+  $dlg.ShowNewFolderButton = $true
+  if (-not [string]::IsNullOrWhiteSpace($txtInstallDir.Text)) {
+    $dlg.SelectedPath = $txtInstallDir.Text
+  }
+  if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK -and -not [string]::IsNullOrWhiteSpace($dlg.SelectedPath)) {
+    $txtInstallDir.Text = $dlg.SelectedPath
+  }
+  $dlg.Dispose()
+})
+$setupPanel.Controls.Add($btnBrowseDir)
+
+$chkDesktopShortcut = New-Object System.Windows.Forms.CheckBox
+$chkDesktopShortcut.Text = 'Create Desktop shortcut'
+$chkDesktopShortcut.Checked = $true
+$chkDesktopShortcut.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$chkDesktopShortcut.ForeColor = $textMuted
+$chkDesktopShortcut.Location = New-Object System.Drawing.Point(24, 244)
+$chkDesktopShortcut.AutoSize = $true
+$setupPanel.Controls.Add($chkDesktopShortcut)
+
+$chkLaunchAfter = New-Object System.Windows.Forms.CheckBox
+$chkLaunchAfter.Text = 'Launch VEXORA Studio after install'
+$chkLaunchAfter.Checked = $true
+$chkLaunchAfter.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$chkLaunchAfter.ForeColor = $textMuted
+$chkLaunchAfter.Location = New-Object System.Drawing.Point(224, 244)
+$chkLaunchAfter.AutoSize = $true
+$setupPanel.Controls.Add($chkLaunchAfter)
 
 $btnCancelSetup = New-Object System.Windows.Forms.Button
 $btnCancelSetup.Text = 'Cancel'
-$btnCancelSetup.Location = New-Object System.Drawing.Point(24, 218)
-$btnCancelSetup.Size = New-Object System.Drawing.Size(96, 34)
+$btnCancelSetup.Location = New-Object System.Drawing.Point(24, 290)
+$btnCancelSetup.Size = New-Object System.Drawing.Size(96, 36)
 $btnCancelSetup.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnCancelSetup.BackColor = $surfaceDark
 $btnCancelSetup.ForeColor = $textMuted
@@ -214,8 +265,8 @@ $setupPanel.Controls.Add($btnCancelSetup)
 
 $btnStartInstall = New-Object System.Windows.Forms.Button
 $btnStartInstall.Text = 'Install VEXORA Studio'
-$btnStartInstall.Location = New-Object System.Drawing.Point(322, 218)
-$btnStartInstall.Size = New-Object System.Drawing.Size(194, 34)
+$btnStartInstall.Location = New-Object System.Drawing.Point(342, 290)
+$btnStartInstall.Size = New-Object System.Drawing.Size(194, 36)
 $btnStartInstall.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnStartInstall.BackColor = $accentCyan
 $btnStartInstall.ForeColor = $bgDark
@@ -228,7 +279,7 @@ $setupPanel.Controls.Add($btnStartInstall)
 # ==============================================================================
 $progressPanel = New-Object System.Windows.Forms.Panel
 $progressPanel.Location = New-Object System.Drawing.Point(0, 74)
-$progressPanel.Size = New-Object System.Drawing.Size(540, 272)
+$progressPanel.Size = New-Object System.Drawing.Size(560, 350)
 $progressPanel.BackColor = $bgDark
 $progressPanel.Visible = $false
 $form.Controls.Add($progressPanel)
@@ -245,14 +296,14 @@ $lblPct = New-Object System.Windows.Forms.Label
 $lblPct.Text = '5%'
 $lblPct.Font = New-Object System.Drawing.Font('Consolas', 9.5, [System.Drawing.FontStyle]::Bold)
 $lblPct.ForeColor = $textPrimary
-$lblPct.Location = New-Object System.Drawing.Point(458, 12)
+$lblPct.Location = New-Object System.Drawing.Point(478, 12)
 $lblPct.Size = New-Object System.Drawing.Size(58, 22)
 $lblPct.TextAlign = [System.Drawing.ContentAlignment]::TopRight
 $progressPanel.Controls.Add($lblPct)
 
 $trackPanel = New-Object System.Windows.Forms.Panel
 $trackPanel.Location = New-Object System.Drawing.Point(24, 40)
-$trackPanel.Size = New-Object System.Drawing.Size(492, 12)
+$trackPanel.Size = New-Object System.Drawing.Size(512, 12)
 $trackPanel.BackColor = $surfaceDark
 $trackPanel.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 $progressPanel.Controls.Add($trackPanel)
@@ -265,7 +316,7 @@ $trackPanel.Controls.Add($fillPanel)
 
 $txtLog = New-Object System.Windows.Forms.TextBox
 $txtLog.Location = New-Object System.Drawing.Point(24, 64)
-$txtLog.Size = New-Object System.Drawing.Size(492, 138)
+$txtLog.Size = New-Object System.Drawing.Size(512, 210)
 $txtLog.Multiline = $true
 $txtLog.ReadOnly = $true
 $txtLog.ScrollBars = [System.Windows.Forms.ScrollBars]::Vertical
@@ -279,14 +330,14 @@ $lblFooter = New-Object System.Windows.Forms.Label
 $lblFooter.Text = "Installing to: $InstallDir"
 $lblFooter.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblFooter.ForeColor = $textMuted
-$lblFooter.Location = New-Object System.Drawing.Point(24, 222)
-$lblFooter.Size = New-Object System.Drawing.Size(370, 22)
+$lblFooter.Location = New-Object System.Drawing.Point(24, 298)
+$lblFooter.Size = New-Object System.Drawing.Size(390, 22)
 $progressPanel.Controls.Add($lblFooter)
 
 $btnAction = New-Object System.Windows.Forms.Button
 $btnAction.Text = 'Installing...'
 $btnAction.Enabled = $false
-$btnAction.Location = New-Object System.Drawing.Point(406, 216)
+$btnAction.Location = New-Object System.Drawing.Point(426, 292)
 $btnAction.Size = New-Object System.Drawing.Size(110, 32)
 $btnAction.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnAction.BackColor = $surfaceDark
@@ -381,15 +432,29 @@ $btnStartInstall.Add_Click({
   $enteredKey = Sanitize-SetupApiKey $txtApiKey.Text
   $txtApiKey.Text = ''
 
+  $chosenDir = ($txtInstallDir.Text -replace '["\r\n\x00-\x1F\x7F]', '').Trim()
+  if (-not [string]::IsNullOrWhiteSpace($chosenDir)) {
+    $InstallDir = $chosenDir
+  }
+  $lblFooter.Text = "Installing to: $InstallDir"
+
   $setupPanel.Visible = $false
   $progressPanel.Visible = $true
   $form.AcceptButton = $null
 
   Set-Content -Path $liveLogFile -Value '' -Encoding UTF8
 
+  $extraFlags = ''
+  if (-not $chkDesktopShortcut.Checked) {
+    $extraFlags += ' -NoDesktopShortcut'
+  }
+  if (-not $chkLaunchAfter.Checked) {
+    $extraFlags += ' -SkipLaunch'
+  }
+
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = 'powershell.exe'
-  $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$installScript`" -Unattended -InstallDir `"$InstallDir`" -LiveLogPath `"$liveLogFile`""
+  $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$installScript`" -Unattended -InstallDir `"$InstallDir`" -LiveLogPath `"$liveLogFile`"$extraFlags"
   $psi.UseShellExecute = $false
   $psi.CreateNoWindow = $true
   $psi.RedirectStandardOutput = $false

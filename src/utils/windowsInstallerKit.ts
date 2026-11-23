@@ -19,9 +19,10 @@ const EXCLUDED_BASENAMES = new Set([
 
 const EXCLUDED_EXTENSIONS = ['.mp4', '.exe', '.log', '.zip'];
 
-export const WINDOWS_INSTALLER_EXE_NAME = 'installer.exe';
-export const WINDOWS_INSTALLER_DOWNLOAD_PATH = '/api/installer/installer.exe';
-export const WINDOWS_INSTALLER_ARCHIVE_NAME = 'VEXORA-TRGVC-Windows-Installer-Kit.zip';
+export const WINDOWS_INSTALLER_EXE_NAME = 'setup.exe';
+export const WINDOWS_INSTALLER_LEGACY_EXE_NAME = 'installer.exe';
+export const WINDOWS_INSTALLER_DOWNLOAD_PATH = '/api/installer/setup.exe';
+export const WINDOWS_INSTALLER_ARCHIVE_NAME = 'VEXORA-TRGVC-Windows-Setup-Kit.zip';
 export const WINDOWS_INSTALLER_ROOT_DIR = 'VEXORA-TRGVC-Studio';
 
 export function shouldIncludeInWindowsInstallerKit(relativePosixPath: string): boolean {

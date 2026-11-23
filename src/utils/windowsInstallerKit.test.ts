@@ -12,9 +12,9 @@ import {
 
 const REPO_ROOT = process.cwd();
 
-test('exports expected single-file installer.exe and VEXORA kit constants', () => {
-  assert.equal(WINDOWS_INSTALLER_EXE_NAME, 'installer.exe');
-  assert.equal(WINDOWS_INSTALLER_DOWNLOAD_PATH, '/api/installer/installer.exe');
+test('exports expected single-file setup.exe and VEXORA kit constants', () => {
+  assert.equal(WINDOWS_INSTALLER_EXE_NAME, 'setup.exe');
+  assert.equal(WINDOWS_INSTALLER_DOWNLOAD_PATH, '/api/installer/setup.exe');
   assert.equal(WINDOWS_INSTALLER_ROOT_DIR, 'VEXORA-TRGVC-Studio');
   assert.ok(WINDOWS_INSTALLER_ARCHIVE_NAME.endsWith('.zip'));
 });
@@ -50,16 +50,21 @@ test('Windows setup GUI & post-install API key menu enforce masked input, env-va
   const configPs1 = fs.readFileSync(path.join(REPO_ROOT, 'windows/configure-api-key.ps1'), 'utf8');
   const configVbs = fs.readFileSync(path.join(REPO_ROOT, 'windows/configure-api-key-silent.vbs'), 'utf8');
 
-  // Setup GUI masks input, passes key strictly via child EnvironmentVariables (not CLI args), and clears textbox
+  // Setup GUI masks input, passes key strictly via child EnvironmentVariables (not CLI args), offers folder picker & shortcut toggles
   assert.match(setupGui, /UseSystemPasswordChar\s*=\s*\$true/);
   assert.match(setupGui, /EnvironmentVariables\['VEXORA_SETUP_GEMINI_KEY'\]/);
   assert.doesNotMatch(setupGui, /\$psi\.Arguments.*enteredKey/);
   assert.match(setupGui, /https:\/\/aistudio\.google\.com\/apikey/);
+  assert.match(setupGui, /FolderBrowserDialog/);
+  assert.match(setupGui, /-NoDesktopShortcut/);
+  assert.match(setupGui, /-SkipLaunch/);
 
-  // install.ps1 clears env var immediately, registers Start Menu shortcut, and never logs the raw key
+  // install.ps1 clears env var immediately, registers Start Menu shortcut, honors shortcut/launch flags, and never logs the raw key
   assert.match(installPs1, /Remove-Item\s+Env:\\VEXORA_SETUP_GEMINI_KEY/);
   assert.match(installPs1, /Configure Gemini API Key\.lnk/);
   assert.match(installPs1, /configure-api-key-silent\.vbs/);
+  assert.match(installPs1, /\[switch\]\$NoDesktopShortcut/);
+  assert.match(installPs1, /\[switch\]\$SkipLaunch/);
   assert.doesNotMatch(installPs1, /Write-SetupLog.*\$(?:cleanKey|setupGeminiKey|escapedKey)/);
 
   // Post-install dialog masks input, strips CR/LF control chars, supports Remove Key, and restarts studio

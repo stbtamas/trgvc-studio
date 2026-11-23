@@ -272,18 +272,26 @@ export function getExportRingBufferSize(
   mode: 'webcodecs' | 'mjpeg' = 'webcodecs'
 ): number {
   const pixels = Math.max(1, Math.round(width) * Math.round(height));
-  // At 4K (~8.3 MP), 2 surfaces per WebCodecs worker (8 total across 4 workers) avoids
-  // exhausting browser GPU VRAM while still eliminating single-surface fence stalls.
+  // At 4K (~8.3 MP), double-buffering (2 surfaces per worker) eliminates single-surface
+  // GPU fence stalls while keeping VRAM lean across 4–6 parallel streaming workers.
   if (pixels >= 6_000_000) {
-    return mode === 'webcodecs' ? 2 : 3;
+    return 2;
   }
-  return 4;
+  return mode === 'webcodecs' ? 4 : 3;
 }
 
-export function getExportMjpegQuality(_width: number, _height: number): number {
-  // High-fidelity 0.95 JPEG intermediate preserves crisp typography, fine glows, and gradients
-  // for 30–50 Mbps CBR hardware encoding on the server across all resolutions.
-  return 0.95;
+export function getExportMjpegQuality(width: number, height: number): number {
+  const pixels = Math.max(1, Math.round(width) * Math.round(height));
+  // At 4K, 0.88 preserves sharp lyrics & glow gradients while keeping 4:2:0 chroma alignment
+  // (matching final HEVC yuv420p output), ~2.5x smaller payloads and ~2x faster CPU JPEG encode
+  // so GPU 3D rasterization stays saturated instead of waiting on libjpeg-turbo.
+  if (pixels >= 6_000_000) {
+    return 0.88;
+  }
+  if (pixels >= 3_000_000) {
+    return 0.91;
+  }
+  return 0.94;
 }
 
 export type ClientWebCodecsCodec = 'hevc' | 'h264';
@@ -541,12 +549,15 @@ export function stripAnnexBEosNalUnits(
 export function createWebCodecsFramePipeline(options: {
   probe: WebCodecsProbeResult;
   fps: number;
+  onChunk?: (chunk: Uint8Array<ArrayBuffer>) => void;
 }): WebCodecsFramePipeline {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     throw new Error('WebCodecs hardware video encoding is unavailable in this browser.');
   }
 
   const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let emittedChunkCount = 0;
+  let emittedByteCount = 0;
   let submittedFrames = 0;
   let fatalError: Error | null = null;
   let closed = false;
@@ -562,7 +573,13 @@ export function createWebCodecsFramePipeline(options: {
       chunk.copyTo(raw);
       const cleaned = stripAnnexBEosNalUnits(raw, options.probe.codec);
       if (cleaned.byteLength > 0) {
-        chunks.push(cleaned);
+        emittedChunkCount += 1;
+        emittedByteCount += cleaned.byteLength;
+        if (options.onChunk) {
+          options.onChunk(cleaned);
+        } else {
+          chunks.push(cleaned);
+        }
       }
     },
     error: (err) => {
@@ -593,16 +610,16 @@ export function createWebCodecsFramePipeline(options: {
       closed = true;
       encoder.close();
     }
-    if (chunks.length === 0) {
+    if (emittedChunkCount === 0 || emittedByteCount === 0) {
       throw new Error('Hardware VideoEncoder produced an empty bitstream.');
     }
     // Catch silent hardware MFT frame drops (e.g., vertical 9:16 encoders halting after 1 GOP / ~2s)
     // so the export automatically falls back to Server GPU NVENC instead of writing a frozen video.
     const minRequiredChunks =
       submittedFrames >= 10 ? Math.floor(submittedFrames * 0.95) : Math.max(1, submittedFrames - 1);
-    if (submittedFrames > 0 && chunks.length < minRequiredChunks) {
+    if (submittedFrames > 0 && emittedChunkCount < minRequiredChunks) {
       throw new Error(
-        `WEBCODECS_TRUNCATED_STREAM: Hardware VideoEncoder emitted ${chunks.length} of ${submittedFrames} frames.`
+        `WEBCODECS_TRUNCATED_STREAM: Hardware VideoEncoder emitted ${emittedChunkCount} of ${submittedFrames} frames.`
       );
     }
     return chunks;

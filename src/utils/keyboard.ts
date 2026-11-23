@@ -20,6 +20,12 @@ export type PlaybackShortcutAction =
   | { type: 'step-frame'; direction: -1 | 1 }
   | { type: 'seek'; deltaSeconds: number }
   | { type: 'toggle-shortcuts' }
+  | { type: 'open-command-palette' }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  | { type: 'toggle-cinema-mode' }
+  | { type: 'capture-snapshot' }
+  | { type: 'remix-look' }
   | null;
 
 export type KeyboardShortcutCategoryId = 'playback' | 'timeline' | 'stage' | 'workspace';
@@ -57,6 +63,9 @@ export interface ActiveShortcutContext {
   hasAudio: boolean;
   hasCueAtPlayhead: boolean;
   isShortcutsOpen: boolean;
+  isCinemaMode?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
 }
 
 export const DEFAULT_ACTIVE_SHORTCUT_CONTEXT: ActiveShortcutContext = {
@@ -69,6 +78,9 @@ export const DEFAULT_ACTIVE_SHORTCUT_CONTEXT: ActiveShortcutContext = {
   hasAudio: true,
   hasCueAtPlayhead: false,
   isShortcutsOpen: false,
+  isCinemaMode: false,
+  canUndo: false,
+  canRedo: false,
 };
 
 export function getActiveKeyboardShortcuts(
@@ -207,6 +219,53 @@ export function getActiveKeyboardShortcuts(
 
     // Workspace & Panels
     {
+      id: 'command-palette',
+      category: 'workspace',
+      keys: ['Ctrl', 'K'],
+      keyJoiner: '+',
+      description: 'Open Studio Command Palette',
+      liveStatus: 'Quick jump',
+      liveTone: 'ready',
+      isActive: true,
+    },
+    {
+      id: 'undo-redo',
+      category: 'workspace',
+      keys: ['Ctrl', 'Z / Y'],
+      keyJoiner: '+',
+      description: 'Undo / Redo studio changes',
+      liveStatus: context.canUndo ? 'Can Undo' : context.canRedo ? 'Can Redo' : 'At latest',
+      liveTone: context.canUndo || context.canRedo ? 'engaged' : 'inactive',
+      isActive: Boolean(context.canUndo || context.canRedo),
+    },
+    {
+      id: 'cinema-mode',
+      category: 'stage',
+      keys: ['F'],
+      description: context.isCinemaMode ? 'Exit Cinema Full-Stage Mode' : 'Enter Cinema Full-Stage Mode',
+      liveStatus: context.isCinemaMode ? 'Cinema On' : 'Standard',
+      liveTone: context.isCinemaMode ? 'engaged' : 'ready',
+      isActive: true,
+    },
+    {
+      id: 'capture-snapshot',
+      category: 'stage',
+      keys: ['P'],
+      description: 'Save current stage frame as PNG snapshot',
+      liveStatus: 'Instant PNG',
+      liveTone: 'ready',
+      isActive: true,
+    },
+    {
+      id: 'remix-look',
+      category: 'stage',
+      keys: ['R'],
+      description: 'Remix visualizer, palette & Cinema FX look',
+      liveStatus: 'Undoable',
+      liveTone: 'ready',
+      isActive: true,
+    },
+    {
       id: 'shortcuts',
       category: 'workspace',
       keys: ['?'],
@@ -294,7 +353,26 @@ export function resolvePlaybackShortcut(params: {
   shiftKey?: boolean;
   target: ShortcutTargetInfo | null;
 }): PlaybackShortcutAction {
-  if (params.ctrlKey || params.metaKey || params.altKey) {
+  const lower = params.key.toLowerCase();
+
+  // Ctrl/Cmd shortcuts work even if focus is on a button (skip editable inputs except Ctrl+K)
+  if ((params.ctrlKey || params.metaKey) && !params.altKey) {
+    if (lower === 'k') {
+      return { type: 'open-command-palette' };
+    }
+    if (shouldIgnoreGlobalPlaybackShortcut(params.target)) {
+      return null;
+    }
+    if (lower === 'z') {
+      return params.shiftKey ? { type: 'redo' } : { type: 'undo' };
+    }
+    if (lower === 'y') {
+      return { type: 'redo' };
+    }
+    return null;
+  }
+
+  if (params.altKey) {
     return null;
   }
 
@@ -310,7 +388,6 @@ export function resolvePlaybackShortcut(params: {
     return { type: 'toggle-play' };
   }
 
-  const lower = params.key.toLowerCase();
   if (lower === 'l') {
     return { type: 'toggle-loop' };
   }
@@ -319,6 +396,15 @@ export function resolvePlaybackShortcut(params: {
   }
   if (lower === 'g') {
     return { type: 'toggle-beat-guide' };
+  }
+  if (lower === 'f') {
+    return { type: 'toggle-cinema-mode' };
+  }
+  if (lower === 'p') {
+    return { type: 'capture-snapshot' };
+  }
+  if (lower === 'r') {
+    return { type: 'remix-look' };
   }
   if (lower === 'i') {
     return { type: 'set-trim-in' };

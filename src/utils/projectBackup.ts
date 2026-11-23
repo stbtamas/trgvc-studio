@@ -34,6 +34,7 @@ import {
   DEFAULT_TEMPLATE_TRANSITION,
   normalizeTemplateTransition,
 } from './templateTransition';
+import { DEFAULT_CINEMA_FX, normalizeCinemaFx } from './studioCinemaFx';
 import { normalizeWaveformStyle } from './waveformStyle';
 
 export const PROJECT_BACKUP_STORAGE_KEY = 'trgvc:project-config-backup:v1';
@@ -90,6 +91,9 @@ export function sanitizeProjectConfig(
         fallback.textAppearance,
         DEFAULT_LYRIC_TEXT_APPEARANCE
       ),
+      ...(fallback.cinemaFx !== undefined
+        ? { cinemaFx: normalizeCinemaFx(fallback.cinemaFx, DEFAULT_CINEMA_FX) }
+        : {}),
     };
   }
 
@@ -253,6 +257,14 @@ export function sanitizeProjectConfig(
       candidate.visualizerChanges ?? DEFAULT_VISUALIZER_CHANGES,
       fallback.visualizerChanges
     ),
+    ...(candidate.cinemaFx !== undefined || fallback.cinemaFx !== undefined
+      ? {
+          cinemaFx: normalizeCinemaFx(
+            candidate.cinemaFx,
+            normalizeCinemaFx(fallback.cinemaFx, DEFAULT_CINEMA_FX)
+          ),
+        }
+      : {}),
     trackTitle:
       typeof candidate.trackTitle === 'string' ? candidate.trackTitle : fallback.trackTitle,
     artistName:

@@ -195,13 +195,38 @@ test('filterKeyboardShortcuts filters by query string and category', () => {
   const stageMatches = filterKeyboardShortcuts(items, '', 'stage');
   assert.deepEqual(
     stageMatches.map((item) => item.id),
-    ['beat-guide', 'scale-step', 'scale-reset']
+    ['beat-guide', 'scale-step', 'scale-reset', 'cinema-mode', 'capture-snapshot', 'remix-look']
   );
 
   const combined = filterKeyboardShortcuts(items, 'scale', 'stage');
   assert.deepEqual(
     combined.map((item) => item.id),
     ['scale-step', 'scale-reset']
+  );
+
+  assert.deepEqual(
+    resolvePlaybackShortcut({ key: 'k', ctrlKey: true, target: { tagName: 'BODY' } }),
+    { type: 'open-command-palette' }
+  );
+  assert.deepEqual(
+    resolvePlaybackShortcut({ key: 'z', ctrlKey: true, target: { tagName: 'BODY' } }),
+    { type: 'undo' }
+  );
+  assert.deepEqual(
+    resolvePlaybackShortcut({ key: 'y', ctrlKey: true, target: { tagName: 'BODY' } }),
+    { type: 'redo' }
+  );
+  assert.deepEqual(
+    resolvePlaybackShortcut({ key: 'f', target: { tagName: 'BODY' } }),
+    { type: 'toggle-cinema-mode' }
+  );
+  assert.deepEqual(
+    resolvePlaybackShortcut({ key: 'p', target: { tagName: 'BODY' } }),
+    { type: 'capture-snapshot' }
+  );
+  assert.deepEqual(
+    resolvePlaybackShortcut({ key: 'r', target: { tagName: 'BODY' } }),
+    { type: 'remix-look' }
   );
 });
 

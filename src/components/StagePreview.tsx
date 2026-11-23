@@ -1,12 +1,17 @@
 import { useRef, useState, type RefObject } from 'react';
 import {
+  Camera,
   Crosshair,
+  Frame,
   Magnet,
+  Maximize2,
+  Minimize2,
   Move,
   Music2,
   PanelLeft,
   PanelRight,
   RotateCcw,
+  Shuffle,
 } from 'lucide-react';
 import { ASPECT_RATIOS } from '../constants/presets';
 import type {
@@ -16,6 +21,7 @@ import type {
   ExportResolutionId,
   LyricCue,
   LyricPositionId,
+  SafeAreaGuideMode,
   TimelineMarker,
   VisualizerOffset,
   VisualizerTemplateId,
@@ -58,7 +64,10 @@ import {
   clampVisualizerScale,
   stepVisualizerScale,
 } from '../utils/visualizerChanges';
+import type { ABLoopRegion, ABSlotId } from '../utils/studioWorkflow';
+import { LiveAudioMeterStrip } from './LiveAudioMeterStrip';
 import { SnapBeatGuideOverlay, type StageDragTarget } from './SnapBeatGuideOverlay';
+import { StageSafeAreaOverlay } from './StageSafeAreaOverlay';
 import { StudioTimeline } from './StudioTimeline';
 
 interface StagePreviewProps {
@@ -117,6 +126,16 @@ interface StagePreviewProps {
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
   onToggleMute: () => void;
+  abActiveSlot?: ABSlotId;
+  onSwitchABSlot?: (slot: ABSlotId) => void;
+  onRemixLook?: () => void;
+  onCaptureSnapshot?: () => void;
+  isCinemaMode?: boolean;
+  onToggleCinemaMode?: () => void;
+  safeAreaMode?: SafeAreaGuideMode;
+  onCycleSafeAreaMode?: () => void;
+  abLoop?: ABLoopRegion;
+  onChangeABLoop?: (next: ABLoopRegion) => void;
 }
 
 export function StagePreview({
@@ -174,6 +193,16 @@ export function StagePreview({
   onTogglePlay,
   onSeek,
   onToggleMute,
+  abActiveSlot = 'A',
+  onSwitchABSlot,
+  onRemixLook,
+  onCaptureSnapshot,
+  isCinemaMode = false,
+  onToggleCinemaMode,
+  safeAreaMode = 'off',
+  onCycleSafeAreaMode,
+  abLoop,
+  onChangeABLoop,
 }: StagePreviewProps) {
   const stageBoxRef = useRef<HTMLDivElement>(null);
   const dragOriginRef = useRef<{
@@ -320,19 +349,21 @@ export function StagePreview({
               <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
-          <span className="text-[#f5f5f8] font-semibold truncate">{templateName}</span>
-          <span aria-hidden="true" className="text-[#525b70]">·</span>
+          <span className="text-[#f5f5f8] font-semibold truncate max-w-[180px] shrink-0">
+            {templateName}
+          </span>
+          <span aria-hidden="true" className="text-[#525b70] shrink-0">·</span>
           <span className="font-mono tabular-nums shrink-0 text-[#c9d2e3]" data-testid="stage-resolution">
             {dimensions.width}×{dimensions.height}
           </span>
-          <span className="hidden sm:inline text-[#525b70]" aria-hidden="true">
+          <span className="hidden 2xl:inline text-[#525b70] shrink-0" aria-hidden="true">
             ·
           </span>
-          <span className="hidden sm:inline truncate text-[#8d96aa]">
+          <span className="hidden 2xl:inline truncate text-[#8d96aa]">
             {dimensions.label} · {dimensions.qualityTag} ({ratioMeta.sublabel})
           </span>
         </div>
-        <div className="flex items-center gap-2.5 font-mono tabular-nums shrink-0" data-testid="stage-bpm-readout">
+        <div className="flex items-center gap-2 font-mono tabular-nums shrink-0" data-testid="stage-bpm-readout">
           {!scaleIsDefault && (
             <button
               type="button"
@@ -402,6 +433,7 @@ export function StagePreview({
           <span className="text-[#c9d2e3]">
             {estimatedBpm} BPM{isManualBpm ? ' · Manual' : ''}
           </span>
+          <LiveAudioMeterStrip subscribeBeatMetrics={subscribeBeatMetrics} isPlaying={isPlaying} />
           {onToggleLyricsPanel && (
             <button
               type="button"
@@ -573,6 +605,103 @@ export function StagePreview({
             <Crosshair className="w-3 h-3" aria-hidden="true" />
             <span>Beat Guide</span>
           </button>
+
+          {onSwitchABSlot && (
+            <div
+              data-testid="stage-ab-compare"
+              className="hidden sm:inline-flex items-center p-0.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)]"
+              title="A/B Compare two visual looks instantly"
+            >
+              {(['A', 'B'] as const).map((slot) => (
+                <button
+                  key={slot}
+                  type="button"
+                  data-testid={`stage-ab-slot-${slot}`}
+                  aria-pressed={abActiveSlot === slot}
+                  onClick={() => onSwitchABSlot(slot)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold transition-colors ${
+                    abActiveSlot === slot
+                      ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
+                      : 'text-[#8d96aa] hover:text-[#f5f5f8] border border-transparent'
+                  }`}
+                >
+                  {slot}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {onRemixLook && (
+            <button
+              type="button"
+              data-testid="stage-remix-btn"
+              onClick={onRemixLook}
+              title="Remix Look — randomize template, palette & cinema FX (R · undoable with Ctrl+Z)"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium bg-[#07090e] hover:bg-[#141821] text-[#e273ee] border border-[#e273ee]/30 hover:border-[#e273ee]/60 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Shuffle className="w-3 h-3" aria-hidden="true" />
+              <span className="hidden sm:inline">Remix</span>
+            </button>
+          )}
+
+          {onCycleSafeAreaMode && (
+            <button
+              type="button"
+              data-testid="stage-safe-area-btn"
+              aria-pressed={safeAreaMode !== 'off'}
+              onClick={onCycleSafeAreaMode}
+              title="Cycle Safe-Area Guides (Off → Broadcast 16:9 → Reels/TikTok 9:16)"
+              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                safeAreaMode !== 'off'
+                  ? 'bg-amber-400/12 text-amber-200 border-amber-300/45'
+                  : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+              }`}
+            >
+              <Frame className="w-3 h-3" aria-hidden="true" />
+              <span>
+                {safeAreaMode === 'off'
+                  ? 'Safe'
+                  : safeAreaMode === 'broadcast-16-9'
+                    ? '16:9'
+                    : '9:16'}
+              </span>
+            </button>
+          )}
+
+          {onCaptureSnapshot && (
+            <button
+              type="button"
+              data-testid="stage-snapshot-btn"
+              onClick={onCaptureSnapshot}
+              aria-label="Save high-res PNG frame snapshot"
+              title="Capture high-res PNG stage snapshot (P)"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.1)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Camera className="w-3 h-3" aria-hidden="true" />
+            </button>
+          )}
+
+          {onToggleCinemaMode && (
+            <button
+              type="button"
+              data-testid="stage-cinema-mode-btn"
+              aria-pressed={isCinemaMode}
+              aria-label={isCinemaMode ? 'Exit cinema full-stage mode' : 'Enter cinema full-stage mode'}
+              title={isCinemaMode ? 'Exit Cinema Mode (F)' : 'Distraction-Free Cinema Mode (F)'}
+              onClick={onToggleCinemaMode}
+              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                isCinemaMode
+                  ? 'bg-[#00d8ff]/16 text-[#00d8ff] border-[#00d8ff]/50'
+                  : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+              }`}
+            >
+              {isCinemaMode ? (
+                <Minimize2 className="w-3 h-3" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-3 h-3" aria-hidden="true" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -680,6 +809,8 @@ export function StagePreview({
               onResetLyricPosition={resetLyricPlacement}
             />
 
+            <StageSafeAreaOverlay mode={safeAreaMode} />
+
             {isFileDragOver && (
               <div className="pointer-events-none absolute inset-0 rounded-lg border-2 border-dashed border-[#00d8ff] bg-[#07090e]/80 backdrop-blur-sm flex items-center justify-center z-20">
                 <span className="text-xs font-medium text-[#f5f5f8]">
@@ -720,6 +851,8 @@ export function StagePreview({
         isShortcutsOpen={isShortcutsOpen}
         onToggleShortcuts={onToggleShortcuts}
         onCloseShortcuts={onCloseShortcuts}
+        abLoop={abLoop}
+        onChangeABLoop={onChangeABLoop}
       />
     </section>
   );

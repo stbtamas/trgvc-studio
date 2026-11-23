@@ -175,9 +175,10 @@ export function WindowsInstallerModal({
             <li className="flex items-start gap-2">
               <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
               <span>
-                Per-user install in{' '}
-                <code className="font-mono text-[#d0d6e4]">%LOCALAPPDATA%\Programs\VEXORA-TRGVC</code>{' '}
-                — zero Administrator UAC prompts and clean 1-click uninstall via Windows Installed Apps.
+                Native Windows Setup Wizard lets you pick a custom install folder (defaults to{' '}
+                <code className="font-mono text-[#d0d6e4]">%LOCALAPPDATA%\Programs\VEXORA-TRGVC</code>
+                ), toggle Desktop shortcut, and auto-launch — zero Administrator UAC prompts and
+                clean 1-click uninstall via Windows Installed Apps.
               </span>
             </li>
             <li className="flex items-start gap-2">

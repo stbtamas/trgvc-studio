@@ -95,15 +95,15 @@ export function estimateExportTiming(
       estimatedEncodeSec = (0.6 + safeFrames / 1200) * silentBoost;
       pipelineLabel = `GPU WebCodecs · ${videoSpec.shortLabel}`;
     } else if (hasServerGpu) {
-      renderFpsAtScale = 52 / Math.pow(pixelScale, 0.75);
-      const nvencFps = (105 * formatSpeed) / Math.pow(pixelScale, 0.6);
-      estimatedEncodeSec = (0.6 + safeFrames / nvencFps) * silentBoost;
-      pipelineLabel = `GPU Canvas + NVENC · ${videoSpec.shortLabel}`;
+      renderFpsAtScale = 68 / Math.pow(pixelScale, 0.72);
+      // Live NVENC encodes segments concurrently during rendering; post-render phase is tail flush + lossless concat mux
+      estimatedEncodeSec = (1.2 + (safeFrames / (850 * formatSpeed))) * silentBoost;
+      pipelineLabel = `GPU Canvas + Live NVENC · ${videoSpec.shortLabel}`;
     } else {
-      renderFpsAtScale = 44 / Math.pow(pixelScale, 0.75);
-      const serverCpuFps = (26 * formatSpeed) / Math.pow(pixelScale, 0.75);
-      estimatedEncodeSec = (0.7 + safeFrames / serverCpuFps) * silentBoost;
-      pipelineLabel = `GPU Canvas + Server · ${videoSpec.shortLabel}`;
+      renderFpsAtScale = 52 / Math.pow(pixelScale, 0.74);
+      const serverCpuFps = (30 * formatSpeed) / Math.pow(pixelScale, 0.75);
+      estimatedEncodeSec = (0.8 + safeFrames / serverCpuFps) * silentBoost;
+      pipelineLabel = `GPU Canvas + Live Server · ${videoSpec.shortLabel}`;
     }
   } else {
     renderFpsAtScale = 20 / Math.pow(pixelScale, 0.8);

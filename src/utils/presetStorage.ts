@@ -29,6 +29,7 @@ import {
   DEFAULT_TEMPLATE_TRANSITION,
   normalizeTemplateTransition,
 } from './templateTransition';
+import { DEFAULT_CINEMA_FX, normalizeCinemaFx } from './studioCinemaFx';
 import { normalizeWaveformStyle } from './waveformStyle';
 
 export const PRESET_STORAGE_KEY = 'pulseframe:visualizer-presets:v1';
@@ -113,6 +114,9 @@ export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfi
     visualizerChanges: normalizeVisualizerChanges(
       config.visualizerChanges ?? DEFAULT_VISUALIZER_CHANGES
     ),
+    ...(config.cinemaFx !== undefined
+      ? { cinemaFx: normalizeCinemaFx(config.cinemaFx, DEFAULT_CINEMA_FX) }
+      : {}),
   };
 }
 

@@ -37,6 +37,7 @@ import {
   DEFAULT_TEMPLATE_TRANSITION,
   isDefaultTemplateTransition,
 } from './templateTransition';
+import { DEFAULT_CINEMA_FX, isDefaultCinemaFx } from './studioCinemaFx';
 import { DEFAULT_WAVEFORM_STYLE, normalizeWaveformStyle } from './waveformStyle';
 
 export type InspectorGroupId = 'visuals' | 'audio' | 'beat' | 'lyrics' | 'presets';
@@ -87,6 +88,7 @@ export type InspectorSectionId =
   | 'audio-effects'
   | 'templates'
   | 'lighting-motion'
+  | 'cinema-fx'
   | 'appearance'
   | 'background'
   | 'transform'
@@ -116,6 +118,13 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
     domId: 'section-lighting-motion',
     title: 'Glow & Motion Blur',
     description: 'Scale beat-reactive breathing outer glow and cinematic visualizer trail blur.',
+    group: 'visuals',
+  },
+  {
+    id: 'cinema-fx',
+    domId: 'section-cinema-fx',
+    title: 'Cinema & Atmosphere',
+    description: 'Vignette, 35mm grain, scanlines, ambient particles, beat camera motion, mirror symmetry, grading, letterbox, and watermark.',
     group: 'visuals',
   },
   {
@@ -229,6 +238,7 @@ export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   backgroundImage: DEFAULT_BACKGROUND_IMAGE_SETTINGS,
   visualizerOffset: DEFAULT_VISUALIZER_OFFSET,
   visualizerChanges: DEFAULT_VISUALIZER_CHANGES,
+  cinemaFx: { ...DEFAULT_CINEMA_FX },
   trackTitle: DEMO_TRACK_META.title,
   artistName: DEMO_TRACK_META.artist,
 };
@@ -239,6 +249,7 @@ export const DEFAULT_OPEN_INSPECTOR_SECTIONS: Record<InspectorSectionId, boolean
   'audio-effects': false,
   templates: true,
   'lighting-motion': true,
+  'cinema-fx': false,
   appearance: false,
   background: false,
   transform: false,
@@ -295,6 +306,8 @@ export function isSectionModified(
         Math.abs(config.glowBloomIntensity - DEFAULT_STUDIO_CONFIG.glowBloomIntensity) > 0.001 ||
         config.chromaticAberrationEnabled !== DEFAULT_STUDIO_CONFIG.chromaticAberrationEnabled
       );
+    case 'cinema-fx':
+      return !isDefaultCinemaFx(config.cinemaFx);
     case 'appearance':
       return (
         config.aspectRatio !== DEFAULT_STUDIO_CONFIG.aspectRatio ||
@@ -377,6 +390,10 @@ export function getSectionResetPatch(
         glowBloomEnabled: DEFAULT_STUDIO_CONFIG.glowBloomEnabled,
         glowBloomIntensity: DEFAULT_STUDIO_CONFIG.glowBloomIntensity,
         chromaticAberrationEnabled: DEFAULT_STUDIO_CONFIG.chromaticAberrationEnabled,
+      };
+    case 'cinema-fx':
+      return {
+        cinemaFx: { ...DEFAULT_CINEMA_FX },
       };
     case 'appearance':
       return {
@@ -463,6 +480,7 @@ export function getFullStudioResetPatch(options?: {
     backgroundImage: { ...DEFAULT_BACKGROUND_IMAGE_SETTINGS },
     visualizerOffset: { ...DEFAULT_VISUALIZER_OFFSET },
     visualizerChanges: { ...DEFAULT_VISUALIZER_CHANGES },
+    cinemaFx: { ...DEFAULT_CINEMA_FX },
   };
 
   if (!options?.preserveAudioTrackMeta) {
