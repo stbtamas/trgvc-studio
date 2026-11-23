@@ -4,9 +4,41 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $installScript = Join-Path $PSScriptRoot 'install.ps1'
+$ApiKeyHelpUrl = 'https://aistudio.google.com/apikey'
 
 if (-not (Test-Path -LiteralPath $installScript)) {
   throw "Installer script missing: $installScript"
+}
+
+function Sanitize-SetupApiKey([string]$Raw) {
+  if ([string]::IsNullOrWhiteSpace($Raw)) { return '' }
+  $clean = ($Raw -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
+  if ($clean -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
+    $clean = $Matches[1].Trim()
+  }
+  $clean = $clean.Trim('"').Trim("'").Trim()
+  $upper = $clean.ToUpperInvariant()
+  if ($upper -eq 'MY_GEMINI_API_KEY' -or $upper -eq 'YOUR_GEMINI_API_KEY' -or $upper -eq 'REPLACE_ME') {
+    return ''
+  }
+  return $clean
+}
+
+function Test-HasSavedGeminiKey([string]$TargetDir) {
+  $envFile = Join-Path $TargetDir '.env'
+  if (-not (Test-Path -LiteralPath $envFile)) { return $false }
+  try {
+    $lines = Get-Content -Path $envFile -Encoding UTF8 -ErrorAction SilentlyContinue
+    foreach ($line in $lines) {
+      $t = $line.Trim()
+      if (-not $t -or $t.StartsWith('#')) { continue }
+      if ($t -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
+        $val = Sanitize-SetupApiKey $Matches[1]
+        if (-not [string]::IsNullOrWhiteSpace($val)) { return $true }
+      }
+    }
+  } catch {}
+  return $false
 }
 
 # Fallback cleanly to unattended console mode if Windows Forms is unavailable
@@ -21,16 +53,19 @@ try {
 
 $bgDark      = [System.Drawing.Color]::FromArgb(11, 14, 22)
 $surfaceDark = [System.Drawing.Color]::FromArgb(18, 22, 34)
-$borderCol   = [System.Drawing.Color]::FromArgb(38, 48, 70)
+$inputDark   = [System.Drawing.Color]::FromArgb(12, 16, 26)
+$borderCol   = [System.Drawing.Color]::FromArgb(42, 54, 78)
 $accentCyan  = [System.Drawing.Color]::FromArgb(0, 216, 255)
 $textPrimary = [System.Drawing.Color]::FromArgb(245, 246, 250)
 $textMuted   = [System.Drawing.Color]::FromArgb(152, 162, 184)
 $textError   = [System.Drawing.Color]::FromArgb(255, 107, 129)
 $textOk      = [System.Drawing.Color]::FromArgb(52, 211, 153)
 
+$hasExistingKey = Test-HasSavedGeminiKey $InstallDir
+
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'VEXORA by TRGVC — Windows Installer'
-$form.ClientSize = New-Object System.Drawing.Size(520, 290)
+$form.ClientSize = New-Object System.Drawing.Size(540, 346)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
 $form.MaximizeBox = $false
@@ -38,49 +73,189 @@ $form.MinimizeBox = $true
 $form.BackColor = $bgDark
 $form.ForeColor = $textPrimary
 
-# Header
+# Shared Header
 $lblBrand = New-Object System.Windows.Forms.Label
 $lblBrand.Text = 'VEXORA by TRGVC'
 $lblBrand.Font = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
 $lblBrand.ForeColor = $textPrimary
-$lblBrand.Location = New-Object System.Drawing.Point(24, 20)
+$lblBrand.Location = New-Object System.Drawing.Point(24, 18)
 $lblBrand.AutoSize = $true
 $form.Controls.Add($lblBrand)
 
 $lblSub = New-Object System.Windows.Forms.Label
-$lblSub.Text = 'Audio Visualizer & Lyric Video Studio — Automatic 1-Click Setup'
+$lblSub.Text = 'Audio Visualizer & Lyric Video Studio — Windows Setup'
 $lblSub.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblSub.ForeColor = $textMuted
-$lblSub.Location = New-Object System.Drawing.Point(24, 48)
+$lblSub.Location = New-Object System.Drawing.Point(24, 46)
 $lblSub.AutoSize = $true
 $form.Controls.Add($lblSub)
 
-# Status label
+# ==============================================================================
+# STEP 1: Optional Gemini API Key Setup Panel (1-Click Ready)
+# ==============================================================================
+$setupPanel = New-Object System.Windows.Forms.Panel
+$setupPanel.Location = New-Object System.Drawing.Point(0, 74)
+$setupPanel.Size = New-Object System.Drawing.Size(540, 272)
+$setupPanel.BackColor = $bgDark
+$form.Controls.Add($setupPanel)
+
+$apiCard = New-Object System.Windows.Forms.Panel
+$apiCard.Location = New-Object System.Drawing.Point(24, 6)
+$apiCard.Size = New-Object System.Drawing.Size(492, 168)
+$apiCard.BackColor = $surfaceDark
+$apiCard.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+$setupPanel.Controls.Add($apiCard)
+
+$lblApiHeading = New-Object System.Windows.Forms.Label
+$lblApiHeading.Text = 'Gemini API Key (Optional — for AI Auto-Lyrics)'
+$lblApiHeading.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+$lblApiHeading.ForeColor = $textPrimary
+$lblApiHeading.Location = New-Object System.Drawing.Point(14, 12)
+$lblApiHeading.AutoSize = $true
+$apiCard.Controls.Add($lblApiHeading)
+
+$lnkGetKey = New-Object System.Windows.Forms.LinkLabel
+$lnkGetKey.Text = 'Get a free key'
+$lnkGetKey.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$lnkGetKey.LinkColor = $accentCyan
+$lnkGetKey.ActiveLinkColor = $textPrimary
+$lnkGetKey.VisitedLinkColor = $accentCyan
+$lnkGetKey.Location = New-Object System.Drawing.Point(378, 13)
+$lnkGetKey.Size = New-Object System.Drawing.Size(98, 18)
+$lnkGetKey.TextAlign = [System.Drawing.ContentAlignment]::TopRight
+$lnkGetKey.Add_LinkClicked({
+  try { Start-Process $ApiKeyHelpUrl } catch {}
+})
+$apiCard.Controls.Add($lnkGetKey)
+
+$lblApiNote = New-Object System.Windows.Forms.Label
+if ($hasExistingKey) {
+  $lblApiNote.Text = 'An existing Gemini API key is already saved. Leave blank to keep it, or paste a new key below to replace it.'
+  $lblApiNote.ForeColor = $textOk
+} else {
+  $lblApiNote.Text = 'Paste your key now to enable AI Auto-Lyrics right away, or leave blank to skip. All visualizers, mastering, and 4K exports work 100% offline.'
+  $lblApiNote.ForeColor = $textMuted
+}
+$lblApiNote.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$lblApiNote.Location = New-Object System.Drawing.Point(14, 36)
+$lblApiNote.Size = New-Object System.Drawing.Size(462, 34)
+$apiCard.Controls.Add($lblApiNote)
+
+$txtApiKey = New-Object System.Windows.Forms.TextBox
+$txtApiKey.Location = New-Object System.Drawing.Point(14, 78)
+$txtApiKey.Size = New-Object System.Drawing.Size(384, 26)
+$txtApiKey.BackColor = $inputDark
+$txtApiKey.ForeColor = $textPrimary
+$txtApiKey.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+$txtApiKey.Font = New-Object System.Drawing.Font('Consolas', 10)
+$txtApiKey.UseSystemPasswordChar = $true
+$apiCard.Controls.Add($txtApiKey)
+
+$btnPasteKey = New-Object System.Windows.Forms.Button
+$btnPasteKey.Text = 'Paste'
+$btnPasteKey.Location = New-Object System.Drawing.Point(406, 77)
+$btnPasteKey.Size = New-Object System.Drawing.Size(70, 27)
+$btnPasteKey.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$btnPasteKey.BackColor = $bgDark
+$btnPasteKey.ForeColor = $textPrimary
+$btnPasteKey.FlatAppearance.BorderColor = $borderCol
+$btnPasteKey.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$btnPasteKey.Add_Click({
+  try {
+    if ([System.Windows.Forms.Clipboard]::ContainsText()) {
+      $txtApiKey.Text = Sanitize-SetupApiKey ([System.Windows.Forms.Clipboard]::GetText())
+      $txtApiKey.SelectionStart = $txtApiKey.TextLength
+    }
+  } catch {}
+})
+$apiCard.Controls.Add($btnPasteKey)
+
+$chkShowKey = New-Object System.Windows.Forms.CheckBox
+$chkShowKey.Text = 'Show key characters'
+$chkShowKey.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$chkShowKey.ForeColor = $textMuted
+$chkShowKey.Location = New-Object System.Drawing.Point(14, 112)
+$chkShowKey.AutoSize = $true
+$chkShowKey.Add_CheckedChanged({
+  $txtApiKey.UseSystemPasswordChar = -not $chkShowKey.Checked
+})
+$apiCard.Controls.Add($chkShowKey)
+
+$lblLaterTip = New-Object System.Windows.Forms.Label
+$lblLaterTip.Text = 'You can also add or change your key anytime later via Start Menu > VEXORA - TRGVC Studio > Configure Gemini API Key.'
+$lblLaterTip.Font = New-Object System.Drawing.Font('Segoe UI', 8)
+$lblLaterTip.ForeColor = $textMuted
+$lblLaterTip.Location = New-Object System.Drawing.Point(14, 136)
+$lblLaterTip.Size = New-Object System.Drawing.Size(462, 26)
+$apiCard.Controls.Add($lblLaterTip)
+
+$lblInstallLoc = New-Object System.Windows.Forms.Label
+$lblInstallLoc.Text = "Install folder: $InstallDir"
+$lblInstallLoc.Font = New-Object System.Drawing.Font('Segoe UI', 8)
+$lblInstallLoc.ForeColor = $textMuted
+$lblInstallLoc.Location = New-Object System.Drawing.Point(24, 186)
+$lblInstallLoc.Size = New-Object System.Drawing.Size(492, 18)
+$setupPanel.Controls.Add($lblInstallLoc)
+
+$btnCancelSetup = New-Object System.Windows.Forms.Button
+$btnCancelSetup.Text = 'Cancel'
+$btnCancelSetup.Location = New-Object System.Drawing.Point(24, 218)
+$btnCancelSetup.Size = New-Object System.Drawing.Size(96, 34)
+$btnCancelSetup.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$btnCancelSetup.BackColor = $surfaceDark
+$btnCancelSetup.ForeColor = $textMuted
+$btnCancelSetup.FlatAppearance.BorderColor = $borderCol
+$btnCancelSetup.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$btnCancelSetup.Add_Click({
+  $script:installExitCode = 0
+  $form.Close()
+})
+$setupPanel.Controls.Add($btnCancelSetup)
+
+$btnStartInstall = New-Object System.Windows.Forms.Button
+$btnStartInstall.Text = 'Install VEXORA Studio'
+$btnStartInstall.Location = New-Object System.Drawing.Point(322, 218)
+$btnStartInstall.Size = New-Object System.Drawing.Size(194, 34)
+$btnStartInstall.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$btnStartInstall.BackColor = $accentCyan
+$btnStartInstall.ForeColor = $bgDark
+$btnStartInstall.FlatAppearance.BorderSize = 0
+$btnStartInstall.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+$setupPanel.Controls.Add($btnStartInstall)
+
+# ==============================================================================
+# STEP 2: Live Installation Progress Panel
+# ==============================================================================
+$progressPanel = New-Object System.Windows.Forms.Panel
+$progressPanel.Location = New-Object System.Drawing.Point(0, 74)
+$progressPanel.Size = New-Object System.Drawing.Size(540, 272)
+$progressPanel.BackColor = $bgDark
+$progressPanel.Visible = $false
+$form.Controls.Add($progressPanel)
+
 $lblStatus = New-Object System.Windows.Forms.Label
 $lblStatus.Text = 'Preparing VEXORA Studio installation...'
 $lblStatus.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Regular)
 $lblStatus.ForeColor = $accentCyan
-$lblStatus.Location = New-Object System.Drawing.Point(24, 86)
-$lblStatus.Size = New-Object System.Drawing.Size(410, 22)
-$form.Controls.Add($lblStatus)
+$lblStatus.Location = New-Object System.Drawing.Point(24, 12)
+$lblStatus.Size = New-Object System.Drawing.Size(428, 22)
+$progressPanel.Controls.Add($lblStatus)
 
-# Percentage label
 $lblPct = New-Object System.Windows.Forms.Label
 $lblPct.Text = '5%'
 $lblPct.Font = New-Object System.Drawing.Font('Consolas', 9.5, [System.Drawing.FontStyle]::Bold)
 $lblPct.ForeColor = $textPrimary
-$lblPct.Location = New-Object System.Drawing.Point(440, 86)
-$lblPct.Size = New-Object System.Drawing.Size(56, 22)
+$lblPct.Location = New-Object System.Drawing.Point(458, 12)
+$lblPct.Size = New-Object System.Drawing.Size(58, 22)
 $lblPct.TextAlign = [System.Drawing.ContentAlignment]::TopRight
-$form.Controls.Add($lblPct)
+$progressPanel.Controls.Add($lblPct)
 
-# Custom crisp dark progress track + cyan fill
 $trackPanel = New-Object System.Windows.Forms.Panel
-$trackPanel.Location = New-Object System.Drawing.Point(24, 114)
-$trackPanel.Size = New-Object System.Drawing.Size(472, 12)
+$trackPanel.Location = New-Object System.Drawing.Point(24, 40)
+$trackPanel.Size = New-Object System.Drawing.Size(492, 12)
 $trackPanel.BackColor = $surfaceDark
 $trackPanel.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
-$form.Controls.Add($trackPanel)
+$progressPanel.Controls.Add($trackPanel)
 
 $fillPanel = New-Object System.Windows.Forms.Panel
 $fillPanel.Location = New-Object System.Drawing.Point(0, 0)
@@ -88,10 +263,9 @@ $fillPanel.Size = New-Object System.Drawing.Size(24, 10)
 $fillPanel.BackColor = $accentCyan
 $trackPanel.Controls.Add($fillPanel)
 
-# Live activity log box
 $txtLog = New-Object System.Windows.Forms.TextBox
-$txtLog.Location = New-Object System.Drawing.Point(24, 138)
-$txtLog.Size = New-Object System.Drawing.Size(472, 96)
+$txtLog.Location = New-Object System.Drawing.Point(24, 64)
+$txtLog.Size = New-Object System.Drawing.Size(492, 138)
 $txtLog.Multiline = $true
 $txtLog.ReadOnly = $true
 $txtLog.ScrollBars = [System.Windows.Forms.ScrollBars]::Vertical
@@ -99,34 +273,29 @@ $txtLog.BackColor = $surfaceDark
 $txtLog.ForeColor = $textMuted
 $txtLog.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 $txtLog.Font = New-Object System.Drawing.Font('Consolas', 8.5)
-$form.Controls.Add($txtLog)
+$progressPanel.Controls.Add($txtLog)
 
-# Footer note
 $lblFooter = New-Object System.Windows.Forms.Label
 $lblFooter.Text = "Installing to: $InstallDir"
 $lblFooter.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblFooter.ForeColor = $textMuted
-$lblFooter.Location = New-Object System.Drawing.Point(24, 248)
-$lblFooter.Size = New-Object System.Drawing.Size(350, 22)
-$form.Controls.Add($lblFooter)
+$lblFooter.Location = New-Object System.Drawing.Point(24, 222)
+$lblFooter.Size = New-Object System.Drawing.Size(370, 22)
+$progressPanel.Controls.Add($lblFooter)
 
-# Action button (hidden/disabled until finished or error)
 $btnAction = New-Object System.Windows.Forms.Button
 $btnAction.Text = 'Installing...'
 $btnAction.Enabled = $false
-$btnAction.Location = New-Object System.Drawing.Point(386, 242)
-$btnAction.Size = New-Object System.Drawing.Size(110, 30)
+$btnAction.Location = New-Object System.Drawing.Point(406, 216)
+$btnAction.Size = New-Object System.Drawing.Size(110, 32)
 $btnAction.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnAction.BackColor = $surfaceDark
 $btnAction.ForeColor = $textMuted
 $btnAction.FlatAppearance.BorderColor = $borderCol
 $btnAction.Add_Click({ $form.Close() })
-$form.Controls.Add($btnAction)
+$progressPanel.Controls.Add($btnAction)
 
-# Launch install.ps1 -Unattended as a non-blocking child process writing to a live log file
 $liveLogFile = Join-Path $env:TEMP ("vexora-install-live-" + $PID + ".log")
-Set-Content -Path $liveLogFile -Value '' -Encoding UTF8
-
 $script:childProc = $null
 $script:lastLineCount = 0
 $script:currentPct = 5
@@ -141,22 +310,9 @@ function Update-ProgressVisual([int]$pct) {
   $fillPanel.Size = New-Object System.Drawing.Size([Math]::Max(8, $fillWidth), $trackPanel.ClientSize.Height)
 }
 
-$form.Add_Shown({
-  $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = 'powershell.exe'
-  $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$installScript`" -Unattended -InstallDir `"$InstallDir`" -LiveLogPath `"$liveLogFile`""
-  $psi.UseShellExecute = $false
-  $psi.CreateNoWindow = $true
-  $psi.RedirectStandardOutput = $false
-  $psi.RedirectStandardError = $false
-  $script:childProc = [System.Diagnostics.Process]::Start($psi)
-  $pollTimer.Start()
-})
-
 $pollTimer = New-Object System.Windows.Forms.Timer
 $pollTimer.Interval = 250
 $pollTimer.Add_Tick({
-  # Read any newly written lines from the live log file
   if (Test-Path -LiteralPath $liveLogFile) {
     try {
       $fs = [IO.File]::Open($liveLogFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
@@ -187,7 +343,6 @@ $pollTimer.Add_Tick({
     } catch {}
   }
 
-  # Handle auto-close countdown after successful installation
   if ($script:autoCloseCountdown -gt 0) {
     $script:autoCloseCountdown--
     if ($script:autoCloseCountdown -eq 0) {
@@ -197,7 +352,6 @@ $pollTimer.Add_Tick({
     return
   }
 
-  # Check if child installer finished
   if ($script:childProc -and $script:childProc.HasExited) {
     $script:installExitCode = $script:childProc.ExitCode
     if ($script:installExitCode -eq 0) {
@@ -209,7 +363,6 @@ $pollTimer.Add_Tick({
       $btnAction.Enabled = $true
       $btnAction.BackColor = $accentCyan
       $btnAction.ForeColor = $bgDark
-      # Automatically close installer window after ~2.5 seconds once Studio launches
       $script:autoCloseCountdown = 10
     } else {
       $pollTimer.Stop()
@@ -224,6 +377,34 @@ $pollTimer.Add_Tick({
   }
 })
 
+$btnStartInstall.Add_Click({
+  $enteredKey = Sanitize-SetupApiKey $txtApiKey.Text
+  $txtApiKey.Text = ''
+
+  $setupPanel.Visible = $false
+  $progressPanel.Visible = $true
+  $form.AcceptButton = $null
+
+  Set-Content -Path $liveLogFile -Value '' -Encoding UTF8
+
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = 'powershell.exe'
+  $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$installScript`" -Unattended -InstallDir `"$InstallDir`" -LiveLogPath `"$liveLogFile`""
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardOutput = $false
+  $psi.RedirectStandardError = $false
+  # Pass optional Gemini API key strictly via child-process environment variable (never CLI args or logs)
+  if (-not [string]::IsNullOrWhiteSpace($enteredKey)) {
+    $psi.EnvironmentVariables['VEXORA_SETUP_GEMINI_KEY'] = $enteredKey
+  } elseif ($psi.EnvironmentVariables.ContainsKey('VEXORA_SETUP_GEMINI_KEY')) {
+    $psi.EnvironmentVariables.Remove('VEXORA_SETUP_GEMINI_KEY')
+  }
+
+  $script:childProc = [System.Diagnostics.Process]::Start($psi)
+  $pollTimer.Start()
+})
+
 $form.Add_FormClosed({
   $pollTimer.Stop()
   if ($script:childProc -and -not $script:childProc.HasExited) {
@@ -234,5 +415,6 @@ $form.Add_FormClosed({
   }
 })
 
+$form.AcceptButton = $btnStartInstall
 [void]$form.ShowDialog()
 exit $script:installExitCode

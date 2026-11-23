@@ -29,11 +29,11 @@ Install **VEXORA by TRGVC Studio** on **Windows 10/11 (64-bit)** using a single 
 ### Download & Run `installer.exe`
 1. Click **Windows App** in the top header of the running studio (or download directly from `/api/installer/installer.exe`) and click **Download installer.exe**.
 2. Double-click **`installer.exe`** *(if Windows SmartScreen prompts for an unsigned local build, click **More info → Run anyway**)*.
-3. The native PE32+ x64 self-extracting executable automatically:
+3. In the setup window, optionally paste your **Gemini API key** (for AI Auto-Lyrics) — or leave it blank to skip — and click **Install VEXORA Studio**. The native PE32+ x64 installer automatically:
    - Extracts the embedded VEXORA studio bundle into a temporary staging folder and cleans it up on completion.
-   - Verifies **Node.js LTS (v20+)** and **FFmpeg** (with NVENC/AMF/QSV & H.265 support) and installs them automatically via `winget` if missing.
-   - Installs per-user into `%LOCALAPPDATA%\Programs\VEXORA-TRGVC` *(no Administrator UAC prompt required)* while preserving any existing `.env` configuration on upgrades.
-   - Generates the **TRGVC** desktop icon, creates **Desktop (`VEXORA - TRGVC Studio`)** and **Start Menu** shortcuts (*Check for VEXORA Updates*, *Stop VEXORA Server*, *Uninstall VEXORA*), registers an entry in Windows **Installed Apps**, and opens VEXORA immediately in a hardware-accelerated standalone window.
+   - Prepares portable **Node.js LTS (v20+)** and **FFmpeg** (with NVENC/AMF/QSV & H.265 support) automatically without requiring `winget` or Administrator rights.
+   - Installs per-user into `%LOCALAPPDATA%\Programs\VEXORA-TRGVC` *(zero UAC prompts)* while preserving any existing `.env` configuration on upgrades.
+   - Generates the **TRGVC** desktop icon, creates **Desktop (`VEXORA - TRGVC Studio`)** and **Start Menu** shortcuts (*Configure Gemini API Key*, *Check for VEXORA Updates*, *Stop VEXORA Server*, *Uninstall VEXORA*), registers an entry in Windows **Installed Apps**, and opens VEXORA immediately in a hardware-accelerated standalone window.
 
 ### Manual `.zip` Kit (Enterprise / Restricted Networks)
 If your network blocks `.exe` downloads, choose **Manual .zip kit** in the Windows Installer dialog (or download `/api/installer/windows-kit.zip`), extract it, and run `windows\install.ps1`.
@@ -71,7 +71,7 @@ npm run lint
 # Production bundle
 npm run build
 
-# Run the full unit test suite (249 tests)
+# Run the full unit test suite (250 tests)
 npx --yes tsx --test src/utils/*.test.ts
 ```
 
@@ -185,14 +185,22 @@ Press **`?`** anywhere in the studio (or click **Shortcuts** on the timeline bar
 
 ## 5. Configuring Gemini AI Auto-Lyrics (Optional)
 
-All visualizers, template transitions, mastering controls, Flow Mode, manual/LRC lyrics, and video/audio exports work **100% offline** with no API key. To enable **Auto-Generate Lyrics from Audio**:
+All visualizers, template transitions, mastering controls, Flow Mode, manual/LRC lyrics, and video/audio exports work **100% offline** with no API key. To enable **Auto-Generate Lyrics from Audio**, create a free key at **[Google AI Studio — API Keys](https://aistudio.google.com/apikey)** and add it using whichever method fits your setup:
 
-1. Create an API key at **[Google AI Studio — API Keys](https://aistudio.google.com/apikey)**.
-2. Add it to `.env` in your studio folder:
+### Option A — During Windows Installation (`installer.exe`)
+- Double-click `installer.exe`, paste your Gemini API key into the masked **Gemini API Key (Optional)** box (or click **Paste** / **Get a free key**), and click **Install VEXORA Studio**. Your key is written directly to your private local `.env` file and AI Auto-Lyrics is ready on first launch.
+
+### Option B — Anytime After Windows Installation (Start Menu)
+1. Open **Start Menu → VEXORA - TRGVC Studio → Configure Gemini API Key**.
+2. View your current masked key status, click **Paste** to add or replace your key (or **Remove Key** to clear it), and click **Save & Apply**.
+3. The menu saves directly to `%LOCALAPPDATA%\Programs\VEXORA-TRGVC\.env` and restarts VEXORA Studio automatically.
+
+### Option C — Manual / Local Development (`.env`)
+1. Add the key to `.env` in your project folder:
    ```env
    GEMINI_API_KEY="AIza..."
    ```
-3. Restart the studio server.
+2. Restart the studio server.
 
 ---
 
@@ -208,7 +216,7 @@ All visualizers, template transitions, mastering controls, Flow Mode, manual/LRC
 │   ├── components/            # InspectorSidebar, StagePreview, LyricsPanel, ExportModal, StudioTimeline, etc.
 │   ├── workers/               # OffscreenCanvas live stage & offline export Web Workers
 │   ├── constants/             # Visualizer templates, palettes & studio presets
-│   └── utils/                 # Pure DSP, beat/key detection, transitions, export diagnostics & 249 unit tests
+│   └── utils/                 # Pure DSP, beat/key detection, transitions, export diagnostics & 250 unit tests
 └── windows/                   # PowerShell installer, updater & desktop shortcut scripts
 ```
 

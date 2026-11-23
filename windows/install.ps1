@@ -270,7 +270,7 @@ try {
       Write-SetupLog -Progress 88 -Message '[OK] Pre-built production bundle verified.' -Color Green
     }
 
-    # 5. Ensure default .env exists without interrupting unattended 1-click install
+    # 5. Ensure local .env exists and apply optional Gemini API key provided during setup
     $targetEnv = Join-Path $InstallDir '.env'
     if (-not (Test-Path -LiteralPath $targetEnv)) {
       $exampleEnv = Join-Path $InstallDir '.env.example'
@@ -278,6 +278,38 @@ try {
         Copy-Item $exampleEnv $targetEnv -Force
       } else {
         Set-Content -Path $targetEnv -Value 'GEMINI_API_KEY=""' -Encoding UTF8
+      }
+    }
+
+    $setupGeminiKey = [string]$env:VEXORA_SETUP_GEMINI_KEY
+    Remove-Item Env:\VEXORA_SETUP_GEMINI_KEY -ErrorAction SilentlyContinue
+    if (-not [string]::IsNullOrWhiteSpace($setupGeminiKey)) {
+      $cleanKey = ($setupGeminiKey -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
+      if ($cleanKey -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
+        $cleanKey = $Matches[1].Trim()
+      }
+      $cleanKey = $cleanKey.Trim('"').Trim("'").Trim()
+      if (-not [string]::IsNullOrWhiteSpace($cleanKey)) {
+        $escapedKey = $cleanKey.Replace('\', '\\').Replace('"', '\"')
+        $keyLine = "GEMINI_API_KEY=`"$escapedKey`""
+        $envLines = New-Object System.Collections.Generic.List[string]
+        foreach ($l in (Get-Content -Path $targetEnv -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+          $envLines.Add([string]$l)
+        }
+        $replacedKey = $false
+        for ($i = 0; $i -lt $envLines.Count; $i++) {
+          if ($envLines[$i] -match '^\s*GEMINI_API_KEY\s*=') {
+            $envLines[$i] = $keyLine
+            $replacedKey = $true
+            break
+          }
+        }
+        if (-not $replacedKey) {
+          $envLines.Add($keyLine)
+        }
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllLines($targetEnv, $envLines.ToArray(), $utf8NoBom)
+        Write-SetupLog -Progress 90 -Message '[OK] Saved Gemini API key to local .env (AI Auto-Lyrics enabled).' -Color Green
       }
     }
   } finally {
@@ -296,6 +328,7 @@ try {
   New-Item -ItemType Directory -Path $startMenuDir -Force | Out-Null
 
   $vbsLauncher = Join-Path $InstallDir 'windows\launch-silent.vbs'
+  $vbsApiKeyConfig = Join-Path $InstallDir 'windows\configure-api-key-silent.vbs'
 
   function New-ShortcutFile {
     param(
@@ -329,6 +362,13 @@ try {
     -Arguments "`"$vbsLauncher`"" `
     -WorkingDirectory $InstallDir `
     -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
+
+  New-ShortcutFile `
+    -ShortcutPath (Join-Path $startMenuDir 'Configure Gemini API Key.lnk') `
+    -TargetPath 'wscript.exe' `
+    -Arguments "`"$vbsApiKeyConfig`"" `
+    -WorkingDirectory $InstallDir `
+    -Description 'Add, update, or remove your Gemini API key for AI Auto-Lyrics'
 
   New-ShortcutFile `
     -ShortcutPath (Join-Path $startMenuDir 'Stop VEXORA Server.lnk') `

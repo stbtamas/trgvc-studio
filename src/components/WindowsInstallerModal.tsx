@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Download, Monitor, RefreshCw, ShieldCheck, X, Zap } from 'lucide-react';
+import { Check, Download, KeyRound, Monitor, RefreshCw, ShieldCheck, X, Zap } from 'lucide-react';
 import type { ServerUpdateStatus } from '../utils/usePWAInstall';
 import {
   WINDOWS_INSTALLER_DOWNLOAD_PATH,
@@ -94,7 +94,7 @@ export function WindowsInstallerModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-4 overflow-y-auto studio-scroll text-xs text-[#a0a5b4]">
+        <div className="p-5 space-y-3.5 overflow-y-auto studio-scroll text-xs text-[#a0a5b4]">
           <p className="leading-relaxed text-[#f5f5f8]/90">
             Download a single standalone{' '}
             <code className="font-mono text-[#00d8ff]">{activeFilename}</code> for Windows 10/11
@@ -125,12 +125,43 @@ export function WindowsInstallerModal({
               <li>
                 Double-click{' '}
                 <code className="font-mono text-[#00d8ff]">{activeFilename}</code> (if Windows
-                SmartScreen prompts, click <em>More info &rarr; Run anyway</em>). The setup window
-                automatically prepares portable Node.js &amp; FFmpeg, creates your{' '}
-                <strong className="text-[#f5f5f8]">VEXORA — TRGVC Studio</strong> Desktop &amp;
-                Start Menu icons, and opens the studio right away.
+                SmartScreen prompts, click <em>More info &rarr; Run anyway</em>). Optionally paste
+                your Gemini API key in the setup window (or leave blank to skip), then click{' '}
+                <strong className="text-[#f5f5f8]">Install VEXORA Studio</strong>.
               </li>
             </ol>
+          </div>
+
+          <div
+            data-testid="windows-api-key-guide-card"
+            className="rounded-lg bg-[#07090e] border border-emerald-400/25 p-3.5 space-y-2"
+          >
+            <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
+              <KeyRound className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>Gemini API Key Menu (Optional AI Auto-Lyrics)</span>
+            </div>
+            <ul className="space-y-1.5 text-[11px] leading-relaxed">
+              <li className="flex items-start gap-2">
+                <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong className="text-[#f5f5f8]">During install:</strong> Paste your key
+                  directly into the <code className="font-mono text-[#d0d6e4]">{activeFilename}</code>{' '}
+                  setup prompt (with one-click Paste &amp; Get a free key link) — or skip for 100%
+                  offline studio use.
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong className="text-[#f5f5f8]">After install:</strong> Open{' '}
+                  <code className="font-mono text-[#00d8ff]">
+                    Start Menu &rarr; VEXORA - TRGVC Studio &rarr; Configure Gemini API Key
+                  </code>{' '}
+                  anytime to add, update, or remove your key in your local{' '}
+                  <code className="font-mono text-[#d0d6e4]">.env</code> and restart automatically.
+                </span>
+              </li>
+            </ul>
           </div>
 
           <ul className="space-y-1.5 text-[11px]">
