@@ -37,6 +37,13 @@ export type VisualizerAutoChangeMode =
   | 'every-16-beats'
   | 'every-32-beats';
 
+export type TemplateTransitionType = 'none' | 'fade' | 'zoom' | 'slide';
+
+export interface TemplateTransitionConfig {
+  type: TemplateTransitionType;
+  durationSec: number; // 0.15 to 2.5 seconds
+}
+
 export interface VisualizerChangesConfig {
   autoChangeMode: VisualizerAutoChangeMode;
   scale: number; // 0.5 to 3.0
@@ -132,6 +139,7 @@ export interface VisualizerOffset {
 
 export interface VisualizerConfig {
   template: VisualizerTemplateId;
+  templateTransition: TemplateTransitionConfig;
   waveformStyle: WaveformStyleId;
   aspectRatio: AspectRatioId;
   exportResolution: ExportResolutionId;
@@ -158,6 +166,7 @@ export interface VisualizerConfig {
   pulseIntensity: number; // 0 to 2.0 magnitude of StagePreview beat-reactive flashes
   strobeEnabled: boolean; // Optional full-opacity strobe flash on beat pulses
   strobeIntensity: number; // 0.1 to 1.0 peak strobe flash opacity
+  beatPulseOverlayEnabled: boolean; // Screen-wide chromatic aberration pulse on every detected kick drum beat
   beatFade: BeatFadeConfig; // Kick-synchronized volume ducking & visual opacity transitions
   bpmOverride: number | null; // Manual BPM override (50..210) or null for Auto
   beatPhaseOffsetMs: number; // Beat-matching phase alignment offset (-250..+250 ms)

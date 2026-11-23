@@ -9,6 +9,7 @@ import {
   normalizeBackgroundImageSettings,
 } from './backgroundImage';
 import { clampBeatPhaseOffsetMs } from './beatAlignment';
+import { DEFAULT_BEAT_FADE, normalizeBeatFadeConfig } from './beatFade';
 import { clampPulseIntensity, clampStrobeIntensity } from './beatPulseEffect';
 import { clampBpm } from './bpmAnalyzer';
 import { normalizeExportResolution } from './exportResolution';
@@ -29,6 +30,10 @@ import {
   DEFAULT_LYRIC_TEXT_APPEARANCE,
   normalizeLyricTextAppearance,
 } from './lyricTextAppearance';
+import {
+  DEFAULT_TEMPLATE_TRANSITION,
+  normalizeTemplateTransition,
+} from './templateTransition';
 import { normalizeWaveformStyle } from './waveformStyle';
 
 export const PROJECT_BACKUP_STORAGE_KEY = 'trgvc:project-config-backup:v1';
@@ -71,10 +76,16 @@ export function sanitizeProjectConfig(
       customPalette: fallback.customPalette ? { ...fallback.customPalette } : null,
       audioEffects: { ...fallback.audioEffects },
       audioMaster: normalizeAudioMaster(DEFAULT_AUDIO_MASTER, fallback.audioMaster),
+      beatFade: normalizeBeatFadeConfig(DEFAULT_BEAT_FADE, fallback.beatFade),
+      beatPulseOverlayEnabled: Boolean(fallback.beatPulseOverlayEnabled),
       audioTrim: { ...fallback.audioTrim },
       backgroundImage: { ...fallback.backgroundImage },
       visualizerOffset: normalizeVisualizerOffset(fallback.visualizerOffset),
       visualizerChanges: normalizeVisualizerChanges(fallback.visualizerChanges),
+      templateTransition: normalizeTemplateTransition(
+        fallback.templateTransition,
+        DEFAULT_TEMPLATE_TRANSITION
+      ),
       textAppearance: normalizeLyricTextAppearance(
         fallback.textAppearance,
         DEFAULT_LYRIC_TEXT_APPEARANCE
@@ -89,6 +100,10 @@ export function sanitizeProjectConfig(
       typeof candidate.template === 'string' && VALID_TEMPLATES.has(candidate.template as VisualizerConfig['template'])
         ? (candidate.template as VisualizerConfig['template'])
         : fallback.template,
+    templateTransition: normalizeTemplateTransition(
+      candidate.templateTransition,
+      normalizeTemplateTransition(fallback.templateTransition, DEFAULT_TEMPLATE_TRANSITION)
+    ),
     waveformStyle: normalizeWaveformStyle(
       candidate.waveformStyle,
       normalizeWaveformStyle(fallback.waveformStyle)
@@ -196,6 +211,14 @@ export function sanitizeProjectConfig(
       typeof candidate.strobeIntensity === 'number' && Number.isFinite(candidate.strobeIntensity)
         ? clampStrobeIntensity(candidate.strobeIntensity)
         : fallback.strobeIntensity,
+    beatPulseOverlayEnabled:
+      typeof candidate.beatPulseOverlayEnabled === 'boolean'
+        ? candidate.beatPulseOverlayEnabled
+        : Boolean(fallback.beatPulseOverlayEnabled),
+    beatFade: normalizeBeatFadeConfig(
+      DEFAULT_BEAT_FADE,
+      candidate.beatFade ?? fallback.beatFade
+    ),
     bpmOverride:
       candidate.bpmOverride === null
         ? null

@@ -4,17 +4,19 @@ import { WINDOWS_INSTALLER_ROOT_DIR } from './windowsInstallerKit';
 /**
  * Spec-compliant Windows PE32+ (AMD64 / x64) one-click self-extracting installer builder.
  *
- * Produces a genuine Windows PE32+ executable (`install.exe`) with:
+ * Produces a genuine Windows PE32+ executable (`installer.exe`) with:
  * - Valid DOS header (`MZ`) + DOS stub + `PE\0\0` header + PE32+ Optional Header (`0x020B`)
  * - ASLR (`DYNAMIC_BASE`) & DEP (`NX_COMPAT`) compatible position-independent x64 machine code
  * - Standard `KERNEL32.dll` Import Directory (`GetModuleFileNameW`, `SetEnvironmentVariableW`,
  *   `CreateProcessW`, `WaitForSingleObject`, `CloseHandle`, `ExitProcess`)
- * - Embedded PowerShell one-click bootstrap (`-EncodedCommand`) that opens `install.exe` with
- *   shared read access, extracts the appended ZIP payload into `%TEMP%\VEXORA-Setup-<pid>`,
- *   runs `windows\install.ps1 -Unattended`, and removes temporary staging files on completion.
+ * - Silent `CREATE_NO_WINDOW` launch of embedded PowerShell bootstrap (`-EncodedCommand`) that
+ *   opens `installer.exe` with shared read access, extracts the appended ZIP payload into
+ *   `%TEMP%\VEXORA-Setup-<pid>` with canonical path-traversal validation, launches the native
+ *   GUI setup (`windows\setup-gui.ps1`, falling back to `windows\install.ps1 -Unattended`),
+ *   and removes temporary staging files on completion.
  * - Appended PKZIP payload whose Central Directory & EOCD offsets are shifted by the PE stub
  *   length so every standard ZIP reader (including .NET `System.IO.Compression.ZipArchive`)
- *   can read `install.exe` directly without offset errors.
+ *   can read `installer.exe` directly without offset errors.
  */
 
 const FILE_ALIGNMENT = 0x200;
@@ -94,9 +96,10 @@ export interface Pe64HeaderSummary {
 }
 
 /**
- * Builds the PowerShell one-click bootstrap script run by `install.exe`.
+ * Builds the PowerShell one-click bootstrap script run by `installer.exe`.
  * Uses `[IO.File]::Open($exe, 'Open', 'Read', 'ReadWrite')` + `ZipArchive`
- * so extracting from the currently executing `.exe` never hits a file sharing lock.
+ * with canonical path confinement so extracting from the currently executing `.exe`
+ * never hits a file sharing lock or directory traversal path.
  */
 export function buildOneClickBootstrapScript(
   rootFolderName: string = WINDOWS_INSTALLER_ROOT_DIR
@@ -104,40 +107,37 @@ export function buildOneClickBootstrapScript(
   const safeRoot = rootFolderName.replace(/[^A-Za-z0-9._-]/g, '');
   return [
     "$ErrorActionPreference='Stop'",
-    "$Host.UI.RawUI.WindowTitle='VEXORA by TRGVC - One-Click Installer'",
-    '$tmp=$null',
+    '$t=$null',
     'try{',
-    "Write-Host 'VEXORA by TRGVC - One-Click Windows Installer' -ForegroundColor Cyan",
-    "Write-Host '[..] Extracting studio setup files...' -ForegroundColor Gray",
-    'Add-Type -AssemblyName System.IO.Compression',
-    'Add-Type -AssemblyName System.IO.Compression.FileSystem',
-    '$exe=$env:VEXORA_INSTALLER_EXE',
-    "if(-not $exe -or -not (Test-Path -LiteralPath $exe)){throw 'Unable to locate install.exe path.'}",
-    "$tmp=Join-Path $env:TEMP ('VEXORA-Setup-'+$PID)",
-    '[IO.Directory]::CreateDirectory($tmp)|Out-Null',
-    "$fs=[IO.File]::Open($exe,'Open','Read','ReadWrite')",
+    'Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem',
+    '$x=$env:VEXORA_INSTALLER_EXE',
+    "if(!$x -or !(Test-Path -Lit $x)){throw 'Unable to locate installer.exe.'}",
+    "$t=Join-Path $env:TEMP ('VEXORA-Setup-'+$PID)",
+    '[IO.Directory]::CreateDirectory($t)|Out-Null',
+    "$r=([IO.Path]::GetFullPath($t)).TrimEnd('\\')+'\\'",
+    "$f=[IO.File]::Open($x,'Open','Read','ReadWrite')",
     'try{',
-    "$z=New-Object IO.Compression.ZipArchive($fs,'Read')",
+    "$z=New-Object IO.Compression.ZipArchive($f,'Read')",
     'try{',
     'foreach($e in $z.Entries){',
-    "if(-not $e.Name){continue}",
-    "$dst=Join-Path $tmp ($e.FullName -replace '/','\\')",
-    '$dir=Split-Path -Parent $dst',
-    'if($dir){[IO.Directory]::CreateDirectory($dir)|Out-Null}',
-    '[IO.Compression.ZipFileExtensions]::ExtractToFile($e,$dst,$true)',
+    'if(!$e.Name){continue}',
+    "$d=[IO.Path]::GetFullPath((Join-Path $t ($e.FullName -replace '/','\\')))",
+    "if(!$d.StartsWith($r,[StringComparison]::OrdinalIgnoreCase)){throw 'Unsafe archive path.'}",
+    '$p=Split-Path $d',
+    'if($p){[IO.Directory]::CreateDirectory($p)|Out-Null}',
+    '[IO.Compression.ZipFileExtensions]::ExtractToFile($e,$d,$true)',
     '}',
     '}finally{$z.Dispose()}',
-    '}finally{$fs.Dispose()}',
-    `$ps=Join-Path $tmp '${safeRoot}\\windows\\install.ps1'`,
-    "if(-not (Test-Path -LiteralPath $ps)){throw ('Installer script missing: '+$ps)}",
-    '& $ps -Unattended',
+    '}finally{$f.Dispose()}',
+    `$g=Join-Path $t '${safeRoot}\\windows\\setup-gui.ps1'`,
+    `$s=Join-Path $t '${safeRoot}\\windows\\install.ps1'`,
+    "if(Test-Path -Lit $g){& $g}elseif(Test-Path -Lit $s){& $s -Unattended}else{throw 'Setup script missing.'}",
     '}catch{',
-    "Write-Host ''",
-    "Write-Host ('[ERROR] '+$_.Exception.Message) -ForegroundColor Red",
-    "Read-Host 'Press Enter to close'",
+    '$m=$_.Exception.Message',
+    "try{Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show($m,'VEXORA Installer',0,16)|Out-Null}catch{}",
     'exit 1',
     '}finally{',
-    'if($tmp -and (Test-Path -LiteralPath $tmp)){Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue}',
+    'if($t -and (Test-Path -Lit $t)){Remove-Item -Lit $t -Recurse -Force -EA 0}',
     '}',
   ].join(';');
 }
@@ -295,7 +295,7 @@ function buildTextSection(
   emit(0x48, 0x89, 0x44, 0x24, 0x20); // mov [rsp+0x20], rax (arg5: bInheritHandles = FALSE)
   emit(0x48, 0x89, 0x44, 0x24, 0x30); // mov [rsp+0x30], rax (arg7: lpEnvironment = NULL)
   emit(0x48, 0x89, 0x44, 0x24, 0x38); // mov [rsp+0x38], rax (arg8: lpCurrentDirectory = NULL)
-  emit(0x48, 0xc7, 0x44, 0x24, 0x28, 0x10, 0x00, 0x00, 0x00); // mov qword ptr [rsp+0x28], 0x10 (CREATE_NEW_CONSOLE)
+  emit(0x48, 0xc7, 0x44, 0x24, 0x28, 0x00, 0x00, 0x00, 0x08); // mov qword ptr [rsp+0x28], 0x08000000 (CREATE_NO_WINDOW)
 
   // Register args 1..4 for CreateProcessW(NULL, cmdLine, NULL, NULL, ...)
   emit(0x31, 0xc9); // xor ecx, ecx

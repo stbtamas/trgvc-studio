@@ -237,6 +237,87 @@ export interface DetectedMusicalKey {
   confidence: number;
 }
 
+const CAMELOT_MAJOR_MAP: Record<string, string> = {
+  C: '8B',
+  G: '9B',
+  D: '10B',
+  A: '11B',
+  E: '12B',
+  B: '1B',
+  'F#': '2B',
+  'C#': '3B',
+  Ab: '4B',
+  Eb: '5B',
+  Bb: '6B',
+  F: '7B',
+};
+
+const CAMELOT_MINOR_MAP: Record<string, string> = {
+  A: '8A',
+  E: '9A',
+  B: '10A',
+  'F#': '11A',
+  'C#': '12A',
+  Ab: '1A',
+  Eb: '2A',
+  Bb: '3A',
+  F: '4A',
+  C: '5A',
+  G: '6A',
+  D: '7A',
+};
+
+/**
+ * Returns the standard DJ / studio Camelot Wheel harmonic mixing code
+ * (e.g. "A Minor" -> "8A", "C Major" -> "8B") for a detected musical key.
+ */
+export function formatCamelotKey(key: DetectedMusicalKey | null | undefined): string | null {
+  if (!key) return null;
+  const map = key.mode === 'Minor' ? CAMELOT_MINOR_MAP : CAMELOT_MAJOR_MAP;
+  return map[key.tonic] ?? null;
+}
+
+export interface KeyIndicatorPresentation {
+  detected: boolean;
+  label: string;
+  shortLabel: string;
+  camelot: string | null;
+  confidencePct: number | null;
+  confidenceTier: 'high' | 'medium' | 'low' | 'none';
+}
+
+export function formatDetectedKeyIndicator(
+  key: DetectedMusicalKey | null | undefined
+): KeyIndicatorPresentation {
+  if (!key) {
+    return {
+      detected: false,
+      label: 'Undetermined',
+      shortLabel: '—',
+      camelot: null,
+      confidencePct: null,
+      confidenceTier: 'none',
+    };
+  }
+
+  const camelot = formatCamelotKey(key);
+  const confidencePct = Math.round(
+    Math.min(1, Math.max(0, Number.isFinite(key.confidence) ? key.confidence : 0)) * 100
+  );
+  const confidenceTier =
+    confidencePct >= 70 ? 'high' : confidencePct >= 45 ? 'medium' : 'low';
+  const shortLabel = `${key.tonic}${key.mode === 'Minor' ? 'm' : ''}`;
+
+  return {
+    detected: true,
+    label: key.label,
+    shortLabel,
+    camelot,
+    confidencePct,
+    confidenceTier,
+  };
+}
+
 const PITCH_CLASS_NAMES = [
   'C',
   'C#',

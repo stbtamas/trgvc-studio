@@ -1,52 +1,154 @@
 param(
   [switch]$Unattended,
-  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC')
+  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC'),
+  [string]$LiveLogPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $SourceRoot = Split-Path -Parent $PSScriptRoot
+$RuntimeDir = Join-Path $InstallDir 'runtime'
+$PortableNodeDir = Join-Path $RuntimeDir 'node'
+$PortableFfmpegDir = Join-Path $RuntimeDir 'ffmpeg'
+$LogsDir = Join-Path $InstallDir 'logs'
+$PersistentLogPath = Join-Path $LogsDir 'install.log'
 
-Write-Host ''
-Write-Host '============================================================' -ForegroundColor Cyan
-Write-Host '  VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio' -ForegroundColor White
-Write-Host '  Windows One-Click Installer' -ForegroundColor Cyan
-Write-Host '============================================================' -ForegroundColor Cyan
-Write-Host ''
+New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
+
+function Write-SetupLog {
+  param(
+    [string]$Message,
+    [int]$Progress = -1,
+    [ConsoleColor]$Color = [ConsoleColor]::Gray
+  )
+  $line = if ($Progress -ge 0) { "[PROGRESS $Progress] $Message" } else { $Message }
+  try {
+    Add-Content -Path $PersistentLogPath -Value "$(Get-Date -Format 'HH:mm:ss') $line" -Encoding UTF8 -ErrorAction SilentlyContinue
+  } catch {}
+  if ($LiveLogPath) {
+    try {
+      Add-Content -Path $LiveLogPath -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+    } catch {}
+  }
+  Write-Host $Message -ForegroundColor $Color
+}
 
 function Refresh-SessionPath {
   $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  $env:Path = "$machinePath;$userPath"
+  $extraPaths = @(
+    $PortableNodeDir,
+    (Join-Path $PortableFfmpegDir 'bin'),
+    (Join-Path $env:ProgramFiles 'nodejs'),
+    (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links')
+  ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+  $prefix = ($extraPaths -join ';')
+  $env:Path = "$prefix;$machinePath;$userPath;$env:Path"
 }
 
-function Ensure-WingetPackage {
-  param(
-    [string]$CommandName,
-    [string]$WingetId,
-    [string]$DisplayName
-  )
-
+function Get-WorkingNodeMajorVersion {
   Refresh-SessionPath
-  if (Get-Command $CommandName -ErrorAction SilentlyContinue) {
-    Write-Host "[OK] $DisplayName is already installed." -ForegroundColor Green
+  $nodeCmd = Get-Command 'node.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $nodeCmd) { return 0 }
+  try {
+    $verRaw = (& $nodeCmd.Source -v 2>$null).Trim().TrimStart('v')
+    if ($verRaw -match '^(\d+)\.') {
+      return [int]$Matches[1]
+    }
+  } catch {}
+  return 0
+}
+
+function Install-PortableNodeLts {
+  Write-SetupLog -Progress 16 -Message 'Downloading portable Node.js LTS runtime (no admin prompt)...' -Color Cyan
+  $indexUrl = 'https://nodejs.org/dist/index.json'
+  $releases = Invoke-RestMethod -Uri $indexUrl -TimeoutSec 30
+  $lts = $releases | Where-Object { $_.lts -and $_.files -contains 'win-x64-zip' } | Select-Object -First 1
+  if (-not $lts -or -not $lts.version) {
+    throw 'Could not locate an official Node.js LTS Windows x64 release.'
+  }
+  $ver = [string]$lts.version
+  if ($ver -notmatch '^v\d+\.\d+\.\d+$') {
+    throw "Unexpected Node.js release version format: $ver"
+  }
+
+  $zipUrl = "https://nodejs.org/dist/$ver/node-$ver-win-x64.zip"
+  $tmpDir = Join-Path $env:TEMP ('vexora-node-' + [Guid]::NewGuid().ToString('N'))
+  $zipPath = Join-Path $tmpDir 'node.zip'
+  New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+
+  try {
+    Write-SetupLog -Progress 22 -Message "Fetching Node.js $ver (portable x64)..." -Color Gray
+    Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 180
+    Write-SetupLog -Progress 28 -Message 'Extracting portable Node.js runtime...' -Color Gray
+    $extractDir = Join-Path $tmpDir 'ext'
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
+
+    $innerFolder = Get-ChildItem -Path $extractDir -Directory | Select-Object -First 1
+    if (-not $innerFolder -or -not (Test-Path (Join-Path $innerFolder.FullName 'node.exe'))) {
+      throw 'Downloaded Node.js archive did not contain node.exe.'
+    }
+
+    if (Test-Path -LiteralPath $PortableNodeDir) {
+      Remove-Item -LiteralPath $PortableNodeDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    New-Item -ItemType Directory -Path $RuntimeDir -Force | Out-Null
+    Move-Item -LiteralPath $innerFolder.FullName -Destination $PortableNodeDir -Force
+    Refresh-SessionPath
+    Write-SetupLog -Progress 34 -Message "[OK] Portable Node.js $ver ready." -Color Green
+  } finally {
+    Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Ensure-NodeRuntime {
+  $major = Get-WorkingNodeMajorVersion
+  if ($major -ge 20) {
+    Write-SetupLog -Progress 32 -Message "[OK] Node.js v$major detected." -Color Green
     return
   }
 
-  Write-Host "[..] $DisplayName not found. Installing via winget ($WingetId)..." -ForegroundColor Yellow
-  if (-not (Get-Command 'winget' -ErrorAction SilentlyContinue)) {
-    throw "$DisplayName is missing and Windows Package Manager (winget) is unavailable. Please install $DisplayName manually and re-run this installer."
+  # Download official portable Node.js LTS directly (100% UAC-free, zero winget dependency)
+  Install-PortableNodeLts
+  $afterMajor = Get-WorkingNodeMajorVersion
+  if ($afterMajor -lt 20) {
+    throw 'Node.js runtime setup did not complete cleanly. Check your internet connection and re-run installer.exe.'
   }
+}
 
-  & winget install --id $WingetId -e --accept-package-agreements --accept-source-agreements
-  if ($LASTEXITCODE -ne 0) {
-    throw "Failed to install $DisplayName via winget (exit code $LASTEXITCODE)."
-  }
-
+function Ensure-PortableFfmpeg {
   Refresh-SessionPath
-  if (-not (Get-Command $CommandName -ErrorAction SilentlyContinue)) {
-    throw "$DisplayName was installed, but '$CommandName' is not yet visible in PATH. Close this window and double-click install.exe once more."
+  if (Get-Command 'ffmpeg.exe' -ErrorAction SilentlyContinue) {
+    Write-SetupLog -Progress 44 -Message '[OK] FFmpeg export engine detected.' -Color Green
+    return
   }
-  Write-Host "[OK] $DisplayName installed successfully." -ForegroundColor Green
+
+  Write-SetupLog -Progress 38 -Message 'Downloading portable FFmpeg for H.265 / GPU video export...' -Color Cyan
+  $tmpDir = Join-Path $env:TEMP ('vexora-ffmpeg-' + [Guid]::NewGuid().ToString('N'))
+  $zipPath = Join-Path $tmpDir 'ffmpeg.zip'
+  New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+
+  try {
+    $ffmpegUrl = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+    Invoke-WebRequest -Uri $ffmpegUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 240
+    $extractDir = Join-Path $tmpDir 'ext'
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
+
+    $ffmpegBin = Get-ChildItem -Path $extractDir -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
+    if ($ffmpegBin) {
+      $binDir = Split-Path -Parent $ffmpegBin.FullName
+      $targetBin = Join-Path $PortableFfmpegDir 'bin'
+      New-Item -ItemType Directory -Path $targetBin -Force | Out-Null
+      Copy-Item -Path (Join-Path $binDir '*') -Destination $targetBin -Force
+      Refresh-SessionPath
+      Write-SetupLog -Progress 46 -Message '[OK] Portable FFmpeg ready for GPU/HEVC exports.' -Color Green
+    }
+  } catch {
+    Write-SetupLog -Message "[INFO] Optional FFmpeg download skipped ($_). Browser studio & WebCodecs still work; you can re-run installer.exe online anytime." -Color Yellow
+  } finally {
+    Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
 
 function Convert-PngToIco {
@@ -55,7 +157,7 @@ function Convert-PngToIco {
     [string]$IcoPath
   )
 
-  if (-not (Test-Path $PngPath)) {
+  if (-not (Test-Path -LiteralPath $PngPath)) {
     return $false
   }
 
@@ -79,229 +181,203 @@ function Convert-PngToIco {
     # Standard 256x256 PNG-embedded ICO header (22 bytes) + PNG payload
     $fs = [System.IO.File]::Open($IcoPath, [System.IO.FileMode]::Create)
     $bw = New-Object System.IO.BinaryWriter($fs)
-    $bw.Write([UInt16]0) # reserved
-    $bw.Write([UInt16]1) # type: 1 = icon
-    $bw.Write([UInt16]1) # image count
-    $bw.Write([Byte]0)   # width: 0 means 256
-    $bw.Write([Byte]0)   # height: 0 means 256
-    $bw.Write([Byte]0)   # color count
-    $bw.Write([Byte]0)   # reserved
-    $bw.Write([UInt16]1) # color planes
-    $bw.Write([UInt16]32) # bits per pixel
+    $bw.Write([UInt16]0)
+    $bw.Write([UInt16]1)
+    $bw.Write([UInt16]1)
+    $bw.Write([Byte]0)
+    $bw.Write([Byte]0)
+    $bw.Write([Byte]0)
+    $bw.Write([Byte]0)
+    $bw.Write([UInt16]1)
+    $bw.Write([UInt16]32)
     $bw.Write([UInt32]$pngBytes.Length)
-    $bw.Write([UInt32]22) # offset of image data
+    $bw.Write([UInt32]22)
     $bw.Write($pngBytes)
     $bw.Close()
     $fs.Close()
     return $true
   } catch {
-    Write-Warning "Could not generate .ico icon: $_"
     return $false
   }
 }
 
-# 1. Prerequisites
-Ensure-WingetPackage -CommandName 'node' -WingetId 'OpenJS.NodeJS.LTS' -DisplayName 'Node.js LTS'
-$nodeVerRaw = (& node -v).Trim().TrimStart('v')
-$nodeMajor = [int]($nodeVerRaw.Split('.')[0])
-if ($nodeMajor -lt 20) {
-  Write-Host "[..] Updating Node.js ($nodeVerRaw) to LTS..." -ForegroundColor Yellow
-  & winget install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements
-  Refresh-SessionPath
-}
-
-Ensure-WingetPackage -CommandName 'ffmpeg' -WingetId 'Gyan.FFmpeg' -DisplayName 'FFmpeg (H.265 / GPU Export)'
-
-# 2. Stop any previously running VEXORA server before updating files
-$stopScript = Join-Path $InstallDir 'windows\stop.ps1'
-if (Test-Path $stopScript) {
-  Write-Host '[..] Stopping existing VEXORA background server...' -ForegroundColor Yellow
-  & powershell -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null
-}
-
-# 3. Copy application files to install directory
-Write-Host "[..] Installing VEXORA by TRGVC to: $InstallDir" -ForegroundColor Cyan
-New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-
-$preservedEnv = $null
-$existingEnvPath = Join-Path $InstallDir '.env'
-if (Test-Path $existingEnvPath) {
-  $preservedEnv = Get-Content -Path $existingEnvPath -Raw -Encoding UTF8
-}
-
-$excludeDirs = @('node_modules', '.git', '.playwright-cli', '.aistudio', 'tmp')
-$srcNormalized = [System.IO.Path]::GetFullPath($SourceRoot).TrimEnd('\')
-$dstNormalized = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
-
-if ($srcNormalized -ne $dstNormalized) {
-  & robocopy $srcNormalized $dstNormalized /E /XD $excludeDirs /XF '*.exe' '*.mp4' '.signal-server.pid' '.vexora-server.pid' '.env' /NFL /NDL /NJH /NJS /NC /NS | Out-Null
-  if ($LASTEXITCODE -ge 8) {
-    throw "File copy failed with robocopy exit code $LASTEXITCODE."
-  }
-}
-
-if ($preservedEnv -and -not (Test-Path $existingEnvPath)) {
-  Set-Content -Path $existingEnvPath -Value $preservedEnv -Encoding UTF8
-}
-
-# 4. Install Node dependencies & build production bundle
-Push-Location $InstallDir
 try {
-  Write-Host '[..] Installing Node packages (this may take 1-2 minutes)...' -ForegroundColor Cyan
-  $npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-  if (-not $npmCmd) { $npmCmd = 'npm' }
+  Write-SetupLog -Progress 8 -Message 'Checking Windows runtime prerequisites...' -Color Cyan
 
-  & $npmCmd install --no-audit --no-fund
-  if ($LASTEXITCODE -ne 0) {
-    Write-Host '[..] Standard npm install hit an issue. Retrying with --legacy-peer-deps...' -ForegroundColor Yellow
-    if (Test-Path 'node_modules') {
-      Remove-Item -Recurse -Force 'node_modules' -ErrorAction SilentlyContinue
-    }
-    & $npmCmd install --no-audit --no-fund --legacy-peer-deps
-    if ($LASTEXITCODE -ne 0) {
-      throw "npm install failed with exit code $LASTEXITCODE."
-    }
-  }
-  Write-Host '[OK] Dependencies installed.' -ForegroundColor Green
+  # 1. Zero-prerequisite automatic runtimes (portable fallback, no UAC)
+  Ensure-NodeRuntime
+  Ensure-PortableFfmpeg
 
-  if (-not (Test-Path (Join-Path $InstallDir 'dist\index.html'))) {
-    Write-Host '[..] Building optimized production studio bundle...' -ForegroundColor Cyan
-    & $npmCmd run build
-    if ($LASTEXITCODE -ne 0) {
-      throw "Production build failed with exit code $LASTEXITCODE."
-    }
-  } else {
-    Write-Host '[OK] Pre-built production bundle verified.' -ForegroundColor Green
+  # 2. Stop any previously running VEXORA server before updating files
+  $stopScript = Join-Path $InstallDir 'windows\stop.ps1'
+  if (Test-Path -LiteralPath $stopScript) {
+    Write-SetupLog -Progress 50 -Message 'Stopping previous VEXORA background service...' -Color Yellow
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null
   }
 
-  # 5. Configure .env (optional Gemini API key for AI Auto-Lyrics)
-  $targetEnv = Join-Path $InstallDir '.env'
-  if (-not (Test-Path $targetEnv)) {
-    $exampleEnv = Join-Path $InstallDir '.env.example'
-    if (Test-Path $exampleEnv) {
-      Copy-Item $exampleEnv $targetEnv -Force
-    } else {
-      Set-Content -Path $targetEnv -Value 'GEMINI_API_KEY=""' -Encoding UTF8
-    }
+  # 3. Copy application files to install directory (preserving .env and portable runtime/)
+  Write-SetupLog -Progress 56 -Message "Copying VEXORA Studio files..." -Color Cyan
 
-    if (-not $Unattended) {
-      try {
-        Add-Type -AssemblyName Microsoft.VisualBasic
-        $apiKey = [Microsoft.VisualBasic.Interaction]::InputBox(
-          "Optional: Paste your Google Gemini API key for AI Auto-Lyrics (from aistudio.google.com/apikey).`n`nLeave blank and click OK/Cancel to use all visualizer & MP4 export features offline.",
-          'VEXORA by TRGVC Setup (Optional Gemini API Key)',
-          ''
-        )
-        if (-not [string]::IsNullOrWhiteSpace($apiKey)) {
-          $escaped = $apiKey.Trim().Replace('"', '')
-          Set-Content -Path $targetEnv -Value "GEMINI_API_KEY=`"$escaped`"`r`n" -Encoding UTF8
-          Write-Host '[OK] Saved GEMINI_API_KEY to .env.' -ForegroundColor Green
-        }
-      } catch {
-        # Fallback cleanly if GUI prompt is unavailable
+  $preservedEnv = $null
+  $existingEnvPath = Join-Path $InstallDir '.env'
+  if (Test-Path -LiteralPath $existingEnvPath) {
+    $preservedEnv = Get-Content -Path $existingEnvPath -Raw -Encoding UTF8
+  }
+
+  $excludeDirs = @('node_modules', '.git', '.playwright-cli', '.aistudio', 'tmp', 'logs', 'runtime', '.app-window-profile')
+  $srcNormalized = [System.IO.Path]::GetFullPath($SourceRoot).TrimEnd('\')
+  $dstNormalized = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+
+  if ($srcNormalized -ne $dstNormalized) {
+    & robocopy $srcNormalized $dstNormalized /E /XD $excludeDirs /XF '*.exe' '*.mp4' '.signal-server.pid' '.vexora-server.pid' '.env' /NFL /NDL /NJH /NJS /NC /NS | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+      throw "File copy failed with robocopy exit code $LASTEXITCODE."
+    }
+  }
+
+  if ($preservedEnv -and -not (Test-Path -LiteralPath $existingEnvPath)) {
+    Set-Content -Path $existingEnvPath -Value $preservedEnv -Encoding UTF8
+  }
+
+  # 4. Install server/app packages & verify production bundle
+  Push-Location $InstallDir
+  try {
+    Refresh-SessionPath
+    Write-SetupLog -Progress 66 -Message 'Installing studio packages (typically 30-90 seconds)...' -Color Cyan
+    $npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if (-not $npmCmd) { $npmCmd = Join-Path $PortableNodeDir 'npm.cmd' }
+
+    & $npmCmd install --no-audit --no-fund --loglevel=error
+    if ($LASTEXITCODE -ne 0) {
+      Write-SetupLog -Progress 74 -Message 'Retrying package install with legacy peer resolution...' -Color Yellow
+      if (Test-Path 'node_modules') {
+        Remove-Item -Recurse -Force 'node_modules' -ErrorAction SilentlyContinue
+      }
+      & $npmCmd install --no-audit --no-fund --legacy-peer-deps --loglevel=error
+      if ($LASTEXITCODE -ne 0) {
+        throw "npm install failed with exit code $LASTEXITCODE."
       }
     }
+    Write-SetupLog -Progress 82 -Message '[OK] Studio packages installed.' -Color Green
+
+    if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'dist\index.html'))) {
+      Write-SetupLog -Progress 86 -Message 'Building optimized studio bundle...' -Color Cyan
+      & $npmCmd run build
+      if ($LASTEXITCODE -ne 0) {
+        throw "Production build failed with exit code $LASTEXITCODE."
+      }
+    } else {
+      Write-SetupLog -Progress 88 -Message '[OK] Pre-built production bundle verified.' -Color Green
+    }
+
+    # 5. Ensure default .env exists without interrupting unattended 1-click install
+    $targetEnv = Join-Path $InstallDir '.env'
+    if (-not (Test-Path -LiteralPath $targetEnv)) {
+      $exampleEnv = Join-Path $InstallDir '.env.example'
+      if (Test-Path -LiteralPath $exampleEnv) {
+        Copy-Item $exampleEnv $targetEnv -Force
+      } else {
+        Set-Content -Path $targetEnv -Value 'GEMINI_API_KEY=""' -Encoding UTF8
+      }
+    }
+  } finally {
+    Pop-Location
   }
-} finally {
-  Pop-Location
-}
 
-# 6. Generate Windows .ico from TRGVC Logo
-$logoPng = Join-Path $InstallDir 'public\assets\aistudio\logoback_18eb1053.png'
-$iconIco = Join-Path $InstallDir 'windows\vexora-trgvc.ico'
-$hasIco = Convert-PngToIco -PngPath $logoPng -IcoPath $iconIco
+  # 6. Generate Windows .ico & create Desktop + Start Menu shortcuts
+  Write-SetupLog -Progress 92 -Message 'Creating Desktop & Start Menu shortcuts...' -Color Cyan
+  $logoPng = Join-Path $InstallDir 'public\assets\aistudio\logoback_18eb1053.png'
+  $iconIco = Join-Path $InstallDir 'windows\vexora-trgvc.ico'
+  $hasIco = Convert-PngToIco -PngPath $logoPng -IcoPath $iconIco
 
-# 7. Create Desktop & Start Menu shortcuts
-$wshShell = New-Object -ComObject WScript.Shell
-$desktopDir = [Environment]::GetFolderPath('Desktop')
-$startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'VEXORA - TRGVC Studio'
-New-Item -ItemType Directory -Path $startMenuDir -Force | Out-Null
+  $wshShell = New-Object -ComObject WScript.Shell
+  $desktopDir = [Environment]::GetFolderPath('Desktop')
+  $startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'VEXORA - TRGVC Studio'
+  New-Item -ItemType Directory -Path $startMenuDir -Force | Out-Null
 
-$vbsLauncher = Join-Path $InstallDir 'windows\launch-silent.vbs'
+  $vbsLauncher = Join-Path $InstallDir 'windows\launch-silent.vbs'
 
-function New-ShortcutFile {
-  param(
-    [string]$ShortcutPath,
-    [string]$TargetPath,
-    [string]$Arguments,
-    [string]$WorkingDirectory,
-    [string]$Description
-  )
-  $sc = $wshShell.CreateShortcut($ShortcutPath)
-  $sc.TargetPath = $TargetPath
-  $sc.Arguments = $Arguments
-  $sc.WorkingDirectory = $WorkingDirectory
-  $sc.Description = $Description
-  if ($hasIco -and (Test-Path $iconIco)) {
-    $sc.IconLocation = "$iconIco,0"
+  function New-ShortcutFile {
+    param(
+      [string]$ShortcutPath,
+      [string]$TargetPath,
+      [string]$Arguments,
+      [string]$WorkingDirectory,
+      [string]$Description
+    )
+    $sc = $wshShell.CreateShortcut($ShortcutPath)
+    $sc.TargetPath = $TargetPath
+    $sc.Arguments = $Arguments
+    $sc.WorkingDirectory = $WorkingDirectory
+    $sc.Description = $Description
+    if ($hasIco -and (Test-Path -LiteralPath $iconIco)) {
+      $sc.IconLocation = "$iconIco,0"
+    }
+    $sc.Save()
   }
-  $sc.Save()
+
+  New-ShortcutFile `
+    -ShortcutPath (Join-Path $desktopDir 'VEXORA - TRGVC Studio.lnk') `
+    -TargetPath 'wscript.exe' `
+    -Arguments "`"$vbsLauncher`"" `
+    -WorkingDirectory $InstallDir `
+    -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
+
+  New-ShortcutFile `
+    -ShortcutPath (Join-Path $startMenuDir 'VEXORA - TRGVC Studio.lnk') `
+    -TargetPath 'wscript.exe' `
+    -Arguments "`"$vbsLauncher`"" `
+    -WorkingDirectory $InstallDir `
+    -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
+
+  New-ShortcutFile `
+    -ShortcutPath (Join-Path $startMenuDir 'Stop VEXORA Server.lnk') `
+    -TargetPath 'powershell.exe' `
+    -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\stop.ps1')`"" `
+    -WorkingDirectory $InstallDir `
+    -Description 'Stop the background VEXORA server'
+
+  New-ShortcutFile `
+    -ShortcutPath (Join-Path $startMenuDir 'Check for VEXORA Updates.lnk') `
+    -TargetPath 'powershell.exe' `
+    -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\update.ps1')`" -Force" `
+    -WorkingDirectory $InstallDir `
+    -Description 'Check for and install VEXORA by TRGVC Studio updates'
+
+  New-ShortcutFile `
+    -ShortcutPath (Join-Path $startMenuDir 'Uninstall VEXORA.lnk') `
+    -TargetPath 'powershell.exe' `
+    -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\uninstall.ps1')`"" `
+    -WorkingDirectory $InstallDir `
+    -Description 'Uninstall VEXORA by TRGVC Studio'
+
+  # 7. Register in Windows Installed Apps (per-user, no Admin UAC prompt)
+  $pkgVersion = '1.4.0'
+  $pkgJsonPath = Join-Path $InstallDir 'package.json'
+  if (Test-Path -LiteralPath $pkgJsonPath) {
+    try {
+      $pkgMeta = Get-Content -Path $pkgJsonPath -Raw | ConvertFrom-Json
+      if ($pkgMeta.version) { $pkgVersion = [string]$pkgMeta.version }
+    } catch {}
+  }
+
+  $uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VEXORA-TRGVC'
+  New-Item -Path $uninstallRegPath -Force | Out-Null
+  Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'VEXORA by TRGVC — Audio Visualizer Studio'
+  Set-ItemProperty -Path $uninstallRegPath -Name 'Publisher' -Value 'TRGVC'
+  Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value $pkgVersion
+  Set-ItemProperty -Path $uninstallRegPath -Name 'InstallLocation' -Value $InstallDir
+  if ($hasIco -and (Test-Path -LiteralPath $iconIco)) {
+    Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayIcon' -Value $iconIco
+  }
+  Set-ItemProperty -Path $uninstallRegPath -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\uninstall.ps1')`""
+  Set-ItemProperty -Path $uninstallRegPath -Name 'NoModify' -Value 1 -Type DWord
+  Set-ItemProperty -Path $uninstallRegPath -Name 'NoRepair' -Value 1 -Type DWord
+
+  Write-SetupLog -Progress 97 -Message 'Launching VEXORA by TRGVC Studio...' -Color Cyan
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
+  Write-SetupLog -Progress 100 -Message '[OK] Installation complete! VEXORA Studio is ready.' -Color Green
+} catch {
+  Write-SetupLog -Message "[ERROR] $($_.Exception.Message)" -Color Red
+  exit 1
 }
-
-New-ShortcutFile `
-  -ShortcutPath (Join-Path $desktopDir 'VEXORA - TRGVC Studio.lnk') `
-  -TargetPath 'wscript.exe' `
-  -Arguments "`"$vbsLauncher`"" `
-  -WorkingDirectory $InstallDir `
-  -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
-
-New-ShortcutFile `
-  -ShortcutPath (Join-Path $startMenuDir 'VEXORA - TRGVC Studio.lnk') `
-  -TargetPath 'wscript.exe' `
-  -Arguments "`"$vbsLauncher`"" `
-  -WorkingDirectory $InstallDir `
-  -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
-
-New-ShortcutFile `
-  -ShortcutPath (Join-Path $startMenuDir 'Stop VEXORA Server.lnk') `
-  -TargetPath 'powershell.exe' `
-  -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\stop.ps1')`"" `
-  -WorkingDirectory $InstallDir `
-  -Description 'Stop the background VEXORA server'
-
-New-ShortcutFile `
-  -ShortcutPath (Join-Path $startMenuDir 'Check for VEXORA Updates.lnk') `
-  -TargetPath 'powershell.exe' `
-  -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\update.ps1')`" -Force" `
-  -WorkingDirectory $InstallDir `
-  -Description 'Check for and install VEXORA by TRGVC Studio updates'
-
-New-ShortcutFile `
-  -ShortcutPath (Join-Path $startMenuDir 'Uninstall VEXORA.lnk') `
-  -TargetPath 'powershell.exe' `
-  -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\uninstall.ps1')`"" `
-  -WorkingDirectory $InstallDir `
-  -Description 'Uninstall VEXORA by TRGVC Studio'
-
-# 8. Register in Windows Installed Apps (per-user, no Admin prompt required)
-$pkgVersion = '1.4.0'
-$pkgJsonPath = Join-Path $InstallDir 'package.json'
-if (Test-Path $pkgJsonPath) {
-  try {
-    $pkgMeta = Get-Content -Path $pkgJsonPath -Raw | ConvertFrom-Json
-    if ($pkgMeta.version) { $pkgVersion = [string]$pkgMeta.version }
-  } catch {}
-}
-
-$uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VEXORA-TRGVC'
-New-Item -Path $uninstallRegPath -Force | Out-Null
-Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'VEXORA by TRGVC — Audio Visualizer Studio'
-Set-ItemProperty -Path $uninstallRegPath -Name 'Publisher' -Value 'TRGVC'
-Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value $pkgVersion
-Set-ItemProperty -Path $uninstallRegPath -Name 'InstallLocation' -Value $InstallDir
-if ($hasIco -and (Test-Path $iconIco)) {
-  Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayIcon' -Value $iconIco
-}
-Set-ItemProperty -Path $uninstallRegPath -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\uninstall.ps1')`""
-Set-ItemProperty -Path $uninstallRegPath -Name 'NoModify' -Value 1 -Type DWord
-Set-ItemProperty -Path $uninstallRegPath -Name 'NoRepair' -Value 1 -Type DWord
-
-Write-Host ''
-Write-Host '[OK] Installation complete!' -ForegroundColor Green
-Write-Host "     Installed folder : $InstallDir" -ForegroundColor Gray
-Write-Host '     Desktop shortcut : VEXORA - TRGVC Studio' -ForegroundColor Gray
-Write-Host '     Start Menu       : VEXORA - TRGVC Studio' -ForegroundColor Gray
-Write-Host ''
-Write-Host '[..] Launching VEXORA by TRGVC Studio...' -ForegroundColor Cyan
-
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')

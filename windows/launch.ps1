@@ -20,11 +20,15 @@ function Test-ServerHealthy {
 if (-not (Test-ServerHealthy -Url $HealthUrl)) {
   Push-Location $InstallDir
   try {
-    # Ensure freshly installed tools (WinGet FFmpeg, Node.js) are on PATH even from Explorer shortcuts
+    # Ensure bundled portable runtimes (Node.js & FFmpeg) and WinGet tools are on PATH
     $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $portableNode = Join-Path $InstallDir 'runtime\node'
+    $portableFfmpegBin = Join-Path $InstallDir 'runtime\ffmpeg\bin'
     $winGetLinks = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'
-    $env:Path = "$winGetLinks;$machinePath;$userPath;$env:Path"
+    $prefixPaths = @($portableNode, $portableFfmpegBin, $winGetLinks) | Where-Object { Test-Path -LiteralPath $_ }
+    $prefixStr = ($prefixPaths -join ';')
+    $env:Path = "$prefixStr;$machinePath;$userPath;$env:Path"
 
     $hasDist = Test-Path (Join-Path $InstallDir 'dist\index.html')
     if ($hasDist) {

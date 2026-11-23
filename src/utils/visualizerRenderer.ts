@@ -1,12 +1,19 @@
 import type { AudioMetrics, LyricCue, PalettePreset, VisualizerConfig } from '../types';
 import { formatFrequencyHz } from './audioEffects';
 import { computeBackgroundDrawRect, computeBeatBackgroundAlpha } from './backgroundImage';
+import { computeBeatFadeEnvelope } from './beatFade';
 import {
   clampPulseIntensity,
   computeBeatPulseVisuals,
   computeStrobeFlashVisuals,
   type BeatPulseVisuals,
 } from './beatPulseEffect';
+import {
+  computeBeatPulseOverlayPlan,
+  drawBeatPulseOverlayPass,
+  getBeatPulseOverlayScratchDims,
+  type BeatPulseOverlayScratch,
+} from './beatPulseOverlay';
 import { formatTrackArtistLabel } from './demoAudio';
 import { computeSpectrumFloor, hzToLogPosition } from './frequencyFloor';
 import { getLyricRenderTransitions } from './lyrics';
@@ -38,6 +45,12 @@ import {
   type GlowBloomPlan,
 } from './visualizerEffects';
 import {
+  computeTransitionLayerStates,
+  resolveAutoChangeTransition,
+  type ActiveTemplateTransition,
+  type TransitionLayerTransform,
+} from './templateTransition';
+import {
   buildBarsWaveformRects,
   buildCircularWaveformPoints,
   buildLineWaveformPoints,
@@ -45,7 +58,7 @@ import {
   normalizeWaveformStyle,
   sampleWaveformAmplitudes,
 } from './waveformStyle';
-import type { WaveformStyleId } from '../types';
+import type { VisualizerTemplateId, WaveformStyleId } from '../types';
 
 export type RenderCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
 export type Canvas2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -75,6 +88,9 @@ interface VisualizerEffectBuffers {
   chromaHeight?: number;
   /** Lazily allocated downscaled buffer for fast FHD/2K/4K outer-glow Gaussian blur passes */
   outerGlowSlot?: { width: number; height: number; slot: SurfaceSlot };
+  /** Lazily allocated full-resolution scratch surfaces for template-to-template transitions */
+  transitionOutSlot?: SurfaceSlot;
+  transitionInSlot?: SurfaceSlot;
 }
 
 const effectBuffersByStream = new WeakMap<Float32Array, VisualizerEffectBuffers>();
@@ -87,6 +103,34 @@ interface BloomPostBuffers {
 }
 
 const bloomBufferByStream = new WeakMap<Float32Array, BloomPostBuffers>();
+const beatPulseOverlayByStream = new WeakMap<Float32Array, BeatPulseOverlayScratch>();
+
+function getOrCreateBeatPulseOverlayScratch(
+  streamKey: Float32Array | undefined,
+  width: number,
+  height: number
+): BeatPulseOverlayScratch | null {
+  const dims = getBeatPulseOverlayScratchDims(width, height);
+  if (streamKey) {
+    const existing = beatPulseOverlayByStream.get(streamKey);
+    if (existing && existing.width === dims.width && existing.height === dims.height) {
+      return existing;
+    }
+  }
+  const redSlot = createOffscreen2DSurface(dims.width, dims.height, true);
+  const cyanSlot = createOffscreen2DSurface(dims.width, dims.height, true);
+  if (!redSlot || !cyanSlot) return null;
+  const created: BeatPulseOverlayScratch = {
+    redSlot,
+    cyanSlot,
+    width: dims.width,
+    height: dims.height,
+  };
+  if (streamKey) {
+    beatPulseOverlayByStream.set(streamKey, created);
+  }
+  return created;
+}
 
 function getOrCreateBloomBuffers(
   streamKey: Float32Array,
@@ -234,6 +278,8 @@ export function releaseVisualizerEffectBuffers(streamKey: Float32Array): void {
     shrinkSurfaceForImmediateGpuRelease(fx.chromaRedSlot?.surface);
     shrinkSurfaceForImmediateGpuRelease(fx.chromaCyanSlot?.surface);
     shrinkSurfaceForImmediateGpuRelease(fx.outerGlowSlot?.slot.surface);
+    shrinkSurfaceForImmediateGpuRelease(fx.transitionOutSlot?.surface);
+    shrinkSurfaceForImmediateGpuRelease(fx.transitionInSlot?.surface);
     effectBuffersByStream.delete(streamKey);
   }
 
@@ -248,6 +294,13 @@ export function releaseVisualizerEffectBuffers(streamKey: Float32Array): void {
   if (cachedBg) {
     shrinkSurfaceForImmediateGpuRelease(cachedBg.slot.surface);
     blurredBgCacheByStream.delete(streamKey);
+  }
+
+  const pulseScratch = beatPulseOverlayByStream.get(streamKey);
+  if (pulseScratch) {
+    shrinkSurfaceForImmediateGpuRelease(pulseScratch.redSlot.surface as RenderCanvasSurface);
+    shrinkSurfaceForImmediateGpuRelease(pulseScratch.cyanSlot.surface as RenderCanvasSurface);
+    beatPulseOverlayByStream.delete(streamKey);
   }
 }
 
@@ -706,6 +759,8 @@ export interface RenderFrameParams {
   peakCaps: Float32Array;
   sampleRate?: number;
   backgroundImage?: RenderBackgroundImage | null;
+  cues?: LyricCue[];
+  activeTransition?: ActiveTemplateTransition | null;
 }
 
 function getBackgroundImageDimensions(
@@ -776,6 +831,8 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     peakCaps,
     sampleRate = 48000,
     backgroundImage = null,
+    cues = [],
+    activeTransition = null,
   } = params;
 
   const minDim = Math.min(width, height);
@@ -899,13 +956,52 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   }
 
   const visChanges = normalizeVisualizerChanges(config.visualizerChanges);
+  const beatFadeEnv = computeBeatFadeEnvelope({
+    config: config.beatFade,
+    metrics,
+    cues,
+    currentTime,
+  });
+  const effectiveVisOpacity = Number(
+    (visChanges.opacity * beatFadeEnv.visualOpacityMultiplier).toFixed(4)
+  );
+  const effectiveBpm = config.bpmOverride ?? metrics.estimatedBpm;
   const activeTemplate = resolveActiveVisualizerTemplate(
     config.template,
     visChanges.autoChangeMode,
     currentTime,
-    config.bpmOverride ?? metrics.estimatedBpm,
+    effectiveBpm,
     config.beatPhaseOffsetMs
   );
+
+  // Resolve active transition: explicit live manual switch takes precedence,
+  // otherwise deterministically compute Auto-Switch boundary transitions (works in 4K exports too).
+  const autoTransition = resolveAutoChangeTransition({
+    baseTemplate: config.template,
+    autoChangeMode: visChanges.autoChangeMode,
+    currentTimeSec: currentTime,
+    bpm: effectiveBpm,
+    beatPhaseOffsetMs: config.beatPhaseOffsetMs,
+    transition: config.templateTransition,
+  });
+  const resolvedTransition =
+    activeTransition &&
+    activeTransition.type !== 'none' &&
+    activeTransition.fromTemplate !== activeTransition.toTemplate &&
+    activeTransition.progress > 0 &&
+    activeTransition.progress < 1
+      ? activeTransition
+      : autoTransition;
+  const transitionPlan = resolvedTransition
+    ? computeTransitionLayerStates(
+        resolvedTransition.type,
+        resolvedTransition.progress,
+        width,
+        height,
+        resolvedTransition.direction ?? 1
+      )
+    : null;
+  const hasActiveTransition = Boolean(resolvedTransition && transitionPlan?.active);
 
   // Beat-reactive breathing outer glow & isolated visualizer motion blur plan
   const outerGlow = computeDynamicOuterGlow(
@@ -943,9 +1039,14 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   }
 
   const waveformStyle = normalizeWaveformStyle(config.waveformStyle);
-  const templateCacheKey = `${activeTemplate}:${waveformStyle}`;
+  const templateCacheKey = hasActiveTransition && resolvedTransition
+    ? `${resolvedTransition.fromTemplate}->${resolvedTransition.toTemplate}:${waveformStyle}`
+    : `${activeTemplate}:${waveformStyle}`;
 
-  const drawActiveTemplateToContext = (targetCtx: Canvas2DContext) => {
+  const drawTemplateToContext = (
+    targetCtx: Canvas2DContext,
+    templateId: VisualizerTemplateId
+  ) => {
     targetCtx.save();
     targetCtx.translate(visCx, visCy);
     if (visChanges.rotationDeg !== 0) {
@@ -963,7 +1064,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       targetCtx.globalAlpha = prevTemplateAlpha * 0.24;
     }
 
-    switch (activeTemplate) {
+    switch (templateId) {
       case 'radial-pulse':
         drawRadialPulse(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
         break;
@@ -1043,9 +1144,47 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     targetCtx.restore();
   };
 
+  const compositeLayerTransform = (
+    targetCtx: Canvas2DContext,
+    source: CanvasImageSource,
+    layer: TransitionLayerTransform,
+    baseAlpha: number
+  ) => {
+    const finalAlpha = Math.max(0, Math.min(1, baseAlpha * layer.alpha));
+    if (finalAlpha <= 0.002) return;
+    targetCtx.save();
+    targetCtx.globalAlpha = finalAlpha;
+    targetCtx.translate(visCx + layer.translateX, visCy + layer.translateY);
+    if (Math.abs(layer.scale - 1) > 0.0005) {
+      targetCtx.scale(layer.scale, layer.scale);
+    }
+    targetCtx.translate(-visCx, -visCy);
+    targetCtx.drawImage(source, 0, 0, width, height);
+    targetCtx.restore();
+  };
+
+  const drawTransformedTemplateDirect = (
+    targetCtx: Canvas2DContext,
+    templateId: VisualizerTemplateId,
+    layer: TransitionLayerTransform,
+    baseAlpha: number
+  ) => {
+    const finalAlpha = Math.max(0, Math.min(1, baseAlpha * layer.alpha));
+    if (finalAlpha <= 0.002) return;
+    targetCtx.save();
+    targetCtx.globalAlpha = finalAlpha;
+    targetCtx.translate(visCx + layer.translateX, visCy + layer.translateY);
+    if (Math.abs(layer.scale - 1) > 0.0005) {
+      targetCtx.scale(layer.scale, layer.scale);
+    }
+    targetCtx.translate(-visCx, -visCy);
+    drawTemplateToContext(targetCtx, templateId);
+    targetCtx.restore();
+  };
+
   // 2. Render Audio Visualizer Template with Isolated Motion Blur Trails, Outer Glow & Film Chromatic Aberration
   const useOffscreenFx =
-    (outerGlow.enabled || motionBlurPlan.enabled || chromaticPlan.enabled) &&
+    (outerGlow.enabled || motionBlurPlan.enabled || chromaticPlan.enabled || hasActiveTransition) &&
     typeof ctx.drawImage === 'function';
   const buffers = useOffscreenFx
     ? getOrCreateEffectBuffers(peakCaps, width, height, templateCacheKey, currentTime)
@@ -1054,13 +1193,71 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   if (buffers) {
     const { frameSurface, frameCtx } = buffers;
     frameCtx.clearRect(0, 0, width, height);
-    drawActiveTemplateToContext(frameCtx);
+
+    if (hasActiveTransition && resolvedTransition && transitionPlan) {
+      // Lazily allocate dual scratch buffers for crisp offscreen fade/zoom/slide compositing
+      if (
+        !buffers.transitionOutSlot ||
+        buffers.transitionOutSlot.surface.width !== width ||
+        buffers.transitionOutSlot.surface.height !== height
+      ) {
+        buffers.transitionOutSlot = createOffscreen2DSurface(width, height) ?? undefined;
+      }
+      if (
+        !buffers.transitionInSlot ||
+        buffers.transitionInSlot.surface.width !== width ||
+        buffers.transitionInSlot.surface.height !== height
+      ) {
+        buffers.transitionInSlot = createOffscreen2DSurface(width, height) ?? undefined;
+      }
+
+      if (buffers.transitionOutSlot && buffers.transitionInSlot) {
+        if (transitionPlan.outgoing.alpha > 0.002) {
+          buffers.transitionOutSlot.ctx.clearRect(0, 0, width, height);
+          drawTemplateToContext(buffers.transitionOutSlot.ctx, resolvedTransition.fromTemplate);
+          compositeLayerTransform(
+            frameCtx,
+            buffers.transitionOutSlot.surface as CanvasImageSource,
+            transitionPlan.outgoing,
+            1
+          );
+        }
+        if (transitionPlan.incoming.alpha > 0.002) {
+          buffers.transitionInSlot.ctx.clearRect(0, 0, width, height);
+          drawTemplateToContext(buffers.transitionInSlot.ctx, resolvedTransition.toTemplate);
+          compositeLayerTransform(
+            frameCtx,
+            buffers.transitionInSlot.surface as CanvasImageSource,
+            transitionPlan.incoming,
+            1
+          );
+        }
+      } else {
+        drawTransformedTemplateDirect(frameCtx, resolvedTransition.fromTemplate, transitionPlan.outgoing, 1);
+        drawTransformedTemplateDirect(frameCtx, resolvedTransition.toTemplate, transitionPlan.incoming, 1);
+      }
+    } else {
+      // Release dual transition scratch surfaces immediately after the transition settles
+      // so steady-state 1080p/4K frames keep zero extra offscreen VRAM overhead.
+      if (buffers.transitionOutSlot) {
+        buffers.transitionOutSlot.surface.width = 1;
+        buffers.transitionOutSlot.surface.height = 1;
+        buffers.transitionOutSlot = undefined;
+      }
+      if (buffers.transitionInSlot) {
+        buffers.transitionInSlot.surface.width = 1;
+        buffers.transitionInSlot.surface.height = 1;
+        buffers.transitionInSlot = undefined;
+      }
+      drawTemplateToContext(frameCtx, activeTemplate);
+    }
 
     ctx.save();
-    ctx.globalAlpha = visChanges.opacity;
+    ctx.globalAlpha = effectiveVisOpacity;
 
     // Motion Blur trailing frame effect: draw semi-transparent previous frames on the canvas
-    if (motionBlurPlan.enabled && motionBlurPlan.frameCount > 0) {
+    // (paused during template-to-template transitions to avoid smearing outgoing shapes into incoming ones)
+    if (motionBlurPlan.enabled && motionBlurPlan.frameCount > 0 && !hasActiveTransition) {
       ensureHistoryCapacity(buffers, motionBlurPlan.frameCount);
       const slotCap = buffers.historySlots.length;
       const availablePrev = Math.min(buffers.historyCount, motionBlurPlan.frameCount, slotCap);
@@ -1080,7 +1277,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
           ctx,
           orderedSurfaces,
           alignedAlphas,
-          visChanges.opacity,
+          effectiveVisOpacity,
           isProxyHistory ? width : undefined,
           isProxyHistory ? height : undefined
         );
@@ -1110,7 +1307,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
         buffers.historyCount = Math.min(slotCap, buffers.historyCount + 1);
       }
     } else {
-      // Clear stored history when motion blur is toggled off so re-enabling starts fresh
+      // Clear stored history when motion blur is toggled off or during a template transition
       buffers.historyHead = 0;
       buffers.historyCount = 0;
     }
@@ -1142,7 +1339,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
 
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = visChanges.opacity * outerGlow.bloomAlpha;
+        ctx.globalAlpha = effectiveVisOpacity * outerGlow.bloomAlpha;
         ctx.imageSmoothingEnabled = true;
         ctx.drawImage(
           glowProxy.slot.surface as CanvasImageSource,
@@ -1180,7 +1377,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
 
           ctx.save();
           ctx.globalCompositeOperation = 'screen';
-          ctx.globalAlpha = visChanges.opacity * Math.min(0.45, outerGlow.bloomAlpha * 0.55);
+          ctx.globalAlpha = effectiveVisOpacity * Math.min(0.45, outerGlow.bloomAlpha * 0.55);
           ctx.imageSmoothingEnabled = true;
           ctx.drawImage(
             glowProxy.slot.surface as CanvasImageSource,
@@ -1198,7 +1395,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       } else {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = visChanges.opacity * outerGlow.bloomAlpha;
+        ctx.globalAlpha = effectiveVisOpacity * outerGlow.bloomAlpha;
         ctx.filter = `blur(${outerGlow.bloomBlurPx.toFixed(1)}px)`;
         ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
         ctx.restore();
@@ -1207,7 +1404,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
         if (outerGlow.effectiveIntensity > 0.85) {
           ctx.save();
           ctx.globalCompositeOperation = 'screen';
-          ctx.globalAlpha = visChanges.opacity * Math.min(0.45, outerGlow.bloomAlpha * 0.55);
+          ctx.globalAlpha = effectiveVisOpacity * Math.min(0.45, outerGlow.bloomAlpha * 0.55);
           ctx.filter = `blur(${Math.min(44 * (minDim / 720), outerGlow.shadowBlurPx * 0.85).toFixed(1)}px)`;
           ctx.drawImage(frameSurface as CanvasImageSource, 0, 0);
           ctx.restore();
@@ -1228,7 +1425,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
           width,
           height,
           chromaticPlan,
-          visChanges.opacity,
+          effectiveVisOpacity,
           chromaSlots.redSlot,
           chromaSlots.cyanSlot,
           chromaSlots.slotWidth,
@@ -1241,12 +1438,27 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   } else {
     // Fallback for minimal headless test contexts without OffscreenCanvas
     ctx.save();
-    ctx.globalAlpha = visChanges.opacity;
+    ctx.globalAlpha = effectiveVisOpacity;
     if (outerGlow.enabled) {
       ctx.shadowColor = hexToRgba(palette.primary, Math.min(0.95, 0.45 + outerGlow.beatStrength * 0.45));
       ctx.shadowBlur = outerGlow.shadowBlurPx;
     }
-    drawActiveTemplateToContext(ctx);
+    if (hasActiveTransition && resolvedTransition && transitionPlan) {
+      drawTransformedTemplateDirect(
+        ctx,
+        resolvedTransition.fromTemplate,
+        transitionPlan.outgoing,
+        effectiveVisOpacity
+      );
+      drawTransformedTemplateDirect(
+        ctx,
+        resolvedTransition.toTemplate,
+        transitionPlan.incoming,
+        effectiveVisOpacity
+      );
+    } else {
+      drawTemplateToContext(ctx, activeTemplate);
+    }
     ctx.shadowBlur = 0;
     ctx.shadowColor = 'transparent';
     ctx.restore();
@@ -1391,7 +1603,13 @@ export function renderLyricsOverlay(
   }));
   const maxLinesCount = Math.max(1, ...wrappedItems.map((w) => w.lines.length));
   const scrimTotalH = maxLinesCount * lineHeight;
-  const maxOpacity = Math.max(...transitions.map((item) => item.opacity));
+  const beatFadeEnv = computeBeatFadeEnvelope({
+    config: config.beatFade,
+    metrics,
+    cues,
+    currentTime,
+  });
+  const maxOpacity = Math.max(...transitions.map((item) => item.opacity)) * beatFadeEnv.lyricOpacityMultiplier;
 
   // Unified contrast scrim scaled by active transition opacity to prevent double-darkening during cross-fades
   ctx.globalAlpha = prevAlpha * maxOpacity;
@@ -1418,7 +1636,7 @@ export function renderLyricsOverlay(
     const totalH = lines.length * lineHeight;
     const startY = itemAnchorY - totalH / 2 + lineHeight / 2;
 
-    ctx.globalAlpha = prevAlpha * item.opacity;
+    ctx.globalAlpha = prevAlpha * item.opacity * beatFadeEnv.lyricOpacityMultiplier;
 
     if (config.lyricStyle === 'karaoke-glow') {
       ctx.font = `${fontWeight} ${baseSize}px "Bricolage Grotesque", sans-serif`;
@@ -1606,6 +1824,7 @@ export function renderVisualizerSceneToOffscreen(
     ctx,
     width: targetWidth,
     height: targetHeight,
+    cues,
   });
 
   if (cues.length > 0) {
@@ -1621,7 +1840,46 @@ export function renderVisualizerSceneToOffscreen(
     );
   }
 
+  applyScreenWideBeatPulseOverlay(
+    ctx,
+    targetWidth,
+    targetHeight,
+    frameRest.metrics,
+    frameRest.config,
+    frameRest.peakCaps
+  );
+
   return ctx;
+}
+
+/**
+ * Applies the optional kick-synchronized screen-wide chromatic aberration
+ * Beat Pulse Overlay across the complete composed frame (background, visualizer,
+ * bloom, and lyrics) using pooled OffscreenCanvas scratch buffers.
+ */
+export function applyScreenWideBeatPulseOverlay(
+  ctx: Canvas2DContext,
+  width: number,
+  height: number,
+  metrics: AudioMetrics,
+  config: VisualizerConfig,
+  peakCaps?: Float32Array
+): boolean {
+  const plan = computeBeatPulseOverlayPlan(
+    Boolean(config.beatPulseOverlayEnabled),
+    metrics,
+    Math.min(width, height)
+  );
+  if (!plan.active) return false;
+
+  const sourceCanvas = isDrawableCanvasSource(ctx.canvas)
+    ? (ctx.canvas as CanvasImageSource)
+    : null;
+  const scratch = sourceCanvas
+    ? getOrCreateBeatPulseOverlayScratch(peakCaps, width, height)
+    : null;
+
+  return drawBeatPulseOverlayPass(ctx, sourceCanvas, width, height, plan, scratch);
 }
 
 function drawRadialPulse(

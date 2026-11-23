@@ -121,6 +121,7 @@ self.onmessage = (event: MessageEvent<StageWorkerInboundMessage>) => {
         sampleRate: msg.sampleRate,
         backgroundImage: backgroundBitmap,
         cues: msg.cues,
+        activeTransition: msg.activeTransition ?? null,
       });
 
       const bitmap = target.canvas.transferToImageBitmap();

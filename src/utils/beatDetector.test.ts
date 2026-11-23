@@ -8,7 +8,7 @@ import {
 
 test('extractFrequencyBands returns zeroed metrics on empty array', () => {
   const bands = extractFrequencyBands(new Uint8Array(0));
-  assert.deepEqual(bands, { bass: 0, mid: 0, treble: 0, overall: 0 });
+  assert.deepEqual(bands, { kick: 0, bass: 0, mid: 0, treble: 0, overall: 0 });
 });
 
 test('extractFrequencyBands isolates bass, mid, and treble energy accurately', () => {

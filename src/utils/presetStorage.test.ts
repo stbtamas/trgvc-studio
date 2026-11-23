@@ -24,6 +24,7 @@ function createMemoryStorage(): StorageLike {
 
 const SAMPLE_CONFIG: VisualizerConfig = {
   template: 'neon-wave',
+  templateTransition: { type: 'fade', durationSec: 0.6 },
   waveformStyle: 'auto',
   aspectRatio: '9:16',
   exportResolution: '4k',
@@ -50,6 +51,8 @@ const SAMPLE_CONFIG: VisualizerConfig = {
   chromaticAberrationEnabled: true,
   strobeEnabled: true,
   strobeIntensity: 0.75,
+  beatPulseOverlayEnabled: false,
+  beatFade: { enabled: false, mode: 'both', scope: 'lyric-transitions', depth: 0.45, releaseMs: 220 },
   bpmOverride: 132,
   beatPhaseOffsetMs: -45,
   audioEffects: { highPassHz: 120, lowPassHz: 9000, gain: 1.4 },

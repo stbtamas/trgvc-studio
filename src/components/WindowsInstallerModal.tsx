@@ -1,9 +1,20 @@
-import { Check, Download, Monitor, Package, RefreshCw, ShieldCheck, X, Zap } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Download, Monitor, RefreshCw, ShieldCheck, X, Zap } from 'lucide-react';
 import type { ServerUpdateStatus } from '../utils/usePWAInstall';
 import {
-  WINDOWS_INSTALLER_ARCHIVE_NAME,
+  WINDOWS_INSTALLER_DOWNLOAD_PATH,
   WINDOWS_INSTALLER_EXE_NAME,
 } from '../utils/windowsInstallerKit';
+
+interface InstallerPackageInfo {
+  filename: string;
+  downloadPath: string;
+  version: string;
+  architecture: string;
+  prebuiltBundleReady: boolean;
+  fileCount: number;
+  estimatedBytes: number;
+}
 
 interface WindowsInstallerModalProps {
   isOpen: boolean;
@@ -16,6 +27,12 @@ interface WindowsInstallerModalProps {
   onApplySwUpdate: () => void;
 }
 
+function formatPackageSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return 'Single file';
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 export function WindowsInstallerModal({
   isOpen,
   onClose,
@@ -26,13 +43,37 @@ export function WindowsInstallerModal({
   onCheckForUpdates,
   onApplySwUpdate,
 }: WindowsInstallerModalProps) {
+  const [pkgInfo, setPkgInfo] = useState<InstallerPackageInfo | null>(null);
+  const [downloadStarted, setDownloadStarted] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setDownloadStarted(false);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/installer/info')
+      .then((res) => (res.ok ? (res.json() as Promise<InstallerPackageInfo>) : null))
+      .then((data) => {
+        if (!cancelled && data) setPkgInfo(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const activeFilename = pkgInfo?.filename || WINDOWS_INSTALLER_EXE_NAME;
+  const activeDownloadPath = pkgInfo?.downloadPath || WINDOWS_INSTALLER_DOWNLOAD_PATH;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="windows-installer-title"
+      data-testid="windows-installer-modal"
       className="fixed inset-0 z-50 bg-[#020408]/85 backdrop-blur-md flex items-center justify-center p-4"
     >
       <div className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-xl bg-[#10131b] border border-[rgba(234,241,255,0.14)] shadow-2xl overflow-hidden">
@@ -40,7 +81,7 @@ export function WindowsInstallerModal({
           <div className="flex items-center gap-2">
             <Monitor className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
             <h2 id="windows-installer-title" className="text-sm font-semibold text-[#f5f5f8]">
-              Windows One-Click Installer (install.exe)
+              Windows 1-File Installer ({activeFilename})
             </h2>
           </div>
           <button
@@ -55,44 +96,72 @@ export function WindowsInstallerModal({
 
         <div className="p-5 space-y-4 overflow-y-auto studio-scroll text-xs text-[#a0a5b4]">
           <p className="leading-relaxed text-[#f5f5f8]/90">
-            Install <strong className="text-[#f5f5f8]">VEXORA by TRGVC Studio</strong> on Windows
-            10/11 (64-bit) with a single self-extracting{' '}
-            <code className="font-mono text-[#00d8ff]">{WINDOWS_INSTALLER_EXE_NAME}</code> — no
-            manual unzipping, wizard dialogs, or command line required.
+            Download a single standalone{' '}
+            <code className="font-mono text-[#00d8ff]">{activeFilename}</code> for Windows 10/11
+            (64-bit). Just double-click it — no zip extraction, no manual Node.js or FFmpeg setup,
+            and no terminal commands needed.
           </p>
 
-          <div className="rounded-lg bg-[#07090e] border border-[#00d8ff]/25 p-3.5 space-y-2.5">
+          <div
+            data-testid="windows-installer-steps-card"
+            className="rounded-lg bg-[#07090e] border border-[#00d8ff]/25 p-3.5 space-y-2.5"
+          >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
                 <Zap className="w-3.5 h-3.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
-                <span>One-Click Windows Setup</span>
+                <span>2-Step Zero-Effort Setup</span>
               </div>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[#00d8ff]/90">
-                PE32+ x64 · Self-Extracting
+              <span
+                data-testid="installer-pkg-meta"
+                className="font-mono text-[10px] uppercase tracking-wider text-[#00d8ff]/90"
+              >
+                1 File · x64{pkgInfo ? ` · ${formatPackageSize(pkgInfo.estimatedBytes)}` : ''}
               </span>
             </div>
             <ol className="space-y-1.5 pl-4 list-decimal text-[11px] leading-relaxed">
               <li>
-                Click <strong className="text-[#f5f5f8]">Download install.exe</strong> below to
-                save the standalone installer.
+                Click <strong className="text-[#f5f5f8]">Download {activeFilename}</strong> below.
               </li>
               <li>
                 Double-click{' '}
-                <code className="font-mono text-[#00d8ff]">{WINDOWS_INSTALLER_EXE_NAME}</code> (if
-                Windows SmartScreen prompts, click <em>More info &rarr; Run anyway</em>).
-              </li>
-              <li>
-                Setup automatically extracts VEXORA, installs Node.js &amp; FFmpeg (via{' '}
-                <code className="font-mono">winget</code>) if needed, creates your{' '}
+                <code className="font-mono text-[#00d8ff]">{activeFilename}</code> (if Windows
+                SmartScreen prompts, click <em>More info &rarr; Run anyway</em>). The setup window
+                automatically prepares portable Node.js &amp; FFmpeg, creates your{' '}
                 <strong className="text-[#f5f5f8]">VEXORA — TRGVC Studio</strong> Desktop &amp;
-                Start Menu icons, and launches the studio immediately.
+                Start Menu icons, and opens the studio right away.
               </li>
             </ol>
           </div>
 
+          <ul className="space-y-1.5 text-[11px]">
+            <li className="flex items-start gap-2">
+              <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                100% self-bootstrapping — automatically bundles portable Node.js LTS &amp; FFmpeg
+                even on a fresh Windows PC without <code className="font-mono text-[#d0d6e4]">winget</code>.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
+              <span>
+                Per-user install in{' '}
+                <code className="font-mono text-[#d0d6e4]">%LOCALAPPDATA%\Programs\VEXORA-TRGVC</code>{' '}
+                — zero Administrator UAC prompts and clean 1-click uninstall via Windows Installed Apps.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <ShieldCheck className="w-3.5 h-3.5 mt-0.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
+              <span>
+                Re-running <code className="font-mono text-[#d0d6e4]">{activeFilename}</code>{' '}
+                upgrades smoothly while preserving your saved settings and{' '}
+                <code className="font-mono text-[#d0d6e4]">.env</code>.
+              </span>
+            </li>
+          </ul>
+
           <div
             data-testid="windows-auto-update-card"
-            className="rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.12)] p-3.5 space-y-2.5"
+            className="rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.12)] p-3 space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
@@ -102,7 +171,7 @@ export function WindowsInstallerModal({
                   }`}
                   aria-hidden="true"
                 />
-                <span>Auto-Update Status · v{appVersion}</span>
+                <span>Studio Version · v{appVersion}</span>
               </div>
               <button
                 type="button"
@@ -116,11 +185,11 @@ export function WindowsInstallerModal({
             </div>
             <p data-testid="auto-update-status-text" className="text-[11px] leading-relaxed">
               {swUpdateReady
-                ? 'A newer web app bundle has been downloaded and is ready to activate.'
+                ? 'A newer studio bundle has been downloaded and is ready to activate.'
                 : serverUpdate.updateAvailable
                   ? `Update v${serverUpdate.latestVersion} is ready to install.`
                   : serverUpdate.message ||
-                    'Auto-updates enabled: installed web apps refresh automatically via Service Worker, and Windows desktop installs check on launch.'}
+                    'Auto-updates active: desktop installs check automatically on launch.'}
             </p>
             {(swUpdateReady || (serverUpdate.updateAvailable && serverUpdate.downloadUrl)) && (
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -136,56 +205,29 @@ export function WindowsInstallerModal({
                 )}
                 {serverUpdate.updateAvailable && serverUpdate.downloadUrl && (
                   <a
-                    href="/api/installer/install.exe"
-                    download={WINDOWS_INSTALLER_EXE_NAME}
+                    href={activeDownloadPath}
+                    download={activeFilename}
                     className="px-3 py-1.5 rounded bg-[#181e2c] hover:bg-[#222a3d] border border-[#00d8ff]/40 text-[11px] font-medium text-[#00d8ff] transition-colors"
                   >
-                    Download v{serverUpdate.latestVersion} install.exe
+                    Download v{serverUpdate.latestVersion} {activeFilename}
                   </a>
                 )}
               </div>
             )}
           </div>
-
-          <ul className="space-y-1.5 text-[11px]">
-            <li className="flex items-center gap-2">
-              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>
-                Per-user install in{' '}
-                <code className="font-mono text-[#d0d6e4]">%LOCALAPPDATA%\Programs\VEXORA-TRGVC</code>{' '}
-                — no Administrator UAC prompt required.
-              </span>
-            </li>
-            <li className="flex items-center gap-2">
-              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>
-                Includes GPU-accelerated H.265 / NVENC export launcher, Start Menu auto-updater,
-                and Windows Installed Apps 1-click uninstaller.
-              </span>
-            </li>
-            <li className="flex items-center gap-2">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
-              <span>
-                Preserves your existing <code className="font-mono text-[#d0d6e4]">.env</code>{' '}
-                configuration automatically when upgrading.
-              </span>
-            </li>
-          </ul>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-[rgba(234,241,255,0.11)] bg-[#0b0d13] flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <a
-            href="/api/installer/windows-kit.zip"
-            download={WINDOWS_INSTALLER_ARCHIVE_NAME}
-            data-testid="download-windows-kit-link"
-            className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#9aa4b8] hover:text-[#f5f5f8] transition-colors"
-            title="Download manual ZIP archive if your network blocks .exe downloads"
+        <div className="px-5 py-3.5 border-t border-[rgba(234,241,255,0.11)] bg-[#0b0d13] flex items-center justify-between gap-2 shrink-0">
+          <span
+            data-testid="installer-download-hint"
+            className="text-[11px] text-[#8d96aa] whitespace-nowrap"
           >
-            <Package className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Manual .zip kit</span>
-          </a>
+            {downloadStarted
+              ? `Downloading ${activeFilename}…`
+              : 'Windows 10 / 11 (x64) · 1-file setup'}
+          </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
@@ -194,13 +236,14 @@ export function WindowsInstallerModal({
               Close
             </button>
             <a
-              href="/api/installer/install.exe"
-              download={WINDOWS_INSTALLER_EXE_NAME}
+              href={activeDownloadPath}
+              download={activeFilename}
               data-testid="download-windows-exe-link"
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors"
+              onClick={() => setDownloadStarted(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Download install.exe</span>
+              <span>Download {activeFilename}</span>
             </a>
           </div>
         </div>
@@ -208,5 +251,3 @@ export function WindowsInstallerModal({
     </div>
   );
 }
-
-

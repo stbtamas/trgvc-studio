@@ -8,6 +8,7 @@ import {
   normalizeBackgroundImageSettings,
 } from './backgroundImage';
 import { clampBeatPhaseOffsetMs } from './beatAlignment';
+import { DEFAULT_BEAT_FADE, normalizeBeatFadeConfig } from './beatFade';
 import {
   clampPulseIntensity,
   clampStrobeIntensity,
@@ -24,6 +25,10 @@ import {
 import { normalizeVisualizerOffset } from './visualizerPosition';
 import { getPresetLyricOffset, normalizeLyricOffset } from './lyricPosition';
 import { normalizeLyricTextAppearance } from './lyricTextAppearance';
+import {
+  DEFAULT_TEMPLATE_TRANSITION,
+  normalizeTemplateTransition,
+} from './templateTransition';
 import { normalizeWaveformStyle } from './waveformStyle';
 
 export const PRESET_STORAGE_KEY = 'pulseframe:visualizer-presets:v1';
@@ -54,6 +59,9 @@ function getBrowserStorage(): StorageLike | null {
 export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfig {
   return {
     ...config,
+    templateTransition: normalizeTemplateTransition(
+      config.templateTransition ?? DEFAULT_TEMPLATE_TRANSITION
+    ),
     waveformStyle: normalizeWaveformStyle(config.waveformStyle),
     syncWithAlbumArt: Boolean(config.syncWithAlbumArt),
     customPalette: isValidPalettePreset(config.customPalette)
@@ -73,6 +81,8 @@ export function cloneVisualizerConfig(config: VisualizerConfig): VisualizerConfi
       typeof config.strobeIntensity === 'number' && Number.isFinite(config.strobeIntensity)
         ? clampStrobeIntensity(config.strobeIntensity)
         : STROBE_EFFECT_LIMITS.default,
+    beatPulseOverlayEnabled: Boolean(config.beatPulseOverlayEnabled),
+    beatFade: normalizeBeatFadeConfig(DEFAULT_BEAT_FADE, config.beatFade ?? DEFAULT_BEAT_FADE),
     bpmOverride:
       typeof config.bpmOverride === 'number' && Number.isFinite(config.bpmOverride)
         ? clampBpm(config.bpmOverride)

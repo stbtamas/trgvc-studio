@@ -89,6 +89,7 @@ import {
   renderFilteredPcmForExport,
 } from '../utils/offlineAudioSpectrum';
 import {
+  applyScreenWideBeatPulseOverlay,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
   renderVisualizerFrame,
@@ -722,6 +723,7 @@ export function ExportModal({
           peakCaps,
           sampleRate: cached!.sampleRate,
           backgroundImage,
+          cues,
         });
 
         renderLyricsOverlay(
@@ -733,6 +735,15 @@ export function ExportModal({
           metrics,
           config,
           palette
+        );
+
+        applyScreenWideBeatPulseOverlay(
+          ctx,
+          fastPreviewDims.width,
+          fastPreviewDims.height,
+          metrics,
+          config,
+          peakCaps
         );
 
         setPreviewTimeSec(tSec);
@@ -1466,6 +1477,7 @@ export function ExportModal({
             peakCaps: tracker.peakCaps,
             sampleRate,
             backgroundImage,
+            cues,
           });
 
           renderLyricsOverlay(
@@ -1477,6 +1489,15 @@ export function ExportModal({
             metrics,
             config,
             palette
+          );
+
+          applyScreenWideBeatPulseOverlay(
+            activeSurface.ctx,
+            dimensions.width,
+            dimensions.height,
+            metrics,
+            config,
+            tracker.peakCaps
           );
 
           const targetIdx = frameIdx;
@@ -1613,6 +1634,7 @@ export function ExportModal({
                   peakCaps: tracker.peakCaps,
                   sampleRate,
                   backgroundImage,
+                  cues,
                 });
 
                 renderLyricsOverlay(
@@ -1624,6 +1646,15 @@ export function ExportModal({
                   metrics,
                   config,
                   palette
+                );
+
+                applyScreenWideBeatPulseOverlay(
+                  gpuSurface.ctx,
+                  dimensions.width,
+                  dimensions.height,
+                  metrics,
+                  config,
+                  tracker.peakCaps
                 );
 
                 await pipeline.encodeFrame(gpuSurface.surface, frameIdx, frameIdx === 0);

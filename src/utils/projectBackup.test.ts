@@ -27,6 +27,7 @@ function createMemoryStorage(): StorageLike & { removeItem(key: string): void } 
 
 const FALLBACK_CONFIG: VisualizerConfig = {
   template: 'radial-pulse',
+  templateTransition: { type: 'fade', durationSec: 0.6 },
   waveformStyle: 'auto',
   aspectRatio: '16:9',
   exportResolution: 'fhd',
@@ -53,6 +54,8 @@ const FALLBACK_CONFIG: VisualizerConfig = {
   chromaticAberrationEnabled: false,
   strobeEnabled: false,
   strobeIntensity: 1.0,
+  beatPulseOverlayEnabled: false,
+  beatFade: { enabled: false, mode: 'both', scope: 'lyric-transitions', depth: 0.45, releaseMs: 220 },
   bpmOverride: null,
   beatPhaseOffsetMs: 0,
   audioEffects: DEFAULT_AUDIO_EFFECTS,

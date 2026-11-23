@@ -78,7 +78,7 @@ export function InspectorSectionDropdown({
           )}
         </span>
 
-        <span className="flex items-center gap-1.5 shrink-0 min-w-0 max-w-[42%]">
+        <span className="flex items-center gap-1.5 shrink-0 min-w-0 max-w-[52%]">
           <span
             data-testid={`section-summary-${id}`}
             className="text-[11px] font-mono tabular-nums text-[#82e5ff]/90 truncate"

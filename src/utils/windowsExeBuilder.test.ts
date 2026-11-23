@@ -50,9 +50,17 @@ test('buildPe64InstallerStub emits a spec-compliant Windows PE32+ x64 executable
   ]);
 });
 
-test('embedded .data command line decodes to one-click PowerShell installer script', () => {
+test('embedded .data command line decodes to hardened silent GUI one-click installer script', () => {
   const stub = buildPe64InstallerStub({ rootFolderName: WINDOWS_INSTALLER_ROOT_DIR });
   const summary = parsePe64HeaderSummary(stub);
+  const textSec = summary.sections[0];
+  const rawText = stub.subarray(textSec.pointerToRawData, textSec.pointerToRawData + textSec.virtualSize);
+  // Verify CREATE_NO_WINDOW (0x08000000) is passed as dwCreationFlags to CreateProcessW
+  assert.ok(
+    rawText.includes(Buffer.from([0x48, 0xc7, 0x44, 0x24, 0x28, 0x00, 0x00, 0x00, 0x08])),
+    'Expected CREATE_NO_WINDOW creation flags in .text'
+  );
+
   const dataSec = summary.sections[2];
   const rawData = stub.subarray(dataSec.pointerToRawData, dataSec.pointerToRawData + dataSec.sizeOfRawData);
 
@@ -64,6 +72,7 @@ test('embedded .data command line decodes to one-click PowerShell installer scri
       break;
     }
   }
+  assert.ok(endBytes < dataSec.sizeOfRawData - 256, 'Expected comfortable .data buffer headroom');
   const cmdLine = rawData.subarray(0, endBytes).toString('utf16le');
   assert.equal(cmdLine, buildPowerShellCommandLine(WINDOWS_INSTALLER_ROOT_DIR));
   assert.ok(cmdLine.startsWith('powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand '));
@@ -72,8 +81,12 @@ test('embedded .data command line decodes to one-click PowerShell installer scri
   const decodedScript = Buffer.from(encoded, 'base64').toString('utf16le');
   assert.equal(decodedScript, buildOneClickBootstrapScript(WINDOWS_INSTALLER_ROOT_DIR));
   assert.ok(decodedScript.includes('$env:VEXORA_INSTALLER_EXE'));
+  assert.ok(decodedScript.includes('GetFullPath'));
+  assert.ok(decodedScript.includes('StartsWith($r,[StringComparison]::OrdinalIgnoreCase)'));
+  assert.ok(decodedScript.includes(`${WINDOWS_INSTALLER_ROOT_DIR}\\windows\\setup-gui.ps1`));
   assert.ok(decodedScript.includes(`${WINDOWS_INSTALLER_ROOT_DIR}\\windows\\install.ps1`));
   assert.ok(decodedScript.includes('-Unattended'));
+  assert.ok(decodedScript.includes('MessageBox'));
 });
 
 test('buildWindowsSelfExtractingExe appends a valid offset-adjusted PKZIP archive after the PE stub', () => {

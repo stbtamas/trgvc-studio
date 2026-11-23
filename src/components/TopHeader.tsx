@@ -628,8 +628,8 @@ export function TopHeader({
           type="button"
           onClick={onOpenWindowsInstaller}
           data-testid="open-windows-installer-btn"
-          aria-label="Windows App Installer & Auto-Updates"
-          title="Download 1-Click Windows Installer & Check Auto-Updates"
+          aria-label="Download Windows installer.exe"
+          title="Download 1-File Windows installer.exe"
           className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#d6dce8] hover:text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
         >
           <MonitorDown className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />

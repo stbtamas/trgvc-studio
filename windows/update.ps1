@@ -139,13 +139,33 @@ $workDir = Join-Path $env:TEMP ('signal-update-' + [Guid]::NewGuid().ToString('N
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 
 try {
-  $zipPath = Join-Path $workDir 'update.zip'
-  Invoke-WebRequest -Uri $downloadUrl -Headers @{ 'User-Agent' = 'SIGNAL-TRGVC-Updater' } -OutFile $zipPath -TimeoutSec 120
+  $pkgPath = Join-Path $workDir 'update-package.bin'
+  Invoke-WebRequest -Uri $downloadUrl -Headers @{ 'User-Agent' = 'VEXORA-TRGVC-Updater' } -OutFile $pkgPath -TimeoutSec 120
 
   $extractDir = Join-Path $workDir 'extracted'
-  Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
+  New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+  $extractFull = ([IO.Path]::GetFullPath($extractDir)).TrimEnd('\') + '\'
 
-  # Support both kit zip (SIGNAL-TRGVC-Studio/...) and GitHub zipball root folder
+  Add-Type -AssemblyName System.IO.Compression
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $fs = [IO.File]::Open($pkgPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+  try {
+    $zip = New-Object IO.Compression.ZipArchive($fs, [IO.Compression.ZipArchiveMode]::Read)
+    try {
+      foreach ($entry in $zip.Entries) {
+        if (-not $entry.Name) { continue }
+        $dst = [IO.Path]::GetFullPath((Join-Path $extractDir ($entry.FullName -replace '/', '\')))
+        if (-not $dst.StartsWith($extractFull, [StringComparison]::OrdinalIgnoreCase)) {
+          throw 'Blocked unsafe archive path in update package.'
+        }
+        $dir = Split-Path -Parent $dst
+        if ($dir) { [IO.Directory]::CreateDirectory($dir) | Out-Null }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dst, $true)
+      }
+    } finally { $zip.Dispose() }
+  } finally { $fs.Dispose() }
+
+  # Support both installer.exe / kit zip (VEXORA-TRGVC-Studio/...) and GitHub zipball root folder
   $payloadRoot = $extractDir
   $topDirs = Get-ChildItem -Path $extractDir -Directory
   if ($topDirs.Count -eq 1 -and -not (Test-Path (Join-Path $extractDir 'package.json'))) {
@@ -153,7 +173,7 @@ try {
   }
 
   if (-not (Test-Path (Join-Path $payloadRoot 'package.json'))) {
-    throw 'Downloaded update archive does not contain package.json.'
+    throw 'Downloaded update package does not contain package.json.'
   }
 
   $stopScript = Join-Path $InstallDir 'windows\stop.ps1'
@@ -161,14 +181,18 @@ try {
     & powershell -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null
   }
 
-  $excludeDirs = @('node_modules', '.git', '.playwright-cli', '.aistudio', 'tmp', 'logs', '.app-window-profile')
-  & robocopy $payloadRoot $InstallDir /E /XD $excludeDirs /XF '*.exe' '*.mp4' '.signal-server.pid' '.env' /NFL /NDL /NJH /NJS /NC /NS | Out-Null
+  $excludeDirs = @('node_modules', '.git', '.playwright-cli', '.aistudio', 'tmp', 'logs', 'runtime', '.app-window-profile')
+  & robocopy $payloadRoot $InstallDir /E /XD $excludeDirs /XF '*.exe' '*.mp4' '.signal-server.pid' '.vexora-server.pid' '.env' /NFL /NDL /NJH /NJS /NC /NS | Out-Null
   if ($LASTEXITCODE -ge 8) {
     throw "Update copy failed with robocopy exit code $LASTEXITCODE."
   }
 
   Push-Location $InstallDir
   try {
+    $portableNode = Join-Path $InstallDir 'runtime\node'
+    if (Test-Path -LiteralPath $portableNode) {
+      $env:Path = "$portableNode;$env:Path"
+    }
     $npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (-not $npmCmd) { $npmCmd = 'npm' }
     & $npmCmd install --no-audit --no-fund

@@ -10,6 +10,7 @@ import {
 } from '../utils/gpuAcceleration';
 import { computeSpectrumFrameFromPcm } from '../utils/offlineAudioSpectrum';
 import {
+  applyScreenWideBeatPulseOverlay,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
   renderVisualizerFrame,
@@ -197,6 +198,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
           peakCaps,
           sampleRate,
           backgroundImage: backgroundBitmap,
+          cues,
         });
 
         renderLyricsOverlay(
@@ -208,6 +210,15 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
           metrics,
           config,
           palette
+        );
+
+        applyScreenWideBeatPulseOverlay(
+          slot.ctx,
+          width,
+          height,
+          metrics,
+          config,
+          peakCaps
         );
 
         // Force IDR keyframe + Annex-B parameter sets on the first frame of every segment
@@ -297,6 +308,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
         peakCaps,
         sampleRate,
         backgroundImage: backgroundBitmap,
+        cues,
       });
 
       renderLyricsOverlay(
@@ -308,6 +320,15 @@ self.onmessage = async (event: MessageEvent<ExportWorkerRequest>) => {
         metrics,
         config,
         palette
+      );
+
+      applyScreenWideBeatPulseOverlay(
+        activeSurface.ctx,
+        width,
+        height,
+        metrics,
+        config,
+        peakCaps
       );
 
       const targetIdx = localIdx;

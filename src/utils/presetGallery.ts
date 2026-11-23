@@ -194,6 +194,8 @@ export function doesConfigMatchPreset(
 
   return (
     curr.template === target.template &&
+    curr.templateTransition.type === target.templateTransition.type &&
+    approxEq(curr.templateTransition.durationSec, target.templateTransition.durationSec, 0.02) &&
     normalizeWaveformStyle(curr.waveformStyle) === normalizeWaveformStyle(target.waveformStyle) &&
     curr.paletteId === target.paletteId &&
     curr.syncWithAlbumArt === target.syncWithAlbumArt &&
@@ -202,6 +204,12 @@ export function doesConfigMatchPreset(
     curr.showLyrics === target.showLyrics &&
     curr.showTrackMeta === target.showTrackMeta &&
     curr.strobeEnabled === target.strobeEnabled &&
+    Boolean(curr.beatPulseOverlayEnabled) === Boolean(target.beatPulseOverlayEnabled) &&
+    curr.beatFade.enabled === target.beatFade.enabled &&
+    curr.beatFade.mode === target.beatFade.mode &&
+    curr.beatFade.scope === target.beatFade.scope &&
+    approxEq(curr.beatFade.depth, target.beatFade.depth, 0.02) &&
+    curr.beatFade.releaseMs === target.beatFade.releaseMs &&
     curr.textAppearance.fontWeight === target.textAppearance.fontWeight &&
     approxEq(curr.textAppearance.letterSpacingPx, target.textAppearance.letterSpacingPx, 0.05) &&
     approxEq(curr.textAppearance.shadowIntensity, target.textAppearance.shadowIntensity, 0.02) &&

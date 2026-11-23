@@ -40,7 +40,9 @@ import {
   validateBackgroundImageFile,
 } from './utils/backgroundImage';
 import { createBeatDetectorState, stepBeatDetector } from './utils/beatDetector';
+import { computeBeatFadeEnvelope } from './utils/beatFade';
 import { computeBeatFrameHighlight } from './utils/beatPulseEffect';
+import { computeBeatPulseOverlayPlan } from './utils/beatPulseOverlay';
 import {
   decodeAudioForStudio,
   estimateBpmFromPcm,
@@ -107,6 +109,14 @@ import {
   resolveActiveVisualizerTemplate,
   stepVisualizerScale,
 } from './utils/visualizerChanges';
+import {
+  getNeighborTemplateId,
+  getSlideDirectionForTemplates,
+  normalizeTemplateTransition,
+  resolveAutoChangeTransition,
+  type ActiveTemplateTransition,
+} from './utils/templateTransition';
+import type { TemplateTransitionType, VisualizerTemplateId } from './types';
 
 export default function App() {
   const [config, setConfig] = useState<VisualizerConfig>(() =>
@@ -214,6 +224,7 @@ export default function App() {
   const masterPannerRef = useRef<StereoPannerNode | null>(null);
   const masterGainNodeRef = useRef<GainNode | null>(null);
   const masterFadeGainRef = useRef<GainNode | null>(null);
+  const beatFadeGainNodeRef = useRef<GainNode | null>(null);
 
   const resolvedTrim = resolveAudioTrimRange(config.audioTrim, duration);
 
@@ -239,6 +250,16 @@ export default function App() {
 
   const beatStateRef = useRef(createBeatDetectorState());
   const stageControllerRef = useRef<StageOffscreenController | null>(null);
+  const prevTemplateRef = useRef<VisualizerTemplateId>(config.template);
+  const manualTransitionRef = useRef<{
+    fromTemplate: VisualizerTemplateId;
+    toTemplate: VisualizerTemplateId;
+    type: TemplateTransitionType;
+    durationSec: number;
+    startedAtMs: number;
+    direction: 1 | -1;
+  } | null>(null);
+  const [transitionLoopToken, setTransitionLoopToken] = useState(0);
   const freqBufferRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(512));
   const timeBufferRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(512));
   const metricsListenersRef = useRef<Set<(metrics: AudioMetrics) => void>>(new Set());
@@ -418,6 +439,7 @@ export default function App() {
         typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
       const masterGain = ctx.createGain();
       const masterFadeGain = ctx.createGain();
+      const beatFadeGain = ctx.createGain();
 
       source.connect(masterLowShelf);
       masterLowShelf.connect(masterMidPeak);
@@ -430,8 +452,9 @@ export default function App() {
         masterCompressor.connect(masterGain);
       }
       masterGain.connect(masterFadeGain);
-      masterFadeGain.connect(ctx.destination);
-      masterFadeGain.connect(mediaDest);
+      masterFadeGain.connect(beatFadeGain);
+      beatFadeGain.connect(ctx.destination);
+      beatFadeGain.connect(mediaDest);
 
       // Dedicated Visualizer Frequency Filter chain feeding the AnalyserNode
       const highPass = ctx.createBiquadFilter();
@@ -464,6 +487,7 @@ export default function App() {
       masterPannerRef.current = masterPanner;
       masterGainNodeRef.current = masterGain;
       masterFadeGainRef.current = masterFadeGain;
+      beatFadeGainNodeRef.current = beatFadeGain;
 
       // Apply initial mastering settings immediately
       const m = normalizeAudioMaster(configRef.current.audioMaster);
@@ -634,11 +658,83 @@ export default function App() {
       palette.primary,
       activeConfig.pulseIntensity
     );
+    const beatFadeEnv = computeBeatFadeEnvelope({
+      config: activeConfig.beatFade,
+      metrics,
+      cues: cuesRef.current,
+      currentTime: playhead,
+    });
+    const beatPulseOverlayPlan = computeBeatPulseOverlayPlan(
+      Boolean(activeConfig.beatPulseOverlayEnabled),
+      metrics,
+      Math.min(previewDims.width, previewDims.height)
+    );
+
+    // Apply real-time kick-synced volume ducking via dedicated Web Audio gain node
+    if (audioCtxRef.current && beatFadeGainNodeRef.current) {
+      const targetDuckGain =
+        isPlayingRef.current && beatFadeEnv.enabled ? beatFadeEnv.audioGainMultiplier : 1;
+      const tau =
+        isPlayingRef.current && beatFadeEnv.enabled ? beatFadeEnv.releaseTimeConstantSec : 0.03;
+      beatFadeGainNodeRef.current.gain.setTargetAtTime(
+        targetDuckGain,
+        audioCtxRef.current.currentTime,
+        tau
+      );
+    }
+
+    const normalizedTransition = normalizeTemplateTransition(activeConfig.templateTransition);
+    let activeTransition: ActiveTemplateTransition | null = null;
+    const pendingManual = manualTransitionRef.current;
+    if (pendingManual) {
+      if (normalizedTransition.type === 'none' || pendingManual.type === 'none') {
+        manualTransitionRef.current = null;
+      } else {
+        const elapsedSec = Math.max(0, (nowMs - pendingManual.startedAtMs) / 1000);
+        const progress =
+          pendingManual.durationSec > 0 ? elapsedSec / pendingManual.durationSec : 1;
+        if (progress >= 1) {
+          manualTransitionRef.current = null;
+        } else {
+          activeTransition = {
+            fromTemplate: pendingManual.fromTemplate,
+            toTemplate: pendingManual.toTemplate,
+            type: pendingManual.type,
+            progress: Math.max(0.001, Math.min(0.999, progress)),
+            direction: pendingManual.direction,
+          };
+        }
+      }
+    }
+
+    const effectiveTransition =
+      activeTransition ??
+      resolveAutoChangeTransition({
+        baseTemplate: activeConfig.template,
+        autoChangeMode: normalizeVisualizerChanges(activeConfig.visualizerChanges).autoChangeMode,
+        currentTimeSec: playhead,
+        bpm: activeConfig.bpmOverride ?? metrics.estimatedBpm,
+        beatPhaseOffsetMs: activeConfig.beatPhaseOffsetMs,
+        transition: normalizedTransition,
+      });
+
     canvas.dataset.isBeat = frameHighlight.isBeatAttr;
     canvas.dataset.beatPulse = frameHighlight.beatPulseAttr;
     canvas.dataset.beatPhase = frameHighlight.beatPhaseAttr;
     canvas.dataset.pulseIntensity = frameHighlight.pulseIntensityAttr;
     canvas.dataset.beatBpm = String(metrics.estimatedBpm);
+    canvas.dataset.beatPulseOverlay = activeConfig.beatPulseOverlayEnabled ? 'true' : 'false';
+    canvas.dataset.beatPulseCaPx = beatPulseOverlayPlan.offsetXPx.toFixed(2);
+    canvas.dataset.beatFadeEnabled = beatFadeEnv.enabled ? 'true' : 'false';
+    canvas.dataset.beatFadeActive = beatFadeEnv.active ? 'true' : 'false';
+    canvas.dataset.beatFadeGain = beatFadeEnv.audioGainMultiplier.toFixed(3);
+    canvas.dataset.beatFadeOpacity = beatFadeEnv.visualOpacityMultiplier.toFixed(3);
+    canvas.dataset.templateTransitionActive = effectiveTransition ? 'true' : 'false';
+    canvas.dataset.templateTransitionType = effectiveTransition?.type ?? normalizedTransition.type;
+    canvas.dataset.templateTransitionDuration = normalizedTransition.durationSec.toFixed(2);
+    canvas.dataset.templateTransitionProgress = effectiveTransition
+      ? effectiveTransition.progress.toFixed(3)
+      : '0';
     canvas.style.borderColor = frameHighlight.borderColor;
     canvas.style.boxShadow = frameHighlight.boxShadow;
 
@@ -668,6 +764,7 @@ export default function App() {
       palette,
       cues: cuesRef.current,
       sampleRate,
+      activeTransition,
     });
 
     return metrics.estimatedBpm;
@@ -686,6 +783,63 @@ export default function App() {
     },
     [drawSingleFrame]
   );
+
+  // Trigger smooth studio transition whenever the user switches visualizer templates
+  useEffect(() => {
+    const prevTemplate = prevTemplateRef.current;
+    if (prevTemplate === config.template) return;
+    prevTemplateRef.current = config.template;
+
+    const tx = normalizeTemplateTransition(configRef.current.templateTransition);
+    if (tx.type === 'none') {
+      manualTransitionRef.current = null;
+      return;
+    }
+
+    manualTransitionRef.current = {
+      fromTemplate: prevTemplate,
+      toTemplate: config.template,
+      type: tx.type,
+      durationSec: tx.durationSec,
+      startedAtMs: performance.now(),
+      direction: getSlideDirectionForTemplates(prevTemplate, config.template),
+    };
+    setTransitionLoopToken((n) => n + 1);
+  }, [config.template]);
+
+  const handlePreviewTemplateTransition = useCallback(() => {
+    const active = configRef.current;
+    const tx = normalizeTemplateTransition(active.templateTransition);
+    if (tx.type === 'none') return;
+    const neighbor = getNeighborTemplateId(active.template);
+    manualTransitionRef.current = {
+      fromTemplate: neighbor,
+      toTemplate: active.template,
+      type: tx.type,
+      durationSec: tx.durationSec,
+      startedAtMs: performance.now(),
+      direction: 1,
+    };
+    setTransitionLoopToken((n) => n + 1);
+    drawSingleFrame(performance.now());
+  }, [drawSingleFrame]);
+
+  // Animate manual template transitions cleanly at 60fps even while audio playback is paused
+  useEffect(() => {
+    if (transitionLoopToken === 0 || !manualTransitionRef.current || isPlaying || isExporting) return;
+    let rafId = 0;
+
+    const stepTransition = (nowMs: number) => {
+      if (isExportingRef.current || isPlayingRef.current) return;
+      drawSingleFrame(nowMs);
+      if (manualTransitionRef.current) {
+        rafId = requestAnimationFrame(stepTransition);
+      }
+    };
+
+    rafId = requestAnimationFrame(stepTransition);
+    return () => cancelAnimationFrame(rafId);
+  }, [transitionLoopToken, isPlaying, isExporting, drawSingleFrame]);
 
   // Draw immediately whenever configuration, cues, seek time, play state, or background image changes
   useEffect(() => {
@@ -1603,8 +1757,11 @@ export default function App() {
                   palettePrimary={activePalette.primary}
                   paletteSecondary={activePalette.secondary}
                   subscribeFrequencyData={subscribeFrequencyData}
+                  subscribeBeatMetrics={subscribeBeatMetrics}
+                  cuesCount={cues.length}
                   requestedExpand={requestedExpand}
                   onUpdateConfig={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
+                  onPreviewTemplateTransition={handlePreviewTemplateTransition}
                   onUploadFile={handleUploadFile}
                   onLoadDemo={handleLoadDemo}
                   fileName={fileName}
@@ -1634,6 +1791,7 @@ export default function App() {
               duration={resolvedTrim.trimmedDuration}
               totalDuration={duration}
               estimatedBpm={effectiveBeatGridBpm}
+              detectedKey={detectedKey}
               beatOriginSec={effectiveBeatGridOriginSec}
               isManualBpm={config.bpmOverride !== null}
               beatPhaseOffsetMs={config.beatPhaseOffsetMs}

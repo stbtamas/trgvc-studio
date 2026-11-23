@@ -1,5 +1,7 @@
 import type { AudioMetrics, LyricCue, PalettePreset, VisualizerConfig } from '../types';
+import type { ActiveTemplateTransition } from './templateTransition';
 import {
+  applyScreenWideBeatPulseOverlay,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
   renderVisualizerFrame,
@@ -71,6 +73,7 @@ export interface StageFramePayload {
   palette: PalettePreset;
   cues: LyricCue[];
   sampleRate: number;
+  activeTransition?: ActiveTemplateTransition | null;
 }
 
 export type StageWorkerInboundMessage =
@@ -293,6 +296,7 @@ export function getOrCreateStageOffscreenController(
           palette: payload.palette,
           cues: payload.cues,
           sampleRate: payload.sampleRate,
+          activeTransition: payload.activeTransition ?? null,
         };
         worker.postMessage(msg, [freqCopy.buffer, timeCopy.buffer]);
       };
@@ -482,6 +486,7 @@ export function getOrCreateStageOffscreenController(
         sampleRate: payload.sampleRate,
         backgroundImage: activeBg,
         cues: payload.cues,
+        activeTransition: payload.activeTransition ?? null,
       });
       if (renderedCtx) {
         displayCtx.drawImage(offscreenScratch, 0, 0, targetW, targetH);
@@ -504,6 +509,8 @@ export function getOrCreateStageOffscreenController(
       peakCaps,
       sampleRate: payload.sampleRate,
       backgroundImage: activeBg,
+      cues: payload.cues,
+      activeTransition: payload.activeTransition ?? null,
     });
     renderLyricsOverlay(
       displayCtx,
@@ -514,6 +521,14 @@ export function getOrCreateStageOffscreenController(
       payload.metrics,
       payload.config,
       payload.palette
+    );
+    applyScreenWideBeatPulseOverlay(
+      displayCtx,
+      targetW,
+      targetH,
+      payload.metrics,
+      payload.config,
+      peakCaps
     );
   };
 

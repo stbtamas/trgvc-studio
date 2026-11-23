@@ -6,7 +6,9 @@ import { DEFAULT_AUDIO_TRIM, resolveAudioTrimRange } from './audioTrim';
 import {
   DEFAULT_BACKGROUND_IMAGE_SETTINGS,
 } from './backgroundImage';
+import { DEFAULT_BEAT_FADE, isDefaultBeatFade } from './beatFade';
 import { PULSE_INTENSITY_LIMITS, STROBE_EFFECT_LIMITS } from './beatPulseEffect';
+import { BEAT_PULSE_OVERLAY_LIMITS } from './beatPulseOverlay';
 import { DEMO_TRACK_META } from './demoAudio';
 import { DEFAULT_EXPORT_RESOLUTION } from './exportResolution';
 import { DEFAULT_EXPORT_AUDIO_QUALITY, DEFAULT_EXPORT_FPS } from './hevcExport';
@@ -31,6 +33,10 @@ import {
   DEFAULT_LYRIC_TEXT_APPEARANCE,
   isDefaultLyricTextAppearance,
 } from './lyricTextAppearance';
+import {
+  DEFAULT_TEMPLATE_TRANSITION,
+  isDefaultTemplateTransition,
+} from './templateTransition';
 import { DEFAULT_WAVEFORM_STYLE, normalizeWaveformStyle } from './waveformStyle';
 
 export type InspectorGroupId = 'visuals' | 'audio' | 'beat' | 'lyrics' | 'presets';
@@ -158,7 +164,7 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
     id: 'beat',
     domId: 'section-beat',
     title: 'Beat & Tempo Sync',
-    description: 'Tune beat sensitivity, smoothing, stage flash intensity, BPM, and beat alignment.',
+    description: 'Tune beat sensitivity, key & BPM sync, kick beat-fade ducking, and pulse overlay.',
     group: 'beat',
   },
   {
@@ -186,6 +192,7 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
 
 export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   template: 'radial-pulse',
+  templateTransition: DEFAULT_TEMPLATE_TRANSITION,
   waveformStyle: DEFAULT_WAVEFORM_STYLE,
   aspectRatio: '16:9',
   exportResolution: DEFAULT_EXPORT_RESOLUTION,
@@ -212,6 +219,8 @@ export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   pulseIntensity: PULSE_INTENSITY_LIMITS.default,
   strobeEnabled: false,
   strobeIntensity: STROBE_EFFECT_LIMITS.default,
+  beatPulseOverlayEnabled: BEAT_PULSE_OVERLAY_LIMITS.defaultEnabled,
+  beatFade: DEFAULT_BEAT_FADE,
   bpmOverride: null,
   beatPhaseOffsetMs: 0,
   audioEffects: DEFAULT_AUDIO_EFFECTS,
@@ -274,6 +283,7 @@ export function isSectionModified(
     case 'templates':
       return (
         config.template !== DEFAULT_STUDIO_CONFIG.template ||
+        !isDefaultTemplateTransition(config.templateTransition) ||
         normalizeWaveformStyle(config.waveformStyle) !== DEFAULT_STUDIO_CONFIG.waveformStyle
       );
     case 'lighting-motion':
@@ -305,6 +315,8 @@ export function isSectionModified(
         Math.abs(config.pulseIntensity - DEFAULT_STUDIO_CONFIG.pulseIntensity) > 0.001 ||
         config.strobeEnabled !== DEFAULT_STUDIO_CONFIG.strobeEnabled ||
         Math.abs(config.strobeIntensity - DEFAULT_STUDIO_CONFIG.strobeIntensity) > 0.001 ||
+        Boolean(config.beatPulseOverlayEnabled) !== DEFAULT_STUDIO_CONFIG.beatPulseOverlayEnabled ||
+        !isDefaultBeatFade(config.beatFade) ||
         config.bpmOverride !== DEFAULT_STUDIO_CONFIG.bpmOverride ||
         config.beatPhaseOffsetMs !== DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs
       );
@@ -354,6 +366,7 @@ export function getSectionResetPatch(
     case 'templates':
       return {
         template: DEFAULT_STUDIO_CONFIG.template,
+        templateTransition: { ...DEFAULT_TEMPLATE_TRANSITION },
         waveformStyle: DEFAULT_STUDIO_CONFIG.waveformStyle,
       };
     case 'lighting-motion':
@@ -385,6 +398,8 @@ export function getSectionResetPatch(
         pulseIntensity: DEFAULT_STUDIO_CONFIG.pulseIntensity,
         strobeEnabled: DEFAULT_STUDIO_CONFIG.strobeEnabled,
         strobeIntensity: DEFAULT_STUDIO_CONFIG.strobeIntensity,
+        beatPulseOverlayEnabled: DEFAULT_STUDIO_CONFIG.beatPulseOverlayEnabled,
+        beatFade: { ...DEFAULT_BEAT_FADE },
         bpmOverride: DEFAULT_STUDIO_CONFIG.bpmOverride,
         beatPhaseOffsetMs: DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs,
       };
@@ -414,6 +429,7 @@ export function getFullStudioResetPatch(options?: {
 }): Partial<VisualizerConfig> {
   const base: Partial<VisualizerConfig> = {
     template: DEFAULT_STUDIO_CONFIG.template,
+    templateTransition: { ...DEFAULT_TEMPLATE_TRANSITION },
     waveformStyle: DEFAULT_STUDIO_CONFIG.waveformStyle,
     aspectRatio: DEFAULT_STUDIO_CONFIG.aspectRatio,
     exportResolution: DEFAULT_STUDIO_CONFIG.exportResolution,
@@ -437,6 +453,8 @@ export function getFullStudioResetPatch(options?: {
     pulseIntensity: DEFAULT_STUDIO_CONFIG.pulseIntensity,
     strobeEnabled: DEFAULT_STUDIO_CONFIG.strobeEnabled,
     strobeIntensity: DEFAULT_STUDIO_CONFIG.strobeIntensity,
+    beatPulseOverlayEnabled: DEFAULT_STUDIO_CONFIG.beatPulseOverlayEnabled,
+    beatFade: { ...DEFAULT_BEAT_FADE },
     bpmOverride: DEFAULT_STUDIO_CONFIG.bpmOverride,
     beatPhaseOffsetMs: DEFAULT_STUDIO_CONFIG.beatPhaseOffsetMs,
     audioEffects: { ...DEFAULT_AUDIO_EFFECTS },

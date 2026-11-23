@@ -48,6 +48,7 @@ import { createZipBuffer, type ZipEntryInput } from './src/utils/zipBuilder';
 import {
   shouldIncludeInWindowsInstallerKit,
   WINDOWS_INSTALLER_ARCHIVE_NAME,
+  WINDOWS_INSTALLER_DOWNLOAD_PATH,
   WINDOWS_INSTALLER_EXE_NAME,
   WINDOWS_INSTALLER_ROOT_DIR,
 } from './src/utils/windowsInstallerKit';
@@ -114,7 +115,9 @@ const exportUpload = multer({
 
 function findWindowsBinary(exeName: 'ffmpeg.exe' | 'ffprobe.exe'): string | null {
   if (process.platform !== 'win32') return null;
-  const candidates: string[] = [];
+  const candidates: string[] = [
+    path.join(__dirname, 'runtime', 'ffmpeg', 'bin', exeName),
+  ];
   const localAppData = process.env.LOCALAPPDATA;
   if (localAppData) {
     candidates.push(path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exeName));
@@ -503,7 +506,7 @@ app.get('/api/app/update-manifest', (req, res) => {
   res.json({
     version: APP_VERSION,
     releasedAt: new Date().toISOString(),
-    downloadUrl: `${baseUrl}/api/installer/windows-kit.zip`,
+    downloadUrl: `${baseUrl}${WINDOWS_INSTALLER_DOWNLOAD_PATH}`,
     notes: 'VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio update package.',
   });
 });
@@ -625,10 +628,33 @@ async function collectWindowsKitEntries(
   }
 }
 
-app.get('/api/installer/install.exe', async (_req, res) => {
+app.get('/api/installer/info', async (_req, res) => {
   try {
     const entries: ZipEntryInput[] = [];
     await collectWindowsKitEntries(__dirname, __dirname, entries);
+    const totalPayloadBytes = entries.reduce((sum, entry) => sum + entry.data.length, 0);
+    const hasPrebuiltDist = fs.existsSync(path.join(__dirname, 'dist', 'index.html'));
+    res.json({
+      filename: WINDOWS_INSTALLER_EXE_NAME,
+      downloadPath: WINDOWS_INSTALLER_DOWNLOAD_PATH,
+      version: APP_VERSION,
+      format: 'pe32plus-sfx',
+      architecture: 'x64',
+      prebuiltBundleReady: hasPrebuiltDist,
+      fileCount: entries.length,
+      estimatedBytes: totalPayloadBytes,
+    });
+  } catch (err) {
+    console.error('Windows installer info lookup failed:', err);
+    res.status(500).json({ error: 'Unable to inspect Windows installer package.' });
+  }
+});
+
+async function handleDownloadWindowsInstallerExe(_req: express.Request, res: express.Response) {
+  try {
+    const entries: ZipEntryInput[] = [];
+    await collectWindowsKitEntries(__dirname, __dirname, entries);
+    const hasPrebuiltDist = fs.existsSync(path.join(__dirname, 'dist', 'index.html'));
     const exeBuffer = buildWindowsSelfExtractingExe(entries, {
       rootFolderName: WINDOWS_INSTALLER_ROOT_DIR,
     });
@@ -638,13 +664,19 @@ app.get('/api/installer/install.exe', async (_req, res) => {
       `attachment; filename="${WINDOWS_INSTALLER_EXE_NAME}"`
     );
     res.setHeader('Content-Length', String(exeBuffer.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Installer-Format', 'pe32plus-sfx');
+    res.setHeader('X-Bundled-Dist', hasPrebuiltDist ? 'true' : 'false');
     res.send(exeBuffer);
   } catch (err) {
-    console.error('Windows one-click install.exe export failed:', err);
-    res.status(500).json({ error: 'Failed to generate Windows one-click install.exe.' });
+    console.error('Windows one-click installer.exe export failed:', err);
+    res.status(500).json({ error: 'Failed to generate Windows one-click installer.exe.' });
   }
-});
+}
+
+app.get('/api/installer/installer.exe', handleDownloadWindowsInstallerExe);
+app.get('/api/installer/install.exe', handleDownloadWindowsInstallerExe);
 
 app.get('/api/installer/windows-kit.zip', async (_req, res) => {
   try {

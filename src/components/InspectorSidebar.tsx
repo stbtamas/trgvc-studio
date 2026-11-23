@@ -22,6 +22,9 @@ import {
   Orbit,
   Palette,
   Pipette,
+  ArrowLeftRight,
+  Blend,
+  Play,
   RefreshCw,
   RotateCcw,
   Scissors,
@@ -35,6 +38,7 @@ import {
   Waves,
   Wind,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   ASPECT_RATIOS,
@@ -45,12 +49,23 @@ import {
 import type {
   AspectRatioId,
   AudioEffectsConfig,
+  AudioMetrics,
   BackgroundFitMode,
   LyricPositionId,
+  TemplateTransitionType,
   VisualizerConfig,
   VisualizerTemplateId,
   WaveformStyleId,
 } from '../types';
+import {
+  clampTemplateTransitionDuration,
+  formatTransitionDuration,
+  getTemplateTransitionOption,
+  normalizeTemplateTransition,
+  TEMPLATE_TRANSITION_DURATION_PRESETS,
+  TEMPLATE_TRANSITION_LIMITS,
+  TEMPLATE_TRANSITION_OPTIONS,
+} from '../utils/templateTransition';
 import {
   getWaveformStyleMeta,
   normalizeWaveformStyle,
@@ -89,12 +104,27 @@ import {
   formatPhaseOffsetMs,
 } from '../utils/beatAlignment';
 import {
+  BEAT_FADE_LIMITS,
+  BEAT_FADE_MODES,
+  BEAT_FADE_SCOPES,
+  clampBeatFadeDepth,
+  clampBeatFadeReleaseMs,
+  depthToApproxDuckDb,
+  formatBeatFadeSummary,
+  normalizeBeatFadeConfig,
+} from '../utils/beatFade';
+import {
   clampPulseIntensity,
   clampStrobeIntensity,
   PULSE_INTENSITY_LIMITS,
   STROBE_EFFECT_LIMITS,
 } from '../utils/beatPulseEffect';
-import { BPM_LIMITS, clampBpm, type DetectedMusicalKey } from '../utils/bpmAnalyzer';
+import {
+  BPM_LIMITS,
+  clampBpm,
+  formatDetectedKeyIndicator,
+  type DetectedMusicalKey,
+} from '../utils/bpmAnalyzer';
 import { EXPORT_RESOLUTIONS, getResolutionDimensions } from '../utils/exportResolution';
 import {
   DEFAULT_OPEN_INSPECTOR_SECTIONS,
@@ -191,8 +221,11 @@ interface InspectorSidebarProps {
   subscribeFrequencyData: (
     listener: (frequencyData: Uint8Array, sampleRate: number, isPlaying: boolean) => void
   ) => () => void;
+  subscribeBeatMetrics?: (listener: (metrics: AudioMetrics) => void) => () => void;
+  cuesCount?: number;
   requestedExpand?: { ids: InspectorSectionId[]; tick: number } | null;
   onUpdateConfig: (patch: Partial<VisualizerConfig>) => void;
+  onPreviewTemplateTransition?: () => void;
   onUploadFile: (file: File) => void;
   onLoadDemo: () => void;
   fileName: string;
@@ -254,6 +287,19 @@ function WaveformStyleIcon({ id }: { id: WaveformStyleId }) {
   }
 }
 
+function TemplateTransitionIcon({ id }: { id: TemplateTransitionType }) {
+  switch (id) {
+    case 'none':
+      return <Scissors className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'fade':
+      return <Blend className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'zoom':
+      return <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'slide':
+      return <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />;
+  }
+}
+
 function GroupIcon({ id }: { id: InspectorGroupId }) {
   switch (id) {
     case 'visuals':
@@ -310,8 +356,11 @@ export function InspectorSidebar({
   palettePrimary,
   paletteSecondary,
   subscribeFrequencyData,
+  subscribeBeatMetrics,
+  cuesCount = 0,
   requestedExpand = null,
   onUpdateConfig,
+  onPreviewTemplateTransition,
   onUploadFile,
   onLoadDemo,
   fileName,
@@ -342,7 +391,34 @@ export function InspectorSidebar({
   const [scaleDraft, setScaleDraft] = useState<string | null>(null);
   const tapTempoRef = useRef<TapTempoState>(createTapTempoState());
   const [tapCount, setTapCount] = useState<number>(0);
+  const beatFadeMeterFillRef = useRef<HTMLDivElement>(null);
+  const beatFadeKickLedRef = useRef<HTMLSpanElement>(null);
   const prefersReducedMotion = Boolean(useReducedMotion());
+
+  const resolvedBeatFade = normalizeBeatFadeConfig(config.beatFade);
+  const resolvedTransition = normalizeTemplateTransition(config.templateTransition);
+  const activeTransitionOption = getTemplateTransitionOption(resolvedTransition.type);
+  const keyIndicator = formatDetectedKeyIndicator(detectedKey);
+
+  // 60fps DOM-direct kick activity meter inside the Beat tab (zero React re-renders)
+  useEffect(() => {
+    if (!subscribeBeatMetrics || activeGroup !== 'beat') return;
+    return subscribeBeatMetrics((metrics) => {
+      const kickPulse =
+        typeof metrics.kickPulse === 'number' && Number.isFinite(metrics.kickPulse)
+          ? Math.min(1, Math.max(0, metrics.kickPulse))
+          : Math.min(1, Math.max(0, metrics.beatPulse));
+      const fillEl = beatFadeMeterFillRef.current;
+      if (fillEl) {
+        const pct = Math.round(kickPulse * 100);
+        fillEl.style.width = `${pct}%`;
+      }
+      const ledEl = beatFadeKickLedRef.current;
+      if (ledEl) {
+        ledEl.style.opacity = metrics.isKick || kickPulse > 0.35 ? '1' : '0.28';
+      }
+    });
+  }, [subscribeBeatMetrics, activeGroup]);
 
   // Automatically switch to the matching workspace and expand requested section(s)
   useEffect(() => {
@@ -513,9 +589,9 @@ export function InspectorSidebar({
       case 'audio-editor':
         return summarizeAudioMaster(config.audioMaster);
       case 'templates':
-        return activeWaveformStyle.id === 'auto'
-          ? activeTemplate.name
-          : `${activeTemplate.name} · ${activeWaveformStyle.shortLabel}`;
+        return activeWaveformStyle.id !== 'auto'
+          ? `${activeTemplate.name} · ${activeWaveformStyle.shortLabel}`
+          : activeTemplate.name;
       case 'lighting-motion': {
         const base = `${formatOuterGlowPct(config.outerGlowIntensity)} · ${formatMotionBlurPct(config.motionBlur, config.motionBlurEnabled)}`;
         return config.chromaticAberrationEnabled ? `${base} · CA` : base;
@@ -547,7 +623,11 @@ export function InspectorSidebar({
       }
       case 'beat': {
         const bpmLabel = config.bpmOverride ? `${config.bpmOverride} BPM` : `${suggestedBpm} Auto`;
-        return config.strobeEnabled ? `${bpmLabel} · Strobe` : bpmLabel;
+        const fx: string[] = [];
+        if (config.beatPulseOverlayEnabled) fx.push('CA');
+        if (resolvedBeatFade.enabled) fx.push('Fade');
+        if (config.strobeEnabled) fx.push('Strobe');
+        return fx.length > 0 ? `${bpmLabel} · ${fx.join('+')}` : bpmLabel;
       }
       case 'audio-effects':
         return isDefaultAudioEffects(config.audioEffects)
@@ -779,20 +859,31 @@ export function InspectorSidebar({
                   <Music2 className="w-3.5 h-3.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
                   <span
                     className={`truncate font-medium ${
-                      detectedKey ? 'text-[#f5f5f8]' : 'text-[#7b8394]'
+                      keyIndicator.detected ? 'text-[#f5f5f8]' : 'text-[#7b8394]'
                     }`}
                   >
-                    {detectedKey ? detectedKey.label : 'Undetermined'}
+                    {keyIndicator.label}
                   </span>
                 </span>
-                {detectedKey && (
-                  <span
-                    data-testid="detected-key-confidence"
-                    className="font-mono tabular-nums text-[11px] text-[#a0a5b4] shrink-0"
-                    title={`Harmonic correlation: ${Math.round(detectedKey.confidence * 100)}%`}
-                  >
-                    {Math.round(detectedKey.confidence * 100)}%
-                  </span>
+                {keyIndicator.detected && (
+                  <div className="inline-flex items-center gap-1.5 shrink-0">
+                    {keyIndicator.camelot && (
+                      <span
+                        data-testid="detected-key-camelot"
+                        className="px-1.5 py-0.25 rounded bg-[#00d8ff]/12 border border-[#00d8ff]/30 font-mono text-[10px] font-semibold text-[#00d8ff]"
+                        title={`Camelot Wheel harmonic code: ${keyIndicator.camelot}`}
+                      >
+                        {keyIndicator.camelot}
+                      </span>
+                    )}
+                    <span
+                      data-testid="detected-key-confidence"
+                      className="font-mono tabular-nums text-[11px] text-[#a0a5b4]"
+                      title={`Harmonic correlation: ${keyIndicator.confidencePct}%`}
+                    >
+                      {keyIndicator.confidencePct}%
+                    </span>
+                  </div>
                 )}
               </div>
             </div>
@@ -1459,6 +1550,152 @@ export function InspectorSidebar({
             </div>
             <p className="text-[11px] text-[#848ea3] leading-snug">
               {activeWaveformStyle.description}
+            </p>
+          </div>
+
+          {/* Template Transition Selector & Duration Control */}
+          <div
+            data-testid="template-transition-panel"
+            className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[#f5f5f8]">Template Transition</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  data-testid="template-transition-readout"
+                  className="font-mono tabular-nums text-[11px] text-[#82e5ff]"
+                >
+                  {resolvedTransition.type === 'none'
+                    ? 'Cut'
+                    : `${activeTransitionOption.shortLabel} · ${formatTransitionDuration(resolvedTransition.durationSec)}`}
+                </span>
+                {onPreviewTemplateTransition && (
+                  <button
+                    type="button"
+                    data-testid="template-transition-preview-btn"
+                    disabled={resolvedTransition.type === 'none'}
+                    onClick={onPreviewTemplateTransition}
+                    title="Preview the selected transition effect on stage"
+                    aria-label="Preview template transition"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0c1018] border border-[rgba(234,241,255,0.12)] text-[10px] font-medium text-[#cbd5e1] hover:border-[#00d8ff]/50 hover:text-[#f5f5f8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Play className="w-2.5 h-2.5" aria-hidden="true" />
+                    <span>Preview</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div
+              className="grid grid-cols-4 gap-1"
+              role="group"
+              aria-label="Template transition style"
+            >
+              {TEMPLATE_TRANSITION_OPTIONS.map((opt) => {
+                const isSelected = resolvedTransition.type === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`template-transition-${opt.id}`}
+                    title={opt.description}
+                    aria-label={`Template transition: ${opt.label}`}
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      onUpdateConfig({
+                        templateTransition: {
+                          ...resolvedTransition,
+                          type: opt.id,
+                        },
+                      })
+                    }
+                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-md border text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                      isSelected
+                        ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#f5f5f8]'
+                        : 'bg-[#0c1018] border-[rgba(234,241,255,0.08)] text-[#9aa4b8] hover:border-[rgba(226,115,238,0.45)] hover:text-[#f5f5f8]'
+                    }`}
+                  >
+                    <span className={isSelected ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
+                      <TemplateTransitionIcon id={opt.id} />
+                    </span>
+                    <span className="leading-none">{opt.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {resolvedTransition.type !== 'none' && (
+              <div className="space-y-1.5 pt-1 border-t border-[rgba(234,241,255,0.07)]">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <label
+                    htmlFor="template-transition-duration-slider"
+                    className="text-[#c9d1e0] font-medium"
+                  >
+                    Transition Duration
+                  </label>
+                  <span
+                    data-testid="template-transition-duration-readout"
+                    className="font-mono tabular-nums text-[11px] text-[#82e5ff]"
+                  >
+                    {formatTransitionDuration(resolvedTransition.durationSec)}
+                  </span>
+                </div>
+                <input
+                  id="template-transition-duration-slider"
+                  data-testid="template-transition-duration-slider"
+                  type="range"
+                  aria-label="Template transition duration in seconds"
+                  min={TEMPLATE_TRANSITION_LIMITS.minDurationSec}
+                  max={TEMPLATE_TRANSITION_LIMITS.maxDurationSec}
+                  step={TEMPLATE_TRANSITION_LIMITS.stepSec}
+                  value={resolvedTransition.durationSec}
+                  onChange={(e) =>
+                    onUpdateConfig({
+                      templateTransition: {
+                        ...resolvedTransition,
+                        durationSec: clampTemplateTransitionDuration(Number(e.target.value)),
+                      },
+                    })
+                  }
+                  className="w-full studio-slider"
+                />
+                <div className="grid grid-cols-4 gap-1">
+                  {TEMPLATE_TRANSITION_DURATION_PRESETS.map((presetSec) => {
+                    const isPresetActive =
+                      Math.abs(resolvedTransition.durationSec - presetSec) < 0.025;
+                    const label = formatTransitionDuration(presetSec);
+                    return (
+                      <button
+                        key={presetSec}
+                        type="button"
+                        data-testid={`template-transition-duration-${presetSec}`}
+                        aria-label={`Set transition duration to ${label}`}
+                        aria-pressed={isPresetActive}
+                        onClick={() =>
+                          onUpdateConfig({
+                            templateTransition: {
+                              ...resolvedTransition,
+                              durationSec: presetSec,
+                            },
+                          })
+                        }
+                        className={`py-1 px-1.5 rounded text-[10px] font-mono tabular-nums font-medium border transition-colors whitespace-nowrap ${
+                          isPresetActive
+                            ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#00d8ff]'
+                            : 'bg-[#0c1018] border-[rgba(234,241,255,0.09)] text-[#98a1b5] hover:text-[#f5f5f8]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <p className="text-[11px] text-[#848ea3] leading-snug">
+              {activeTransitionOption.description} Applies when switching templates live and on
+              Auto-Switch boundaries.
             </p>
           </div>
 
@@ -2618,6 +2855,67 @@ export function InspectorSidebar({
           onToggle={handleToggleSection}
           onReset={handleResetSection}
         >
+          {/* Key & Tempo Detection Indicator */}
+          <div
+            data-testid="beat-key-indicator"
+            data-key-detected={keyIndicator.detected ? 'true' : 'false'}
+            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.09)] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#00d8ff]/10 border border-[#00d8ff]/25 text-[#00d8ff] shrink-0">
+                  <Music2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <span className="block text-[10px] uppercase tracking-wider text-[#7b8394]">
+                    Key Detection
+                  </span>
+                  <span
+                    data-testid="beat-key-label"
+                    className={`block text-xs font-semibold truncate ${
+                      keyIndicator.detected ? 'text-[#f5f5f8]' : 'text-[#7b8394]'
+                    }`}
+                  >
+                    {keyIndicator.label}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
+                {keyIndicator.camelot && (
+                  <span
+                    data-testid="beat-key-camelot"
+                    className="px-1.5 py-0.5 rounded bg-[#00d8ff]/14 border border-[#00d8ff]/35 text-[11px] font-semibold text-[#00d8ff]"
+                    title={`Camelot harmonic notation: ${keyIndicator.camelot}`}
+                  >
+                    {keyIndicator.camelot}
+                  </span>
+                )}
+                <span className="px-1.5 py-0.5 rounded bg-[#141821] border border-[rgba(234,241,255,0.1)] text-[11px] text-[#c9d2e3]">
+                  {effectiveBpm} BPM
+                </span>
+              </div>
+            </div>
+            {keyIndicator.detected && keyIndicator.confidencePct !== null && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] text-[#8d96aa]">
+                  <span>Harmonic confidence</span>
+                  <span
+                    data-testid="beat-key-confidence"
+                    className="font-mono tabular-nums text-[#c9d2e3]"
+                  >
+                    {keyIndicator.confidencePct}%
+                  </span>
+                </div>
+                <div className="h-1 w-full rounded-full bg-[#141821] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#00d8ff] to-[#82e5ff] transition-[width] duration-300"
+                    style={{ width: `${keyIndicator.confidencePct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
           <div>
             <div className="flex items-center justify-between text-xs mb-0.5">
               <label htmlFor="beat-sensitivity" className="text-neutral-200">
@@ -2779,6 +3077,310 @@ export function InspectorSidebar({
                   }
                   className="w-full studio-slider"
                 />
+              </div>
+            )}
+          </div>
+
+          {/* Beat Pulse Overlay — Screen-wide Chromatic Aberration on Kick Beats */}
+          <div
+            data-testid="beat-pulse-overlay-panel"
+            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.09)] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <label
+                  htmlFor="beat-pulse-overlay-toggle"
+                  className="block text-xs font-medium text-neutral-200 cursor-pointer"
+                >
+                  Beat Pulse Overlay
+                </label>
+                <p className="text-[11px] text-[#8d96aa] leading-snug">
+                  Subtle screen-wide RGB chromatic aberration on every kick drum hit.
+                </p>
+              </div>
+              <button
+                id="beat-pulse-overlay-toggle"
+                type="button"
+                role="switch"
+                data-testid="beat-pulse-overlay-toggle"
+                aria-checked={Boolean(config.beatPulseOverlayEnabled)}
+                aria-label="Toggle beat pulse chromatic aberration overlay"
+                onClick={() =>
+                  onUpdateConfig({ beatPulseOverlayEnabled: !config.beatPulseOverlayEnabled })
+                }
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                  config.beatPulseOverlayEnabled
+                    ? 'bg-[#00d8ff]/25 border-[#00d8ff]/60'
+                    : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                    config.beatPulseOverlayEnabled
+                      ? 'translate-x-4 bg-[#00d8ff]'
+                      : 'translate-x-0.5 bg-[#7b8394]'
+                  }`}
+                />
+              </button>
+            </div>
+            {config.beatPulseOverlayEnabled && (
+              <div className="pt-1.5 border-t border-[rgba(234,241,255,0.08)] flex items-center justify-between text-[10px] text-[#8d96aa]">
+                <span>Trigger: Kick band (35–140 Hz)</span>
+                <span className="font-mono text-[#00d8ff]">Screen-wide CA</span>
+              </div>
+            )}
+          </div>
+
+          {/* Beat-Fade — Kick-Synced Volume Ducking & Visual Opacity Transitions */}
+          <div
+            data-testid="beat-fade-panel"
+            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.09)] space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    ref={beatFadeKickLedRef}
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 transition-opacity ${
+                      resolvedBeatFade.enabled ? 'bg-[#00d8ff]' : 'bg-[#525b70]'
+                    }`}
+                    style={{ opacity: resolvedBeatFade.enabled ? 0.5 : 0.25 }}
+                  />
+                  <label
+                    htmlFor="beat-fade-toggle-btn"
+                    className="block text-xs font-medium text-neutral-200 cursor-pointer"
+                  >
+                    Beat-Fade
+                  </label>
+                  {resolvedBeatFade.enabled && (
+                    <span
+                      data-testid="beat-fade-summary-badge"
+                      className="text-[10px] font-mono tabular-nums text-[#00d8ff]"
+                    >
+                      · {formatBeatFadeSummary(resolvedBeatFade)}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#8d96aa] leading-snug mt-0.5">
+                  Kick-synced volume ducking and opacity transitions between lyric segments.
+                </p>
+              </div>
+              <button
+                id="beat-fade-toggle-btn"
+                type="button"
+                role="switch"
+                data-testid="beat-fade-toggle-btn"
+                aria-checked={resolvedBeatFade.enabled}
+                aria-label="Toggle kick-synced beat-fade transitions"
+                onClick={() =>
+                  onUpdateConfig({
+                    beatFade: {
+                      ...resolvedBeatFade,
+                      enabled: !resolvedBeatFade.enabled,
+                    },
+                  })
+                }
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                  resolvedBeatFade.enabled
+                    ? 'bg-[#00d8ff]/25 border-[#00d8ff]/60'
+                    : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                    resolvedBeatFade.enabled
+                      ? 'translate-x-4 bg-[#00d8ff]'
+                      : 'translate-x-0.5 bg-[#7b8394]'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {resolvedBeatFade.enabled && (
+              <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-2.5">
+                {/* Live Kick Envelope Activity Bar */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-[#8d96aa]">
+                    <span>Kick detector envelope</span>
+                    <span className="font-mono tabular-nums text-[#98a1b5]">
+                      {depthToApproxDuckDb(resolvedBeatFade.depth).toFixed(1)} dB peak
+                    </span>
+                  </div>
+                  <div className="h-1 w-full rounded-full bg-[#141821] overflow-hidden">
+                    <div
+                      ref={beatFadeMeterFillRef}
+                      className="h-full rounded-full bg-gradient-to-r from-[#00d8ff] to-[#e273ee]"
+                      style={{ width: '0%' }}
+                    />
+                  </div>
+                </div>
+
+                {/* Mode selector: Volume Duck / Visual Opacity / Both */}
+                <div className="space-y-1">
+                  <span className="block text-[11px] text-neutral-300">Fade Target</span>
+                  <div className="grid grid-cols-3 gap-1 bg-[#05070c] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
+                    {BEAT_FADE_MODES.map((m) => {
+                      const active = resolvedBeatFade.mode === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          data-testid={`beat-fade-mode-${m.id}`}
+                          aria-pressed={active}
+                          title={m.description}
+                          onClick={() =>
+                            onUpdateConfig({
+                              beatFade: { ...resolvedBeatFade, mode: m.id },
+                            })
+                          }
+                          className={`py-1 px-1.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
+                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                          }`}
+                        >
+                          {m.shortLabel === 'Duck'
+                            ? 'Volume Duck'
+                            : m.shortLabel === 'Opacity'
+                              ? 'Visual Fade'
+                              : 'Both'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Scope selector: Lyric Transitions / Every Kick */}
+                <div className="space-y-1">
+                  <span className="block text-[11px] text-neutral-300">Trigger Window</span>
+                  <div className="grid grid-cols-2 gap-1 bg-[#05070c] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
+                    {BEAT_FADE_SCOPES.map((s) => {
+                      const active = resolvedBeatFade.scope === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          data-testid={`beat-fade-scope-${s.id}`}
+                          aria-pressed={active}
+                          title={s.description}
+                          onClick={() =>
+                            onUpdateConfig({
+                              beatFade: { ...resolvedBeatFade, scope: s.id },
+                            })
+                          }
+                          className={`py-1 px-2 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                          }`}
+                        >
+                          {s.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {resolvedBeatFade.scope === 'lyric-transitions' && cuesCount === 0 && (
+                    <p className="text-[10px] text-[#8d96aa]">
+                      Add lyrics or switch to Every Kick to hear continuous kick ducking.
+                    </p>
+                  )}
+                </div>
+
+                {/* Fade Depth Slider + Quick Presets */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="beat-fade-depth-slider" className="text-neutral-300">
+                      Fade Depth
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      {[0.25, 0.45, 0.7].map((preset) => {
+                        const pct = Math.round(preset * 100);
+                        const isActive = Math.abs(resolvedBeatFade.depth - preset) < 0.01;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            data-testid={`beat-fade-depth-preset-${pct}`}
+                            onClick={() =>
+                              onUpdateConfig({
+                                beatFade: { ...resolvedBeatFade, depth: preset },
+                              })
+                            }
+                            className={`px-1.5 py-0.25 rounded text-[10px] font-mono tabular-nums border transition-colors ${
+                              isActive
+                                ? 'bg-[#00d8ff]/15 border-[#00d8ff]/45 text-[#00d8ff]'
+                                : 'bg-[#10141e] border-[rgba(234,241,255,0.08)] text-[#8d96aa] hover:text-[#f5f5f8]'
+                            }`}
+                          >
+                            {pct}%
+                          </button>
+                        );
+                      })}
+                      <span
+                        data-testid="beat-fade-depth-readout"
+                        className="font-mono tabular-nums text-[11px] text-[#00d8ff] min-w-[34px] text-right"
+                      >
+                        {Math.round(resolvedBeatFade.depth * 100)}%
+                      </span>
+                    </div>
+                  </div>
+                  <input
+                    id="beat-fade-depth-slider"
+                    data-testid="beat-fade-depth-slider"
+                    type="range"
+                    aria-label="Beat-fade depth"
+                    min={BEAT_FADE_LIMITS.minDepth}
+                    max={BEAT_FADE_LIMITS.maxDepth}
+                    step={BEAT_FADE_LIMITS.stepDepth}
+                    value={resolvedBeatFade.depth}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        beatFade: {
+                          ...resolvedBeatFade,
+                          depth: clampBeatFadeDepth(Number(e.target.value)),
+                        },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+
+                {/* Kick Release Slider */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="beat-fade-release-slider" className="text-neutral-300">
+                      Kick Release
+                    </label>
+                    <span
+                      data-testid="beat-fade-release-readout"
+                      className="font-mono tabular-nums text-[11px] text-[#a0a5b4]"
+                    >
+                      {resolvedBeatFade.releaseMs} ms
+                    </span>
+                  </div>
+                  <input
+                    id="beat-fade-release-slider"
+                    data-testid="beat-fade-release-slider"
+                    type="range"
+                    aria-label="Beat-fade kick release milliseconds"
+                    min={BEAT_FADE_LIMITS.minReleaseMs}
+                    max={BEAT_FADE_LIMITS.maxReleaseMs}
+                    step={BEAT_FADE_LIMITS.stepReleaseMs}
+                    value={resolvedBeatFade.releaseMs}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        beatFade: {
+                          ...resolvedBeatFade,
+                          releaseMs: clampBeatFadeReleaseMs(Number(e.target.value)),
+                        },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
               </div>
             )}
           </div>

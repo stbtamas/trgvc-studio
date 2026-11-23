@@ -5,6 +5,8 @@ const EXCLUDED_TOP_SEGMENTS = new Set([
   '.aistudio',
   'tmp',
   'logs',
+  'dev-dist',
+  'runtime',
   '.app-window-profile',
 ]);
 
@@ -17,7 +19,8 @@ const EXCLUDED_BASENAMES = new Set([
 
 const EXCLUDED_EXTENSIONS = ['.mp4', '.exe', '.log', '.zip'];
 
-export const WINDOWS_INSTALLER_EXE_NAME = 'install.exe';
+export const WINDOWS_INSTALLER_EXE_NAME = 'installer.exe';
+export const WINDOWS_INSTALLER_DOWNLOAD_PATH = '/api/installer/installer.exe';
 export const WINDOWS_INSTALLER_ARCHIVE_NAME = 'VEXORA-TRGVC-Windows-Installer-Kit.zip';
 export const WINDOWS_INSTALLER_ROOT_DIR = 'VEXORA-TRGVC-Studio';
 

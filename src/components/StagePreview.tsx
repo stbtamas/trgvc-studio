@@ -3,6 +3,7 @@ import {
   Crosshair,
   Magnet,
   Move,
+  Music2,
   PanelLeft,
   PanelRight,
   RotateCcw,
@@ -24,6 +25,10 @@ import {
   clampBeatPhaseOffsetMs,
   formatPhaseOffsetMs,
 } from '../utils/beatAlignment';
+import {
+  formatDetectedKeyIndicator,
+  type DetectedMusicalKey,
+} from '../utils/bpmAnalyzer';
 import { getResolutionDimensions } from '../utils/exportResolution';
 import {
   applyLyricDragDelta,
@@ -67,6 +72,7 @@ interface StagePreviewProps {
   duration: number;
   totalDuration: number;
   estimatedBpm: number;
+  detectedKey?: DetectedMusicalKey | null;
   beatOriginSec?: number;
   isManualBpm?: boolean;
   beatPhaseOffsetMs?: number;
@@ -123,6 +129,7 @@ export function StagePreview({
   rawCurrentTime,
   totalDuration,
   estimatedBpm,
+  detectedKey = null,
   beatOriginSec = 0,
   isManualBpm = false,
   beatPhaseOffsetMs = 0,
@@ -213,6 +220,7 @@ export function StagePreview({
 
   const ratioMeta = ASPECT_RATIOS.find((r) => r.id === aspectRatio) ?? ASPECT_RATIOS[0];
   const dimensions = getResolutionDimensions(aspectRatio, exportResolution);
+  const keyIndicator = formatDetectedKeyIndicator(detectedKey);
 
   const beginDrag = (
     target: StageDragTarget,
@@ -357,6 +365,40 @@ export function StagePreview({
               )}
             </div>
           )}
+          <span
+            data-testid="stage-key-indicator"
+            data-key-detected={keyIndicator.detected ? 'true' : 'false'}
+            data-camelot={keyIndicator.camelot ?? ''}
+            data-confidence={keyIndicator.confidencePct !== null ? String(keyIndicator.confidencePct) : ''}
+            title={
+              keyIndicator.detected
+                ? `Detected musical key: ${keyIndicator.label}${keyIndicator.camelot ? ` (Camelot ${keyIndicator.camelot})` : ''} · ${keyIndicator.confidencePct}% harmonic confidence`
+                : 'Musical key not yet determined'
+            }
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] whitespace-nowrap ${
+              keyIndicator.detected
+                ? 'bg-[#00d8ff]/8 border-[#00d8ff]/25 text-[#e6edf7]'
+                : 'bg-[#07090e] border-[rgba(234,241,255,0.1)] text-[#7b8394]'
+            }`}
+          >
+            <Music2
+              className={`w-3 h-3 shrink-0 ${
+                keyIndicator.detected ? 'text-[#00d8ff]' : 'text-[#525b70]'
+              }`}
+              aria-hidden="true"
+            />
+            <span data-testid="stage-key-label" className="font-sans font-medium">
+              {keyIndicator.detected ? keyIndicator.label : 'Key —'}
+            </span>
+            {keyIndicator.camelot && (
+              <span
+                data-testid="stage-key-camelot"
+                className="text-[10px] font-mono font-semibold text-[#00d8ff]"
+              >
+                {keyIndicator.camelot}
+              </span>
+            )}
+          </span>
           <span className="text-[#c9d2e3]">
             {estimatedBpm} BPM{isManualBpm ? ' · Manual' : ''}
           </span>
