@@ -712,41 +712,66 @@ function normalizeTranscribedCueList(
   });
 }
 
-function extractRawErrorDetails(err: unknown): { status?: number; text: string } {
-  if (!err) return { text: 'Unexpected Gemini API error.' };
-  if (typeof err === 'string') return { text: err };
+function extractRawErrorDetails(err: unknown): { status?: number; text: string; reasons: string[] } {
+  if (!err) return { text: 'Unexpected Gemini API error.', reasons: [] };
+  if (typeof err === 'string') return { text: err, reasons: [] };
 
   const obj = err as {
     status?: number;
     code?: number;
     message?: string;
-    error?: { code?: number; status?: string; message?: string };
+    error?: {
+      code?: number;
+      status?: string;
+      message?: string;
+      details?: Array<{ reason?: string; message?: string }>;
+    };
   };
 
   let status = typeof obj.status === 'number' ? obj.status : typeof obj.code === 'number' ? obj.code : undefined;
   let text = obj.message || obj.error?.message || String(err);
+  const reasons: string[] = [];
 
-  // @google/genai often embeds JSON error bodies in Error.message
-  const jsonStart = text.indexOf('{');
-  if (jsonStart >= 0) {
+  if (Array.isArray(obj.error?.details)) {
+    for (const d of obj.error.details) {
+      if (typeof d?.reason === 'string' && d.reason.trim()) reasons.push(d.reason.trim());
+    }
+  }
+
+  // @google/genai often embeds JSON error bodies in Error.message (sometimes nested)
+  for (let depth = 0; depth < 2; depth++) {
+    const jsonStart = text.indexOf('{');
+    if (jsonStart < 0) break;
     try {
       const parsed = JSON.parse(text.slice(jsonStart)) as {
-        error?: { code?: number; status?: string; message?: string };
+        error?: {
+          code?: number;
+          status?: string;
+          message?: string;
+          details?: Array<{ reason?: string; message?: string }>;
+        };
       };
       if (parsed.error) {
         if (typeof parsed.error.code === 'number') status = parsed.error.code;
+        if (Array.isArray(parsed.error.details)) {
+          for (const d of parsed.error.details) {
+            if (typeof d?.reason === 'string' && d.reason.trim()) reasons.push(d.reason.trim());
+          }
+        }
         if (parsed.error.message) {
           text = parsed.error.status
             ? `${parsed.error.status}: ${parsed.error.message}`
             : parsed.error.message;
+          continue;
         }
       }
+      break;
     } catch {
-      // Keep original text
+      break;
     }
   }
 
-  return { status, text };
+  return { status, text, reasons };
 }
 
 /**
@@ -756,8 +781,8 @@ export function classifyGeminiApiError(
   err: unknown,
   keyDiagnostics?: GeminiKeyDiagnosticInfo | null
 ): ClassifiedGeminiError {
-  const { status, text } = extractRawErrorDetails(err);
-  const upper = text.toUpperCase();
+  const { status, text, reasons } = extractRawErrorDetails(err);
+  const upper = `${text} ${reasons.join(' ')}`.toUpperCase();
 
   if (upper.includes('GEMINI_API_KEY') || upper.includes('NOT CONFIGURED')) {
     return {
@@ -843,6 +868,10 @@ export function classifyGeminiApiError(
     (upper.includes('THINKING') ||
       upper.includes('SCHEMA') ||
       upper.includes('RESPONSE_MIME_TYPE') ||
+      upper.includes('SYSTEM_INSTRUCTION') ||
+      upper.includes('DEVELOPER INSTRUCTION') ||
+      upper.includes('STRUCTURED') ||
+      upper.includes('NOT SUPPORTED') ||
       upper.includes('JSON') ||
       upper.includes('UNSUPPORTED'))
   ) {

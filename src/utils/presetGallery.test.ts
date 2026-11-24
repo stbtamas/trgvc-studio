@@ -5,13 +5,17 @@ import {
   buildPresetGalleryEntries,
   BUILTIN_STUDIO_PRESETS,
   doesConfigMatchPreset,
+  filterStudioPresetsByCategory,
+  groupStudioPresetsByCategory,
+  STUDIO_PRESET_CATEGORIES,
   summarizePresetConfig,
 } from './presetGallery';
 import { DEFAULT_STUDIO_CONFIG } from './inspectorSections';
 import { cloneVisualizerConfig, type SavedVisualizerPreset } from './presetStorage';
 
-test('BUILTIN_STUDIO_PRESETS provides curated distinct full studio configurations', () => {
+test('BUILTIN_STUDIO_PRESETS provides curated distinct full studio configurations organized by category', () => {
   assert.ok(BUILTIN_STUDIO_PRESETS.length >= 4);
+  assert.deepEqual(STUDIO_PRESET_CATEGORIES, ['Cinematic', 'Minimal', 'High Energy']);
   const ids = new Set(BUILTIN_STUDIO_PRESETS.map((p) => p.id));
   const templates = new Set(BUILTIN_STUDIO_PRESETS.map((p) => p.config.template));
   assert.equal(ids.size, BUILTIN_STUDIO_PRESETS.length);
@@ -19,7 +23,34 @@ test('BUILTIN_STUDIO_PRESETS provides curated distinct full studio configuration
   for (const preset of BUILTIN_STUDIO_PRESETS) {
     assert.equal(preset.isBuiltIn, true);
     assert.ok(preset.name.length > 0);
+    assert.ok(STUDIO_PRESET_CATEGORIES.includes(preset.category));
   }
+
+  const grouped = groupStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS);
+  assert.ok(grouped.Cinematic.length >= 2);
+  assert.ok(grouped.Minimal.length >= 2);
+  assert.ok(grouped['High Energy'].length >= 2);
+  assert.equal(
+    grouped.Cinematic.length + grouped.Minimal.length + grouped['High Energy'].length,
+    BUILTIN_STUDIO_PRESETS.length
+  );
+
+  assert.deepEqual(
+    filterStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS, 'Cinematic').map((p) => p.id),
+    ['studio-anamorphic-cinema', 'studio-synthwave-sunset']
+  );
+  assert.deepEqual(
+    filterStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS, 'Minimal').map((p) => p.id),
+    ['studio-nocturne-halo', 'studio-editorial-vinyl', 'studio-sacred-meditation']
+  );
+  assert.deepEqual(
+    filterStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS, 'High Energy').map((p) => p.id),
+    ['studio-neon-bass-club', 'studio-cyber-tunnel', 'studio-tokyo-neon-rush']
+  );
+  assert.equal(
+    filterStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS, 'all').length,
+    BUILTIN_STUDIO_PRESETS.length
+  );
 });
 
 test('applyPresetToConfig switches visualizer, lyrics, textAppearance, and audioEffects while preserving track meta and trim', () => {
@@ -66,8 +97,10 @@ test('buildPresetGalleryEntries lists custom presets first followed by studio pr
   const entries = buildPresetGalleryEntries([custom]);
   assert.equal(entries.length, 1 + BUILTIN_STUDIO_PRESETS.length);
   assert.equal(entries[0].id, 'custom-1');
+  assert.equal(entries[0].category, 'Custom');
   assert.equal(entries[0].isBuiltIn, false);
   assert.equal(entries[1].isBuiltIn, true);
+  assert.ok(STUDIO_PRESET_CATEGORIES.includes(entries[1].category as 'Cinematic' | 'Minimal' | 'High Energy'));
 });
 
 test('summarizePresetConfig formats visualizer, lyric weight, and audio effects concisely', () => {

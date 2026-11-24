@@ -4,6 +4,7 @@ import { PALETTE_PRESETS } from '../constants/presets';
 import {
   ALBUM_ART_PALETTE_ID,
   buildPaletteFromVibrantSwatches,
+  computeStudioPaletteCssVars,
   hexToRgb,
   isValidPalettePreset,
   resolveActivePalette,
@@ -90,4 +91,26 @@ test('isValidPalettePreset rejects invalid hex colors or incomplete objects', ()
     false
   );
   assert.equal(isValidPalettePreset(PALETTE_PRESETS[0]), true);
+});
+
+test('computeStudioPaletteCssVars derives distinct dark and light studio backdrop colors with fallbacks', () => {
+  const solarFlare = PALETTE_PRESETS.find((p) => p.id === 'solar-flare')!;
+  const darkVars = computeStudioPaletteCssVars(solarFlare, 'dark');
+  assert.equal(darkVars['--studio-palette-bg'], solarFlare.background);
+  assert.equal(darkVars['--studio-palette-surface'], solarFlare.surface);
+  assert.equal(darkVars['--studio-palette-primary'], solarFlare.primary);
+  assert.equal(darkVars['--studio-palette-secondary'], solarFlare.secondary);
+  const [, , darkWellL] = rgbToHsl(...hexToRgb(darkVars['--studio-palette-well']));
+  assert.ok(darkWellL > 0 && darkWellL <= 0.06, `Expected deep dark well, got ${darkWellL}`);
+
+  const lightVars = computeStudioPaletteCssVars(solarFlare, 'light');
+  const [, , lightBgL] = rgbToHsl(...hexToRgb(lightVars['--studio-palette-bg']));
+  const [, , lightWellL] = rgbToHsl(...hexToRgb(lightVars['--studio-palette-well']));
+  assert.ok(lightBgL >= 0.94, `Expected airy light background, got ${lightBgL}`);
+  assert.ok(lightWellL >= 0.88 && lightWellL < lightBgL, `Expected subtly deeper light well, got ${lightWellL}`);
+  assert.equal(lightVars['--studio-palette-primary'], solarFlare.primary);
+
+  const fallbackVars = computeStudioPaletteCssVars(null, 'dark');
+  assert.equal(fallbackVars['--studio-palette-bg'], PALETTE_PRESETS[0].background);
+  assert.equal(fallbackVars['--studio-palette-primary'], PALETTE_PRESETS[0].primary);
 });

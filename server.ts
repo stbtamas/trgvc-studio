@@ -95,6 +95,13 @@ dotenv.config({ path: path.join(__dirname, '.env.local') });
 dotenv.config({ path: path.join(__dirname, '.env') });
 dotenv.config();
 
+// Never let startup dotenv.config() cache a static .env key into process.env —
+// resolveActiveGeminiKeyCandidates() reads .env.local and .env live on every request
+// while keeping host-injected secrets (AI Studio Secrets / Windows env) intact.
+if (!INITIAL_HOST_GEMINI_ENV.GEMINI_API_KEY) delete process.env.GEMINI_API_KEY;
+if (!INITIAL_HOST_GEMINI_ENV.GOOGLE_API_KEY) delete process.env.GOOGLE_API_KEY;
+if (!INITIAL_HOST_GEMINI_ENV.API_KEY) delete process.env.API_KEY;
+
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -537,12 +544,21 @@ function normalizeAudioMimeType(mimeType: string, originalName: string): string 
 
 app.get('/api/health', (_req, res) => {
   const keyStatus = resolveActiveGeminiKey();
+  const keyDiag = keyStatus.apiKey
+    ? buildGeminiKeyDiagnosticInfo({
+        apiKey: keyStatus.apiKey,
+        source: keyStatus.source as Exclude<typeof keyStatus.source, 'none'>,
+        resolvedFilePath: keyStatus.resolvedFilePath,
+      })
+    : null;
   res.json({
     ok: true,
     version: APP_VERSION,
     instanceTag: SERVER_INSTANCE_TAG,
     geminiConfigured: Boolean(keyStatus.apiKey),
     geminiKeySource: keyStatus.source,
+    geminiKeyMasked: keyDiag?.maskedKey ?? null,
+    geminiKeyLength: keyDiag?.keyLength ?? 0,
   });
 });
 
@@ -862,6 +878,7 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
 
     let parsedResult: ReturnType<typeof parseTranscribedLyricsOutput> = null;
     let lastError: unknown = null;
+    const primaryKeyDiagnostics = buildGeminiKeyDiagnosticInfo(keyCandidates[0]);
 
     for (let keyIdx = 0; keyIdx < keyCandidates.length; keyIdx++) {
       const candidate: GeminiKeyCandidate = keyCandidates[keyIdx];
@@ -1013,6 +1030,7 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
     }
 
     if (!parsedResult) {
+      activeKeyDiagnostics = primaryKeyDiagnostics;
       throw lastError ?? new Error('Gemini returned an empty transcription response.');
     }
 

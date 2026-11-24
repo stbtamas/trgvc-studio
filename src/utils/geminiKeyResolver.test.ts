@@ -230,3 +230,22 @@ test('key diagnostic helpers detect double-pasted or non-AIza keys and enrich AP
   assert.doesNotMatch(classified.message, new RegExp(validShape));
 });
 
+test('classifyGeminiApiError catches localized API_KEY_INVALID via details[].reason and falls back on SYSTEM_INSTRUCTION 400', () => {
+  const localizedInvalid = classifyGeminiApiError(
+    new Error(
+      '{"error":{"code":400,"message":"Clave de API no valida.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}'
+    )
+  );
+  assert.equal(localizedInvalid.code, 'INVALID_KEY');
+  assert.equal(localizedInvalid.httpStatus, 400);
+
+  const unsupportedSysInstr = classifyGeminiApiError(
+    new Error(
+      '{"error":{"code":400,"message":"Developer instruction is not enabled for this model.","status":"INVALID_ARGUMENT"}}'
+    )
+  );
+  assert.equal(unsupportedSysInstr.code, 'INVALID_CONFIG');
+  assert.equal(unsupportedSysInstr.tryNextModel, true);
+});
+
+

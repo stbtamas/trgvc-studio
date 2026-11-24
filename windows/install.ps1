@@ -251,6 +251,23 @@ try {
   $existingEnvPath = Join-Path $InstallDir '.env'
   if (Test-Path -LiteralPath $existingEnvPath) {
     $preservedEnv = ([System.IO.File]::ReadAllText($existingEnvPath, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', '')
+  } else {
+    # Migrate existing .env from legacy install directories if upgrading after the app rename
+    $legacyInstallDirs = @(
+      (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC'),
+      (Join-Path $env:LOCALAPPDATA 'Programs\SIGNAL-TRGVC')
+    )
+    foreach ($legacyDir in $legacyInstallDirs) {
+      $legacyEnv = Join-Path $legacyDir '.env'
+      if (Test-Path -LiteralPath $legacyEnv) {
+        $legacyText = ([System.IO.File]::ReadAllText($legacyEnv, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', '')
+        if (-not [string]::IsNullOrWhiteSpace($legacyText)) {
+          $preservedEnv = $legacyText
+          Write-SetupLog -Message "[OK] Migrated existing .env configuration from $legacyDir" -Color Green
+          break
+        }
+      }
+    }
   }
 
   $excludeDirs = @('node_modules', '.git', '.playwright-cli', '.aistudio', 'tmp', 'logs', 'runtime', '.app-window-profile')
@@ -290,7 +307,18 @@ try {
     }
     Write-SetupLog -Progress 82 -Message '[OK] Studio packages installed.' -Color Green
 
-    if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'dist\index.html'))) {
+    $distIndex = Join-Path $InstallDir 'dist\index.html'
+    $srcAppTsx = Join-Path $InstallDir 'src\App.tsx'
+    $needsBuild = -not (Test-Path -LiteralPath $distIndex)
+    if (-not $needsBuild -and (Test-Path -LiteralPath $srcAppTsx)) {
+      try {
+        if ((Get-Item -LiteralPath $srcAppTsx).LastWriteTimeUtc -gt (Get-Item -LiteralPath $distIndex).LastWriteTimeUtc) {
+          $needsBuild = $true
+        }
+      } catch {}
+    }
+
+    if ($needsBuild) {
       Write-SetupLog -Progress 86 -Message 'Building optimized studio bundle...' -Color Cyan
       $buildExit = Invoke-NativeCli -FilePath $npmCmd -Arguments @('run', 'build')
       if ($buildExit -ne 0) {
@@ -370,8 +398,23 @@ try {
 
   $wshShell = New-Object -ComObject WScript.Shell
   $desktopDir = [Environment]::GetFolderPath('Desktop')
-  $startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'VEXORA Studio by TRGVC'
+  $programsMenuRoot = [Environment]::GetFolderPath('Programs')
+  $startMenuDir = Join-Path $programsMenuRoot 'VEXORA Studio by TRGVC'
   New-Item -ItemType Directory -Path $startMenuDir -Force | Out-Null
+
+  # Clean up obsolete legacy shortcuts so clicking old icons cannot launch outdated pre-update servers
+  foreach ($oldDesktopLnk in @('VEXORA TRGVC.lnk', 'VEXORA Studio.lnk', 'SIGNAL.lnk', 'SIGNAL Studio.lnk')) {
+    $oldPath = Join-Path $desktopDir $oldDesktopLnk
+    if (Test-Path -LiteralPath $oldPath) {
+      Remove-Item -LiteralPath $oldPath -Force -ErrorAction SilentlyContinue
+    }
+  }
+  foreach ($oldMenuName in @('VEXORA TRGVC', 'VEXORA Studio', 'SIGNAL', 'SIGNAL Studio')) {
+    $oldMenuDir = Join-Path $programsMenuRoot $oldMenuName
+    if (Test-Path -LiteralPath $oldMenuDir) {
+      Remove-Item -LiteralPath $oldMenuDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  }
 
   $vbsLauncher = Join-Path $InstallDir 'windows\launch-silent.vbs'
   $vbsApiKeyConfig = Join-Path $InstallDir 'windows\configure-api-key-silent.vbs'

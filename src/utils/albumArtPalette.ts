@@ -278,6 +278,62 @@ export function resolveActivePalette(
   return PALETTE_PRESETS.find((p) => p.id === config.paletteId) ?? PALETTE_PRESETS[0];
 }
 
+export interface StudioPaletteCssVars {
+  '--studio-palette-bg': string;
+  '--studio-palette-surface': string;
+  '--studio-palette-well': string;
+  '--studio-palette-primary': string;
+  '--studio-palette-secondary': string;
+}
+
+/**
+ * Computes CSS custom properties that smoothly tint the studio workspace
+ * background and stage well from the active preset or imported album art
+ * while preserving readable dark/light contrast.
+ */
+export function computeStudioPaletteCssVars(
+  palette: PalettePreset | null | undefined,
+  theme: 'dark' | 'light' = 'dark'
+): StudioPaletteCssVars {
+  const fallback = PALETTE_PRESETS[0];
+  const validBg = (palette && normalizeHex(palette.background)) || fallback.background;
+  const validSurface = (palette && normalizeHex(palette.surface)) || fallback.surface;
+  const validPrimary = (palette && normalizeHex(palette.primary)) || fallback.primary;
+  const validSecondary = (palette && normalizeHex(palette.secondary)) || fallback.secondary;
+
+  const [pr, pg, pb] = hexToRgb(validPrimary);
+  const [primaryHue, primarySat] = rgbToHsl(pr, pg, pb);
+
+  if (theme === 'light') {
+    const tintSat = Math.min(0.24, primarySat * 0.28);
+    const [br, bg, bb] = hslToRgb(primaryHue, tintSat, 0.96);
+    const [sr, sg, sb] = hslToRgb(primaryHue, Math.min(0.18, tintSat * 0.8), 0.985);
+    const [wr, wg, wb] = hslToRgb(primaryHue, Math.min(0.3, primarySat * 0.34), 0.915);
+    return {
+      '--studio-palette-bg': rgbToHex(br, bg, bb),
+      '--studio-palette-surface': rgbToHex(sr, sg, sb),
+      '--studio-palette-well': rgbToHex(wr, wg, wb),
+      '--studio-palette-primary': validPrimary,
+      '--studio-palette-secondary': validSecondary,
+    };
+  }
+
+  const [br, bg, bb] = hexToRgb(validBg);
+  const [bgHue, bgSat, bgLig] = rgbToHsl(br, bg, bb);
+  const effectiveHue = bgSat > 0.06 ? bgHue : primaryHue;
+  const wellSat = Math.min(0.42, Math.max(bgSat, primarySat * 0.32));
+  const wellLig = Math.max(0.025, Math.min(0.055, bgLig * 0.78));
+  const [wr, wg, wb] = hslToRgb(effectiveHue, wellSat, wellLig);
+
+  return {
+    '--studio-palette-bg': validBg,
+    '--studio-palette-surface': validSurface,
+    '--studio-palette-well': rgbToHex(wr, wg, wb),
+    '--studio-palette-primary': validPrimary,
+    '--studio-palette-secondary': validSecondary,
+  };
+}
+
 /**
  * Uses node-vibrant (MMCQ color quantization) to extract a studio-ready
  * PalettePreset from an uploaded album art / background image.

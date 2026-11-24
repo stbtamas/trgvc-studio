@@ -312,21 +312,39 @@ export interface StudioCommandItem {
     | 'Preset'
     | 'Export'
     | 'Navigation';
+  subCategory?: string;
   keywords?: string;
   shortcut?: string;
   isActive?: boolean;
   onSelect: () => void;
 }
 
+export interface StudioCommandFilterOptions {
+  category?: 'all' | StudioCommandItem['category'];
+  subCategory?: 'all' | string;
+}
+
 export function filterStudioCommands(
   items: readonly StudioCommandItem[],
-  query: string
+  query: string,
+  options?: StudioCommandFilterOptions
 ): StudioCommandItem[] {
+  const categoryFilter = options?.category ?? 'all';
+  const subCategoryFilter = options?.subCategory ?? 'all';
+
+  let scoped =
+    categoryFilter === 'all' ? [...items] : items.filter((item) => item.category === categoryFilter);
+
+  if (subCategoryFilter !== 'all') {
+    scoped = scoped.filter((item) => item.subCategory === subCategoryFilter);
+  }
+
   const q = query.trim().toLowerCase();
-  if (!q) return [...items];
+  if (!q) return scoped;
   const tokens = q.split(/\s+/).filter(Boolean);
-  return items.filter((item) => {
-    const haystack = `${item.label} ${item.category} ${item.keywords ?? ''}`.toLowerCase();
+  return scoped.filter((item) => {
+    const haystack =
+      `${item.label} ${item.category} ${item.subCategory ?? ''} ${item.keywords ?? ''}`.toLowerCase();
     return tokens.every((tok) => haystack.includes(tok));
   });
 }

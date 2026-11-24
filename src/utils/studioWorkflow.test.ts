@@ -136,7 +136,7 @@ test('Timeline A-B Loop Region clamps points and detects active intervals', () =
   assert.equal(isABLoopActive(withAB), true);
 });
 
-test('filterStudioCommands matches multi-token queries across label, category, and keywords', () => {
+test('filterStudioCommands matches multi-token queries across label, category, subCategory, and keywords', () => {
   const items: StudioCommandItem[] = [
     {
       id: 'tpl-cyber-grid',
@@ -152,10 +152,64 @@ test('filterStudioCommands matches multi-token queries across label, category, a
       keywords: 'randomize palette',
       onSelect: () => {},
     },
+    {
+      id: 'preset-cinema',
+      label: 'Preset: Anamorphic Cinema',
+      category: 'Preset',
+      subCategory: 'Cinematic',
+      keywords: 'velvet gold letterbox',
+      onSelect: () => {},
+    },
+    {
+      id: 'preset-minimal',
+      label: 'Preset: Editorial Vinyl',
+      category: 'Preset',
+      subCategory: 'Minimal',
+      keywords: 'monochrome turntable',
+      onSelect: () => {},
+    },
+    {
+      id: 'preset-energy',
+      label: 'Preset: Neon Bass Club',
+      category: 'Preset',
+      subCategory: 'High Energy',
+      keywords: 'strobe bass club',
+      onSelect: () => {},
+    },
   ];
 
-  assert.equal(filterStudioCommands(items, '').length, 2);
+  assert.equal(filterStudioCommands(items, '').length, 5);
   const res = filterStudioCommands(items, 'template synthwave');
   assert.equal(res.length, 1);
   assert.equal(res[0].id, 'tpl-cyber-grid');
+
+  // Search directly by preset subCategory text
+  assert.deepEqual(
+    filterStudioCommands(items, 'high energy').map((i) => i.id),
+    ['preset-energy']
+  );
+  assert.deepEqual(
+    filterStudioCommands(items, 'minimal').map((i) => i.id),
+    ['preset-minimal']
+  );
+
+  // Explicit category + subCategory filtering
+  assert.deepEqual(
+    filterStudioCommands(items, '', { category: 'Preset' }).map((i) => i.id),
+    ['preset-cinema', 'preset-minimal', 'preset-energy']
+  );
+  assert.deepEqual(
+    filterStudioCommands(items, '', { category: 'Preset', subCategory: 'Cinematic' }).map((i) => i.id),
+    ['preset-cinema']
+  );
+  assert.deepEqual(
+    filterStudioCommands(items, 'club', { category: 'Preset', subCategory: 'High Energy' }).map(
+      (i) => i.id
+    ),
+    ['preset-energy']
+  );
+  assert.equal(
+    filterStudioCommands(items, 'club', { category: 'Preset', subCategory: 'Minimal' }).length,
+    0
+  );
 });

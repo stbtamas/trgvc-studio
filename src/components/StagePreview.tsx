@@ -334,7 +334,7 @@ export function StagePreview({
   return (
     <section
       aria-label="Visualizer stage preview"
-      className="flex-1 flex flex-col min-w-0 bg-[var(--studio-bg)]"
+      className="flex-1 flex flex-col min-w-0 bg-[var(--studio-bg)] studio-palette-bg-transition"
     >
       {/* Clean 2026 studio stage bar */}
       <div className="px-4 md:px-5 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel)]/90 flex items-center justify-between gap-3 text-xs text-[var(--studio-ink-muted)]">
@@ -462,7 +462,7 @@ export function StagePreview({
       </div>
 
       {/* Stage Alignment & Beat-Guide Toolbar */}
-      <div className="px-4 md:px-5 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="px-4 md:px-5 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)] studio-palette-bg-transition flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-2">
           <span className="text-[#8d96aa] whitespace-nowrap">Move on Stage:</span>
           <div className="inline-flex items-center p-0.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)]">

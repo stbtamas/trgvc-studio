@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Command, Search, X } from 'lucide-react';
+import {
+  STUDIO_PRESET_CATEGORIES,
+  type StudioPresetCategory,
+} from '../utils/presetGallery';
 import { filterStudioCommands, type StudioCommandItem } from '../utils/studioWorkflow';
 
 interface CommandPaletteModalProps {
@@ -23,6 +27,7 @@ const CATEGORY_ORDER: readonly StudioCommandItem['category'][] = [
 
 const QUICK_FILTER_TABS: ReadonlyArray<{ id: 'all' | StudioCommandItem['category']; label: string }> = [
   { id: 'all', label: 'All' },
+  { id: 'Preset', label: 'Presets' },
   { id: 'GPU & Safe', label: 'GPU & Safe' },
   { id: 'Stage', label: 'Stage' },
   { id: 'Lyrics', label: 'Lyrics' },
@@ -41,23 +46,54 @@ export function CommandPaletteModal({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<'all' | StudioCommandItem['category']>('all');
+  const [activePresetCategory, setActivePresetCategory] = useState<'all' | StudioPresetCategory>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
+  const presetCategoryCounts = useMemo(() => {
+    const counts: Record<'all' | StudioPresetCategory, number> = {
+      all: 0,
+      Cinematic: 0,
+      Minimal: 0,
+      'High Energy': 0,
+    };
+    for (const item of items) {
+      if (item.category !== 'Preset') continue;
+      counts.all += 1;
+      if (
+        item.subCategory &&
+        (STUDIO_PRESET_CATEGORIES as readonly string[]).includes(item.subCategory)
+      ) {
+        counts[item.subCategory as StudioPresetCategory] += 1;
+      }
+    }
+    return counts;
+  }, [items]);
+
   const filtered = useMemo(() => {
-    const scoped =
-      activeCategory === 'all' ? items : items.filter((it) => it.category === activeCategory);
-    const matches = filterStudioCommands(scoped, query);
+    const matches = filterStudioCommands(items, query, {
+      category: activeCategory,
+      subCategory: activeCategory === 'Preset' ? activePresetCategory : 'all',
+    });
     return [...matches].sort((a, b) => {
       const catA = CATEGORY_ORDER.indexOf(a.category);
       const catB = CATEGORY_ORDER.indexOf(b.category);
-      return catA - catB;
+      if (catA !== catB) return catA - catB;
+      if (a.category === 'Preset' && b.category === 'Preset') {
+        const subA = STUDIO_PRESET_CATEGORIES.indexOf(a.subCategory as StudioPresetCategory);
+        const subB = STUDIO_PRESET_CATEGORIES.indexOf(b.subCategory as StudioPresetCategory);
+        const normA = subA === -1 ? 999 : subA;
+        const normB = subB === -1 ? 999 : subB;
+        if (normA !== normB) return normA - normB;
+      }
+      return 0;
     });
-  }, [items, query, activeCategory]);
+  }, [items, query, activeCategory, activePresetCategory]);
 
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
       setActiveCategory('all');
+      setActivePresetCategory('all');
       setSelectedIndex(0);
       return;
     }
@@ -125,7 +161,7 @@ export function CommandPaletteModal({
               }
             }}
             data-testid="command-palette-input"
-            placeholder="Search Safe Mode, GPU profile, lyric batch tools, templates, palettes, or chapters..."
+            placeholder="Search presets (Cinematic, Minimal, High Energy), templates, palettes, or tools..."
             className="flex-1 bg-transparent text-sm text-[var(--studio-ink)] placeholder-[var(--studio-ink-muted)] focus:outline-none"
           />
           <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] font-mono text-[10px] text-[var(--studio-ink-muted)]">
@@ -158,6 +194,9 @@ export function CommandPaletteModal({
                 data-testid={`command-cat-${tab.id.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                 onClick={() => {
                   setActiveCategory(tab.id);
+                  if (tab.id !== 'Preset') {
+                    setActivePresetCategory('all');
+                  }
                   setSelectedIndex(0);
                 }}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
@@ -172,6 +211,46 @@ export function CommandPaletteModal({
           })}
         </div>
 
+        {/* Preset style sub-category filter bar when browsing Presets */}
+        {activeCategory === 'Preset' && presetCategoryCounts.all > 0 && (
+          <div
+            role="tablist"
+            aria-label="Filter preset categories"
+            data-testid="command-preset-subfilter-bar"
+            className="px-3 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)]/45 flex items-center gap-1 overflow-x-auto studio-scroll"
+          >
+            <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--studio-ink-muted)] px-1.5 shrink-0">
+              Style
+            </span>
+            {(['all', ...STUDIO_PRESET_CATEGORIES] as const).map((presetCat) => {
+              const active = activePresetCategory === presetCat;
+              const label = presetCat === 'all' ? 'All Presets' : presetCat;
+              const count = presetCategoryCounts[presetCat];
+              return (
+                <button
+                  key={presetCat}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`command-preset-cat-${presetCat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                  onClick={() => {
+                    setActivePresetCategory(presetCat);
+                    setSelectedIndex(0);
+                  }}
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-accent)] border border-[var(--studio-border-strong)]'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
+                  }`}
+                >
+                  {label}{' '}
+                  <span className="font-mono text-[10px] opacity-70 tabular-nums">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         <div
           role="listbox"
           aria-label="Matching studio commands"
@@ -179,18 +258,28 @@ export function CommandPaletteModal({
         >
           {filtered.length === 0 ? (
             <div className="px-4 py-10 text-center text-xs text-[var(--studio-ink-muted)]">
-              No studio commands match &ldquo;{query}&rdquo;.
+              {query.trim()
+                ? `No studio commands match “${query}”.`
+                : 'No studio commands match this filter.'}
             </div>
           ) : (
             filtered.map((item, idx) => {
               const isHighlighted = idx === selectedIndex;
-              const prevCategory = idx > 0 ? filtered[idx - 1].category : null;
-              const showGroupHeader = item.category !== prevCategory;
+              const groupKey =
+                item.category === 'Preset' && item.subCategory
+                  ? `Preset · ${item.subCategory}`
+                  : item.category;
+              const prevItem = idx > 0 ? filtered[idx - 1] : null;
+              const prevGroupKey =
+                prevItem && prevItem.category === 'Preset' && prevItem.subCategory
+                  ? `Preset · ${prevItem.subCategory}`
+                  : prevItem?.category ?? null;
+              const showGroupHeader = groupKey !== prevGroupKey;
               return (
                 <div key={item.id}>
                   {showGroupHeader && (
                     <div className="px-4 pt-2.5 pb-1 text-[10px] font-mono font-medium uppercase tracking-[0.14em] text-[var(--studio-ink-muted)]">
-                      {item.category}
+                      {groupKey}
                     </div>
                   )}
                   <button
@@ -214,11 +303,18 @@ export function CommandPaletteModal({
                       )}
                       <span className="truncate font-medium">{item.label}</span>
                     </span>
-                    {item.shortcut && (
-                      <kbd className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] border border-[var(--studio-border)] font-mono text-[10px] text-[var(--studio-ink-muted)] shrink-0">
-                        {item.shortcut}
-                      </kbd>
-                    )}
+                    <span className="inline-flex items-center gap-2 shrink-0">
+                      {item.subCategory && activeCategory !== 'Preset' && (
+                        <span className="font-mono text-[10px] text-[var(--studio-ink-muted)]">
+                          {item.subCategory}
+                        </span>
+                      )}
+                      {item.shortcut && (
+                        <kbd className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] border border-[var(--studio-border)] font-mono text-[10px] text-[var(--studio-ink-muted)] shrink-0">
+                          {item.shortcut}
+                        </kbd>
+                      )}
+                    </span>
                   </button>
                 </div>
               );

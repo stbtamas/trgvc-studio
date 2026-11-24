@@ -1,6 +1,36 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@property --studio-palette-bg {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #07090e;
+}
+
+@property --studio-palette-surface {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #10131b;
+}
+
+@property --studio-palette-well {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #05070b;
+}
+
+@property --studio-palette-primary {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #00d8ff;
+}
+
+@property --studio-palette-secondary {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e273ee;
+}
+
 @layer base {
   :root {
     --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -8,7 +38,12 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
     /* 2026 Obsidian Studio (Default Dark) */
-    --studio-bg: #090b10;
+    --studio-palette-bg: #07090e;
+    --studio-palette-surface: #10131b;
+    --studio-palette-well: #05070b;
+    --studio-palette-primary: #00d8ff;
+    --studio-palette-secondary: #e273ee;
+    --studio-bg: var(--studio-palette-bg);
     --studio-panel: #0e1118;
     --studio-elevated: #141923;
     --studio-hover: #1a2130;
@@ -20,16 +55,22 @@
     --studio-accent: #38bdf8;
     --studio-accent-strong: #0ea5e9;
     --studio-accent-ink: #04131c;
-    --studio-stage-well: #06080c;
+    --studio-stage-well: var(--studio-palette-well);
     --studio-wave-bar: rgba(234, 241, 255, 0.28);
     --studio-wave-bar-dim: rgba(234, 241, 255, 0.1);
     --studio-wave-bar-active: #00d8ff;
 
     color-scheme: dark;
+    transition:
+      --studio-palette-bg 650ms cubic-bezier(0.22, 1, 0.36, 1),
+      --studio-palette-surface 650ms cubic-bezier(0.22, 1, 0.36, 1),
+      --studio-palette-well 650ms cubic-bezier(0.22, 1, 0.36, 1),
+      --studio-palette-primary 650ms cubic-bezier(0.22, 1, 0.36, 1),
+      --studio-palette-secondary 650ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .studio-light {
-    --studio-bg: #f4f6fa;
+    --studio-bg: var(--studio-palette-bg);
     --studio-panel: #ffffff;
     --studio-elevated: #f1f5f9;
     --studio-hover: #e2e8f0;
@@ -41,7 +82,7 @@
     --studio-accent: #0284c7;
     --studio-accent-strong: #0369a1;
     --studio-accent-ink: #ffffff;
-    --studio-stage-well: #e8edf5;
+    --studio-stage-well: var(--studio-palette-well);
     --studio-wave-bar: rgba(15, 23, 42, 0.28);
     --studio-wave-bar-dim: rgba(15, 23, 42, 0.09);
     --studio-wave-bar-active: #0284c7;
@@ -59,6 +100,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    transition: background-color 650ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   h1,
@@ -138,14 +180,55 @@
   background: var(--studio-accent);
 }
 
-/* Calm 2026 studio matte stage well */
+/* Smooth studio palette background surface */
+.studio-palette-bg-transition {
+  transition: background-color 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Calm 2026 studio matte stage well with smoothly transitioning palette ambiance */
 .trgvc-stage-backdrop {
-  background-color: var(--studio-stage-well);
-  background-image: radial-gradient(
-    ellipse 70% 60% at 50% 48%,
-    rgba(56, 189, 248, 0.05) 0%,
-    transparent 72%
-  );
+  background-color: var(--studio-palette-well);
+  background-image:
+    radial-gradient(
+      ellipse 74% 62% at 50% 46%,
+      color-mix(in srgb, var(--studio-palette-primary) 14%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 56% 48% at 78% 76%,
+      color-mix(in srgb, var(--studio-palette-secondary) 9%, transparent) 0%,
+      transparent 72%
+    );
+  transition:
+    background-color 650ms cubic-bezier(0.22, 1, 0.36, 1),
+    --studio-palette-well 650ms cubic-bezier(0.22, 1, 0.36, 1),
+    --studio-palette-primary 650ms cubic-bezier(0.22, 1, 0.36, 1),
+    --studio-palette-secondary 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.studio-light .trgvc-stage-backdrop {
+  background-image:
+    radial-gradient(
+      ellipse 74% 62% at 50% 46%,
+      color-mix(in srgb, var(--studio-palette-primary) 10%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 56% 48% at 78% 76%,
+      color-mix(in srgb, var(--studio-palette-secondary) 6%, transparent) 0%,
+      transparent 72%
+    );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  html,
+  body,
+  #root,
+  .studio-palette-bg-transition,
+  .trgvc-stage-backdrop {
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Studio Light Theme overrides for legacy dark hex utility surfaces so every panel adapts cleanly */

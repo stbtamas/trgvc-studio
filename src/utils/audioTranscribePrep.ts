@@ -200,3 +200,44 @@ export function alignTranscribedLyricsToTrim(
     })
     .filter((cue) => cue.text.trim().length > 0 && cue.endTime > cue.startTime);
 }
+
+/**
+ * Formats transcription error responses for display in the studio UI.
+ * Guarantees that even if an older local server or upstream proxy returns raw
+ * Google RPC JSON (e.g. `API_KEY_INVALID`), the user sees a clear, actionable
+ * message instead of an opaque JSON blob.
+ */
+export function formatClientTranscriptionError(rawError: string | undefined | null): string {
+  const trimmed = (rawError ?? '').trim();
+  if (!trimmed) return 'Failed to transcribe lyrics from audio.';
+
+  const upper = trimmed.toUpperCase();
+  const looksLikeRawGoogleJson =
+    trimmed.includes('"error"') && (trimmed.startsWith('{') || trimmed.includes('googleapis.com'));
+
+  if (
+    looksLikeRawGoogleJson &&
+    (upper.includes('API_KEY_INVALID') || upper.includes('API KEY NOT VALID'))
+  ) {
+    return 'Google rejected the Gemini API key (API_KEY_INVALID). On Windows desktop, reinstall the latest VEXORA Studio by TRGVC setup.exe (which removes older background servers) and open Start Menu > VEXORA Studio by TRGVC > Configure Gemini API Key to verify your key with "Test Key". In Google AI Studio, verify GEMINI_API_KEY under Settings > Secrets.';
+  }
+
+  if (looksLikeRawGoogleJson) {
+    const jsonStart = trimmed.indexOf('{');
+    try {
+      const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+        error?: { message?: string; status?: string };
+      };
+      if (parsed.error?.message) {
+        return parsed.error.status
+          ? `Gemini API error (${parsed.error.status}): ${parsed.error.message}`
+          : `Gemini API error: ${parsed.error.message}`;
+      }
+    } catch {
+      // Fall through to original message
+    }
+  }
+
+  return trimmed;
+}
+

@@ -16,6 +16,7 @@ import type {
   ExportStreamMode,
   GpuPerformanceProfile,
   LyricCue,
+  PalettePreset,
   SafeAreaGuideMode,
   StageGridOverlayMode,
   StudioThemeMode,
@@ -23,7 +24,11 @@ import type {
   VisualizerConfig,
   WorkspaceLayoutPreset,
 } from './types';
-import { extractPaletteFromImage, resolveActivePalette } from './utils/albumArtPalette';
+import {
+  computeStudioPaletteCssVars,
+  extractPaletteFromImage,
+  resolveActivePalette,
+} from './utils/albumArtPalette';
 import {
   AUDIO_COMPRESSOR_PRESETS,
   computeFadeGainAtTime,
@@ -32,6 +37,7 @@ import {
 } from './utils/audioMaster';
 import {
   alignTranscribedLyricsToTrim,
+  formatClientTranscriptionError,
   prepareAudioForTranscription,
 } from './utils/audioTranscribePrep';
 import {
@@ -78,7 +84,11 @@ import {
 } from './utils/lyricAutoSync';
 import { formatTimecode } from './utils/lyrics';
 import { createPanelContainerVariants } from './utils/motionPresets';
-import { BUILTIN_STUDIO_PRESETS } from './utils/presetGallery';
+import {
+  applyPresetToConfig,
+  BUILTIN_STUDIO_PRESETS,
+  doesConfigMatchPreset,
+} from './utils/presetGallery';
 import { readSavedPresets, savePreset } from './utils/presetStorage';
 import { saveProjectBackup, loadProjectBackup } from './utils/projectBackup';
 import {
@@ -289,6 +299,8 @@ export default function App() {
   const [bgImageDimensions, setBgImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [bgImageError, setBgImageError] = useState<string | null>(null);
   const [bgImageEl, setBgImageEl] = useState<HTMLImageElement | null>(null);
+  const [albumArtBackdropPalette, setAlbumArtBackdropPalette] = useState<PalettePreset | null>(null);
+  const [backdropPaletteSource, setBackdropPaletteSource] = useState<'preset' | 'album-art'>('preset');
   const [isSyncingAlbumArt, setIsSyncingAlbumArt] = useState<boolean>(false);
 
   useEffect(() => {
@@ -714,6 +726,41 @@ export default function App() {
       // Ignore storage error
     }
   }, [studioTheme]);
+
+  // Whenever the user switches presets/palettes, transition the studio backdrop to that preset palette
+  useEffect(() => {
+    setBackdropPaletteSource('preset');
+  }, [config.paletteId]);
+
+  const activeStudioBackdropPalette = useMemo(() => {
+    if (config.syncWithAlbumArt && config.customPalette) {
+      return config.customPalette;
+    }
+    if (backdropPaletteSource === 'album-art' && albumArtBackdropPalette) {
+      return albumArtBackdropPalette;
+    }
+    return resolveActivePalette(config);
+  }, [
+    config.syncWithAlbumArt,
+    config.customPalette,
+    config.paletteId,
+    backdropPaletteSource,
+    albumArtBackdropPalette,
+  ]);
+
+  const studioPaletteCssVars = useMemo(
+    () => computeStudioPaletteCssVars(activeStudioBackdropPalette, studioTheme),
+    [activeStudioBackdropPalette, studioTheme]
+  );
+
+  // Smoothly transition CSS @property palette background tokens on :root
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const rootStyle = document.documentElement.style;
+    for (const [varName, value] of Object.entries(studioPaletteCssVars)) {
+      rootStyle.setProperty(varName, value);
+    }
+  }, [studioPaletteCssVars]);
 
   // Suspend live GPU rendering automatically when browser tab is hidden to save GPU/battery
   useEffect(() => {
@@ -1594,21 +1641,30 @@ export default function App() {
     setBgImageDimensions(null);
     setBgImageError(null);
     setBgImageEl(null);
+    setAlbumArtBackdropPalette(null);
+    setBackdropPaletteSource('preset');
     setConfig((prev) => ({ ...prev, customPalette: null }));
   }, []);
 
-  // Extract album art palette via node-vibrant whenever Sync with Album Art is enabled or image changes
+  // Extract album art palette via node-vibrant whenever a new album art image is imported
+  // (drives smooth studio backdrop transition immediately, and syncs visualizer palette when enabled)
   useEffect(() => {
-    if (!config.syncWithAlbumArt || !bgImageEl) {
+    if (!bgImageEl) {
+      setAlbumArtBackdropPalette(null);
+      setBackdropPaletteSource('preset');
       setIsSyncingAlbumArt(false);
       return;
     }
 
     let cancelled = false;
-    setIsSyncingAlbumArt(true);
+    if (config.syncWithAlbumArt) {
+      setIsSyncingAlbumArt(true);
+    }
 
     void extractPaletteFromImage(bgImageEl).then((extracted) => {
       if (cancelled) return;
+      setAlbumArtBackdropPalette(extracted);
+      setBackdropPaletteSource('album-art');
       setConfig((prev) => {
         if (!prev.syncWithAlbumArt) return prev;
         return { ...prev, customPalette: extracted };
@@ -1619,7 +1675,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [config.syncWithAlbumArt, bgImageEl]);
+  }, [bgImageEl, config.syncWithAlbumArt]);
 
   const handleAutoGenerateLyrics = async () => {
     if (!audioBlob || isTranscribing) return;
@@ -1668,7 +1724,9 @@ export default function App() {
       }
 
       if (!response.ok) {
-        throw new Error(payload.error || `Transcription failed (${response.status})`);
+        throw new Error(
+          formatClientTranscriptionError(payload.error || `Transcription failed (${response.status})`)
+        );
       }
 
       if (payload.isInstrumental && (!payload.lyrics || payload.lyrics.length === 0)) {
@@ -1691,7 +1749,9 @@ export default function App() {
       }
     } catch (err) {
       setTranscriptionError(
-        err instanceof Error ? err.message : 'Failed to transcribe lyrics from audio.'
+        formatClientTranscriptionError(
+          err instanceof Error ? err.message : 'Failed to transcribe lyrics from audio.'
+        )
       );
     } finally {
       setIsTranscribing(false);
@@ -2604,17 +2664,11 @@ export default function App() {
         id: `preset-${preset.id}`,
         label: `Preset: ${preset.name}`,
         category: 'Preset',
-        keywords: `${preset.description} ${preset.config.template} ${preset.config.paletteId}`,
+        subCategory: preset.category,
+        keywords: `${preset.category} ${preset.description} ${preset.config.template} ${preset.config.paletteId}`,
+        isActive: doesConfigMatchPreset(config, preset.config),
         onSelect: () =>
-          updateConfigWithHistory(
-            (prev) => ({
-              ...preset.config,
-              trackTitle: prev.trackTitle,
-              artistName: prev.artistName,
-              audioTrim: prev.audioTrim,
-            }),
-            true
-          ),
+          updateConfigWithHistory((prev) => applyPresetToConfig(prev, preset.config), true),
       });
     }
 
@@ -2694,8 +2748,11 @@ export default function App() {
         data-playing={isPlaying ? 'true' : 'false'}
         data-template={config.template}
         data-studio-theme={studioTheme}
+        data-palette-id={activeStudioBackdropPalette.id}
+        data-palette-source={backdropPaletteSource}
+        data-palette-bg={studioPaletteCssVars['--studio-palette-bg']}
         data-gpu-profile={config.gpuPerformanceProfile ?? 'balanced'}
-        className={`h-screen flex flex-col bg-[var(--studio-bg)] text-[var(--studio-ink)] overflow-hidden ${
+        className={`h-screen flex flex-col bg-[var(--studio-bg)] text-[var(--studio-ink)] studio-palette-bg-transition overflow-hidden ${
           studioTheme === 'light' ? 'studio-light' : ''
         }`}
       >

@@ -7,13 +7,28 @@ import { getLyricFontWeightLabel, normalizeLyricTextAppearance } from './lyricTe
 import { cloneVisualizerConfig, type SavedVisualizerPreset } from './presetStorage';
 import { normalizeWaveformStyle } from './waveformStyle';
 
+export type StudioPresetCategory = 'Cinematic' | 'Minimal' | 'High Energy';
+export type PresetGalleryCategory = StudioPresetCategory | 'Custom';
+
+export const STUDIO_PRESET_CATEGORIES: readonly StudioPresetCategory[] = [
+  'Cinematic',
+  'Minimal',
+  'High Energy',
+] as const;
+
 export interface PresetGalleryEntry {
   id: string;
   name: string;
   description: string;
+  category: PresetGalleryCategory;
   isBuiltIn: boolean;
   updatedAt: number;
   config: VisualizerConfig;
+}
+
+export interface BuiltInStudioPresetEntry extends PresetGalleryEntry {
+  isBuiltIn: true;
+  category: StudioPresetCategory;
 }
 
 export interface PresetConfigSummary {
@@ -34,11 +49,76 @@ function makeStudioPresetConfig(overrides: Partial<VisualizerConfig>): Visualize
   });
 }
 
-export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
+export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
+  // ── Cinematic ──────────────────────────────────────────────────────────────
+  {
+    id: 'studio-anamorphic-cinema',
+    name: 'Anamorphic Cinema',
+    description: 'Plasma Core in velvet gold with 2.35:1 theatrical letterbox, optical vignette, and 35mm grain.',
+    category: 'Cinematic',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'liquid-orb',
+      paletteId: 'velvet-gold',
+      lyricStyle: 'editorial-fade',
+      outerGlowIntensity: 1.15,
+      glowBloomEnabled: true,
+      glowBloomIntensity: 0.72,
+      cinemaFx: {
+        vignette: 0.52,
+        filmGrain: 0.22,
+        scanlines: 0,
+        ambientParticles: 0.45,
+        beatCameraShake: 0,
+        beatCameraZoom: 0.28,
+        mirrorMode: 'off',
+        hueShiftDeg: 0,
+        saturationPct: 108,
+        letterbox: '2.35:1',
+        watermarkText: '',
+        watermarkOpacity: 0.45,
+        watermarkPosition: 'bottom-right',
+      },
+    }),
+  },
+  {
+    id: 'studio-synthwave-sunset',
+    name: 'Synthwave Sunset',
+    description: 'Retro Horizon Grid bathed in Solar Flare amber with broadcast scanlines and beat camera zoom.',
+    category: 'Cinematic',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'cyber-grid',
+      paletteId: 'solar-flare',
+      lyricStyle: 'neon-outline',
+      outerGlowIntensity: 1.35,
+      chromaticAberrationEnabled: true,
+      cinemaFx: {
+        vignette: 0.4,
+        filmGrain: 0.14,
+        scanlines: 0.34,
+        ambientParticles: 0.55,
+        beatCameraShake: 0.15,
+        beatCameraZoom: 0.38,
+        mirrorMode: 'off',
+        hueShiftDeg: 0,
+        saturationPct: 118,
+        letterbox: '1.85:1',
+        watermarkText: '',
+        watermarkOpacity: 0.45,
+        watermarkPosition: 'bottom-right',
+      },
+    }),
+  },
+
+  // ── Minimal ────────────────────────────────────────────────────────────────
   {
     id: 'studio-nocturne-halo',
     name: 'Nocturne Halo',
     description: 'Balanced radial studio glow with crisp karaoke captions and full-range response.',
+    category: 'Minimal',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -67,9 +147,74 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
     }),
   },
   {
+    id: 'studio-editorial-vinyl',
+    name: 'Editorial Vinyl',
+    description: 'Monochrome turntable silhouette with vocal-focused EQ and airy editorial captions.',
+    category: 'Minimal',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'kinetic-vinyl',
+      paletteId: 'monochrome-slate',
+      syncWithAlbumArt: false,
+      customPalette: null,
+      lyricStyle: 'editorial-fade',
+      lyricPosition: 'bottom',
+      lyricOffset: { x: 0, y: 0.34 },
+      textAppearance: { fontWeight: 500, letterSpacingPx: 1.5, shadowIntensity: 0.6 },
+      beatSensitivity: 0.95,
+      motionSmoothing: 0.78,
+      outerGlowIntensity: 0.7,
+      motionBlurEnabled: true,
+      motionBlur: 0.2,
+      glowBloomEnabled: true,
+      glowBloomIntensity: 0.35,
+      chromaticAberrationEnabled: false,
+      pulseIntensity: 0.65,
+      strobeEnabled: false,
+      strobeIntensity: 0.35,
+      audioEffects: { highPassHz: 120, lowPassHz: 12000, gain: 1.1 },
+      visualizerOffset: { x: 0, y: -0.04 },
+      visualizerChanges: { autoChangeMode: 'off', scale: 0.96, rotationDeg: 0, opacity: 0.95 },
+    }),
+  },
+  {
+    id: 'studio-sacred-meditation',
+    name: 'Sacred Meditation',
+    description: 'Open-core Sacred Geometry in Emerald Matrix with gentle ambient starlight and smooth dissolve.',
+    category: 'Minimal',
+    isBuiltIn: true,
+    updatedAt: 0,
+    config: makeStudioPresetConfig({
+      template: 'poly-mandala',
+      paletteId: 'emerald-matrix',
+      lyricStyle: 'karaoke-glow',
+      motionSmoothing: 0.78,
+      outerGlowIntensity: 0.95,
+      cinemaFx: {
+        vignette: 0.32,
+        filmGrain: 0,
+        scanlines: 0,
+        ambientParticles: 0.75,
+        beatCameraShake: 0,
+        beatCameraZoom: 0.14,
+        mirrorMode: 'off',
+        hueShiftDeg: 0,
+        saturationPct: 100,
+        letterbox: 'off',
+        watermarkText: '',
+        watermarkOpacity: 0.45,
+        watermarkPosition: 'bottom-right',
+      },
+    }),
+  },
+
+  // ── High Energy ────────────────────────────────────────────────────────────
+  {
     id: 'studio-neon-bass-club',
     name: 'Neon Bass Club',
     description: 'High-impact spectrum columns, bass-boosted filter chain, strobe pulse, and bold lyrics.',
+    category: 'High Energy',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -101,6 +246,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
     id: 'studio-cyber-tunnel',
     name: 'Cyber Depth Tunnel',
     description: 'Perspective tunnel rings driven by punchy mids with glowing neon-outline typography.',
+    category: 'High Energy',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -129,128 +275,10 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
     }),
   },
   {
-    id: 'studio-editorial-vinyl',
-    name: 'Editorial Vinyl',
-    description: 'Monochrome turntable silhouette with vocal-focused EQ and airy editorial captions.',
-    isBuiltIn: true,
-    updatedAt: 0,
-    config: makeStudioPresetConfig({
-      template: 'kinetic-vinyl',
-      paletteId: 'monochrome-slate',
-      syncWithAlbumArt: false,
-      customPalette: null,
-      lyricStyle: 'editorial-fade',
-      lyricPosition: 'bottom',
-      lyricOffset: { x: 0, y: 0.34 },
-      textAppearance: { fontWeight: 500, letterSpacingPx: 1.5, shadowIntensity: 0.6 },
-      beatSensitivity: 0.95,
-      motionSmoothing: 0.78,
-      outerGlowIntensity: 0.7,
-      motionBlurEnabled: true,
-      motionBlur: 0.2,
-      glowBloomEnabled: true,
-      glowBloomIntensity: 0.35,
-      chromaticAberrationEnabled: false,
-      pulseIntensity: 0.65,
-      strobeEnabled: false,
-      strobeIntensity: 0.35,
-      audioEffects: { highPassHz: 120, lowPassHz: 12000, gain: 1.1 },
-      visualizerOffset: { x: 0, y: -0.04 },
-      visualizerChanges: { autoChangeMode: 'off', scale: 0.96, rotationDeg: 0, opacity: 0.95 },
-    }),
-  },
-  {
-    id: 'studio-anamorphic-cinema',
-    name: 'Anamorphic Cinema',
-    description: 'Plasma Core in velvet gold with 2.35:1 theatrical letterbox, optical vignette, and 35mm grain.',
-    isBuiltIn: true,
-    updatedAt: 0,
-    config: makeStudioPresetConfig({
-      template: 'liquid-orb',
-      paletteId: 'velvet-gold',
-      lyricStyle: 'editorial-fade',
-      outerGlowIntensity: 1.15,
-      glowBloomEnabled: true,
-      glowBloomIntensity: 0.72,
-      cinemaFx: {
-        vignette: 0.52,
-        filmGrain: 0.22,
-        scanlines: 0,
-        ambientParticles: 0.45,
-        beatCameraShake: 0,
-        beatCameraZoom: 0.28,
-        mirrorMode: 'off',
-        hueShiftDeg: 0,
-        saturationPct: 108,
-        letterbox: '2.35:1',
-        watermarkText: '',
-        watermarkOpacity: 0.45,
-        watermarkPosition: 'bottom-right',
-      },
-    }),
-  },
-  {
-    id: 'studio-synthwave-sunset',
-    name: 'Synthwave Sunset',
-    description: 'Retro Horizon Grid bathed in Solar Flare amber with broadcast scanlines and beat camera zoom.',
-    isBuiltIn: true,
-    updatedAt: 0,
-    config: makeStudioPresetConfig({
-      template: 'cyber-grid',
-      paletteId: 'solar-flare',
-      lyricStyle: 'neon-outline',
-      outerGlowIntensity: 1.35,
-      chromaticAberrationEnabled: true,
-      cinemaFx: {
-        vignette: 0.4,
-        filmGrain: 0.14,
-        scanlines: 0.34,
-        ambientParticles: 0.55,
-        beatCameraShake: 0.15,
-        beatCameraZoom: 0.38,
-        mirrorMode: 'off',
-        hueShiftDeg: 0,
-        saturationPct: 118,
-        letterbox: '1.85:1',
-        watermarkText: '',
-        watermarkOpacity: 0.45,
-        watermarkPosition: 'bottom-right',
-      },
-    }),
-  },
-  {
-    id: 'studio-sacred-meditation',
-    name: 'Sacred Meditation',
-    description: 'Open-core Sacred Geometry in Emerald Matrix with gentle ambient starlight and smooth dissolve.',
-    isBuiltIn: true,
-    updatedAt: 0,
-    config: makeStudioPresetConfig({
-      template: 'poly-mandala',
-      paletteId: 'emerald-matrix',
-      lyricStyle: 'karaoke-glow',
-      motionSmoothing: 0.78,
-      outerGlowIntensity: 0.95,
-      cinemaFx: {
-        vignette: 0.32,
-        filmGrain: 0,
-        scanlines: 0,
-        ambientParticles: 0.75,
-        beatCameraShake: 0,
-        beatCameraZoom: 0.14,
-        mirrorMode: 'off',
-        hueShiftDeg: 0,
-        saturationPct: 100,
-        letterbox: 'off',
-        watermarkText: '',
-        watermarkOpacity: 0.45,
-        watermarkPosition: 'bottom-right',
-      },
-    }),
-  },
-  {
     id: 'studio-tokyo-neon-rush',
     name: 'Tokyo Neon Rush',
     description: 'Harmonic Helix in Tokyo Crimson with Quad Mirror symmetry and kick-driven camera shake.',
+    category: 'High Energy',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -277,6 +305,28 @@ export const BUILTIN_STUDIO_PRESETS: readonly PresetGalleryEntry[] = [
     }),
   },
 ];
+
+export function filterStudioPresetsByCategory<T extends PresetGalleryEntry>(
+  presets: readonly T[],
+  category: 'all' | StudioPresetCategory
+): T[] {
+  if (category === 'all') return [...presets];
+  return presets.filter((preset) => preset.category === category);
+}
+
+export function groupStudioPresetsByCategory(
+  presets: readonly BuiltInStudioPresetEntry[] = BUILTIN_STUDIO_PRESETS
+): Record<StudioPresetCategory, BuiltInStudioPresetEntry[]> {
+  const grouped: Record<StudioPresetCategory, BuiltInStudioPresetEntry[]> = {
+    Cinematic: [],
+    Minimal: [],
+    'High Energy': [],
+  };
+  for (const preset of presets) {
+    grouped[preset.category].push(preset);
+  }
+  return grouped;
+}
 
 /**
  * Applies a preset's full visualizer, lyric, color, beat, background, and audio effect
@@ -388,6 +438,7 @@ export function buildPresetGalleryEntries(
     id: preset.id,
     name: preset.name,
     description: 'Custom saved studio setup',
+    category: 'Custom',
     isBuiltIn: false,
     updatedAt: preset.updatedAt,
     config: cloneVisualizerConfig(preset.config),

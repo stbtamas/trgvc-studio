@@ -5,6 +5,7 @@ import {
   chooseTranscriptionSampleRate,
   downsampleMonoPcm,
   encodeMonoWavBuffer,
+  formatClientTranscriptionError,
   prepareAudioForTranscription,
   TRANSCRIBE_COMPACT_THRESHOLD_BYTES,
 } from './audioTranscribePrep';
@@ -99,3 +100,17 @@ test('prepareAudioForTranscription slices only the trimmed audio range and align
   assert.equal(shifted[1].startTime, 8.3);
   assert.equal(shifted[1].endTime, 11.0); // Clamped to trim end
 });
+
+test('formatClientTranscriptionError humanizes raw Google API_KEY_INVALID JSON responses', () => {
+  const rawGoogleErr =
+    '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com","metadata":{"service":"generativelanguage.googleapis.com"}}]}}';
+  const formatted = formatClientTranscriptionError(rawGoogleErr);
+  assert.match(formatted, /API_KEY_INVALID/);
+  assert.match(formatted, /Configure Gemini API Key/);
+  assert.match(formatted, /Settings > Secrets/);
+  assert.equal(formatted.startsWith('{'), false);
+
+  const alreadyFriendly = 'Google rejected the Gemini API key (API_KEY_INVALID). Active key loaded from .env.';
+  assert.equal(formatClientTranscriptionError(alreadyFriendly), alreadyFriendly);
+});
+

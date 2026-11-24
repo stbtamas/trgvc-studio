@@ -155,8 +155,10 @@ import {
   buildPresetGalleryEntries,
   BUILTIN_STUDIO_PRESETS,
   doesConfigMatchPreset,
+  STUDIO_PRESET_CATEGORIES,
   summarizePresetConfig,
   type PresetGalleryEntry,
+  type StudioPresetCategory,
 } from '../utils/presetGallery';
 import {
   clampVisualizerOpacity,
@@ -413,6 +415,7 @@ export function InspectorSidebar({
   const [presetNameDraft, setPresetNameDraft] = useState('');
   const [selectedPresetId, setSelectedPresetId] = useState('');
   const [presetGalleryFilter, setPresetGalleryFilter] = useState<'all' | 'custom' | 'studio'>('all');
+  const [presetStyleCategory, setPresetStyleCategory] = useState<'all' | StudioPresetCategory>('all');
   const [bpmDraft, setBpmDraft] = useState<string | null>(null);
   const [trimStartDraft, setTrimStartDraft] = useState<string | null>(null);
   const [trimEndDraft, setTrimEndDraft] = useState<string | null>(null);
@@ -572,7 +575,10 @@ export function InspectorSidebar({
     galleryEntries.find((entry) => doesConfigMatchPreset(config, entry.config)) ?? null;
   const filteredGalleryEntries = galleryEntries.filter((entry) => {
     if (presetGalleryFilter === 'custom') return !entry.isBuiltIn;
-    if (presetGalleryFilter === 'studio') return entry.isBuiltIn;
+    if (presetGalleryFilter === 'studio' && !entry.isBuiltIn) return false;
+    if (presetStyleCategory !== 'all') {
+      return entry.isBuiltIn && entry.category === presetStyleCategory;
+    }
     return true;
   });
 
@@ -4268,7 +4274,12 @@ export function InspectorSidebar({
                     type="button"
                     data-testid={`preset-filter-${tab.id}`}
                     aria-pressed={active}
-                    onClick={() => setPresetGalleryFilter(tab.id)}
+                    onClick={() => {
+                      setPresetGalleryFilter(tab.id);
+                      if (tab.id === 'custom') {
+                        setPresetStyleCategory('all');
+                      }
+                    }}
                     className={`py-1 px-1.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
                       active
                         ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
@@ -4280,6 +4291,35 @@ export function InspectorSidebar({
                 );
               })}
             </div>
+
+            {presetGalleryFilter !== 'custom' && (
+              <div
+                role="group"
+                aria-label="Filter studio presets by category"
+                className="flex flex-wrap items-center gap-1"
+              >
+                {(['all', ...STUDIO_PRESET_CATEGORIES] as const).map((cat) => {
+                  const active = presetStyleCategory === cat;
+                  const label = cat === 'all' ? 'All Styles' : cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      aria-pressed={active}
+                      data-testid={`preset-style-filter-${cat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                      onClick={() => setPresetStyleCategory(cat)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap border ${
+                        active
+                          ? 'bg-[#181e2c] text-[#00d8ff] border-[#00d8ff]/40'
+                          : 'bg-[#07090e] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.09)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* One-Click Preset Cards */}
             {filteredGalleryEntries.length === 0 ? (
@@ -4336,7 +4376,7 @@ export function InspectorSidebar({
                                   : 'bg-[#00d8ff]/15 text-[#00d8ff]'
                               }`}
                             >
-                              {entry.isBuiltIn ? 'Studio' : 'Custom'}
+                              {entry.isBuiltIn ? entry.category : 'Custom'}
                             </span>
                           </div>
 

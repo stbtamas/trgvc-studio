@@ -47,12 +47,10 @@ function Test-ServerHealthy {
 }
 
 if (-not (Test-ServerHealthy -Url $HealthUrl -RequiredTag $ExpectedInstanceTag)) {
-  # If an older/different VEXORA or SIGNAL server is already occupying the port, stop it first
-  if (Test-ServerHealthy -Url $HealthUrl) {
-    $stopScript = Join-Path $PSScriptRoot 'stop.ps1'
-    if (Test-Path -LiteralPath $stopScript) {
-      try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null } catch {}
-    }
+  # Always stop any older, legacy (VEXORA-TRGVC / SIGNAL), or unresponsive server occupying the port
+  $stopScript = Join-Path $PSScriptRoot 'stop.ps1'
+  if (Test-Path -LiteralPath $stopScript) {
+    try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null } catch {}
   }
   Push-Location $InstallDir
   try {
@@ -97,7 +95,7 @@ if (-not (Test-ServerHealthy -Url $HealthUrl -RequiredTag $ExpectedInstanceTag))
     $deadline = (Get-Date).AddSeconds(25)
     $ready = $false
     while ((Get-Date) -lt $deadline) {
-      if (Test-ServerHealthy -Url $HealthUrl) {
+      if (Test-ServerHealthy -Url $HealthUrl -RequiredTag $ExpectedInstanceTag) {
         $ready = $true
         break
       }

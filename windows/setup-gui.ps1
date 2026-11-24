@@ -27,22 +27,70 @@ function Sanitize-SetupApiKey([string]$Raw) {
   return $clean
 }
 
-function Test-HasSavedGeminiKey([string]$TargetDir) {
-  $envFile = Join-Path $TargetDir '.env'
-  if (-not (Test-Path -LiteralPath $envFile)) { return $false }
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+function Test-SetupGeminiKeyLive([string]$CandidateKey) {
+  $clean = Sanitize-SetupApiKey $CandidateKey
+  if ([string]::IsNullOrWhiteSpace($clean)) {
+    return @{ Status = 'invalid'; Message = 'Key is empty or contains masked/placeholder characters.' }
+  }
+  if ($clean.Length -ge 60 -and ($clean.Length % 2 -eq 0) -and ($clean.Substring(0, $clean.Length / 2) -eq $clean.Substring($clean.Length / 2))) {
+    return @{ Status = 'invalid'; Message = "Key appears pasted twice ($($clean.Length) chars). Clear and paste once." }
+  }
   try {
-    $rawText = [System.IO.File]::ReadAllText($envFile, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', ''
-    $lines = $rawText -split "\r?\n"
-    foreach ($line in $lines) {
-      $t = ($line -replace '^\uFEFF', '').Trim()
-      if (-not $t -or $t.StartsWith('#')) { continue }
-      $t = $t -replace '^export\s+', ''
-      if ($t -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
-        $val = Sanitize-SetupApiKey $Matches[1]
-        if (-not [string]::IsNullOrWhiteSpace($val)) { return $true }
-      }
+    $headers = @{ 'x-goog-api-key' = $clean; 'User-Agent' = 'VEXORA-Studio-by-TRGVC' }
+    $resp = Invoke-WebRequest -Uri 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1' -Headers $headers -UseBasicParsing -TimeoutSec 8 -ErrorAction Stop
+    if ($resp.StatusCode -eq 200) {
+      return @{ Status = 'valid'; Message = "Verified OK with Google Gemini API ($($clean.Length) chars)." }
     }
-  } catch {}
+    return @{ Status = 'unknown'; Message = "Unexpected status $($resp.StatusCode) while testing key." }
+  } catch {
+    $statusCode = 0
+    $bodyText = ''
+    try {
+      if ($_.Exception.Response) {
+        $statusCode = [int]$_.Exception.Response.StatusCode
+        $stream = $_.Exception.Response.GetResponseStream()
+        if ($stream) {
+          $sr = New-Object System.IO.StreamReader($stream)
+          $bodyText = $sr.ReadToEnd()
+          $sr.Close()
+        }
+      }
+    } catch {}
+    if ($statusCode -eq 400 -or $statusCode -eq 401 -or $bodyText -match 'API_KEY_INVALID|API key not valid') {
+      return @{ Status = 'invalid'; Message = "Google rejected this key (API_KEY_INVALID, $($clean.Length) chars). Create an unrestricted key at aistudio.google.com/apikey." }
+    }
+    if ($statusCode -eq 403 -or $bodyText -match 'PERMISSION_DENIED') {
+      return @{ Status = 'invalid'; Message = 'Google denied access (PERMISSION_DENIED). Enable Generative Language API and remove HTTP-referrer restrictions.' }
+    }
+    return @{ Status = 'offline'; Message = 'Could not reach Google right now (offline/firewall); key will still be saved.' }
+  }
+}
+
+function Test-HasSavedGeminiKey([string]$TargetDir) {
+  $candidateDirs = @(
+    $TargetDir,
+    (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\SIGNAL-TRGVC')
+  )
+  foreach ($dir in $candidateDirs) {
+    $envFile = Join-Path $dir '.env'
+    if (-not (Test-Path -LiteralPath $envFile)) { continue }
+    try {
+      $rawText = [System.IO.File]::ReadAllText($envFile, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', ''
+      $lines = $rawText -split "\r?\n"
+      foreach ($line in $lines) {
+        $t = ($line -replace '^\uFEFF', '').Trim()
+        if (-not $t -or $t.StartsWith('#')) { continue }
+        $t = $t -replace '^export\s+', ''
+        if ($t -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
+          $val = Sanitize-SetupApiKey $Matches[1]
+          if (-not [string]::IsNullOrWhiteSpace($val)) { return $true }
+        }
+      }
+    } catch {}
+  }
   return $false
 }
 
@@ -186,12 +234,43 @@ $chkShowKey.Add_CheckedChanged({
 })
 $apiCard.Controls.Add($chkShowKey)
 
+$btnTestSetupKey = New-Object System.Windows.Forms.Button
+$btnTestSetupKey.Text = 'Test Key'
+$btnTestSetupKey.Location = New-Object System.Drawing.Point(426, 108)
+$btnTestSetupKey.Size = New-Object System.Drawing.Size(70, 24)
+$btnTestSetupKey.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$btnTestSetupKey.BackColor = $bgDark
+$btnTestSetupKey.ForeColor = $accentCyan
+$btnTestSetupKey.FlatAppearance.BorderColor = $borderCol
+$btnTestSetupKey.Font = New-Object System.Drawing.Font('Segoe UI', 8)
+$btnTestSetupKey.Add_Click({
+  $candidate = Sanitize-SetupApiKey $txtApiKey.Text
+  if ([string]::IsNullOrWhiteSpace($candidate)) {
+    $lblLaterTip.Text = 'Paste a Gemini API key above to verify it before installing.'
+    $lblLaterTip.ForeColor = $textMuted
+    return
+  }
+  $lblLaterTip.Text = 'Testing key with Google Gemini API...'
+  $lblLaterTip.ForeColor = $textMuted
+  $form.Refresh()
+  $check = Test-SetupGeminiKeyLive -CandidateKey $candidate
+  $lblLaterTip.Text = $check.Message
+  if ($check.Status -eq 'valid') {
+    $lblLaterTip.ForeColor = $textOk
+  } elseif ($check.Status -eq 'invalid') {
+    $lblLaterTip.ForeColor = $textError
+  } else {
+    $lblLaterTip.ForeColor = $textMuted
+  }
+})
+$apiCard.Controls.Add($btnTestSetupKey)
+
 $lblLaterTip = New-Object System.Windows.Forms.Label
 $lblLaterTip.Text = 'You can also add or change your key anytime later via Start Menu > VEXORA Studio by TRGVC > Configure Gemini API Key.'
 $lblLaterTip.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblLaterTip.ForeColor = $textMuted
 $lblLaterTip.Location = New-Object System.Drawing.Point(14, 136)
-$lblLaterTip.Size = New-Object System.Drawing.Size(462, 26)
+$lblLaterTip.Size = New-Object System.Drawing.Size(482, 26)
 $apiCard.Controls.Add($lblLaterTip)
 
 $lblInstallLoc = New-Object System.Windows.Forms.Label
@@ -435,6 +514,17 @@ $pollTimer.Add_Tick({
 
 $btnStartInstall.Add_Click({
   $enteredKey = Sanitize-SetupApiKey $txtApiKey.Text
+  if (-not [string]::IsNullOrWhiteSpace($enteredKey)) {
+    $lblLaterTip.Text = 'Verifying Gemini API key with Google...'
+    $lblLaterTip.ForeColor = $textMuted
+    $form.Refresh()
+    $verify = Test-SetupGeminiKeyLive -CandidateKey $enteredKey
+    if ($verify.Status -eq 'invalid') {
+      $lblLaterTip.Text = $verify.Message
+      $lblLaterTip.ForeColor = $textError
+      return
+    }
+  }
   $txtApiKey.Text = ''
 
   $chosenDir = ($txtInstallDir.Text -replace '["\r\n\x00-\x1F\x7F]', '').Trim()

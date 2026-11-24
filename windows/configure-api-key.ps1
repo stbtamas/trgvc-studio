@@ -144,9 +144,14 @@ function Save-GeminiKeyToDotEnv([string]$Path, [string]$KeyValue) {
   $escaped = $clean.Replace('\', '\\').Replace('"', '\"')
   $newLine = "GEMINI_API_KEY=`"$escaped`""
   Write-GeminiKeyLineToFile -Path $Path -NewLine $newLine -CreateFromExample $true
-  # Also keep .env.local in sync if present so an older .env.local can never shadow .env
+  # Keep .env.local in sync if present so an older .env.local can never shadow .env
   if (Test-Path -LiteralPath $EnvLocalPath) {
     Write-GeminiKeyLineToFile -Path $EnvLocalPath -NewLine $newLine -CreateFromExample $false
+  }
+  # Also keep legacy install folder .env in sync if it still exists on disk
+  $legacyEnv = Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC\.env'
+  if ((Test-Path -LiteralPath $legacyEnv) -and ($legacyEnv -ne $Path)) {
+    try { Write-GeminiKeyLineToFile -Path $legacyEnv -NewLine $newLine -CreateFromExample $false } catch {}
   }
 }
 
@@ -274,6 +279,13 @@ function Refresh-KeyStatusBanner {
   if (-not $currentKey) {
     $currentKey = Read-ExistingGeminiKey $EnvPath
     $keySrc = '.env'
+  }
+  if (-not $currentKey) {
+    $userEnvKey = Sanitize-EnvSecret ([Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'User'))
+    if (-not [string]::IsNullOrWhiteSpace($userEnvKey) -and -not (Is-PlaceholderKey $userEnvKey)) {
+      $currentKey = $userEnvKey
+      $keySrc = 'Windows User env'
+    }
   }
   if ($currentKey) {
     $lblStatus.Text = "Status: Active (" + (Format-MaskedKey $currentKey) + " · $($currentKey.Length) chars · $keySrc)"
