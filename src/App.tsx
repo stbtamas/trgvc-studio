@@ -14,10 +14,14 @@ import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import type {
   AudioMetrics,
   ExportStreamMode,
+  GpuPerformanceProfile,
   LyricCue,
   SafeAreaGuideMode,
+  StageGridOverlayMode,
+  StudioThemeMode,
   TimelineMarker,
   VisualizerConfig,
+  WorkspaceLayoutPreset,
 } from './types';
 import { extractPaletteFromImage, resolveActivePalette } from './utils/albumArtPalette';
 import {
@@ -140,6 +144,36 @@ import {
   resolveAutoChangeTransition,
   type ActiveTemplateTransition,
 } from './utils/templateTransition';
+import {
+  getGpuProfileSpec,
+  optimizeConfigForLivePreview,
+  resolvePreviewFrameIntervalMs,
+} from './utils/gpuResourceOptimizer';
+import {
+  autoWrapLyricCues,
+  buildCleanMinimalLookPatch,
+  buildProjectRenderSheet,
+  buildResetVisualEffectsOnlyPatch,
+  enforceMinimumCueDuration,
+  findAdjacentLyricCue,
+  fixOverlappingLyricCues,
+  formatPlainTranscript,
+  formatWebVtt,
+  formatYouTubeChapters,
+  generateHarmonyPalette,
+  invertPaletteAccents,
+  mergeShortAdjacentCues,
+  normalizeLyricPunctuation,
+  nudgeTimeByBeats,
+  removeEmptyAndDuplicateCues,
+  resolveWorkspaceLayoutPanels,
+  scaleBpmTempo,
+  scaleLyricCueTiming,
+  smartCleanLyricCues,
+  splitLongLyricCues,
+  stripBracketedAnnotations,
+  suggestNextChapterLabel,
+} from './utils/studioToolkit2026';
 import type { TemplateTransitionType, VisualizerTemplateId } from './types';
 
 export default function App() {
@@ -201,6 +235,21 @@ export default function App() {
   const [isCinemaMode, setIsCinemaMode] = useState<boolean>(false);
   const preCinemaPanelsRef = useRef<{ inspector: boolean; lyrics: boolean } | null>(null);
   const [safeAreaMode, setSafeAreaMode] = useState<SafeAreaGuideMode>('off');
+  const [stageGridMode, setStageGridMode] = useState<StageGridOverlayMode>('off');
+  const [stageZoomPct, setStageZoomPct] = useState<number>(100);
+  const [stageMirrorX, setStageMirrorX] = useState<boolean>(false);
+  const [studioTheme, setStudioTheme] = useState<StudioThemeMode>(() => {
+    if (typeof window === 'undefined') return 'dark';
+    try {
+      return window.localStorage.getItem('vexora-studio-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const isDocHiddenRef = useRef<boolean>(
+    typeof document !== 'undefined' ? document.hidden : false
+  );
+  const lastLiveDrawMsRef = useRef<number>(0);
   const [abLoop, setAbLoop] = useState<ABLoopRegion>(EMPTY_AB_LOOP);
   const abLoopRef = useRef<ABLoopRegion>(abLoop);
   abLoopRef.current = abLoop;
@@ -653,24 +702,60 @@ export default function App() {
     stageControllerRef.current?.setBackgroundImage(bgImageEl);
   }, [bgImageEl]);
 
+  // Persist & apply 2026 Studio Theme (Obsidian Dark vs Daylight Light)
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('studio-light', studioTheme === 'light');
+      document.documentElement.classList.toggle('dark', studioTheme === 'dark');
+    }
+    try {
+      window.localStorage.setItem('vexora-studio-theme', studioTheme);
+    } catch {
+      // Ignore storage error
+    }
+  }, [studioTheme]);
+
+  // Suspend live GPU rendering automatically when browser tab is hidden to save GPU/battery
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisChange = () => {
+      isDocHiddenRef.current = document.hidden;
+      if (document.hidden && !isExportingRef.current) {
+        stageControllerRef.current?.setSuspendedForExport(true);
+      } else if (!document.hidden && !isExportingRef.current) {
+        stageControllerRef.current?.setSuspendedForExport(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => document.removeEventListener('visibilitychange', onVisChange);
+  }, []);
+
   const drawSingleFrame = useCallback((nowMs: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const activeConfig = configRef.current;
+    const gpuProfile: GpuPerformanceProfile = activeConfig.gpuPerformanceProfile ?? 'balanced';
+    const gpuSpec = getGpuProfileSpec(gpuProfile);
+    const livePreviewConfig = optimizeConfigForLivePreview(activeConfig, gpuProfile);
+
     const exportDims = getResolutionDimensions(
       activeConfig.aspectRatio,
       activeConfig.exportResolution
     );
-    const previewDims = computeStagePreviewDimensions(exportDims.width, exportDims.height);
+    const previewDims = computeStagePreviewDimensions(
+      exportDims.width,
+      exportDims.height,
+      gpuSpec.previewMaxLongEdge
+    );
 
     const controller =
       stageControllerRef.current ??
-      getOrCreateStageOffscreenController(canvas, exportDims.width, exportDims.height);
+      getOrCreateStageOffscreenController(canvas, previewDims.width, previewDims.height);
     stageControllerRef.current = controller;
 
-    // Free main thread and stage GPU textures completely while high-resolution exports run
-    if (isExportingRef.current) {
+    // Free main thread and stage GPU textures completely while high-resolution exports run or tab is hidden
+    if (isExportingRef.current || isDocHiddenRef.current) {
       return beatStateRef.current.estimatedBpm;
     }
 
@@ -808,7 +893,7 @@ export default function App() {
       frequencyData: freqBuffer,
       timeDomainData: timeBuffer,
       metrics,
-      config: activeConfig,
+      config: livePreviewConfig,
       palette,
       cues: cuesRef.current,
       sampleRate,
@@ -979,10 +1064,26 @@ export default function App() {
         );
       }
 
-      const bpm = drawSingleFrame(nowMs);
-      if (bpm !== undefined && nowMs - lastBpmUpdateMs > 600) {
-        lastBpmUpdateMs = nowMs;
-        setEstimatedBpm((prev) => (prev === bpm ? prev : bpm));
+      const gpuProfile: GpuPerformanceProfile =
+        configRef.current.gpuPerformanceProfile ?? 'balanced';
+      const minFrameIntervalMs = resolvePreviewFrameIntervalMs({
+        profile: gpuProfile,
+        isPlaying: isPlayingRef.current,
+        isDocumentHidden: isDocHiddenRef.current,
+        isExporting: isExportingRef.current,
+        hasActiveTransition: Boolean(manualTransitionRef.current),
+      });
+
+      if (
+        Number.isFinite(minFrameIntervalMs) &&
+        nowMs - lastLiveDrawMsRef.current >= minFrameIntervalMs - 2
+      ) {
+        lastLiveDrawMsRef.current = nowMs;
+        const bpm = drawSingleFrame(nowMs);
+        if (bpm !== undefined && nowMs - lastBpmUpdateMs > 600) {
+          lastBpmUpdateMs = nowMs;
+          setEstimatedBpm((prev) => (prev === bpm ? prev : bpm));
+        }
       }
       if (isPlayingRef.current && !isExportingRef.current) {
         rafId = requestAnimationFrame(renderLoop);
@@ -1981,6 +2082,476 @@ export default function App() {
         onSelect: () => handleJumpToSection('section-lyrics', 'lyrics'),
       },
       {
+        id: 'gpu-safe-mode-toggle',
+        label: config.exportSafeMode
+          ? 'Disable Safe Mode Export'
+          : 'Enable Safe Mode Export (Low-VRAM Stability)',
+        category: 'GPU & Safe',
+        keywords: 'safe mode export stability cap resolution disable bloom blur low end vram crash',
+        isActive: Boolean(config.exportSafeMode),
+        onSelect: () => {
+          updateConfigWithHistory({ exportSafeMode: !config.exportSafeMode }, true);
+          showTemporaryProjectFeedback(
+            'ok',
+            !config.exportSafeMode ? 'Safe Mode Export enabled' : 'Safe Mode Export disabled'
+          );
+        },
+      },
+      {
+        id: 'gpu-safe-mode-1080p',
+        label: 'Safe Mode Cap: 1080p Full HD (Disable Heavy Shaders)',
+        category: 'GPU & Safe',
+        keywords: 'safe mode 1080p fhd cap resolution',
+        isActive: Boolean(config.exportSafeMode) && (config.exportSafeModeMaxRes ?? '1080p') === '1080p',
+        onSelect: () =>
+          updateConfigWithHistory({ exportSafeMode: true, exportSafeModeMaxRes: '1080p' }, true),
+      },
+      {
+        id: 'gpu-safe-mode-720p',
+        label: 'Safe Mode Cap: 720p Ultra-Safe (Low-VRAM / Laptop)',
+        category: 'GPU & Safe',
+        keywords: 'safe mode 720p hd cap resolution laptop low end',
+        isActive: Boolean(config.exportSafeMode) && config.exportSafeModeMaxRes === '720p',
+        onSelect: () =>
+          updateConfigWithHistory({ exportSafeMode: true, exportSafeModeMaxRes: '720p' }, true),
+      },
+      {
+        id: 'gpu-profile-full',
+        label: 'GPU Preview Profile: Full Quality (1080p · 60fps)',
+        category: 'GPU & Safe',
+        keywords: 'gpu performance full quality preview 60fps',
+        isActive: (config.gpuPerformanceProfile ?? 'balanced') === 'performance',
+        onSelect: () => updateConfigWithHistory({ gpuPerformanceProfile: 'performance' }, true),
+      },
+      {
+        id: 'gpu-profile-balanced',
+        label: 'GPU Preview Profile: Balanced (720p Preview · Full Export)',
+        category: 'GPU & Safe',
+        keywords: 'gpu balanced optimize resource usage vram',
+        isActive: (config.gpuPerformanceProfile ?? 'balanced') === 'balanced',
+        onSelect: () => updateConfigWithHistory({ gpuPerformanceProfile: 'balanced' }, true),
+      },
+      {
+        id: 'gpu-profile-eco',
+        label: 'GPU Preview Profile: Eco / Low-VRAM (30fps · Bypass Live Bloom)',
+        category: 'GPU & Safe',
+        keywords: 'gpu eco low vram battery saver power optimize',
+        isActive: config.gpuPerformanceProfile === 'eco',
+        onSelect: () => updateConfigWithHistory({ gpuPerformanceProfile: 'eco' }, true),
+      },
+      {
+        id: 'gpu-clean-minimal-look',
+        label: 'Apply Clean 2026 Minimal Look (Low GPU Load)',
+        category: 'GPU & Safe',
+        keywords: 'minimal clean 2026 modern low gpu',
+        onSelect: () => updateConfigWithHistory(buildCleanMinimalLookPatch(), true),
+      },
+      {
+        id: 'gpu-clear-heavy-fx',
+        label: 'Clear Heavy Visual FX Only (Keep Template & Palette)',
+        category: 'GPU & Safe',
+        keywords: 'reset fx glow bloom blur cinema clear',
+        onSelect: () => updateConfigWithHistory(buildResetVisualEffectsOnlyPatch(), true),
+      },
+      {
+        id: 'stage-grid-cycle',
+        label: `Cycle Composition Grid (Current: ${stageGridMode})`,
+        category: 'Stage',
+        keywords: 'grid thirds crosshair rule alignment overlay',
+        isActive: stageGridMode !== 'off',
+        onSelect: () =>
+          setStageGridMode((m) => (m === 'off' ? 'thirds' : m === 'thirds' ? 'crosshair' : 'off')),
+      },
+      {
+        id: 'stage-zoom-cycle',
+        label: `Cycle Stage Inspect Zoom (Current: ${stageZoomPct}%)`,
+        category: 'Stage',
+        keywords: 'zoom magnify stage preview 100 125 150',
+        isActive: stageZoomPct !== 100,
+        onSelect: () => setStageZoomPct((z) => (z === 100 ? 125 : z === 125 ? 150 : 100)),
+      },
+      {
+        id: 'stage-mirror-x',
+        label: stageMirrorX ? 'Disable Horizontal Stage Flip' : 'Flip Stage Preview Horizontally',
+        category: 'Stage',
+        keywords: 'flip mirror horizontal stage preview',
+        isActive: stageMirrorX,
+        onSelect: () => setStageMirrorX((v) => !v),
+      },
+      {
+        id: 'stage-harmony-comp',
+        label: 'Generate Complementary Color Harmony Palette',
+        category: 'Stage',
+        keywords: 'color harmony complementary palette generate',
+        onSelect: () => {
+          const cur = resolveActivePalette(config);
+          updateConfigWithHistory(
+            { syncWithAlbumArt: false, customPalette: generateHarmonyPalette(cur.primary, 'complementary') },
+            true
+          );
+        },
+      },
+      {
+        id: 'stage-harmony-analog',
+        label: 'Generate Analogous Color Harmony Palette',
+        category: 'Stage',
+        keywords: 'color harmony analogous palette generate',
+        onSelect: () => {
+          const cur = resolveActivePalette(config);
+          updateConfigWithHistory(
+            { syncWithAlbumArt: false, customPalette: generateHarmonyPalette(cur.primary, 'analogous') },
+            true
+          );
+        },
+      },
+      {
+        id: 'stage-harmony-triad',
+        label: 'Generate Triad Color Harmony Palette',
+        category: 'Stage',
+        keywords: 'color harmony triad palette generate',
+        onSelect: () => {
+          const cur = resolveActivePalette(config);
+          updateConfigWithHistory(
+            { syncWithAlbumArt: false, customPalette: generateHarmonyPalette(cur.primary, 'triad') },
+            true
+          );
+        },
+      },
+      {
+        id: 'stage-swap-palette',
+        label: 'Swap Primary & Secondary Accent Colors',
+        category: 'Stage',
+        keywords: 'swap invert primary secondary accent colors',
+        onSelect: () => {
+          const cur = resolveActivePalette(config);
+          updateConfigWithHistory(
+            { syncWithAlbumArt: false, customPalette: invertPaletteAccents(cur) },
+            true
+          );
+        },
+      },
+      {
+        id: 'lyrics-smart-clean',
+        label: 'Lyrics: Smart Clean (Dedupe, Punctuation, Overlaps, Min Duration)',
+        category: 'Lyrics',
+        keywords: 'lyrics clean fix overlap duplicate punctuation',
+        onSelect: () => {
+          updateCuesWithHistory(smartCleanLyricCues(cues, duration));
+          showTemporaryProjectFeedback('ok', 'Smart cleaned all lyric cues');
+        },
+      },
+      {
+        id: 'lyrics-auto-wrap',
+        label: 'Lyrics: Auto-Wrap Long Lines (36 Chars/Line)',
+        category: 'Lyrics',
+        keywords: 'lyrics wrap multiline break lines',
+        onSelect: () => updateCuesWithHistory(autoWrapLyricCues(cues, 36)),
+      },
+      {
+        id: 'lyrics-split-long',
+        label: 'Lyrics: Split Overly Long Cues into Two Balanced Lines',
+        category: 'Lyrics',
+        keywords: 'lyrics split long cues balance',
+        onSelect: () => updateCuesWithHistory(splitLongLyricCues(cues)),
+      },
+      {
+        id: 'lyrics-merge-short',
+        label: 'Lyrics: Merge Adjacent Short Cues',
+        category: 'Lyrics',
+        keywords: 'lyrics merge join combine short cues',
+        onSelect: () => updateCuesWithHistory(mergeShortAdjacentCues(cues)),
+      },
+      {
+        id: 'lyrics-fix-overlaps',
+        label: 'Lyrics: Fix Overlapping Timestamps Automatically',
+        category: 'Lyrics',
+        keywords: 'lyrics overlap fix timing collision',
+        onSelect: () => updateCuesWithHistory(fixOverlappingLyricCues(cues)),
+      },
+      {
+        id: 'lyrics-min-duration',
+        label: 'Lyrics: Enforce 1.2s Minimum Cue Duration',
+        category: 'Lyrics',
+        keywords: 'lyrics minimum duration readability slow',
+        onSelect: () => updateCuesWithHistory(enforceMinimumCueDuration(cues, 1.2, duration)),
+      },
+      {
+        id: 'lyrics-normalize-punct',
+        label: 'Lyrics: Normalize Punctuation & Whitespace',
+        category: 'Lyrics',
+        keywords: 'lyrics punctuation whitespace quotes format',
+        onSelect: () => updateCuesWithHistory(normalizeLyricPunctuation(cues)),
+      },
+      {
+        id: 'lyrics-strip-tags',
+        label: 'Lyrics: Strip [Chorus] & (Ad-Lib) Annotations',
+        category: 'Lyrics',
+        keywords: 'lyrics strip bracket chorus verse annotations',
+        onSelect: () => updateCuesWithHistory(stripBracketedAnnotations(cues)),
+      },
+      {
+        id: 'lyrics-remove-empty',
+        label: 'Lyrics: Remove Empty & Duplicate Cues',
+        category: 'Lyrics',
+        keywords: 'lyrics dedupe remove empty duplicate',
+        onSelect: () => updateCuesWithHistory(removeEmptyAndDuplicateCues(cues)),
+      },
+      {
+        id: 'lyrics-scale-faster',
+        label: 'Lyrics: Scale All Timestamps 0.95× (5% Earlier)',
+        category: 'Lyrics',
+        keywords: 'lyrics scale tempo faster 0.95 timing',
+        onSelect: () => updateCuesWithHistory(scaleLyricCueTiming(cues, 0.95, duration)),
+      },
+      {
+        id: 'lyrics-scale-slower',
+        label: 'Lyrics: Scale All Timestamps 1.05× (5% Later)',
+        category: 'Lyrics',
+        keywords: 'lyrics scale tempo slower 1.05 timing',
+        onSelect: () => updateCuesWithHistory(scaleLyricCueTiming(cues, 1.05, duration)),
+      },
+      {
+        id: 'lyrics-export-vtt',
+        label: 'Lyrics: Export WebVTT Subtitles (.vtt)',
+        category: 'Lyrics',
+        keywords: 'export webvtt vtt subtitles captions download',
+        onSelect: () => {
+          const blob = new Blob([formatWebVtt(cues, config.trackTitle)], {
+            type: 'text/vtt;charset=utf-8',
+          });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(config.trackTitle || 'vexora').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.vtt`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        },
+      },
+      {
+        id: 'lyrics-export-txt',
+        label: 'Lyrics: Export Plain Transcript (.txt)',
+        category: 'Lyrics',
+        keywords: 'export plain text transcript lyrics txt download',
+        onSelect: () => {
+          const blob = new Blob(
+            [formatPlainTranscript(cues, { title: config.trackTitle, artist: config.artistName })],
+            { type: 'text/plain;charset=utf-8' }
+          );
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(config.trackTitle || 'vexora').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-lyrics.txt`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        },
+      },
+      {
+        id: 'timeline-next-cue',
+        label: 'Timeline: Jump to Next Lyric Cue',
+        category: 'Timeline',
+        keywords: 'jump seek next lyric cue navigation',
+        onSelect: () => {
+          const next = findAdjacentLyricCue(cues, currentTime, 'next');
+          if (next) handleSeek(next.startTime);
+        },
+      },
+      {
+        id: 'timeline-prev-cue',
+        label: 'Timeline: Jump to Previous Lyric Cue',
+        category: 'Timeline',
+        keywords: 'jump seek previous lyric cue navigation',
+        onSelect: () => {
+          const prev = findAdjacentLyricCue(cues, currentTime, 'prev');
+          if (prev) handleSeek(prev.startTime);
+        },
+      },
+      {
+        id: 'timeline-bpm-double',
+        label: `Tempo: Double BPM (${scaleBpmTempo(config.bpmOverride ?? estimatedBpm, 'double')} BPM)`,
+        category: 'Timeline',
+        keywords: 'bpm double 2x tempo speed',
+        onSelect: () =>
+          updateConfigWithHistory(
+            { bpmOverride: scaleBpmTempo(config.bpmOverride ?? estimatedBpm, 'double') },
+            true
+          ),
+      },
+      {
+        id: 'timeline-bpm-half',
+        label: `Tempo: Half-Time BPM (${scaleBpmTempo(config.bpmOverride ?? estimatedBpm, 'half')} BPM)`,
+        category: 'Timeline',
+        keywords: 'bpm half 0.5x tempo slow',
+        onSelect: () =>
+          updateConfigWithHistory(
+            { bpmOverride: scaleBpmTempo(config.bpmOverride ?? estimatedBpm, 'half') },
+            true
+          ),
+      },
+      {
+        id: 'timeline-add-chapter',
+        label: `Markers: Add Smart Chapter (${suggestNextChapterLabel(timelineMarkers)}) at Playhead`,
+        category: 'Timeline',
+        keywords: 'chapter marker intro verse chorus drop bridge outro',
+        onSelect: () => {
+          const label = suggestNextChapterLabel(timelineMarkers);
+          setTimelineMarkers((prev) => addTimelineMarker(prev, currentTime, duration, label));
+          showTemporaryProjectFeedback('ok', `Added "${label}" marker at ${formatTimecode(currentTime)}`);
+        },
+      },
+      {
+        id: 'timeline-export-chapters',
+        label: 'Markers: Download YouTube Chapters (.txt)',
+        category: 'Timeline',
+        keywords: 'youtube chapters timestamps markers export download',
+        onSelect: () => {
+          const content = formatYouTubeChapters(timelineMarkers);
+          const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'youtube-chapters.txt';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showTemporaryProjectFeedback('ok', 'Downloaded YouTube chapters');
+        },
+      },
+      {
+        id: 'timeline-trim-nudge-start',
+        label: 'Trim: Nudge Trim Start +1 Beat',
+        category: 'Timeline',
+        keywords: 'trim start nudge beat',
+        onSelect: () => {
+          const nextStart = nudgeTimeByBeats(
+            resolvedTrim.startSec,
+            config.bpmOverride ?? estimatedBpm,
+            1,
+            duration
+          );
+          updateConfigWithHistory({ audioTrim: updateAudioTrimStart(config.audioTrim, nextStart, duration) }, true);
+        },
+      },
+      {
+        id: 'timeline-audio-fade-smooth',
+        label: 'Audio: Apply Smooth 1.5s Fade-In & 2.0s Fade-Out',
+        category: 'Timeline',
+        keywords: 'audio fade in out smooth master',
+        onSelect: () =>
+          updateConfigWithHistory(
+            {
+              audioMaster: {
+                ...normalizeAudioMaster(config.audioMaster),
+                fadeInSec: 1.5,
+                fadeOutSec: 2.0,
+              },
+            },
+            true
+          ),
+      },
+      {
+        id: 'timeline-audio-fade-clear',
+        label: 'Audio: Clear Fade-In / Fade-Out',
+        category: 'Timeline',
+        keywords: 'audio fade clear remove reset',
+        onSelect: () =>
+          updateConfigWithHistory(
+            {
+              audioMaster: {
+                ...normalizeAudioMaster(config.audioMaster),
+                fadeInSec: 0,
+                fadeOutSec: 0,
+              },
+            },
+            true
+          ),
+      },
+      {
+        id: 'workspace-theme-toggle',
+        label:
+          studioTheme === 'dark'
+            ? 'Theme: Switch to Daylight Light Studio (2026)'
+            : 'Theme: Switch to Obsidian Dark Studio (2026)',
+        category: 'Workspace',
+        keywords: 'theme dark light daylight obsidian mode appearance',
+        onSelect: () => setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark')),
+      },
+      {
+        id: 'workspace-layout-balanced',
+        label: 'Layout: Balanced 3-Column Studio',
+        category: 'Workspace',
+        keywords: 'layout balanced panels workspace',
+        onSelect: () => {
+          const next = resolveWorkspaceLayoutPanels('balanced');
+          setShowInspector(next.showInspector);
+          setShowLyricsPanel(next.showLyricsPanel);
+        },
+      },
+      {
+        id: 'workspace-layout-stage',
+        label: 'Layout: Stage Focus (Zen Mode)',
+        category: 'Workspace',
+        keywords: 'layout stage focus zen hide sidebars',
+        onSelect: () => {
+          const next = resolveWorkspaceLayoutPanels('stage-focus');
+          setShowInspector(next.showInspector);
+          setShowLyricsPanel(next.showLyricsPanel);
+        },
+      },
+      {
+        id: 'workspace-layout-lyrics',
+        label: 'Layout: Lyrics Studio Focus',
+        category: 'Workspace',
+        keywords: 'layout lyrics focus panel',
+        onSelect: () => {
+          const next = resolveWorkspaceLayoutPanels('lyrics-focus');
+          setShowInspector(next.showInspector);
+          setShowLyricsPanel(next.showLyricsPanel);
+        },
+      },
+      {
+        id: 'workspace-layout-inspector',
+        label: 'Layout: Visual Inspector Focus',
+        category: 'Workspace',
+        keywords: 'layout inspector design focus panel',
+        onSelect: () => {
+          const next = resolveWorkspaceLayoutPanels('inspector-focus');
+          setShowInspector(next.showInspector);
+          setShowLyricsPanel(next.showLyricsPanel);
+        },
+      },
+      {
+        id: 'workspace-render-sheet',
+        label: 'Project: Download Studio Render Sheet (.md)',
+        category: 'Export',
+        keywords: 'render sheet summary markdown export documentation chapters',
+        onSelect: () => {
+          const md = buildProjectRenderSheet({
+            config,
+            cues,
+            markers: timelineMarkers,
+            fileName,
+            durationSec: duration,
+            estimatedBpm: config.bpmOverride ?? estimatedBpm,
+            detectedKeyLabel: detectedKey ? `${detectedKey.tonic} ${detectedKey.mode}` : null,
+          });
+          const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(config.trackTitle || 'vexora').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-render-sheet.md`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showTemporaryProjectFeedback('ok', 'Downloaded Studio Render Sheet (.md)');
+        },
+      },
+      {
         id: 'export-video',
         label: 'Export Studio Video (MP4 / WebM / MOV)',
         category: 'Export',
@@ -2059,11 +2630,20 @@ export default function App() {
     isPlaying,
     isCinemaMode,
     safeAreaMode,
+    stageGridMode,
+    stageZoomPct,
+    stageMirrorX,
+    studioTheme,
     abSlots.active,
-    config.template,
-    config.paletteId,
-    config.syncWithAlbumArt,
-    config.customPalette,
+    config,
+    cues,
+    timelineMarkers,
+    currentTime,
+    duration,
+    estimatedBpm,
+    detectedKey,
+    fileName,
+    resolvedTrim.startSec,
     handleTogglePlay,
     handleRemixLook,
     handleCaptureSnapshot,
@@ -2072,8 +2652,11 @@ export default function App() {
     handleSwitchABSlot,
     handleUndo,
     handleRedo,
+    handleSeek,
     handleJumpToSection,
     updateConfigWithHistory,
+    updateCuesWithHistory,
+    showTemporaryProjectFeedback,
   ]);
 
   const activeTemplateId = resolveActiveVisualizerTemplate(
@@ -2102,7 +2685,11 @@ export default function App() {
         id="top"
         data-playing={isPlaying ? 'true' : 'false'}
         data-template={config.template}
-        className="h-screen flex flex-col bg-[#07090e] text-[#f5f5f8] overflow-hidden"
+        data-studio-theme={studioTheme}
+        data-gpu-profile={config.gpuPerformanceProfile ?? 'balanced'}
+        className={`h-screen flex flex-col bg-[var(--studio-bg)] text-[var(--studio-ink)] overflow-hidden ${
+          studioTheme === 'light' ? 'studio-light' : ''
+        }`}
       >
         {/* Hidden audio element driving Web Audio AnalyserNode */}
         <audio
@@ -2209,6 +2796,27 @@ export default function App() {
           onImportProjectJson={(file) => {
             void handleImportProjectJson(file);
           }}
+          onExportRenderSheet={() => {
+            const md = buildProjectRenderSheet({
+              config,
+              cues,
+              markers: timelineMarkers,
+              fileName,
+              durationSec: duration,
+              estimatedBpm: config.bpmOverride ?? estimatedBpm,
+              detectedKeyLabel: detectedKey ? `${detectedKey.tonic} ${detectedKey.mode}` : null,
+            });
+            const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${(config.trackTitle || 'vexora').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-render-sheet.md`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showTemporaryProjectFeedback('ok', 'Downloaded Studio Render Sheet (.md)');
+          }}
           onNewProjectReset={handleNewProjectReset}
           onTriggerUploadAudio={() => globalAudioUploadRef.current?.click()}
           onTriggerUploadBackground={() => globalBgUploadRef.current?.click()}
@@ -2227,6 +2835,24 @@ export default function App() {
           onUndo={handleUndo}
           onRedo={handleRedo}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+          studioTheme={studioTheme}
+          onToggleStudioTheme={() => setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          gpuProfile={config.gpuPerformanceProfile ?? 'balanced'}
+          onChangeGpuProfile={(gpuPerformanceProfile) => {
+            setConfig((prev) => ({ ...prev, gpuPerformanceProfile }));
+            showTemporaryProjectFeedback('ok', `GPU Preview Profile: ${getGpuProfileSpec(gpuPerformanceProfile).label}`);
+          }}
+          exportSafeMode={Boolean(config.exportSafeMode)}
+          onToggleExportSafeMode={() => {
+            const next = !config.exportSafeMode;
+            setConfig((prev) => ({ ...prev, exportSafeMode: next }));
+            showTemporaryProjectFeedback('ok', next ? 'Safe Mode Export enabled' : 'Safe Mode Export disabled');
+          }}
+          onSelectWorkspaceLayout={(preset: WorkspaceLayoutPreset) => {
+            const next = resolveWorkspaceLayoutPanels(preset);
+            setShowInspector(next.showInspector);
+            setShowLyricsPanel(next.showLyricsPanel);
+          }}
         />
 
         <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
@@ -2356,6 +2982,9 @@ export default function App() {
               onToggleCinemaMode={handleToggleCinemaMode}
               safeAreaMode={safeAreaMode}
               onCycleSafeAreaMode={handleCycleSafeAreaMode}
+              stageGridMode={stageGridMode}
+              stageZoomPct={stageZoomPct}
+              stageMirrorX={stageMirrorX}
               abLoop={abLoop}
               onChangeABLoop={setAbLoop}
             />
@@ -2449,6 +3078,12 @@ export default function App() {
           }
           onChangeGpuAcceleration={(exportGpuAcceleration) =>
             setConfig((prev) => ({ ...prev, exportGpuAcceleration }))
+          }
+          onChangeSafeMode={(exportSafeMode) =>
+            setConfig((prev) => ({ ...prev, exportSafeMode }))
+          }
+          onChangeSafeModeMaxRes={(exportSafeModeMaxRes) =>
+            setConfig((prev) => ({ ...prev, exportSafeModeMaxRes }))
           }
           onPausePlayback={handlePause}
           onExportingChange={handleExportingChange}

@@ -63,6 +63,20 @@ import {
   transformLyricCuesCase,
   type LyricCaseMode,
 } from '../utils/studioWorkflow';
+import {
+  auditLyricReadability,
+  autoWrapLyricCues,
+  computeLyricStats,
+  enforceMinimumCueDuration,
+  fixOverlappingLyricCues,
+  formatPlainTranscript,
+  formatWebVtt,
+  mergeShortAdjacentCues,
+  normalizeLyricPunctuation,
+  smartCleanLyricCues,
+  splitLongLyricCues,
+  stripBracketedAnnotations,
+} from '../utils/studioToolkit2026';
 import { createSectionEntryVariants, STUDIO_EASE } from '../utils/motionPresets';
 import { LyricFlowTrack } from './LyricFlowTrack';
 
@@ -146,12 +160,16 @@ export function LyricsPanel({
   onSeek,
 }: LyricsPanelProps) {
   const [showImportBox, setShowImportBox] = useState(false);
+  const [showProTools, setShowProTools] = useState(false);
   const [importDraft, setImportDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [localSnapToGrid, setLocalSnapToGrid] = useState(true);
   const [localGridDivision, setLocalGridDivision] = useState<LyricGridDivision>('beat');
   const [gridSnapFeedback, setGridSnapFeedback] = useState<string | null>(null);
   const [flowMode, setFlowMode] = useState(false);
+
+  const readabilityAudit = useMemo(() => auditLyricReadability(cues), [cues]);
+  const lyricStats = useMemo(() => computeLyricStats(cues), [cues]);
   const [flowSelectedIds, setFlowSelectedIds] = useState<string[]>([]);
   const [flowAnchorId, setFlowAnchorId] = useState<string | null>(null);
   const [flowUndoSnapshot, setFlowUndoSnapshot] = useState<LyricCue[] | null>(null);
@@ -646,6 +664,37 @@ export function LyricsPanel({
     }
   };
 
+  const downloadTextFile = (content: string, filename: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleExportVtt = () => {
+    if (cues.length === 0) return;
+    downloadTextFile(formatWebVtt(cues), 'vexora-lyrics.vtt', 'text/vtt;charset=utf-8');
+    flashSnapFeedback('Exported WebVTT (.vtt)');
+  };
+
+  const handleExportTxt = () => {
+    if (cues.length === 0) return;
+    downloadTextFile(formatPlainTranscript(cues), 'vexora-transcript.txt', 'text/plain;charset=utf-8');
+    flashSnapFeedback('Exported plain transcript (.txt)');
+  };
+
+  const runLyricBatchTool = (label: string, transform: (list: LyricCue[]) => LyricCue[]) => {
+    if (cues.length === 0) return;
+    const next = transform(cues);
+    onUpdateCues(next);
+    flashSnapFeedback(`${label} (${next.length} cues)`);
+  };
+
   const handleExportSrt = () => {
     if (cues.length === 0) return;
     const srtContent = formatSrt(cues);
@@ -699,7 +748,7 @@ export function LyricsPanel({
       id="section-lyrics"
       aria-label="Synced lyrics editor"
       data-testid="lyrics-panel"
-      className="w-full md:w-[340px] lg:w-[380px] h-full border-l border-[rgba(234,241,255,0.11)] trgvc-panel-surface flex flex-col shrink-0 min-h-0"
+      className="w-full md:w-[336px] lg:w-[372px] h-full border-l border-[var(--studio-border)] bg-[var(--studio-panel)] flex flex-col shrink-0 min-h-0"
     >
       <motion.div
         initial="hidden"
@@ -710,13 +759,13 @@ export function LyricsPanel({
         <motion.section
           custom={0}
           variants={sectionVariants}
-          className="p-4 border-b border-[rgba(234,241,255,0.11)] space-y-3"
+          className="p-4 border-b border-[var(--studio-border)] space-y-3"
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-[#f5f5f8]">Synced Lyrics</h2>
-              <p className="text-xs text-[#a0a5b4] tabular-nums">
-                {cues.length} {cues.length === 1 ? 'line' : 'lines'}
+              <h2 className="text-[13px] font-semibold text-[var(--studio-ink)] tracking-tight">Synced Lyrics</h2>
+              <p className="text-[11px] text-[var(--studio-ink-muted)] font-mono tabular-nums mt-0.5">
+                {lyricStats.cueCount} {lyricStats.cueCount === 1 ? 'line' : 'lines'} · {lyricStats.wordCount} words
                 {transcriptionMeta ? ` · ${transcriptionMeta}` : ''}
               </p>
             </div>
@@ -903,13 +952,122 @@ export function LyricsPanel({
                       data-testid={`lyrics-case-${item.mode}`}
                       onClick={() => handleTransformCase(item.mode)}
                       title={`Transform all lyric cues to ${item.label} case`}
-                      className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#e273ee] border border-[rgba(234,241,255,0.1)] transition-colors"
+                      className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#38bdf8] border border-[rgba(234,241,255,0.1)] transition-colors"
                     >
                       {item.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    data-testid="lyrics-pro-tools-toggle"
+                    aria-expanded={showProTools}
+                    onClick={() => setShowProTools((v) => !v)}
+                    className={`px-2 py-0.5 rounded border transition-colors ${
+                      showProTools
+                        ? 'bg-[#141821] text-[#38bdf8] border-[#38bdf8]/40'
+                        : 'bg-[#07090e] text-[#a0a5b4] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.1)]'
+                    }`}
+                  >
+                    Pro Tools
+                  </button>
                 </div>
               </div>
+
+              {showProTools && (
+                <div
+                  data-testid="lyrics-pro-tools-drawer"
+                  className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.11)] space-y-2"
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+                    <span className="text-[#8d96aa]">
+                      Avg {readabilityAudit.avgCharsPerSec} CPS · {readabilityAudit.overlapCount} overlaps
+                    </span>
+                    <span
+                      className={
+                        readabilityAudit.healthLabel === 'Broadcast Ready'
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
+                      }
+                    >
+                      {readabilityAudit.healthLabel}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 text-[10px]">
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-smart-clean"
+                      onClick={() => runLyricBatchTool('Smart Clean', (l) => smartCleanLyricCues(l, duration))}
+                      className="px-2 py-1 rounded bg-[#141821] hover:bg-[#1b2232] text-[#38bdf8] border border-[#38bdf8]/30 font-medium truncate"
+                    >
+                      Smart Clean
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-wrap"
+                      onClick={() => runLyricBatchTool('Auto-Wrap 36ch', (l) => autoWrapLyricCues(l, 36))}
+                      className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
+                    >
+                      Auto-Wrap
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-split-long"
+                      onClick={() => runLyricBatchTool('Split Long', (l) => splitLongLyricCues(l))}
+                      className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
+                    >
+                      Split Long
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-merge-short"
+                      onClick={() => runLyricBatchTool('Merge Short', (l) => mergeShortAdjacentCues(l))}
+                      className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
+                    >
+                      Merge Short
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-fix-overlaps"
+                      onClick={() => runLyricBatchTool('Fixed Overlaps', (l) => fixOverlappingLyricCues(l))}
+                      className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
+                    >
+                      Fix Overlaps
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-min-dur"
+                      onClick={() => runLyricBatchTool('Min 1.2s', (l) => enforceMinimumCueDuration(l, 1.2, duration))}
+                      className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
+                    >
+                      Min 1.2s
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-strip-tags"
+                      onClick={() => runLyricBatchTool('Stripped Tags', (l) => stripBracketedAnnotations(l))}
+                      className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
+                    >
+                      Strip [Tags]
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-export-vtt"
+                      onClick={handleExportVtt}
+                      className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
+                    >
+                      Export .VTT
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="lyric-tool-export-txt"
+                      onClick={handleExportTxt}
+                      className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
+                    >
+                      Export .TXT
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

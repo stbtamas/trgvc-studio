@@ -8,6 +8,7 @@ import {
   type ClientWebCodecsCodec,
   type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
+import { releaseCanvasSurface } from '../utils/gpuResourceOptimizer';
 import { computeSpectrumFrameFromPcm } from '../utils/offlineAudioSpectrum';
 import { getStreamChunkFrameCount } from '../utils/streamingExport';
 import {
@@ -21,6 +22,9 @@ export interface ExportWorkerRequest {
   type?: 'start';
   mode: 'webcodecs' | 'mjpeg';
   streaming?: boolean;
+  safeMode?: boolean;
+  ringBufferSize?: number;
+  mjpegQuality?: number;
   chunkFrameCount?: number;
   segmentIndex: number;
   startFrame: number;
@@ -165,6 +169,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   const {
     mode,
     streaming = false,
+    safeMode = false,
+    ringBufferSize: requestedRingSize,
+    mjpegQuality: requestedMjpegQuality,
     chunkFrameCount: requestedChunkFrames,
     segmentIndex,
     startFrame,
@@ -265,7 +272,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         throw new Error('Missing WebCodecs probe configuration for GPU worker.');
       }
 
-      const ringSize = getExportRingBufferSize(width, height, 'webcodecs');
+      const ringSize = safeMode
+        ? Math.max(1, requestedRingSize ?? 1)
+        : requestedRingSize ?? getExportRingBufferSize(width, height, 'webcodecs');
       const ring = createOffscreenRingBuffer(width, height, ringSize);
       activeRing = ring;
 
@@ -415,8 +424,10 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     }
 
     // Parallel MJPEG mode: GPU OffscreenCanvas streaming bounded chunks straight to live Server NVENC
-    const poolSize = getExportRingBufferSize(width, height, 'mjpeg');
-    const jpegQuality = getExportMjpegQuality(width, height);
+    const poolSize = safeMode
+      ? Math.max(1, requestedRingSize ?? 1)
+      : requestedRingSize ?? getExportRingBufferSize(width, height, 'mjpeg');
+    const jpegQuality = requestedMjpegQuality ?? getExportMjpegQuality(width, height);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
     activeRing = ring;
     const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
@@ -578,8 +589,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   } finally {
     releaseVisualizerEffectBuffers(peakCaps);
     for (const slot of activeRing) {
-      slot.surface.width = 1;
-      slot.surface.height = 1;
+      releaseCanvasSurface(slot.surface);
     }
     activeRing = [];
     if (backgroundBitmap) {

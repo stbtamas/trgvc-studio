@@ -869,10 +869,10 @@ export function StudioTimeline({
                     style={{
                       height: `${Math.round(peak * 82)}%`,
                       backgroundColor: !insideTrim
-                        ? 'rgba(234,241,255,0.10)'
+                        ? 'var(--studio-wave-bar-dim)'
                         : passed
-                          ? '#00D8FF'
-                          : 'rgba(234,241,255,0.28)',
+                          ? 'var(--studio-wave-bar-active)'
+                          : 'var(--studio-wave-bar)',
                     }}
                   />
                 );

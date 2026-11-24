@@ -198,6 +198,12 @@ import {
   normalizeLyricOffset,
 } from '../utils/lyricPosition';
 import {
+  auditLyricContrast,
+  buildResetVisualEffectsOnlyPatch,
+  generateHarmonyPalette,
+  invertPaletteAccents,
+} from '../utils/studioToolkit2026';
+import {
   clampLyricLetterSpacingPx,
   clampLyricShadowIntensity,
   formatLyricLetterSpacingPx,
@@ -697,13 +703,13 @@ export function InspectorSidebar({
     <aside
       aria-label="Visualizer studio controls"
       data-testid="inspector-sidebar"
-      className="w-full md:w-[332px] lg:w-[356px] h-full border-r border-[rgba(234,241,255,0.1)] trgvc-panel-surface flex flex-col shrink-0 min-h-0"
+      className="w-full md:w-[332px] lg:w-[356px] h-full border-r border-[var(--studio-border)] bg-[var(--studio-panel)] flex flex-col shrink-0 min-h-0"
     >
       {/* Top Workspace Header + Dedicated 5-Function Tab Switcher */}
-      <div className="px-3.5 pt-3 pb-2.5 border-b border-[rgba(234,241,255,0.1)] bg-[#070a10]/95 space-y-2.5 shrink-0">
+      <div className="px-4 pt-3.5 pb-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] space-y-3 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-xs font-semibold text-[#f5f5f8] tracking-wide">
+            <h2 className="text-[13px] font-semibold text-[var(--studio-ink)] tracking-tight">
               Studio Controls
             </h2>
           </div>
@@ -713,7 +719,7 @@ export function InspectorSidebar({
                 type="button"
                 data-testid="toggle-all-sections-btn"
                 onClick={handleToggleAllSections}
-                className="px-2 py-1 text-[10px] font-medium text-[#98a1b5] hover:text-[#f5f5f8] bg-[#101521] hover:bg-[#171e2f] border border-[rgba(234,241,255,0.1)] rounded transition-colors whitespace-nowrap"
+                className="px-2 py-1 text-[10.5px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-md transition-colors whitespace-nowrap"
               >
                 {allOpen ? 'Collapse' : 'Expand All'}
               </button>
@@ -724,10 +730,10 @@ export function InspectorSidebar({
               disabled={!anySectionModified}
               onClick={handleResetAllSections}
               title="Reset all studio controls back to default"
-              className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-[#00d8ff] hover:text-[#82e5ff] bg-[#06080d] border border-[#00d8ff]/30 hover:border-[#00d8ff]/60 disabled:opacity-35 disabled:pointer-events-none rounded transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium text-[var(--studio-accent)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)] disabled:opacity-35 disabled:pointer-events-none rounded-md transition-colors whitespace-nowrap"
             >
               <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
-              <span>Reset All</span>
+              <span>Reset</span>
             </button>
           </div>
         </div>
@@ -736,13 +742,10 @@ export function InspectorSidebar({
         <div
           role="tablist"
           aria-label="Studio control workspaces"
-          className="grid grid-cols-5 gap-1 bg-[#05070c] p-1 rounded-lg border border-[rgba(234,241,255,0.09)]"
+          className="grid grid-cols-5 gap-1 bg-[var(--studio-bg)] p-1 rounded-xl border border-[var(--studio-border)]"
         >
           {INSPECTOR_GROUPS.map((group) => {
             const active = activeGroup === group.id;
-            const groupModified = INSPECTOR_SECTIONS.some(
-              (s) => s.group === group.id && modifiedMap[s.id]
-            );
             return (
               <button
                 key={group.id}
@@ -751,22 +754,16 @@ export function InspectorSidebar({
                 aria-selected={active}
                 data-testid={`inspector-tab-${group.id}`}
                 onClick={() => setActiveGroup(group.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-md text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-lg text-[10.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   active
-                    ? 'bg-[#131a28] text-[#f5f5f8] border border-[#00d8ff]/45 shadow-[0_0_12px_rgba(0,216,255,0.12)]'
-                    : 'text-[#848ea3] hover:text-[#f5f5f8] hover:bg-white/[0.03] border border-transparent'
+                    ? 'bg-[var(--studio-panel)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)]'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
                 }`}
               >
-                <span className={active ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
+                <span className={active ? 'text-[var(--studio-accent)]' : 'text-[var(--studio-ink-muted)]'}>
                   <GroupIcon id={group.id} />
                 </span>
                 <span>{group.shortLabel}</span>
-                {groupModified && !active && (
-                  <span
-                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#00d8ff]"
-                    aria-hidden="true"
-                  />
-                )}
               </button>
             );
           })}
@@ -779,15 +776,15 @@ export function InspectorSidebar({
         >
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-[#e6edf7]">
+              <span className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
                 {activeGroupMeta.label}
               </span>
-              <span className="text-[10px] font-mono tabular-nums text-[#7b8394]">
+              <span className="text-[10.5px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
                 · {activeGroupSections.length}{' '}
                 {activeGroupSections.length === 1 ? 'panel' : 'panels'}
               </span>
             </div>
-            <p className="text-[11px] text-[#848ea3] leading-snug mt-0.5">
+            <p className="text-[11px] text-[var(--studio-ink-muted)] leading-snug mt-0.5">
               {activeGroupMeta.description}
             </p>
           </div>
@@ -2253,22 +2250,76 @@ export function InspectorSidebar({
               })}
             </div>
 
-            {/* Custom Primary & Secondary Accent Color Pickers */}
+            {/* Custom Primary & Secondary Accent Color Pickers + 2026 Color Harmony & Contrast Audit */}
             {(() => {
               const currentPal = resolveActivePalette(config);
               const isCustomAccent = Boolean(!config.syncWithAlbumArt && config.customPalette);
+              const contrast = auditLyricContrast(currentPal);
               return (
                 <div
                   data-testid="custom-accent-pickers"
-                  className="pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-1.5"
+                  className="pt-2.5 border-t border-[rgba(234,241,255,0.08)] space-y-2"
                 >
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[#cbd3e3] font-medium">Custom Accent Hex</span>
+                    <span className="text-[#cbd3e3] font-medium">Custom Accent &amp; Harmony</span>
+                    <span
+                      data-testid="lyric-contrast-audit"
+                      className="font-mono text-[10px] tabular-nums text-emerald-400"
+                      title={contrast.recommendation}
+                    >
+                      {contrast.ratio}:1 · {contrast.grade}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 text-[10px]">
+                    {(
+                      [
+                        { id: 'complementary', label: 'Comp' },
+                        { id: 'analogous', label: 'Analog' },
+                        { id: 'triad', label: 'Triad' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        data-testid={`harmony-${m.id}-btn`}
+                        onClick={() =>
+                          onUpdateConfig({
+                            syncWithAlbumArt: false,
+                            customPalette: generateHarmonyPalette(currentPal.primary, m.id),
+                          })
+                        }
+                        className="px-1.5 py-1 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] border border-[rgba(234,241,255,0.1)] transition-colors"
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      data-testid="harmony-swap-btn"
+                      onClick={() =>
+                        onUpdateConfig({
+                          syncWithAlbumArt: false,
+                          customPalette: invertPaletteAccents(currentPal),
+                        })
+                      }
+                      className="px-1.5 py-1 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] border border-[rgba(234,241,255,0.1)] transition-colors"
+                    >
+                      Swap
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateConfig(buildResetVisualEffectsOnlyPatch())}
+                      className="text-[#8d96aa] hover:text-[#f5f5f8] transition-colors"
+                    >
+                      Clear Heavy FX Only
+                    </button>
                     {isCustomAccent && (
                       <button
                         type="button"
                         onClick={() => onUpdateConfig({ customPalette: null })}
-                        className="text-[10px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                        className="text-[#38bdf8] hover:text-[#7dd3fc] transition-colors"
                       >
                         Reset to Preset
                       </button>

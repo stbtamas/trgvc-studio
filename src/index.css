@@ -1,112 +1,330 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-sans: "DM Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-}
-
-:root {
-  color-scheme: dark;
-  --trgvc-ink: #06080d;
-  --trgvc-ink-2: #0a0d14;
-  --trgvc-panel: #0d1119;
-  --trgvc-panel-2: #121722;
-  --trgvc-line: rgba(234, 241, 255, 0.1);
-  --trgvc-cyan: #00d8ff;
-  --trgvc-cyan-soft: #82e5ff;
-  --trgvc-orchid: #e273ee;
-  --trgvc-magenta: #d946ef;
-  --trgvc-text: #f5f5f8;
-  --trgvc-muted: #98a1b5;
-}
-
 @layer base {
-  html {
-    font-family: var(--font-sans);
-    background-color: #06080d;
-    color: #f5f5f8;
+  :root {
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* 2026 Obsidian Studio (Default Dark) */
+    --studio-bg: #090b10;
+    --studio-panel: #0e1118;
+    --studio-elevated: #141923;
+    --studio-hover: #1a2130;
+    --studio-border: rgba(255, 255, 255, 0.08);
+    --studio-border-strong: rgba(255, 255, 255, 0.14);
+    --studio-ink: #f8fafc;
+    --studio-ink-secondary: #cbd5e1;
+    --studio-ink-muted: #8b97ad;
+    --studio-accent: #38bdf8;
+    --studio-accent-strong: #0ea5e9;
+    --studio-accent-ink: #04131c;
+    --studio-stage-well: #06080c;
+    --studio-wave-bar: rgba(234, 241, 255, 0.28);
+    --studio-wave-bar-dim: rgba(234, 241, 255, 0.1);
+    --studio-wave-bar-active: #00d8ff;
+
+    color-scheme: dark;
   }
 
-  button,
-  [role="button"] {
+  .studio-light {
+    --studio-bg: #f4f6fa;
+    --studio-panel: #ffffff;
+    --studio-elevated: #f1f5f9;
+    --studio-hover: #e2e8f0;
+    --studio-border: rgba(15, 23, 42, 0.1);
+    --studio-border-strong: rgba(15, 23, 42, 0.18);
+    --studio-ink: #0f172a;
+    --studio-ink-secondary: #334155;
+    --studio-ink-muted: #64748b;
+    --studio-accent: #0284c7;
+    --studio-accent-strong: #0369a1;
+    --studio-accent-ink: #ffffff;
+    --studio-stage-well: #e8edf5;
+    --studio-wave-bar: rgba(15, 23, 42, 0.28);
+    --studio-wave-bar-dim: rgba(15, 23, 42, 0.09);
+    --studio-wave-bar-active: #0284c7;
+
+    color-scheme: light;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--studio-bg);
+    color: var(--studio-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Clean 2026 range sliders */
+  input[type='range'] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
     cursor: pointer;
   }
+
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--studio-border-strong);
+  }
+
+  input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    margin-top: -5px;
+    height: 14px;
+    width: 14px;
+    border-radius: 9999px;
+    background: var(--studio-accent);
+    border: 2px solid var(--studio-panel);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    transition: transform 0.12s ease, background-color 0.12s ease;
+  }
+
+  input[type='range']::-webkit-slider-thumb:hover {
+    transform: scale(1.12);
+  }
+
+  input[type='range']::-moz-range-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--studio-border-strong);
+  }
+
+  input[type='range']::-moz-range-thumb {
+    height: 14px;
+    width: 14px;
+    border-radius: 9999px;
+    background: var(--studio-accent);
+    border: 2px solid var(--studio-panel);
+  }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-/* VEXORA by TRGVC obsidian stage atmosphere */
-.trgvc-stage-backdrop {
-  background-color: #05070c;
-  background-image:
-    radial-gradient(circle at 18% 16%, rgba(226, 115, 238, 0.07), transparent 42%),
-    radial-gradient(circle at 82% 84%, rgba(0, 216, 255, 0.08), transparent 46%),
-    radial-gradient(circle at 50% 50%, rgba(15, 21, 34, 0.45), transparent 72%);
-}
-
-.trgvc-panel-surface {
-  background-color: #0b0e16;
-  background-image: linear-gradient(180deg, rgba(0, 216, 255, 0.025) 0%, transparent 160px);
-}
-
-/* Custom studio range inputs */
-input[type="range"].studio-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 4px;
-  border-radius: 9999px;
-  background: rgba(234, 241, 255, 0.14);
-  outline: none;
-}
-
-input[type="range"].studio-slider:focus-visible {
-  box-shadow: 0 0 0 2px rgba(0, 216, 255, 0.35);
-}
-
-input[type="range"].studio-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #00d8ff;
-  border: 2px solid #06080d;
-  box-shadow: 0 0 10px rgba(0, 216, 255, 0.4);
-  cursor: pointer;
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
-}
-
-input[type="range"].studio-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.16);
-  background: #82e5ff;
-}
-
-input[type="range"].studio-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: #00d8ff;
-  border: 2px solid #06080d;
-  box-shadow: 0 0 10px rgba(0, 216, 255, 0.4);
-  cursor: pointer;
-}
-
-/* Subtle dark scrollbar for editor panes */
+/* Crisp minimal scrollbars */
 .studio-scroll::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
+
 .studio-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
+
 .studio-scroll::-webkit-scrollbar-thumb {
-  background: rgba(234, 241, 255, 0.13);
+  background: var(--studio-border-strong);
   border-radius: 9999px;
 }
+
 .studio-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 216, 255, 0.34);
+  background: var(--studio-accent);
+}
+
+/* Calm 2026 studio matte stage well */
+.trgvc-stage-backdrop {
+  background-color: var(--studio-stage-well);
+  background-image: radial-gradient(
+    ellipse 70% 60% at 50% 48%,
+    rgba(56, 189, 248, 0.05) 0%,
+    transparent 72%
+  );
+}
+
+/* Studio Light Theme overrides for legacy dark hex utility surfaces so every panel adapts cleanly */
+.studio-light .bg-\[\#040508\],
+.studio-light .bg-\[\#04060b\],
+.studio-light .bg-\[\#05070c\],
+.studio-light .bg-\[\#06080d\],
+.studio-light .bg-\[\#07090e\],
+.studio-light .bg-\[\#070a10\],
+.studio-light .bg-\[\#080b12\],
+.studio-light .bg-\[\#090b10\],
+.studio-light .bg-\[\#0b0d13\] {
+  background-color: #f4f6fa !important;
+}
+
+.studio-light .bg-\[\#090c12\],
+.studio-light .bg-\[\#090d14\],
+.studio-light .bg-\[\#0b0e15\],
+.studio-light .bg-\[\#0b0e16\],
+.studio-light .bg-\[\#0c0f16\],
+.studio-light .bg-\[\#0c1018\],
+.studio-light .bg-\[\#0d111a\],
+.studio-light .bg-\[\#0e1118\],
+.studio-light .bg-\[\#090c13\]\/70,
+.studio-light .bg-\[\#10131b\],
+.studio-light .bg-\[\#10141e\],
+.studio-light .bg-\[\#101521\]\/70 {
+  background-color: #ffffff !important;
+}
+
+.studio-light .bg-\[\#121722\],
+.studio-light .bg-\[\#131824\],
+.studio-light .bg-\[\#141821\],
+.studio-light .bg-\[\#141923\],
+.studio-light .bg-\[\#141925\],
+.studio-light .bg-\[\#141a26\],
+.studio-light .bg-\[\#141a28\],
+.studio-light .bg-\[\#151c2b\],
+.studio-light .bg-\[\#161b27\],
+.studio-light .bg-\[\#172033\],
+.studio-light .bg-\[\#181e2c\],
+.studio-light .bg-\[\#1a1f2d\],
+.studio-light .bg-\[\#1a2030\],
+.studio-light .bg-\[\#1b2130\],
+.studio-light .bg-\[\#1b2232\],
+.studio-light .bg-\[\#1c2230\],
+.studio-light .bg-\[\#1c2333\],
+.studio-light .bg-\[\#1c2537\],
+.studio-light .bg-\[\#20283a\],
+.studio-light .bg-\[\#222a3d\] {
+  background-color: #edf1f7 !important;
+}
+
+.studio-light .bg-\[\#07141d\],
+.studio-light .bg-\[\#07141d\]\/85,
+.studio-light .bg-\[\#08121c\],
+.studio-light .bg-\[\#09101a\],
+.studio-light .bg-\[\#0c1420\] {
+  background-color: #e0f2fe !important;
+}
+
+.studio-light .bg-\[\#00d8ff\]\/10,
+.studio-light .bg-\[\#00d8ff\]\/12,
+.studio-light .bg-\[\#00d8ff\]\/14,
+.studio-light .bg-\[\#00d8ff\]\/15,
+.studio-light .bg-\[\#00d8ff\]\/16,
+.studio-light .bg-\[\#00d8ff\]\/18,
+.studio-light .bg-\[\#00d8ff\]\/20,
+.studio-light .bg-\[\#00d8ff\]\/22,
+.studio-light .bg-\[\#00d8ff\]\/25 {
+  background-color: rgba(2, 132, 199, 0.12) !important;
+}
+
+.studio-light .bg-\[\#e273ee\]\/12,
+.studio-light .bg-\[\#e273ee\]\/14,
+.studio-light .bg-\[\#e273ee\]\/20,
+.studio-light .bg-\[\#e273ee\]\/25 {
+  background-color: rgba(162, 28, 175, 0.11) !important;
+}
+
+.studio-light .text-\[\#f5f5f8\],
+.studio-light .text-\[\#f5f5f8\]\/90,
+.studio-light .text-\[\#f8fafc\],
+.studio-light .text-\[\#e8ecf4\],
+.studio-light .text-\[\#e6edf7\],
+.studio-light .text-\[\#d6dce8\],
+.studio-light .text-\[\#d5dbe6\],
+.studio-light .text-\[\#d0d6e4\],
+.studio-light .text-\[\#cbd5e1\],
+.studio-light .text-\[\#cbd3e3\],
+.studio-light .text-\[\#c9d2e3\],
+.studio-light .text-\[\#c9d1e0\],
+.studio-light .text-\[\#c5cde0\] {
+  color: #0f172a !important;
+}
+
+.studio-light .text-\[\#a0a5b4\],
+.studio-light .text-\[\#9aa4b8\],
+.studio-light .text-\[\#9aa3b5\],
+.studio-light .text-\[\#98a1b5\],
+.studio-light .text-\[\#8d96aa\],
+.studio-light .text-\[\#8d95a6\],
+.studio-light .text-\[\#848ea3\],
+.studio-light .text-\[\#848e9f\],
+.studio-light .text-\[\#7f899f\],
+.studio-light .text-\[\#7b8394\],
+.studio-light .text-\[\#6f788c\],
+.studio-light .text-\[\#6d7688\],
+.studio-light .text-\[\#6a7284\],
+.studio-light .text-\[\#666f80\],
+.studio-light .text-\[\#566075\],
+.studio-light .text-\[\#525b70\] {
+  color: #475569 !important;
+}
+
+.studio-light .text-\[\#00d8ff\],
+.studio-light .text-\[\#00d8ff\]\/90,
+.studio-light .text-\[\#00d8ff\]\/80,
+.studio-light .text-\[\#82e5ff\],
+.studio-light .text-\[\#82e5ff\]\/85,
+.studio-light .text-\[\#82e5ff\]\/80,
+.studio-light .text-\[\#9be8ff\],
+.studio-light .text-\[\#a7e9ff\],
+.studio-light .text-\[\#e6f9ff\],
+.studio-light .text-\[\#7dd3fc\],
+.studio-light .text-\[\#38bdf8\],
+.studio-light .text-\[\#5ea8c4\] {
+  color: #0369a1 !important;
+}
+
+.studio-light .text-\[\#34d399\],
+.studio-light .text-emerald-300,
+.studio-light .text-emerald-200 {
+  color: #047857 !important;
+}
+
+.studio-light .text-\[\#e273ee\],
+.studio-light .text-\[\#e273ee\]\/85 {
+  color: #a21caf !important;
+}
+
+.studio-light .text-\[\#facc15\],
+.studio-light .text-\[\#fbbf24\],
+.studio-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+.studio-light .border-\[rgba\(234\,241\,255\,0\.07\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.08\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.09\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.1\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.11\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.12\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.13\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.14\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.15\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.16\)\],
+.studio-light .border-\[rgba\(234\,241\,255\,0\.18\)\] {
+  border-color: rgba(15, 23, 42, 0.13) !important;
+}
+
+.studio-light .border-\[\#00d8ff\]\/35,
+.studio-light .border-\[\#00d8ff\]\/40,
+.studio-light .border-\[\#00d8ff\]\/45,
+.studio-light .border-\[\#00d8ff\]\/50,
+.studio-light .border-\[\#00d8ff\]\/55,
+.studio-light .border-\[\#00d8ff\]\/60,
+.studio-light .border-\[\#00d8ff\]\/70 {
+  border-color: rgba(2, 132, 199, 0.45) !important;
+}
+
+/* Primary cyan action buttons in light mode stay crisp white-on-blue */
+.studio-light .bg-\[\#00d8ff\] {
+  background-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+
+/* Keep the actual visualizer canvas surface dark in both themes for vivid artwork contrast */
+.studio-light canvas[data-testid='visualizer-canvas'] {
+  background-color: #07090e !important;
+  border-color: rgba(15, 23, 42, 0.2) !important;
 }

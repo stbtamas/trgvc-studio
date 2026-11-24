@@ -12,6 +12,7 @@ import {
   Pause,
   Play,
   PlayCircle,
+  ShieldCheck,
   Sliders,
   Video,
   Volume2,
@@ -26,6 +27,7 @@ import type {
   ExportStreamMode,
   ExportVideoFormatId,
   LyricCue,
+  SafeModeResolutionCap,
   VisualizerConfig,
 } from '../types';
 import { resolveActivePalette } from '../utils/albumArtPalette';
@@ -93,6 +95,19 @@ import {
   renderFilteredPcmForExport,
 } from '../utils/offlineAudioSpectrum';
 import {
+  applySafeModeToVisualizerConfig,
+  getSafeModeWorkerPlan,
+  resolveSafeModeDimensions,
+  SAFE_MODE_CAP_OPTIONS,
+  summarizeSafeModeSavings,
+  type SafeModeExportOptions,
+} from '../utils/safeModeExport';
+import {
+  estimateExportVramMb,
+  releaseCanvasSurface,
+  shouldRecommendSafeMode,
+} from '../utils/gpuResourceOptimizer';
+import {
   applyScreenWideBeatPulseOverlay,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
@@ -138,6 +153,8 @@ interface ExportModalProps {
   onChangeFps: (fps: ExportFps) => void;
   onChangeAudioQuality: (quality: ExportAudioQuality) => void;
   onChangeGpuAcceleration: (enabled: boolean) => void;
+  onChangeSafeMode?: (enabled: boolean) => void;
+  onChangeSafeModeMaxRes?: (cap: SafeModeResolutionCap) => void;
   onPausePlayback: () => void;
   onExportingChange?: (isExporting: boolean) => void;
 }
@@ -156,6 +173,8 @@ export function ExportModal({
   onChangeFps,
   onChangeAudioQuality,
   onChangeGpuAcceleration,
+  onChangeSafeMode,
+  onChangeSafeModeMaxRes,
   onPausePlayback,
   onExportingChange,
 }: ExportModalProps) {
@@ -363,10 +382,17 @@ export function ExportModal({
     exportGpuAcceleration,
     trackTitle,
   } = config;
+  const safeModeOptions: SafeModeExportOptions = {
+    enabled: Boolean(config.exportSafeMode),
+    maxResolution: config.exportSafeModeMaxRes ?? '1080p',
+  };
   const ratioMeta = ASPECT_RATIOS.find((r) => r.id === aspectRatio) ?? ASPECT_RATIOS[0];
   const templateMeta =
     VISUALIZER_TEMPLATES.find((t) => t.id === config.template) ?? VISUALIZER_TEMPLATES[0];
-  const dimensions = getResolutionDimensions(aspectRatio, exportResolution);
+  const safeModeDims = resolveSafeModeDimensions(aspectRatio, exportResolution, safeModeOptions);
+  const dimensions = safeModeDims.dimensions;
+  const safeModeSanitized = applySafeModeToVisualizerConfig(config, safeModeOptions);
+  const effectiveExportConfig = safeModeSanitized.config;
   const fastPreviewDims = getFastPreviewDimensions(aspectRatio);
   const minBound = resolvedTrim.startSec;
   const maxBound = resolvedTrim.endSec;
@@ -418,12 +444,40 @@ export function ExportModal({
     preference: gpuPipelinePreference,
   });
   const useWebCodecsEstimate = resolvedPipelineMode === 'webcodecs-parallel';
-  const recommendedWorkers = getRecommendedStreamingWorkerCount(
+  const rawRecommendedWorkers = getRecommendedStreamingWorkerCount(
     typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
     dimensions.width,
     dimensions.height,
     useWebCodecsEstimate ? 'webcodecs' : 'mjpeg'
   );
+  const safeWorkerPlan = getSafeModeWorkerPlan(rawRecommendedWorkers, exportFps, safeModeOptions);
+  const recommendedWorkers = safeModeOptions.enabled
+    ? safeWorkerPlan.maxWorkers
+    : rawRecommendedWorkers;
+  const estimatedVramMb = estimateExportVramMb({
+    width: dimensions.width,
+    height: dimensions.height,
+    workerCount: exportGpuAcceleration ? recommendedWorkers : 1,
+    ringBufferSize: safeModeOptions.enabled
+      ? safeWorkerPlan.ringBufferSize
+      : getExportRingBufferSize(dimensions.width, dimensions.height, useWebCodecsEstimate ? 'webcodecs' : 'mjpeg'),
+    glowBloomEnabled: effectiveExportConfig.glowBloomEnabled,
+    motionBlurEnabled: effectiveExportConfig.motionBlurEnabled,
+    chromaticAberrationEnabled: effectiveExportConfig.chromaticAberrationEnabled,
+    safeMode: safeModeOptions.enabled,
+  });
+  const safeModeRecommendation = shouldRecommendSafeMode({
+    width: dimensions.width,
+    height: dimensions.height,
+    fps: exportFps,
+    isHardwareGpu: clientGpu.isHardwareGpu,
+    hardwareConcurrency:
+      typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
+        ? navigator.hardwareConcurrency
+        : 4,
+    estimatedVramMb,
+  });
+  const safeModeSavings = summarizeSafeModeSavings(config, safeModeOptions, rawRecommendedWorkers);
   const exportEstimate = estimateExportTiming({
     totalFrames: activeTotalFrames,
     width: dimensions.width,
@@ -1334,18 +1388,18 @@ export function ExportModal({
           throw new Error('Parallel GPU Web Workers are unavailable in this browser.');
         }
 
-        const workerCount = getRecommendedStreamingWorkerCount(
+        const rawWorkerCount = getRecommendedStreamingWorkerCount(
           typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
           dimensions.width,
           dimensions.height,
           workerMode
         );
+        const workerPlan = getSafeModeWorkerPlan(rawWorkerCount, fps, safeModeOptions);
+        const workerCount = safeModeOptions.enabled ? workerPlan.maxWorkers : rawWorkerCount;
         const segments = planParallelGpuExportSegments(totalFrames, fps, workerCount);
-        const chunkFrameCount = getStreamChunkFrameCount(
-          dimensions.width,
-          dimensions.height,
-          workerMode
-        );
+        const chunkFrameCount = safeModeOptions.enabled
+          ? workerPlan.chunkFrameCount
+          : getStreamChunkFrameCount(dimensions.width, dimensions.height, workerMode);
         const progressBySegment = new Array<number>(segments.length).fill(0);
         let resolvedCodec: 'hevc' | 'h264' = probeForWorkers?.codec ?? 'hevc';
         let totalStreamedBytes = 0;
@@ -1575,12 +1629,15 @@ export function ExportModal({
                   sampleRate,
                   samples: pcmSlice,
                   pcmStartSec: exactPcmStartSec,
-                  config,
+                  config: effectiveExportConfig,
                   palette,
                   cues,
                   probe: probeForWorkers,
                   backgroundBitmap: bgBitmap,
                   streaming: true,
+                  safeMode: safeModeOptions.enabled,
+                  ringBufferSize: safeModeOptions.enabled ? workerPlan.ringBufferSize : undefined,
+                  mjpegQuality: safeModeOptions.enabled ? workerPlan.mjpegQuality : undefined,
                   chunkFrameCount,
                 };
 
@@ -1689,11 +1746,17 @@ export function ExportModal({
         setElapsedRenderSec(0);
 
         // 2C. Main-Thread Live-Streaming Renderer (bounded RAM + live NVENC/FFmpeg encode)
-        const poolSize = exportGpuAcceleration
-          ? getExportRingBufferSize(dimensions.width, dimensions.height, 'mjpeg')
-          : 2;
-        const chunkFrameCount = getStreamChunkFrameCount(dimensions.width, dimensions.height, 'mjpeg');
-        const fallbackJpegQuality = getExportMjpegQuality(dimensions.width, dimensions.height);
+        const poolSize = safeModeOptions.enabled
+          ? 1
+          : exportGpuAcceleration
+            ? getExportRingBufferSize(dimensions.width, dimensions.height, 'mjpeg')
+            : 2;
+        const chunkFrameCount = safeModeOptions.enabled
+          ? safeWorkerPlan.chunkFrameCount
+          : getStreamChunkFrameCount(dimensions.width, dimensions.height, 'mjpeg');
+        const fallbackJpegQuality = safeModeOptions.enabled
+          ? safeWorkerPlan.mjpegQuality
+          : getExportMjpegQuality(dimensions.width, dimensions.height);
 
         const fallbackAbort = new AbortController();
         abortControllerRef.current = fallbackAbort;
@@ -1812,7 +1875,7 @@ export function ExportModal({
               frequencyData: tracker.freqBuffer,
               timeDomainData: tracker.timeBuffer,
               metrics,
-              config,
+              config: effectiveExportConfig,
               palette,
               peakCaps: tracker.peakCaps,
               sampleRate,
@@ -1827,7 +1890,7 @@ export function ExportModal({
               tSec,
               cues,
               metrics,
-              config,
+              effectiveExportConfig,
               palette
             );
 
@@ -1836,7 +1899,7 @@ export function ExportModal({
               dimensions.width,
               dimensions.height,
               metrics,
-              config,
+              effectiveExportConfig,
               tracker.peakCaps
             );
 
@@ -1888,6 +1951,9 @@ export function ExportModal({
           fallbackSucceeded = true;
         } finally {
           releaseVisualizerEffectBuffers(tracker.peakCaps);
+          for (const s of surfaces) {
+            releaseCanvasSurface(s.surface);
+          }
           if (!fallbackSucceeded) {
             fallbackAbort.abort();
             abortActiveStreamSession();
@@ -2000,7 +2066,7 @@ export function ExportModal({
                   frequencyData: tracker.freqBuffer,
                   timeDomainData: tracker.timeBuffer,
                   metrics,
-                  config,
+                  config: effectiveExportConfig,
                   palette,
                   peakCaps: tracker.peakCaps,
                   sampleRate,
@@ -2015,7 +2081,7 @@ export function ExportModal({
                   tSec,
                   cues,
                   metrics,
-                  config,
+                  effectiveExportConfig,
                   palette
                 );
 
@@ -2024,7 +2090,7 @@ export function ExportModal({
                   dimensions.width,
                   dimensions.height,
                   metrics,
-                  config,
+                  effectiveExportConfig,
                   tracker.peakCaps
                 );
 
@@ -2572,9 +2638,16 @@ export function ExportModal({
                   </span>
                   <span
                     data-testid="export-modal-resolution"
-                    className="font-mono tabular-nums text-[#f5f5f8] text-right whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[#f5f5f8] text-right whitespace-nowrap"
                   >
-                    {dimensions.width} × {dimensions.height} ({ratioMeta.label}) · {exportFps} fps
+                    {safeModeDims.wasResolutionCapped && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-sans font-semibold text-emerald-300">
+                        Safe Cap
+                      </span>
+                    )}
+                    <span>
+                      {dimensions.width} × {dimensions.height} ({ratioMeta.label}) · {exportFps} fps
+                    </span>
                   </span>
                 </div>
                 <div className="grid grid-cols-4 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
@@ -2809,7 +2882,140 @@ export function ExportModal({
                     <p className="text-[10px] text-[#7b8394] leading-snug">
                       {gpuPipelinePreference === 'webcodecs' && !webCodecsProbe
                         ? `WebCodecs hardware encoder not reported for ${dimensions.width}×${dimensions.height} @ ${exportFps}fps in this browser; export will use Server GPU workers.`
-                        : 'Background-safe: runs at full GPU speed even when minimized or in another tab (NVENC shows under GPU → Video Encode).'}
+                        : `Estimated GPU surface memory: ~${estimatedVramMb} MB · Background-safe streaming pipeline.`}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Safe Mode Export (Low-VRAM Stability & Shader Bypass) */}
+              <div
+                data-testid="export-safe-mode-card"
+                className={`p-3 rounded-lg border space-y-2 transition-colors ${
+                  safeModeOptions.enabled
+                    ? 'bg-emerald-500/[0.07] border-emerald-400/35'
+                    : 'bg-[#07090e] border-[rgba(234,241,255,0.11)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="export-safe-mode-switch"
+                    className="inline-flex items-center gap-2 text-xs font-medium text-[#f5f5f8] cursor-pointer select-none"
+                  >
+                    <ShieldCheck
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        safeModeOptions.enabled ? 'text-emerald-400' : 'text-[#a0a5b4]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>Safe Mode Export</span>
+                  </label>
+
+                  <button
+                    id="export-safe-mode-switch"
+                    type="button"
+                    role="switch"
+                    aria-checked={safeModeOptions.enabled}
+                    data-testid="export-safe-mode-toggle"
+                    disabled={isBusy}
+                    onClick={() => onChangeSafeMode?.(!safeModeOptions.enabled)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 disabled:opacity-40 ${
+                      safeModeOptions.enabled
+                        ? 'bg-emerald-500/25 border-emerald-400'
+                        : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                        safeModeOptions.enabled
+                          ? 'translate-x-4 bg-emerald-400'
+                          : 'translate-x-0.5 bg-[#a0a5b4]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-[#a0a5b4] leading-snug">
+                  Limits canvas resolution and bypasses GPU-heavy bloom, motion blur, chromatic aberration, and cinema shaders for rock-solid encoding on lower-end or low-VRAM systems.
+                </p>
+
+                {!safeModeOptions.enabled && safeModeRecommendation.recommended && (
+                  <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-amber-300">
+                    <span className="leading-snug">{safeModeRecommendation.reason}</span>
+                    {onChangeSafeMode && (
+                      <button
+                        type="button"
+                        data-testid="export-safe-mode-recommend-btn"
+                        disabled={isBusy}
+                        onClick={() => onChangeSafeMode(true)}
+                        className="px-2 py-1 rounded bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-amber-200 text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        Enable Safe Mode
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {safeModeOptions.enabled && (
+                  <div className="space-y-2 pt-1 border-t border-emerald-400/20">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-[#98a1b5]">Resolution Cap</span>
+                      <div className="grid grid-cols-2 gap-1 bg-[#0b0e16] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
+                        {SAFE_MODE_CAP_OPTIONS.map((cap) => {
+                          const active = safeModeOptions.maxResolution === cap.id;
+                          return (
+                            <button
+                              key={cap.id}
+                              type="button"
+                              disabled={isBusy}
+                              data-testid={`export-safe-mode-cap-${cap.id}`}
+                              aria-pressed={active}
+                              onClick={() => onChangeSafeModeMaxRes?.(cap.id)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/45'
+                                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                              }`}
+                            >
+                              {cap.id === '1080p' ? 'Max 1080p' : 'Max 720p'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      data-testid="export-safe-mode-summary"
+                      className="grid grid-cols-2 gap-2 text-[10px] font-mono tabular-nums text-[#cbd3e3]"
+                    >
+                      <div className="px-2 py-1.5 rounded bg-[#090d14] border border-[rgba(234,241,255,0.08)]">
+                        <span className="block text-[9px] uppercase tracking-wider text-[#7b8394]">
+                          Output Canvas
+                        </span>
+                        <span className="text-emerald-300">
+                          {safeModeSavings.effectiveDimsLabel}
+                          {safeModeSavings.pixelReductionPct > 0
+                            ? ` (-${safeModeSavings.pixelReductionPct}%)`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="px-2 py-1.5 rounded bg-[#090d14] border border-[rgba(234,241,255,0.08)]">
+                        <span className="block text-[9px] uppercase tracking-wider text-[#7b8394]">
+                          Est. GPU VRAM
+                        </span>
+                        <span className="text-emerald-300">
+                          ~{safeModeSavings.estimatedVramAfterMb} MB
+                          {safeModeSavings.vramSavingsPct > 0
+                            ? ` (-${safeModeSavings.vramSavingsPct}%)`
+                            : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="text-[10px] text-[#98a1b5] leading-snug">
+                      {safeModeSavings.disabledEffects.length > 0
+                        ? `Bypassing for export stability: ${safeModeSavings.disabledEffects.join(', ')}.`
+                        : 'All heavy bloom/blur shaders bypassed · low-VRAM single-buffer worker profile active.'}
                     </p>
                   </div>
                 )}

@@ -26,6 +26,16 @@ export type WatermarkPositionId = 'bottom-right' | 'bottom-left' | 'top-right' |
 
 export type SafeAreaGuideMode = 'off' | 'broadcast-16-9' | 'reels-9-16';
 
+export type StageGridOverlayMode = 'off' | 'thirds' | 'crosshair';
+
+export type SafeModeResolutionCap = '720p' | '1080p';
+
+export type GpuPerformanceProfile = 'performance' | 'balanced' | 'eco';
+
+export type StudioThemeMode = 'dark' | 'light';
+
+export type WorkspaceLayoutPreset = 'balanced' | 'stage-focus' | 'lyrics-focus' | 'inspector-focus';
+
 export interface CinemaFxConfig {
   vignette: number; // 0..1
   filmGrain: number; // 0..0.6
@@ -174,6 +184,9 @@ export interface VisualizerConfig {
   exportFps: ExportFps;
   exportAudioQuality: ExportAudioQuality;
   exportGpuAcceleration: boolean;
+  exportSafeMode?: boolean;
+  exportSafeModeMaxRes?: SafeModeResolutionCap;
+  gpuPerformanceProfile?: GpuPerformanceProfile;
   paletteId: string;
   syncWithAlbumArt: boolean;
   customPalette: PalettePreset | null;

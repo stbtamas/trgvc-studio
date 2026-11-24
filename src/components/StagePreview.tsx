@@ -22,6 +22,7 @@ import type {
   LyricCue,
   LyricPositionId,
   SafeAreaGuideMode,
+  StageGridOverlayMode,
   TimelineMarker,
   VisualizerOffset,
   VisualizerTemplateId,
@@ -134,6 +135,9 @@ interface StagePreviewProps {
   onToggleCinemaMode?: () => void;
   safeAreaMode?: SafeAreaGuideMode;
   onCycleSafeAreaMode?: () => void;
+  stageGridMode?: StageGridOverlayMode;
+  stageZoomPct?: number;
+  stageMirrorX?: boolean;
   abLoop?: ABLoopRegion;
   onChangeABLoop?: (next: ABLoopRegion) => void;
 }
@@ -201,6 +205,9 @@ export function StagePreview({
   onToggleCinemaMode,
   safeAreaMode = 'off',
   onCycleSafeAreaMode,
+  stageGridMode = 'off',
+  stageZoomPct = 100,
+  stageMirrorX = false,
   abLoop,
   onChangeABLoop,
 }: StagePreviewProps) {
@@ -327,10 +334,10 @@ export function StagePreview({
   return (
     <section
       aria-label="Visualizer stage preview"
-      className="flex-1 flex flex-col min-w-0 bg-[#05070c]"
+      className="flex-1 flex flex-col min-w-0 bg-[var(--studio-bg)]"
     >
-      {/* Clean unboxed studio status strip */}
-      <div className="px-4 md:px-5 py-2 border-b border-[rgba(234,241,255,0.09)] bg-[#080b12]/90 flex items-center justify-between gap-3 text-xs text-[#98a1b5]">
+      {/* Clean 2026 studio stage bar */}
+      <div className="px-4 md:px-5 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel)]/90 flex items-center justify-between gap-3 text-xs text-[var(--studio-ink-muted)]">
         <div className="flex items-center gap-2 min-w-0 truncate">
           {onToggleInspector && (
             <button
@@ -455,7 +462,7 @@ export function StagePreview({
       </div>
 
       {/* Stage Alignment & Beat-Guide Toolbar */}
-      <div className="px-4 md:px-5 py-1.5 border-b border-[rgba(234,241,255,0.07)] bg-[#06080d] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div className="px-4 md:px-5 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-2">
           <span className="text-[#8d96aa] whitespace-nowrap">Move on Stage:</span>
           <div className="inline-flex items-center p-0.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)]">
@@ -778,10 +785,35 @@ export function StagePreview({
                 const delta = e.deltaY < 0 ? 0.1 : -0.1;
                 onChangeVisualizerScale(stepVisualizerScale(normalizedScale, delta));
               }}
-              className={`w-full h-full rounded-lg border border-[rgba(234,241,255,0.12)] shadow-2xl bg-[#07090e] touch-none select-none ${
+              className={`w-full h-full rounded-xl border border-[var(--studio-border-strong)] shadow-2xl bg-[#07090e] touch-none select-none transition-transform duration-150 ${
                 isDraggingCanvas ? 'cursor-grabbing' : 'cursor-grab'
               }`}
+              style={{
+                transform: `${stageMirrorX ? 'scaleX(-1) ' : ''}${stageZoomPct !== 100 ? `scale(${stageZoomPct / 100})` : ''}`.trim() || undefined,
+              }}
             />
+
+            {stageGridMode !== 'off' && (
+              <div
+                aria-hidden="true"
+                data-testid="stage-grid-overlay"
+                className="pointer-events-none absolute inset-0 rounded-xl overflow-hidden z-10"
+              >
+                {stageGridMode === 'thirds' ? (
+                  <>
+                    <div className="absolute inset-y-0 left-1/3 w-px bg-white/20" />
+                    <div className="absolute inset-y-0 left-2/3 w-px bg-white/20" />
+                    <div className="absolute inset-x-0 top-1/3 h-px bg-white/20" />
+                    <div className="absolute inset-x-0 top-2/3 h-px bg-white/20" />
+                  </>
+                ) : (
+                  <>
+                    <div className="absolute inset-y-0 left-1/2 w-px bg-sky-400/35" />
+                    <div className="absolute inset-x-0 top-1/2 h-px bg-sky-400/35" />
+                  </>
+                )}
+              </div>
+            )}
 
             <SnapBeatGuideOverlay
               visible={showBeatGuide}

@@ -301,7 +301,17 @@ export function isABLoopActive(loop: ABLoopRegion): boolean {
 export interface StudioCommandItem {
   id: string;
   label: string;
-  category: 'Template' | 'Palette' | 'Preset' | 'Stage' | 'Export' | 'Navigation';
+  category:
+    | 'GPU & Safe'
+    | 'Stage'
+    | 'Lyrics'
+    | 'Timeline'
+    | 'Workspace'
+    | 'Template'
+    | 'Palette'
+    | 'Preset'
+    | 'Export'
+    | 'Navigation';
   keywords?: string;
   shortcut?: string;
   isActive?: boolean;

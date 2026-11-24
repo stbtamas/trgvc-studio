@@ -4,21 +4,26 @@ import {
   Bookmark,
   Check,
   ChevronDown,
-  Command,
+  Cpu,
   FileJson,
   FilePlus2,
+  FileText,
   Film,
   FolderOpen,
   Headphones,
   ImagePlus,
   Keyboard,
+  LayoutGrid,
   MonitorDown,
+  Moon,
   Music2,
   PanelLeft,
   PanelRight,
   Redo2,
   RotateCcw,
   Save,
+  Search,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Sun,
@@ -26,7 +31,13 @@ import {
   Undo2,
   Video,
 } from 'lucide-react';
-import type { ExportStreamMode } from '../types';
+import type {
+  ExportStreamMode,
+  GpuPerformanceProfile,
+  StudioThemeMode,
+  WorkspaceLayoutPreset,
+} from '../types';
+import { GPU_PERFORMANCE_PROFILES, getGpuProfileSpec } from '../utils/gpuResourceOptimizer';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type MobilePaneId = 'stage' | 'customize' | 'lyrics';
@@ -41,6 +52,7 @@ interface TopHeaderProps {
   onOpenWindowsInstaller: () => void;
   onExportProjectJson: () => void;
   onImportProjectJson: (file: File) => void;
+  onExportRenderSheet?: () => void;
   onNewProjectReset: () => void;
   onTriggerUploadAudio: () => void;
   onTriggerUploadBackground: () => void;
@@ -59,6 +71,13 @@ interface TopHeaderProps {
   onUndo?: () => void;
   onRedo?: () => void;
   onOpenCommandPalette?: () => void;
+  studioTheme?: StudioThemeMode;
+  onToggleStudioTheme?: () => void;
+  gpuProfile?: GpuPerformanceProfile;
+  onChangeGpuProfile?: (profile: GpuPerformanceProfile) => void;
+  exportSafeMode?: boolean;
+  onToggleExportSafeMode?: () => void;
+  onSelectWorkspaceLayout?: (preset: WorkspaceLayoutPreset) => void;
 }
 
 export function TopHeader({
@@ -70,6 +89,7 @@ export function TopHeader({
   onOpenWindowsInstaller,
   onExportProjectJson,
   onImportProjectJson,
+  onExportRenderSheet,
   onNewProjectReset,
   onTriggerUploadAudio,
   onTriggerUploadBackground,
@@ -88,6 +108,13 @@ export function TopHeader({
   onUndo,
   onRedo,
   onOpenCommandPalette,
+  studioTheme = 'dark',
+  onToggleStudioTheme,
+  gpuProfile = 'balanced',
+  onChangeGpuProfile,
+  exportSafeMode = false,
+  onToggleExportSafeMode,
+  onSelectWorkspaceLayout,
 }: TopHeaderProps) {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const menuBarRef = useRef<HTMLDivElement | null>(null);
@@ -118,56 +145,68 @@ export function TopHeader({
     action();
   };
 
+  const gpuSpec = getGpuProfileSpec(gpuProfile);
+
+  const cycleGpuProfile = () => {
+    if (!onChangeGpuProfile) return;
+    const order: GpuPerformanceProfile[] = ['performance', 'balanced', 'eco'];
+    const idx = order.indexOf(gpuProfile);
+    onChangeGpuProfile(order[(idx + 1) % order.length]);
+  };
+
   const menuButtonClass = (id: MenuId) =>
-    `inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#00d8ff] ${
+    `inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--studio-accent)] ${
       openMenu === id
-        ? 'bg-[#181e2c] text-[#f5f5f8]'
-        : 'text-[#b6bccb] hover:text-[#f5f5f8] hover:bg-white/[0.05]'
+        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)]'
+        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]/60'
     }`;
 
   const menuItemClass =
-    'w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-[#d6dce8] hover:text-[#f5f5f8] hover:bg-[#1a2234] transition-colors text-left';
+    'w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors text-left';
+
+  const dropdownPanelClass =
+    'absolute left-0 top-full mt-1.5 w-64 rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1.5 z-50';
 
   return (
-    <header className="relative z-40 h-14 border-b border-[rgba(234,241,255,0.1)] bg-[#06080d]/95 backdrop-blur-xl px-3 md:px-4 flex items-center justify-between gap-2 md:gap-3 shrink-0">
-      {/* Zone 1: Brand + Professional Desktop Studio Menu Bar */}
-      <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+    <header className="relative z-40 h-14 border-b border-[var(--studio-border)] bg-[var(--studio-panel)]/95 backdrop-blur-xl px-3.5 md:px-5 flex items-center justify-between gap-3 shrink-0">
+      {/* Zone 1: Brand Lockup + Clean Studio Menu Bar */}
+      <div className="flex items-center gap-3 min-w-0">
         <a
           href="#top"
           aria-label="VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio"
           data-testid="brand-lockup"
-          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] rounded-md"
+          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] rounded-lg"
         >
           <img
             src="/assets/aistudio/logoback_18eb1053.png"
-            alt="TRGVC Logo"
-            width={34}
-            height={34}
-            className="h-8 w-8 rounded-md object-cover border border-[rgba(234,241,255,0.22)] shadow-[0_0_14px_rgba(0,216,255,0.16)] group-hover:border-[#00d8ff]/60 transition-colors shrink-0"
+            alt="VEXORA Logo"
+            width={32}
+            height={32}
+            className="h-8 w-8 rounded-lg object-cover border border-[var(--studio-border-strong)] group-hover:border-[var(--studio-accent)] transition-colors shrink-0"
           />
           <span className="flex flex-col leading-none">
-            <span className="font-display text-sm font-extrabold tracking-[0.2em] uppercase text-[#f5f5f8]">
+            <span className="font-display text-[13.5px] font-bold tracking-[0.16em] uppercase text-[var(--studio-ink)]">
               VEXORA
             </span>
-            <span className="mt-0.5 text-[9px] font-mono font-medium tracking-[0.22em] uppercase text-[#82e5ff]/80">
-              by TRGVC
+            <span className="mt-0.5 text-[9.5px] font-mono tracking-[0.14em] uppercase text-[var(--studio-ink-muted)]">
+              Studio 2026
             </span>
           </span>
         </a>
 
         <span
-          className="hidden md:block h-5 w-px bg-[rgba(234,241,255,0.14)] shrink-0"
+          className="hidden md:block h-5 w-px bg-[var(--studio-border)] shrink-0"
           aria-hidden="true"
         />
 
-        {/* Desktop Menu Bar: File / Edit / View / Export */}
+        {/* Desktop Menu Bar */}
         <div
           ref={menuBarRef}
           role="menubar"
           aria-label="Studio menu bar"
           className="hidden md:flex items-center gap-0.5 shrink-0"
         >
-          {/* FILE MENU */}
+          {/* FILE */}
           <div className="relative">
             <button
               type="button"
@@ -182,15 +221,11 @@ export function TopHeader({
               className={menuButtonClass('file')}
             >
               <span>File</span>
-              <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
+              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
 
             {openMenu === 'file' && (
-              <div
-                role="menu"
-                data-testid="menu-file-dropdown"
-                className="absolute left-0 top-full mt-1.5 w-60 rounded-lg bg-[#0d111a] border border-[rgba(234,241,255,0.15)] shadow-2xl py-1.5 z-50"
-              >
+              <div role="menu" data-testid="menu-file-dropdown" className={dropdownPanelClass}>
                 <button
                   type="button"
                   role="menuitem"
@@ -199,7 +234,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Save className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <Save className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
                     <span>Save / Load Project...</span>
                   </span>
                 </button>
@@ -211,8 +246,8 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <FileJson className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                    <span>Save Project File (.json)</span>
+                    <FileJson className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Export Project (.json)</span>
                   </span>
                 </button>
                 <button
@@ -223,11 +258,24 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <FolderOpen className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                    <span>Load Project File (.json)</span>
+                    <FolderOpen className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Import Project (.json)</span>
                   </span>
                 </button>
-                <div className="my-1 border-t border-[rgba(234,241,255,0.09)]" />
+                {onExportRenderSheet && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMenuAction(onExportRenderSheet)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                      <span>Download Render Sheet (.md)</span>
+                    </span>
+                  </button>
+                )}
+                <div className="my-1 border-t border-[var(--studio-border)]" />
                 <button
                   type="button"
                   role="menuitem"
@@ -235,7 +283,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Music2 className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Music2 className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Import Audio Track...</span>
                   </span>
                 </button>
@@ -246,11 +294,11 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <ImagePlus className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <ImagePlus className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Import Background Image...</span>
                   </span>
                 </button>
-                <div className="my-1 border-t border-[rgba(234,241,255,0.09)]" />
+                <div className="my-1 border-t border-[var(--studio-border)]" />
                 <button
                   type="button"
                   role="menuitem"
@@ -258,7 +306,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <FilePlus2 className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <FilePlus2 className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>New / Reset Studio</span>
                   </span>
                 </button>
@@ -266,7 +314,7 @@ export function TopHeader({
             )}
           </div>
 
-          {/* EDIT MENU */}
+          {/* EDIT */}
           <div className="relative">
             <button
               type="button"
@@ -281,15 +329,11 @@ export function TopHeader({
               className={menuButtonClass('edit')}
             >
               <span>Edit</span>
-              <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
+              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
 
             {openMenu === 'edit' && (
-              <div
-                role="menu"
-                data-testid="menu-edit-dropdown"
-                className="absolute left-0 top-full mt-1.5 w-60 rounded-lg bg-[#0d111a] border border-[rgba(234,241,255,0.15)] shadow-2xl py-1.5 z-50"
-              >
+              <div role="menu" data-testid="menu-edit-dropdown" className={dropdownPanelClass}>
                 <button
                   type="button"
                   role="menuitem"
@@ -300,8 +344,8 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Sliders className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                    <span>Pro Audio Editor</span>
+                    <Sliders className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    <span>Pro Audio Mastering</span>
                   </span>
                 </button>
                 <button
@@ -313,11 +357,11 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Music2 className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Music2 className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Audio Track &amp; Trim</span>
                   </span>
                 </button>
-                <div className="my-1 border-t border-[rgba(234,241,255,0.09)]" />
+                <div className="my-1 border-t border-[var(--studio-border)]" />
                 <button
                   type="button"
                   role="menuitem"
@@ -327,7 +371,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Visualizer Style &amp; Colors</span>
                   </span>
                 </button>
@@ -341,7 +385,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Sun className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <Sun className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Glow &amp; Motion Blur</span>
                   </span>
                 </button>
@@ -355,7 +399,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Film className="w-3.5 h-3.5 text-[#e273ee]" aria-hidden="true" />
+                    <Film className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Cinema &amp; Atmosphere</span>
                   </span>
                 </button>
@@ -368,7 +412,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Activity className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Activity className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Beat &amp; Tempo Sync</span>
                   </span>
                 </button>
@@ -381,7 +425,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Type className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Type className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Lyrics Editor</span>
                   </span>
                 </button>
@@ -394,11 +438,11 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Bookmark className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Bookmark className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Preset Gallery</span>
                   </span>
                 </button>
-                <div className="my-1 border-t border-[rgba(234,241,255,0.09)]" />
+                <div className="my-1 border-t border-[var(--studio-border)]" />
                 <button
                   type="button"
                   role="menuitem"
@@ -406,7 +450,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <RotateCcw className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <RotateCcw className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Reset All Controls</span>
                   </span>
                 </button>
@@ -414,7 +458,7 @@ export function TopHeader({
             )}
           </div>
 
-          {/* VIEW MENU */}
+          {/* VIEW */}
           <div className="relative">
             <button
               type="button"
@@ -429,15 +473,11 @@ export function TopHeader({
               className={menuButtonClass('view')}
             >
               <span>View</span>
-              <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
+              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
 
             {openMenu === 'view' && (
-              <div
-                role="menu"
-                data-testid="menu-view-dropdown"
-                className="absolute left-0 top-full mt-1.5 w-56 rounded-lg bg-[#0d111a] border border-[rgba(234,241,255,0.15)] shadow-2xl py-1.5 z-50"
-              >
+              <div role="menu" data-testid="menu-view-dropdown" className={dropdownPanelClass}>
                 <button
                   type="button"
                   role="menuitem"
@@ -445,10 +485,10 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <PanelLeft className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <PanelLeft className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Studio Inspector</span>
                   </span>
-                  {showInspector && <Check className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />}
+                  {showInspector && <Check className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />}
                 </button>
                 <button
                   type="button"
@@ -457,10 +497,10 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <PanelRight className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <PanelRight className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Lyrics Panel</span>
                   </span>
-                  {showLyricsPanel && <Check className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />}
+                  {showLyricsPanel && <Check className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />}
                 </button>
                 <button
                   type="button"
@@ -469,12 +509,85 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Activity className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Activity className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Beat Guide Overlay</span>
                   </span>
-                  {showBeatGuide && <Check className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />}
+                  {showBeatGuide && <Check className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />}
                 </button>
-                <div className="my-1 border-t border-[rgba(234,241,255,0.09)]" />
+                {onSelectWorkspaceLayout && (
+                  <>
+                    <div className="my-1 border-t border-[var(--studio-border)]" />
+                    <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
+                      Workspace Layout
+                    </div>
+                    {(
+                      [
+                        { id: 'balanced', label: 'Balanced 3-Column' },
+                        { id: 'stage-focus', label: 'Stage Focus (Zen)' },
+                        { id: 'lyrics-focus', label: 'Lyrics Studio' },
+                        { id: 'inspector-focus', label: 'Design Inspector' },
+                      ] as const
+                    ).map((layout) => (
+                      <button
+                        key={layout.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runMenuAction(() => onSelectWorkspaceLayout(layout.id))}
+                        className={menuItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <LayoutGrid className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                          <span>{layout.label}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                )}
+                {onChangeGpuProfile && (
+                  <>
+                    <div className="my-1 border-t border-[var(--studio-border)]" />
+                    <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
+                      GPU Resource Profile
+                    </div>
+                    {GPU_PERFORMANCE_PROFILES.map((prof) => (
+                      <button
+                        key={prof.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runMenuAction(() => onChangeGpuProfile(prof.id))}
+                        className={menuItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Cpu className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                          <span>{prof.label}</span>
+                        </span>
+                        {gpuProfile === prof.id && (
+                          <Check className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                        )}
+                      </button>
+                    ))}
+                  </>
+                )}
+                <div className="my-1 border-t border-[var(--studio-border)]" />
+                {onToggleStudioTheme && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMenuAction(onToggleStudioTheme)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {studioTheme === 'dark' ? (
+                        <Sun className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                      ) : (
+                        <Moon className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                      )}
+                      <span>
+                        {studioTheme === 'dark' ? 'Switch to Daylight Light' : 'Switch to Obsidian Dark'}
+                      </span>
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -482,16 +595,16 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Keyboard className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Keyboard className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Keyboard Shortcuts</span>
                   </span>
-                  <span className="text-[10px] font-mono text-[#7b8394]">?</span>
+                  <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">?</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* EXPORT MENU */}
+          {/* EXPORT */}
           <div className="relative">
             <button
               type="button"
@@ -506,15 +619,11 @@ export function TopHeader({
               className={menuButtonClass('export')}
             >
               <span>Export</span>
-              <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
+              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
 
             {openMenu === 'export' && (
-              <div
-                role="menu"
-                data-testid="menu-export-dropdown"
-                className="absolute left-0 top-full mt-1.5 w-60 rounded-lg bg-[#0d111a] border border-[rgba(234,241,255,0.15)] shadow-2xl py-1.5 z-50"
-              >
+              <div role="menu" data-testid="menu-export-dropdown" className={dropdownPanelClass}>
                 <button
                   type="button"
                   role="menuitem"
@@ -524,7 +633,7 @@ export function TopHeader({
                   className={`${menuItemClass} disabled:opacity-40`}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Film className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <Film className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
                     <span>Export Video + Audio...</span>
                   </span>
                 </button>
@@ -537,7 +646,7 @@ export function TopHeader({
                   className={`${menuItemClass} disabled:opacity-40`}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Video className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Video className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Export Video Only...</span>
                   </span>
                 </button>
@@ -550,20 +659,43 @@ export function TopHeader({
                   className={`${menuItemClass} disabled:opacity-40`}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <Headphones className="w-3.5 h-3.5 text-[#a0a5b4]" aria-hidden="true" />
+                    <Headphones className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>Export Audio Master Only...</span>
                   </span>
                 </button>
-                <div className="my-1 border-t border-[rgba(234,241,255,0.09)]" />
+                {onToggleExportSafeMode && (
+                  <>
+                    <div className="my-1 border-t border-[var(--studio-border)]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => runMenuAction(onToggleExportSafeMode)}
+                      className={menuItemClass}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <ShieldCheck
+                          className={`w-3.5 h-3.5 ${
+                            exportSafeMode ? 'text-emerald-400' : 'text-[var(--studio-ink-muted)]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>Safe Mode Export</span>
+                      </span>
+                      {exportSafeMode && <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />}
+                    </button>
+                  </>
+                )}
+                <div className="my-1 border-t border-[var(--studio-border)]" />
                 <button
                   type="button"
                   role="menuitem"
+                  data-testid="open-windows-installer-btn"
                   onClick={() => runMenuAction(onOpenWindowsInstaller)}
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <MonitorDown className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                    <span>Windows Desktop App</span>
+                    <MonitorDown className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    <span>Windows Desktop setup.exe</span>
                   </span>
                 </button>
               </div>
@@ -571,14 +703,14 @@ export function TopHeader({
           </div>
         </div>
 
-        {/* Active project or feedback label (clean unboxed text) */}
+        {/* Unboxed active project feedback */}
         {(projectSyncFeedback || activeProjectName) && (
-          <div className="hidden xl:flex items-center gap-2 text-[11px] min-w-0">
-            <span className="h-3.5 w-px bg-[rgba(234,241,255,0.14)] shrink-0" aria-hidden="true" />
+          <div className="hidden 2xl:flex items-center gap-2 text-[11px] min-w-0">
+            <span className="h-3.5 w-px bg-[var(--studio-border)] shrink-0" aria-hidden="true" />
             {projectSyncFeedback ? (
               <span
                 className={`truncate font-medium ${
-                  projectSyncFeedback.kind === 'ok' ? 'text-emerald-300' : 'text-red-300'
+                  projectSyncFeedback.kind === 'ok' ? 'text-emerald-400' : 'text-red-400'
                 }`}
               >
                 {projectSyncFeedback.message}
@@ -586,42 +718,61 @@ export function TopHeader({
             ) : (
               <span
                 data-testid="active-project-label"
-                className="truncate text-[#8d96aa]"
+                className="truncate text-[var(--studio-ink-muted)]"
                 title={`Active saved project: ${activeProjectName}`}
               >
-                Project: <span className="text-[#d6dce8] font-medium">{activeProjectName}</span>
+                {activeProjectName}
               </span>
             )}
           </div>
         )}
       </div>
 
-      {/* Mobile pane selector */}
-      <div className="flex md:hidden items-center gap-0.5 bg-[#10131b] border border-[rgba(234,241,255,0.11)] p-0.5 rounded-lg shrink-0">
-        {(
-          [
-            { id: 'stage', label: 'Stage' },
-            { id: 'customize', label: 'Studio' },
-            { id: 'lyrics', label: 'Lyrics' },
-          ] as const
-        ).map((tab) => (
+      {/* Zone 2: Clean Center Command Bar (Desktop) / Mobile Pane Switcher */}
+      <div className="flex items-center justify-center min-w-0">
+        {onOpenCommandPalette && (
           <button
-            key={tab.id}
             type="button"
-            onClick={() => onSelectMobilePane(tab.id)}
-            className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-              activeMobilePane === tab.id
-                ? 'bg-[#181e2c] text-[#f5f5f8]'
-                : 'text-[#a0a5b4] hover:text-[#f5f5f8]'
-            }`}
+            data-testid="open-command-palette-btn"
+            onClick={onOpenCommandPalette}
+            aria-label="Open Studio Command Palette"
+            title="Open Command Palette (Ctrl+K)"
+            className="hidden lg:inline-flex items-center justify-between gap-6 w-72 xl:w-80 px-3 py-1.5 text-xs text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)]/80 hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
           >
-            {tab.label}
+            <span className="inline-flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 text-[var(--studio-accent)] shrink-0" aria-hidden="true" />
+              <span className="truncate">Search tools, presets &amp; lyrics...</span>
+            </span>
+            <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)] shrink-0">Ctrl+K</kbd>
           </button>
-        ))}
+        )}
+
+        <div className="flex md:hidden items-center gap-0.5 bg-[var(--studio-elevated)] border border-[var(--studio-border)] p-0.5 rounded-lg shrink-0">
+          {(
+            [
+              { id: 'stage', label: 'Stage' },
+              { id: 'customize', label: 'Studio' },
+              { id: 'lyrics', label: 'Lyrics' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onSelectMobilePane(tab.id)}
+              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeMobilePane === tab.id
+                  ? 'bg-[var(--studio-panel)] text-[var(--studio-ink)]'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Zone 3: Quick Projects Button + PWA Install + Windows App + Primary Export CTA */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      {/* Zone 3: Focused Utility Controls + Single Primary Export CTA */}
+      <div className="flex items-center gap-2 shrink-0">
         <input
           ref={importInputRef}
           type="file"
@@ -639,7 +790,7 @@ export function TopHeader({
         />
 
         {onUndo && onRedo && (
-          <div className="hidden md:inline-flex items-center rounded-[5px] bg-[#10131b] border border-[rgba(234,241,255,0.12)] overflow-hidden shrink-0">
+          <div className="hidden md:inline-flex items-center rounded-lg bg-[var(--studio-elevated)] border border-[var(--studio-border)] overflow-hidden shrink-0">
             <button
               type="button"
               data-testid="header-undo-btn"
@@ -647,11 +798,11 @@ export function TopHeader({
               disabled={!canUndo}
               aria-label="Undo last studio change"
               title="Undo (Ctrl+Z)"
-              className="p-1.5 text-[#cbd3e3] hover:text-[#f5f5f8] hover:bg-[#181e2c] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              className="p-1.5 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
             >
               <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
-            <span className="h-3.5 w-px bg-[rgba(234,241,255,0.1)]" aria-hidden="true" />
+            <span className="h-3.5 w-px bg-[var(--studio-border)]" aria-hidden="true" />
             <button
               type="button"
               data-testid="header-redo-btn"
@@ -659,61 +810,63 @@ export function TopHeader({
               disabled={!canRedo}
               aria-label="Redo last undone change"
               title="Redo (Ctrl+Y)"
-              className="p-1.5 text-[#cbd3e3] hover:text-[#f5f5f8] hover:bg-[#181e2c] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              className="p-1.5 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
             >
               <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        {onOpenCommandPalette && (
+        {onChangeGpuProfile && (
           <button
             type="button"
-            data-testid="open-command-palette-btn"
-            onClick={onOpenCommandPalette}
-            aria-label="Open Studio Command Palette"
-            title="Command Palette (Ctrl+K)"
-            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#cbd3e3] hover:text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
+            data-testid="header-gpu-profile-btn"
+            onClick={cycleGpuProfile}
+            title={`GPU Preview Profile: ${gpuSpec.label} — ${gpuSpec.description} (Click to cycle)`}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
-            <Command className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-            <kbd className="font-mono text-[10px] text-[#8d96aa]">Ctrl+K</kbd>
+            <Cpu
+              className={`w-3.5 h-3.5 ${
+                gpuProfile === 'eco'
+                  ? 'text-emerald-400'
+                  : gpuProfile === 'balanced'
+                    ? 'text-[var(--studio-accent)]'
+                    : 'text-amber-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="font-mono text-[11px]">{gpuSpec.shortLabel}</span>
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onOpenProjectManager}
-          data-testid="open-projects-btn"
-          title="Save or load studio projects"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#d6dce8] hover:text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
-        >
-          <FolderOpen className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-          <span className="hidden sm:inline">Projects</span>
-        </button>
+        {onToggleStudioTheme && (
+          <button
+            type="button"
+            data-testid="header-theme-toggle-btn"
+            onClick={onToggleStudioTheme}
+            aria-label={studioTheme === 'dark' ? 'Switch to Light Studio Theme' : 'Switch to Dark Studio Theme'}
+            title={studioTheme === 'dark' ? 'Switch to Daylight Studio Theme' : 'Switch to Obsidian Dark Theme'}
+            className="inline-flex items-center justify-center p-1.5 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-lg transition-colors shrink-0"
+          >
+            {studioTheme === 'dark' ? (
+              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+          </button>
+        )}
 
         <PWAInstallButton />
-
-        <button
-          type="button"
-          onClick={onOpenWindowsInstaller}
-          data-testid="open-windows-installer-btn"
-          aria-label="Download 1-file Windows setup.exe"
-          title="Download 1-File Native Windows setup.exe"
-          className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#d6dce8] hover:text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
-        >
-          <MonitorDown className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-          <span className="hidden xl:inline">setup.exe</span>
-        </button>
 
         <button
           type="button"
           onClick={() => onOpenExport('both')}
           disabled={!hasAudio}
           data-testid="open-export-btn"
-          className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#82e5ff]"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
         >
           <Film className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Export</span>
+          <span>Export{exportSafeMode ? ' · Safe' : ''}</span>
         </button>
       </div>
     </header>

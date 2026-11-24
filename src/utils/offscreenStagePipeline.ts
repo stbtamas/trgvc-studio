@@ -565,8 +565,13 @@ export function getOrCreateStageOffscreenController(
     dispose() {
       releaseVisualizerEffectBuffers(peakCaps);
       if (offscreenScratch) {
-        offscreenScratch.width = 1;
-        offscreenScratch.height = 1;
+        try {
+          offscreenScratch.width = 0;
+          offscreenScratch.height = 0;
+        } catch {
+          offscreenScratch.width = 1;
+          offscreenScratch.height = 1;
+        }
       }
       offscreenScratch = null;
       offscreenCtx = null;
