@@ -10,10 +10,10 @@ $ApiKeyHelpUrl = 'https://aistudio.google.com/apikey'
 
 function Sanitize-EnvSecret([string]$Raw) {
   if ([string]::IsNullOrWhiteSpace($Raw)) { return '' }
-  # Strip line breaks / control chars so a pasted value can never inject extra .env lines
-  $clean = ($Raw -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
-  # Strip surrounding quotes if user copied GEMINI_API_KEY="..." or "..."
-  if ($clean -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
+  # Strip BOM and line breaks / control chars so a pasted value can never inject extra .env lines
+  $clean = ($Raw -replace '^\uFEFF', '' -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
+  # Strip surrounding quotes if user copied export GEMINI_API_KEY="..." or GEMINI_API_KEY="..." or "..."
+  if ($clean -match '^(?:export\s+)?GEMINI_API_KEY\s*=\s*(.+)$') {
     $clean = $Matches[1].Trim()
   }
   $clean = $clean.Trim('"').Trim("'").Trim()
@@ -23,27 +23,32 @@ function Sanitize-EnvSecret([string]$Raw) {
 function Is-PlaceholderKey([string]$Val) {
   if ([string]::IsNullOrWhiteSpace($Val)) { return $true }
   $upper = $Val.Trim().ToUpperInvariant()
-  return ($upper -eq 'MY_GEMINI_API_KEY' -or $upper -eq 'YOUR_GEMINI_API_KEY' -or $upper -eq 'REPLACE_ME')
+  return ($upper -eq 'MY_GEMINI_API_KEY' -or $upper -eq 'YOUR_GEMINI_API_KEY' -or $upper -eq 'YOUR_API_KEY' -or $upper -eq 'REPLACE_ME')
 }
 
 function Read-ExistingGeminiKey([string]$Path) {
   if (-not (Test-Path -LiteralPath $Path)) { return '' }
+  $foundKey = ''
   try {
-    $lines = Get-Content -Path $Path -Encoding UTF8 -ErrorAction SilentlyContinue
+    $rawText = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+    $rawText = $rawText -replace '^\uFEFF', ''
+    $lines = $rawText -split "\r?\n"
     foreach ($line in $lines) {
-      $t = $line.Trim()
+      $t = ($line -replace '^\uFEFF', '').Trim()
       if (-not $t -or $t.StartsWith('#')) { continue }
+      $t = $t -replace '^export\s+', ''
       $eq = $t.IndexOf('=')
       if ($eq -le 0) { continue }
-      $k = $t.Substring(0, $eq).Trim()
+      $k = ($t.Substring(0, $eq) -replace '^\uFEFF', '').Trim()
       if ($k -eq 'GEMINI_API_KEY') {
-        $v = $t.Substring($eq + 1).Trim().Trim('"').Trim("'")
-        if (Is-PlaceholderKey $v) { return '' }
-        return $v
+        $v = Sanitize-EnvSecret ($t.Substring($eq + 1))
+        if (-not (Is-PlaceholderKey $v)) {
+          $foundKey = $v
+        }
       }
     }
   } catch {}
-  return ''
+  return $foundKey
 }
 
 function Format-MaskedKey([string]$Key) {
@@ -57,41 +62,61 @@ function Save-GeminiKeyToDotEnv([string]$Path, [string]$KeyValue) {
   $escaped = $clean.Replace('\', '\\').Replace('"', '\"')
   $newLine = "GEMINI_API_KEY=`"$escaped`""
 
-  $lines = New-Object System.Collections.Generic.List[string]
+  $rawLines = @()
   if (Test-Path -LiteralPath $Path) {
-    $existing = Get-Content -Path $Path -Encoding UTF8 -ErrorAction SilentlyContinue
-    foreach ($l in $existing) { $lines.Add([string]$l) }
+    $rawText = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', ''
+    $rawLines = $rawText -split "\r?\n"
   } else {
     $examplePath = Join-Path $InstallDir '.env.example'
     if (Test-Path -LiteralPath $examplePath) {
-      $existing = Get-Content -Path $examplePath -Encoding UTF8 -ErrorAction SilentlyContinue
-      foreach ($l in $existing) { $lines.Add([string]$l) }
+      $rawText = [System.IO.File]::ReadAllText($examplePath, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', ''
+      $rawLines = $rawText -split "\r?\n"
     }
   }
 
-  $replaced = $false
-  for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match '^\s*GEMINI_API_KEY\s*=') {
-      $lines[$i] = $newLine
-      $replaced = $true
-      break
+  # Strip BOMs and deduplicate ALL GEMINI_API_KEY lines so only one authoritative line remains
+  $outLines = New-Object System.Collections.Generic.List[string]
+  $inserted = $false
+  foreach ($rawLine in $rawLines) {
+    $cleanLine = ($rawLine -replace '^\uFEFF', '')
+    if ($cleanLine -match '^\s*(?:export\s+)?GEMINI_API_KEY\s*=') {
+      if (-not $inserted) {
+        $outLines.Add($newLine)
+        $inserted = $true
+      }
+    } else {
+      $outLines.Add($cleanLine)
     }
   }
-  if (-not $replaced) {
-    $lines.Add($newLine)
+  if (-not $inserted) {
+    $outLines.Add($newLine)
   }
 
   $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-  [System.IO.File]::WriteAllLines($Path, $lines.ToArray(), $utf8NoBom)
+  [System.IO.File]::WriteAllLines($Path, $outLines.ToArray(), $utf8NoBom)
 }
 
 function Restart-VexoraStudio {
+  $port = if ($env:PORT) { $env:PORT } else { '3000' }
+  $healthUrl = "http://localhost:$port/api/health"
   if (Test-Path -LiteralPath $StopScript) {
     try {
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript | Out-Null
     } catch {}
   }
-  Start-Sleep -Milliseconds 350
+  # Wait up to 5 seconds for previous server instance to actually close port before relaunching
+  $stopDeadline = (Get-Date).AddSeconds(5)
+  while ((Get-Date) -lt $stopDeadline) {
+    try {
+      $probe = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 1 -ErrorAction Stop
+      if ($probe.StatusCode -eq 200) {
+        Start-Sleep -Milliseconds 250
+        continue
+      }
+    } catch {
+      break
+    }
+  }
   if (Test-Path -LiteralPath $LaunchScript) {
     Start-Process -FilePath 'powershell.exe' -ArgumentList @(
       '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass',

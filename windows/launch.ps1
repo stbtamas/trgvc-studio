@@ -30,6 +30,17 @@ if (-not (Test-ServerHealthy -Url $HealthUrl)) {
     $prefixStr = ($prefixPaths -join ';')
     $env:Path = "$prefixStr;$machinePath;$userPath;$env:Path"
 
+    # Hydrate GEMINI_API_KEY from Windows User/Machine env vars if user configured it via System Settings
+    if ([string]::IsNullOrWhiteSpace($env:GEMINI_API_KEY)) {
+      $userGeminiKey = [Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'User')
+      $machineGeminiKey = [Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'Machine')
+      if (-not [string]::IsNullOrWhiteSpace($userGeminiKey)) {
+        $env:GEMINI_API_KEY = $userGeminiKey
+      } elseif (-not [string]::IsNullOrWhiteSpace($machineGeminiKey)) {
+        $env:GEMINI_API_KEY = $machineGeminiKey
+      }
+    }
+
     $hasDist = Test-Path (Join-Path $InstallDir 'dist\index.html')
     if ($hasDist) {
       $env:NODE_ENV = 'production'

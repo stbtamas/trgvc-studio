@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import express from 'express';
 import fs from 'fs';
 import multer from 'multer';
@@ -8,6 +8,13 @@ import path from 'path';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel, createPartFromUri } from '@google/genai';
+import {
+  classifyGeminiApiError,
+  getLyricsTranscriptionModelCandidates,
+  parseTranscribedLyricsOutput,
+  resolveGeminiApiKey,
+  type HostGeminiEnvSnapshot,
+} from './src/utils/geminiKeyResolver';
 import {
   buildBitstreamRemuxFfmpegArgs,
   buildBitstreamVideoWrapArgs,
@@ -71,6 +78,18 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Snapshot host-provided Gemini secrets BEFORE loading .env files so runtime edits/removals
+// in local .env files work immediately without stale startup cache interference.
+const INITIAL_HOST_GEMINI_ENV: HostGeminiEnvSnapshot = {
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  GOOGLE_API_KEY: process.env.GOOGLE_API_KEY,
+  API_KEY: process.env.API_KEY,
+};
+
+dotenv.config({ path: path.join(__dirname, '.env.local') });
+dotenv.config({ path: path.join(__dirname, '.env') });
+dotenv.config();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -461,13 +480,27 @@ async function probeExportedMediaStreams(mediaPath: string): Promise<ExportedMed
   }
 }
 
+function resolveActiveGeminiKey() {
+  return resolveGeminiApiKey({
+    appDir: __dirname,
+    cwd: process.cwd(),
+    processEnv: process.env,
+    initialHostEnv: INITIAL_HOST_GEMINI_ENV,
+  });
+}
+
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const resolved = resolveActiveGeminiKey();
+  if (!resolved.apiKey) {
+    if (resolved.hadPlaceholderOnly) {
+      throw new Error(
+        'GEMINI_API_KEY is still set to a placeholder value (MY_GEMINI_API_KEY). Replace it with your real key in Settings > Secrets or Configure Gemini API Key.'
+      );
+    }
     throw new Error('GEMINI_API_KEY is not configured in environment secrets.');
   }
   return new GoogleGenAI({
-    apiKey,
+    apiKey: resolved.apiKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -493,7 +526,12 @@ function normalizeAudioMimeType(mimeType: string, originalName: string): string 
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, version: APP_VERSION });
+  const keyStatus = resolveActiveGeminiKey();
+  res.json({
+    ok: true,
+    version: APP_VERSION,
+    geminiConfigured: Boolean(keyStatus.apiKey),
+  });
 });
 
 app.get('/api/app/version', (_req, res) => {
@@ -765,7 +803,7 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
       audioPart = createPartFromUri(uploaded.uri, uploaded.mimeType ?? mimeType);
     }
 
-    const promptLines = [
+    const structuredPromptLines = [
       'Listen carefully to the uploaded song/audio track and transcribe all sung or spoken lyrics into precisely timed subtitle cues.',
       'Guidelines:',
       '- Break lyrics into natural, readable phrasing lines (typically 3 to 9 words per line, suitable for music video captions).',
@@ -776,102 +814,166 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
     ];
 
     if (durationHint && Number.isFinite(durationHint) && durationHint > 0) {
-      promptLines.push(`- Total audio duration is approximately ${durationHint.toFixed(2)} seconds.`);
+      structuredPromptLines.push(
+        `- Total audio duration is approximately ${durationHint.toFixed(2)} seconds.`
+      );
     }
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: {
-        parts: [
-          audioPart,
-          {
-            text: promptLines.join('\n'),
-          },
-        ],
-      },
-      config: {
-        systemInstruction:
-          'You are a precision music transcription and lyric-timing specialist. Output only valid JSON matching the requested schema.',
-        thinkingConfig: {
-          thinkingLevel: ThinkingLevel.LOW,
-        },
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            lyrics: {
-              type: Type.ARRAY,
-              description: 'Chronological list of sung/spoken lyric lines with start and end timestamps in seconds.',
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  startTime: {
-                    type: Type.NUMBER,
-                    description: 'Start timestamp in seconds.',
-                  },
-                  endTime: {
-                    type: Type.NUMBER,
-                    description: 'End timestamp in seconds.',
-                  },
-                  text: {
-                    type: Type.STRING,
-                    description: 'Transcribed lyric line.',
-                  },
-                },
-                required: ['startTime', 'endTime', 'text'],
+    const plainTimestampPrompt = [
+      'Transcribe all sung or spoken lyrics in this audio track with timestamps.',
+      'Format each line strictly as: [MM:SS.xx - MM:SS.xx] Lyric text',
+      'Keep each line to 3–9 words, strictly chronological and non-overlapping.',
+      'If there are no vocals at all, output only: [Instrumental]',
+      durationHint && Number.isFinite(durationHint) && durationHint > 0
+        ? `Total audio duration is approximately ${durationHint.toFixed(2)} seconds.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const lyricsResponseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        lyrics: {
+          type: Type.ARRAY,
+          description:
+            'Chronological list of sung/spoken lyric lines with start and end timestamps in seconds.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              startTime: {
+                type: Type.NUMBER,
+                description: 'Start timestamp in seconds.',
+              },
+              endTime: {
+                type: Type.NUMBER,
+                description: 'End timestamp in seconds.',
+              },
+              text: {
+                type: Type.STRING,
+                description: 'Transcribed lyric line.',
               },
             },
-            detectedLanguage: {
-              type: Type.STRING,
-              description: 'Primary language of the lyrics, e.g. English, Spanish, Instrumental.',
-            },
-            isInstrumental: {
-              type: Type.BOOLEAN,
-              description: 'True if no discernible vocals/lyrics exist in the track.',
-            },
+            required: ['startTime', 'endTime', 'text'],
           },
-          required: ['lyrics', 'detectedLanguage', 'isInstrumental'],
+        },
+        detectedLanguage: {
+          type: Type.STRING,
+          description: 'Primary language of the lyrics, e.g. English, Spanish, Instrumental.',
+        },
+        isInstrumental: {
+          type: Type.BOOLEAN,
+          description: 'True if no discernible vocals/lyrics exist in the track.',
         },
       },
-    });
-
-    const rawText = (response.text ?? '').trim();
-    if (!rawText) {
-      res.status(502).json({ error: 'Gemini returned an empty transcription response.' });
-      return;
-    }
-
-    const parsed = JSON.parse(rawText) as {
-      lyrics?: Array<{ startTime: number; endTime: number; text: string }>;
-      detectedLanguage?: string;
-      isInstrumental?: boolean;
+      required: ['lyrics', 'detectedLanguage', 'isInstrumental'],
     };
 
-    const sanitizedLyrics = (parsed.lyrics ?? [])
-      .filter((item) => typeof item.text === 'string' && item.text.trim().length > 0)
-      .map((item, idx) => {
-        const start = Math.max(0, Number(item.startTime) || 0);
-        const end = Math.max(start + 0.4, Number(item.endTime) || start + 2.5);
-        return {
-          id: `cue-${Date.now()}-${idx}`,
-          startTime: Number(start.toFixed(2)),
-          endTime: Number(end.toFixed(2)),
-          text: item.text.trim(),
-        };
-      })
-      .sort((a, b) => a.startTime - b.startTime);
+    const modelCandidates = getLyricsTranscriptionModelCandidates(
+      process.env.GEMINI_TRANSCRIBE_MODEL
+    );
+
+    let parsedResult: ReturnType<typeof parseTranscribedLyricsOutput> = null;
+    let lastError: unknown = null;
+
+    for (const modelName of modelCandidates) {
+      const supportsThinkingLevel = modelName.startsWith('gemini-4-');
+      const isDedicatedTranscribeModel = modelName.includes('transcribe');
+
+      const attemptModes: Array<'structured' | 'plain'> = isDedicatedTranscribeModel
+        ? ['structured', 'plain']
+        : ['structured'];
+
+      let stopSearching = false;
+
+      for (const mode of attemptModes) {
+        const maxRetries = 2;
+        for (let attempt = 0; attempt < maxRetries; attempt++) {
+          try {
+            const response =
+              mode === 'structured'
+                ? await ai.models.generateContent({
+                    model: modelName,
+                    contents: {
+                      parts: [audioPart, { text: structuredPromptLines.join('\n') }],
+                    },
+                    config: {
+                      systemInstruction:
+                        'You are a precision music transcription and lyric-timing specialist. Output only valid JSON matching the requested schema.',
+                      ...(supportsThinkingLevel
+                        ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                        : {}),
+                      responseMimeType: 'application/json',
+                      responseSchema: lyricsResponseSchema,
+                    },
+                  })
+                : await ai.models.generateContent({
+                    model: modelName,
+                    contents: {
+                      parts: [audioPart, { text: plainTimestampPrompt }],
+                    },
+                  });
+
+            const rawText = (response.text ?? '').trim();
+            const parsed = parseTranscribedLyricsOutput(
+              rawText,
+              durationHint,
+              `cue-${Date.now()}`
+            );
+            if (parsed) {
+              parsedResult = parsed;
+              break;
+            }
+            lastError = new Error(`Model ${modelName} returned an empty transcription response.`);
+            break;
+          } catch (attemptErr: unknown) {
+            lastError = attemptErr;
+            const classified = classifyGeminiApiError(attemptErr);
+
+            // Fail fast on missing/invalid/forbidden API keys — no point retrying other models
+            if (!classified.tryNextModel && !classified.retryable) {
+              stopSearching = true;
+              break;
+            }
+
+            // Transient 503/429: retry once with short backoff before falling back
+            if (classified.retryable && attempt + 1 < maxRetries) {
+              await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
+              continue;
+            }
+
+            // Config/schema incompatibility on this mode -> try next mode (e.g. plain on transcribe)
+            if (classified.code === 'INVALID_CONFIG') {
+              break;
+            }
+
+            // Model unavailable / 404 / still overloaded -> move on to next active model
+            break;
+          }
+        }
+
+        if (parsedResult || stopSearching) break;
+      }
+
+      if (parsedResult || stopSearching) break;
+    }
+
+    if (!parsedResult) {
+      throw lastError ?? new Error('Gemini returned an empty transcription response.');
+    }
 
     res.json({
-      lyrics: sanitizedLyrics,
-      detectedLanguage: parsed.detectedLanguage ?? 'Unknown',
-      isInstrumental: Boolean(parsed.isInstrumental),
+      lyrics: parsedResult.lyrics,
+      detectedLanguage: parsedResult.detectedLanguage,
+      isInstrumental: parsedResult.isInstrumental,
     });
   } catch (err: unknown) {
-    const message =
-      err instanceof Error ? err.message : 'Unexpected error while transcribing audio lyrics.';
     console.error('Lyrics transcription error:', err);
-    const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
-    res.status(status).json({ error: message });
+    const classified = classifyGeminiApiError(err);
+    res.status(classified.httpStatus).json({
+      error: classified.message,
+      code: classified.code,
+    });
   } finally {
     if (tempFilePath) {
       void fs.promises.unlink(tempFilePath).catch(() => undefined);

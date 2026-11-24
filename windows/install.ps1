@@ -223,7 +223,7 @@ try {
   $preservedEnv = $null
   $existingEnvPath = Join-Path $InstallDir '.env'
   if (Test-Path -LiteralPath $existingEnvPath) {
-    $preservedEnv = Get-Content -Path $existingEnvPath -Raw -Encoding UTF8
+    $preservedEnv = ([System.IO.File]::ReadAllText($existingEnvPath, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', '')
   }
 
   $excludeDirs = @('node_modules', '.git', '.playwright-cli', '.aistudio', 'tmp', 'logs', 'runtime', '.app-window-profile')
@@ -238,7 +238,8 @@ try {
   }
 
   if ($preservedEnv -and -not (Test-Path -LiteralPath $existingEnvPath)) {
-    Set-Content -Path $existingEnvPath -Value $preservedEnv -Encoding UTF8
+    $utf8NoBomPreserve = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($existingEnvPath, $preservedEnv, $utf8NoBomPreserve)
   }
 
   # 4. Install server/app packages & verify production bundle
@@ -272,45 +273,51 @@ try {
       Write-SetupLog -Progress 88 -Message '[OK] Pre-built production bundle verified.' -Color Green
     }
 
-    # 5. Ensure local .env exists and apply optional Gemini API key provided during setup
+    # 5. Ensure local .env exists (BOM-free UTF-8) and apply optional Gemini API key provided during setup
+    $utf8NoBomEnv = New-Object System.Text.UTF8Encoding($false)
     $targetEnv = Join-Path $InstallDir '.env'
     if (-not (Test-Path -LiteralPath $targetEnv)) {
       $exampleEnv = Join-Path $InstallDir '.env.example'
       if (Test-Path -LiteralPath $exampleEnv) {
-        Copy-Item $exampleEnv $targetEnv -Force
+        $exampleRaw = ([System.IO.File]::ReadAllText($exampleEnv, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', '')
+        # Replace placeholder with blank value so fresh installs never send MY_GEMINI_API_KEY
+        $exampleRaw = $exampleRaw -replace 'GEMINI_API_KEY\s*=\s*"MY_GEMINI_API_KEY"', 'GEMINI_API_KEY=""'
+        [System.IO.File]::WriteAllText($targetEnv, $exampleRaw, $utf8NoBomEnv)
       } else {
-        Set-Content -Path $targetEnv -Value 'GEMINI_API_KEY=""' -Encoding UTF8
+        [System.IO.File]::WriteAllText($targetEnv, "GEMINI_API_KEY=`"`"`r`n", $utf8NoBomEnv)
       }
     }
 
     $setupGeminiKey = [string]$env:VEXORA_SETUP_GEMINI_KEY
     Remove-Item Env:\VEXORA_SETUP_GEMINI_KEY -ErrorAction SilentlyContinue
     if (-not [string]::IsNullOrWhiteSpace($setupGeminiKey)) {
-      $cleanKey = ($setupGeminiKey -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
-      if ($cleanKey -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
+      $cleanKey = ($setupGeminiKey -replace '^\uFEFF', '' -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
+      if ($cleanKey -match '^(?:export\s+)?GEMINI_API_KEY\s*=\s*(.+)$') {
         $cleanKey = $Matches[1].Trim()
       }
       $cleanKey = $cleanKey.Trim('"').Trim("'").Trim()
       if (-not [string]::IsNullOrWhiteSpace($cleanKey)) {
         $escapedKey = $cleanKey.Replace('\', '\\').Replace('"', '\"')
         $keyLine = "GEMINI_API_KEY=`"$escapedKey`""
+        $rawEnvText = ([System.IO.File]::ReadAllText($targetEnv, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', '')
+        $existingLines = $rawEnvText -split "\r?\n"
         $envLines = New-Object System.Collections.Generic.List[string]
-        foreach ($l in (Get-Content -Path $targetEnv -Encoding UTF8 -ErrorAction SilentlyContinue)) {
-          $envLines.Add([string]$l)
-        }
         $replacedKey = $false
-        for ($i = 0; $i -lt $envLines.Count; $i++) {
-          if ($envLines[$i] -match '^\s*GEMINI_API_KEY\s*=') {
-            $envLines[$i] = $keyLine
-            $replacedKey = $true
-            break
+        foreach ($l in $existingLines) {
+          $cleanLine = ($l -replace '^\uFEFF', '')
+          if ($cleanLine -match '^\s*(?:export\s+)?GEMINI_API_KEY\s*=') {
+            if (-not $replacedKey) {
+              $envLines.Add($keyLine)
+              $replacedKey = $true
+            }
+          } else {
+            $envLines.Add($cleanLine)
           }
         }
         if (-not $replacedKey) {
           $envLines.Add($keyLine)
         }
-        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-        [System.IO.File]::WriteAllLines($targetEnv, $envLines.ToArray(), $utf8NoBom)
+        [System.IO.File]::WriteAllLines($targetEnv, $envLines.ToArray(), $utf8NoBomEnv)
         Write-SetupLog -Progress 90 -Message '[OK] Saved Gemini API key to local .env (AI Auto-Lyrics enabled).' -Color Green
       }
     }

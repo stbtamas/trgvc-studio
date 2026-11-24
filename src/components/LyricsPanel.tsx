@@ -91,6 +91,7 @@ interface LyricsPanelProps {
   subscribeBeatMetrics?: (listener: (metrics: AudioMetrics) => void) => () => void;
   isTranscribing: boolean;
   transcriptionError: string | null;
+  onDismissTranscriptionError?: () => void;
   transcriptionMeta: string | null;
   hasAudio: boolean;
   isDemoTrack?: boolean;
@@ -131,6 +132,7 @@ export function LyricsPanel({
   subscribeBeatMetrics,
   isTranscribing,
   transcriptionError,
+  onDismissTranscriptionError,
   transcriptionMeta,
   hasAudio,
   isDemoTrack = false,
@@ -823,6 +825,29 @@ export function LyricsPanel({
             )}
           </button>
 
+          {transcriptionError && (
+            <div
+              role="alert"
+              data-testid="lyrics-transcription-error"
+              className="p-2.5 rounded-lg bg-red-500/12 border border-red-500/35 text-xs text-red-200 flex items-start justify-between gap-2"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="leading-relaxed break-words">{transcriptionError}</span>
+              </div>
+              {onDismissTranscriptionError && (
+                <button
+                  type="button"
+                  onClick={onDismissTranscriptionError}
+                  aria-label="Dismiss transcription error"
+                  className="p-0.5 text-red-300/80 hover:text-red-100 rounded transition-colors shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+
           {trimmedWindowLabel && (
             <p
               data-testid="lyrics-trim-scope-hint"
@@ -1491,16 +1516,6 @@ export function LyricsPanel({
               </motion.div>
             )}
           </AnimatePresence>
-
-          {transcriptionError && (
-            <div
-              role="alert"
-              className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200 flex items-start gap-2"
-            >
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{transcriptionError}</span>
-            </div>
-          )}
 
           <AnimatePresence initial={false}>
             {showImportBox && (

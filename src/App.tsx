@@ -1652,12 +1652,20 @@ export default function App() {
         body: formData,
       });
 
-      const payload = (await response.json()) as {
+      const rawBody = await response.text();
+      let payload: {
         lyrics?: LyricCue[];
         detectedLanguage?: string;
         isInstrumental?: boolean;
         error?: string;
-      };
+      } = {};
+      if (rawBody.trim()) {
+        try {
+          payload = JSON.parse(rawBody) as typeof payload;
+        } catch {
+          payload = { error: rawBody.trim().slice(0, 260) };
+        }
+      }
 
       if (!response.ok) {
         throw new Error(payload.error || `Transcription failed (${response.status})`);
@@ -3012,6 +3020,7 @@ export default function App() {
                   subscribeBeatMetrics={subscribeBeatMetrics}
                   isTranscribing={isTranscribing}
                   transcriptionError={transcriptionError}
+                  onDismissTranscriptionError={() => setTranscriptionError(null)}
                   transcriptionMeta={transcriptionMeta}
                   hasAudio={Boolean(audioBlob)}
                   isDemoTrack={isDemoTrack}

@@ -22,4 +22,27 @@ try {
   }
 } catch {}
 
+try {
+  $netstatLines = & netstat.exe -ano -p tcp 2>$null
+  foreach ($nl in $netstatLines) {
+    if ($nl -match "[:\.]$Port\s+.*LISTENING\s+(\d+)\s*$") {
+      $listenPid = [int]$Matches[1]
+      if ($listenPid -gt 0) {
+        & taskkill /PID $listenPid /T /F 2>$null | Out-Null
+      }
+    }
+  }
+} catch {}
+
+$deadline = (Get-Date).AddSeconds(4)
+while ((Get-Date) -lt $deadline) {
+  $stillUp = $false
+  try {
+    $res = Invoke-WebRequest -Uri "http://localhost:$Port/api/health" -UseBasicParsing -TimeoutSec 1 -ErrorAction Stop
+    if ($res.StatusCode -eq 200) { $stillUp = $true }
+  } catch {}
+  if (-not $stillUp) { break }
+  Start-Sleep -Milliseconds 200
+}
+
 Write-Host '[OK] VEXORA background server stopped.' -ForegroundColor Green

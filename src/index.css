@@ -293,6 +293,15 @@
   color: #b45309 !important;
 }
 
+.studio-light .text-red-200,
+.studio-light .text-red-300 {
+  color: #991b1b !important;
+}
+
+.studio-light .text-red-400 {
+  color: #dc2626 !important;
+}
+
 .studio-light .border-\[rgba\(234\,241\,255\,0\.07\)\],
 .studio-light .border-\[rgba\(234\,241\,255\,0\.08\)\],
 .studio-light .border-\[rgba\(234\,241\,255\,0\.09\)\],

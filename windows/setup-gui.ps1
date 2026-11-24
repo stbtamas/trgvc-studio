@@ -12,13 +12,13 @@ if (-not (Test-Path -LiteralPath $installScript)) {
 
 function Sanitize-SetupApiKey([string]$Raw) {
   if ([string]::IsNullOrWhiteSpace($Raw)) { return '' }
-  $clean = ($Raw -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
-  if ($clean -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
+  $clean = ($Raw -replace '^\uFEFF', '' -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
+  if ($clean -match '^(?:export\s+)?GEMINI_API_KEY\s*=\s*(.+)$') {
     $clean = $Matches[1].Trim()
   }
   $clean = $clean.Trim('"').Trim("'").Trim()
   $upper = $clean.ToUpperInvariant()
-  if ($upper -eq 'MY_GEMINI_API_KEY' -or $upper -eq 'YOUR_GEMINI_API_KEY' -or $upper -eq 'REPLACE_ME') {
+  if ($upper -eq 'MY_GEMINI_API_KEY' -or $upper -eq 'YOUR_GEMINI_API_KEY' -or $upper -eq 'YOUR_API_KEY' -or $upper -eq 'REPLACE_ME') {
     return ''
   }
   return $clean
@@ -28,10 +28,12 @@ function Test-HasSavedGeminiKey([string]$TargetDir) {
   $envFile = Join-Path $TargetDir '.env'
   if (-not (Test-Path -LiteralPath $envFile)) { return $false }
   try {
-    $lines = Get-Content -Path $envFile -Encoding UTF8 -ErrorAction SilentlyContinue
+    $rawText = [System.IO.File]::ReadAllText($envFile, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', ''
+    $lines = $rawText -split "\r?\n"
     foreach ($line in $lines) {
-      $t = $line.Trim()
+      $t = ($line -replace '^\uFEFF', '').Trim()
       if (-not $t -or $t.StartsWith('#')) { continue }
+      $t = $t -replace '^export\s+', ''
       if ($t -match '^GEMINI_API_KEY\s*=\s*(.+)$') {
         $val = Sanitize-SetupApiKey $Matches[1]
         if (-not [string]::IsNullOrWhiteSpace($val)) { return $true }
