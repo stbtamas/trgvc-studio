@@ -16,7 +16,7 @@ export function PWAInstallButton() {
         type="button"
         onClick={() => void install()}
         data-testid="pwa-install-btn"
-        title="Install VEXORA by TRGVC as a standalone desktop or mobile app with auto-updates"
+        title="Install VEXORA Studio by TRGVC as a standalone desktop or mobile app with auto-updates"
         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[#00d8ff]/40 rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
       >
         <Download className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />

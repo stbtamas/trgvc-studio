@@ -9,10 +9,14 @@ import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type, ThinkingLevel, createPartFromUri } from '@google/genai';
 import {
+  buildGeminiKeyDiagnosticInfo,
   classifyGeminiApiError,
   getLyricsTranscriptionModelCandidates,
   parseTranscribedLyricsOutput,
   resolveGeminiApiKey,
+  resolveGeminiApiKeyCandidates,
+  type GeminiKeyCandidate,
+  type GeminiKeyDiagnosticInfo,
   type HostGeminiEnvSnapshot,
 } from './src/utils/geminiKeyResolver';
 import {
@@ -480,6 +484,12 @@ async function probeExportedMediaStreams(mediaPath: string): Promise<ExportedMed
   }
 }
 
+const SERVER_INSTANCE_TAG = crypto
+  .createHash('sha256')
+  .update(`${path.resolve(__dirname).toLowerCase()}|${APP_VERSION}`)
+  .digest('hex')
+  .slice(0, 12);
+
 function resolveActiveGeminiKey() {
   return resolveGeminiApiKey({
     appDir: __dirname,
@@ -489,18 +499,18 @@ function resolveActiveGeminiKey() {
   });
 }
 
-function getGeminiClient(): GoogleGenAI {
-  const resolved = resolveActiveGeminiKey();
-  if (!resolved.apiKey) {
-    if (resolved.hadPlaceholderOnly) {
-      throw new Error(
-        'GEMINI_API_KEY is still set to a placeholder value (MY_GEMINI_API_KEY). Replace it with your real key in Settings > Secrets or Configure Gemini API Key.'
-      );
-    }
-    throw new Error('GEMINI_API_KEY is not configured in environment secrets.');
-  }
+function resolveActiveGeminiKeyCandidates() {
+  return resolveGeminiApiKeyCandidates({
+    appDir: __dirname,
+    cwd: process.cwd(),
+    processEnv: process.env,
+    initialHostEnv: INITIAL_HOST_GEMINI_ENV,
+  });
+}
+
+function createGeminiClientForKey(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({
-    apiKey: resolved.apiKey,
+    apiKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -530,7 +540,9 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     version: APP_VERSION,
+    instanceTag: SERVER_INSTANCE_TAG,
     geminiConfigured: Boolean(keyStatus.apiKey),
+    geminiKeySource: keyStatus.source,
   });
 });
 
@@ -555,7 +567,7 @@ app.get('/api/app/update-manifest', (req, res) => {
     version: APP_VERSION,
     releasedAt: new Date().toISOString(),
     downloadUrl: `${baseUrl}${WINDOWS_INSTALLER_DOWNLOAD_PATH}`,
-    notes: 'VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio update package.',
+    notes: 'VEXORA Studio by TRGVC update package.',
   });
 });
 
@@ -599,7 +611,7 @@ app.get('/api/app/update-check', async (_req, res) => {
 
   try {
     const response = await fetch(manifestUrl, {
-      headers: { 'User-Agent': 'SIGNAL-TRGVC-Studio' },
+      headers: { 'User-Agent': 'VEXORA-Studio-by-TRGVC' },
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) {
@@ -624,7 +636,7 @@ app.get('/api/app/update-check', async (_req, res) => {
       checkedAt: new Date().toISOString(),
       message: updateAvailable
         ? `Update v${manifest.version} is available.`
-        : `VEXORA v${APP_VERSION} is up to date.`,
+        : `VEXORA Studio by TRGVC v${APP_VERSION} is up to date.`,
     });
   } catch (err) {
     res.json({
@@ -747,8 +759,8 @@ app.get('/api/installer/windows-kit.zip', async (_req, res) => {
 
 app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
   const tempFilePath = req.file?.path ?? null;
-  let remoteGeminiFileName: string | null = null;
-  let aiClient: GoogleGenAI | null = null;
+  const uploadedRemoteFiles: Array<{ client: GoogleGenAI; name: string }> = [];
+  let activeKeyDiagnostics: GeminiKeyDiagnosticInfo | null = null;
 
   try {
     if (!req.file || !tempFilePath) {
@@ -756,52 +768,27 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
       return;
     }
 
-    const ai = getGeminiClient();
-    aiClient = ai;
+    const { candidates: keyCandidates, hadPlaceholderOnly } = resolveActiveGeminiKeyCandidates();
+    if (keyCandidates.length === 0) {
+      if (hadPlaceholderOnly) {
+        throw new Error(
+          'GEMINI_API_KEY is still set to a placeholder value (MY_GEMINI_API_KEY). Replace it with your real key in Settings > Secrets or Configure Gemini API Key.'
+        );
+      }
+      throw new Error('GEMINI_API_KEY is not configured in environment secrets.');
+    }
+
     const mimeType = normalizeAudioMimeType(req.file.mimetype, req.file.originalname);
     const durationHint = req.body?.duration ? Number(req.body.duration) : null;
-
-    let audioPart:
-      | { inlineData: { mimeType: string; data: string } }
-      | ReturnType<typeof createPartFromUri>;
-
-    if (req.file.size <= TRANSCRIBE_INLINE_MAX_BYTES) {
-      const fileBuffer = await fs.promises.readFile(tempFilePath);
-      audioPart = {
-        inlineData: {
-          mimeType,
-          data: fileBuffer.toString('base64'),
-        },
-      };
-    } else {
-      let uploaded = await ai.files.upload({
-        file: tempFilePath,
-        config: { mimeType },
-      });
-      if (!uploaded.uri) {
-        throw new Error('Failed to upload large audio file for transcription.');
-      }
-      remoteGeminiFileName = uploaded.name ?? null;
-
-      // Poll until Gemini Files API finishes processing large uploads
-      const remoteFileName = uploaded.name;
-      if (remoteFileName && uploaded.state === 'PROCESSING') {
-        const deadline = Date.now() + 90_000;
-        while (uploaded.state === 'PROCESSING' && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 1500));
-          uploaded = await ai.files.get({ name: remoteFileName });
+    const useInlineAudio = req.file.size <= TRANSCRIBE_INLINE_MAX_BYTES;
+    const inlineAudioPart = useInlineAudio
+      ? {
+          inlineData: {
+            mimeType,
+            data: (await fs.promises.readFile(tempFilePath)).toString('base64'),
+          },
         }
-        if (uploaded.state === 'FAILED') {
-          throw new Error('Gemini audio processing failed for this file.');
-        }
-      }
-
-      if (!uploaded.uri) {
-        throw new Error('Uploaded audio file is missing a Gemini URI.');
-      }
-
-      audioPart = createPartFromUri(uploaded.uri, uploaded.mimeType ?? mimeType);
-    }
+      : null;
 
     const structuredPromptLines = [
       'Listen carefully to the uploaded song/audio track and transcribe all sung or spoken lyrics into precisely timed subtitle cues.',
@@ -876,86 +863,153 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
     let parsedResult: ReturnType<typeof parseTranscribedLyricsOutput> = null;
     let lastError: unknown = null;
 
-    for (const modelName of modelCandidates) {
-      const supportsThinkingLevel = modelName.startsWith('gemini-4-');
-      const isDedicatedTranscribeModel = modelName.includes('transcribe');
+    for (let keyIdx = 0; keyIdx < keyCandidates.length; keyIdx++) {
+      const candidate: GeminiKeyCandidate = keyCandidates[keyIdx];
+      activeKeyDiagnostics = buildGeminiKeyDiagnosticInfo(candidate);
+      const ai = createGeminiClientForKey(candidate.apiKey);
 
-      const attemptModes: Array<'structured' | 'plain'> = isDedicatedTranscribeModel
-        ? ['structured', 'plain']
-        : ['structured'];
+      let audioPart:
+        | { inlineData: { mimeType: string; data: string } }
+        | ReturnType<typeof createPartFromUri>;
 
-      let stopSearching = false;
-
-      for (const mode of attemptModes) {
-        const maxRetries = 2;
-        for (let attempt = 0; attempt < maxRetries; attempt++) {
-          try {
-            const response =
-              mode === 'structured'
-                ? await ai.models.generateContent({
-                    model: modelName,
-                    contents: {
-                      parts: [audioPart, { text: structuredPromptLines.join('\n') }],
-                    },
-                    config: {
-                      systemInstruction:
-                        'You are a precision music transcription and lyric-timing specialist. Output only valid JSON matching the requested schema.',
-                      ...(supportsThinkingLevel
-                        ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                        : {}),
-                      responseMimeType: 'application/json',
-                      responseSchema: lyricsResponseSchema,
-                    },
-                  })
-                : await ai.models.generateContent({
-                    model: modelName,
-                    contents: {
-                      parts: [audioPart, { text: plainTimestampPrompt }],
-                    },
-                  });
-
-            const rawText = (response.text ?? '').trim();
-            const parsed = parseTranscribedLyricsOutput(
-              rawText,
-              durationHint,
-              `cue-${Date.now()}`
-            );
-            if (parsed) {
-              parsedResult = parsed;
-              break;
-            }
-            lastError = new Error(`Model ${modelName} returned an empty transcription response.`);
-            break;
-          } catch (attemptErr: unknown) {
-            lastError = attemptErr;
-            const classified = classifyGeminiApiError(attemptErr);
-
-            // Fail fast on missing/invalid/forbidden API keys — no point retrying other models
-            if (!classified.tryNextModel && !classified.retryable) {
-              stopSearching = true;
-              break;
-            }
-
-            // Transient 503/429: retry once with short backoff before falling back
-            if (classified.retryable && attempt + 1 < maxRetries) {
-              await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
-              continue;
-            }
-
-            // Config/schema incompatibility on this mode -> try next mode (e.g. plain on transcribe)
-            if (classified.code === 'INVALID_CONFIG') {
-              break;
-            }
-
-            // Model unavailable / 404 / still overloaded -> move on to next active model
-            break;
+      try {
+        if (inlineAudioPart) {
+          audioPart = inlineAudioPart;
+        } else {
+          let uploaded = await ai.files.upload({
+            file: tempFilePath,
+            config: { mimeType },
+          });
+          if (!uploaded.uri) {
+            throw new Error('Failed to upload large audio file for transcription.');
           }
-        }
+          if (uploaded.name) {
+            uploadedRemoteFiles.push({ client: ai, name: uploaded.name });
+          }
 
-        if (parsedResult || stopSearching) break;
+          // Poll until Gemini Files API finishes processing large uploads
+          const remoteFileName = uploaded.name;
+          if (remoteFileName && uploaded.state === 'PROCESSING') {
+            const deadline = Date.now() + 90_000;
+            while (uploaded.state === 'PROCESSING' && Date.now() < deadline) {
+              await new Promise((r) => setTimeout(r, 1500));
+              uploaded = await ai.files.get({ name: remoteFileName });
+            }
+            if (uploaded.state === 'FAILED') {
+              throw new Error('Gemini audio processing failed for this file.');
+            }
+          }
+
+          if (!uploaded.uri) {
+            throw new Error('Uploaded audio file is missing a Gemini URI.');
+          }
+
+          audioPart = createPartFromUri(uploaded.uri, uploaded.mimeType ?? mimeType);
+        }
+      } catch (uploadErr: unknown) {
+        lastError = uploadErr;
+        const classifiedUpload = classifyGeminiApiError(uploadErr, activeKeyDiagnostics);
+        if (
+          (classifiedUpload.code === 'INVALID_KEY' || classifiedUpload.code === 'PERMISSION_DENIED') &&
+          keyIdx + 1 < keyCandidates.length
+        ) {
+          continue;
+        }
+        break;
       }
 
-      if (parsedResult || stopSearching) break;
+      let keyRejected = false;
+
+      for (const modelName of modelCandidates) {
+        const supportsThinkingLevel = modelName.startsWith('gemini-4-');
+        const isDedicatedTranscribeModel = modelName.includes('transcribe');
+
+        const attemptModes: Array<'structured' | 'plain'> = isDedicatedTranscribeModel
+          ? ['structured', 'plain']
+          : ['structured'];
+
+        let stopModels = false;
+
+        for (const mode of attemptModes) {
+          const maxRetries = 2;
+          for (let attempt = 0; attempt < maxRetries; attempt++) {
+            try {
+              const response =
+                mode === 'structured'
+                  ? await ai.models.generateContent({
+                      model: modelName,
+                      contents: {
+                        parts: [audioPart, { text: structuredPromptLines.join('\n') }],
+                      },
+                      config: {
+                        systemInstruction:
+                          'You are a precision music transcription and lyric-timing specialist. Output only valid JSON matching the requested schema.',
+                        ...(supportsThinkingLevel
+                          ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                          : {}),
+                        responseMimeType: 'application/json',
+                        responseSchema: lyricsResponseSchema,
+                      },
+                    })
+                  : await ai.models.generateContent({
+                      model: modelName,
+                      contents: {
+                        parts: [audioPart, { text: plainTimestampPrompt }],
+                      },
+                    });
+
+              const rawText = (response.text ?? '').trim();
+              const parsed = parseTranscribedLyricsOutput(
+                rawText,
+                durationHint,
+                `cue-${Date.now()}`
+              );
+              if (parsed) {
+                parsedResult = parsed;
+                break;
+              }
+              lastError = new Error(`Model ${modelName} returned an empty transcription response.`);
+              break;
+            } catch (attemptErr: unknown) {
+              lastError = attemptErr;
+              const classified = classifyGeminiApiError(attemptErr, activeKeyDiagnostics);
+
+              if (classified.code === 'INVALID_KEY' || classified.code === 'PERMISSION_DENIED') {
+                keyRejected = true;
+                stopModels = true;
+                break;
+              }
+
+              // Fail fast on missing key or non-retryable fatal errors
+              if (!classified.tryNextModel && !classified.retryable) {
+                stopModels = true;
+                break;
+              }
+
+              // Transient 503/429: retry once with short backoff before falling back
+              if (classified.retryable && attempt + 1 < maxRetries) {
+                await new Promise((r) => setTimeout(r, 850 * (attempt + 1)));
+                continue;
+              }
+
+              // Config/schema incompatibility on this mode -> try next mode (e.g. plain on transcribe)
+              if (classified.code === 'INVALID_CONFIG') {
+                break;
+              }
+
+              // Model unavailable / 404 / still overloaded -> move on to next active model
+              break;
+            }
+          }
+
+          if (parsedResult || stopModels) break;
+        }
+
+        if (parsedResult || stopModels) break;
+      }
+
+      if (parsedResult) break;
+      if (!keyRejected) break;
     }
 
     if (!parsedResult) {
@@ -969,7 +1023,7 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
     });
   } catch (err: unknown) {
     console.error('Lyrics transcription error:', err);
-    const classified = classifyGeminiApiError(err);
+    const classified = classifyGeminiApiError(err, activeKeyDiagnostics);
     res.status(classified.httpStatus).json({
       error: classified.message,
       code: classified.code,
@@ -978,8 +1032,8 @@ app.post('/api/lyrics/transcribe', upload.single('audio'), async (req, res) => {
     if (tempFilePath) {
       void fs.promises.unlink(tempFilePath).catch(() => undefined);
     }
-    if (remoteGeminiFileName && aiClient) {
-      void aiClient.files.delete({ name: remoteGeminiFileName }).catch(() => undefined);
+    for (const remote of uploadedRemoteFiles) {
+      void remote.client.files.delete({ name: remote.name }).catch(() => undefined);
     }
   }
 });
@@ -2795,7 +2849,7 @@ async function startServer() {
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(
-      `VEXORA by TRGVC server running at http://localhost:${PORT} (listening on 0.0.0.0:${PORT})`
+      `VEXORA Studio by TRGVC server running at http://localhost:${PORT} (listening on 0.0.0.0:${PORT})`
     );
   });
 

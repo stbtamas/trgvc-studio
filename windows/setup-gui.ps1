@@ -1,5 +1,5 @@
 param(
-  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC')
+  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA Studio by TRGVC')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,11 +12,14 @@ if (-not (Test-Path -LiteralPath $installScript)) {
 
 function Sanitize-SetupApiKey([string]$Raw) {
   if ([string]::IsNullOrWhiteSpace($Raw)) { return '' }
-  $clean = ($Raw -replace '^\uFEFF', '' -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
-  if ($clean -match '^(?:export\s+)?GEMINI_API_KEY\s*=\s*(.+)$') {
+  $clean = ($Raw -replace '[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]', '' -replace '[\r\n\x00-\x1F\x7F]', '' -replace '\u00A0', ' ').Trim()
+  if ($clean -match '[•*]') { return '' }
+  if ($clean -match '^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*(.+)$') {
     $clean = $Matches[1].Trim()
   }
-  $clean = $clean.Trim('"').Trim("'").Trim()
+  $clean = ($clean -replace '^Bearer\s+', '').Trim()
+  $clean = $clean.Trim('"', "'", '`', [char]0x201C, [char]0x201D, [char]0x2018, [char]0x2019, ',', ';')
+  $clean = ($clean -replace '\s+', '')
   $upper = $clean.ToUpperInvariant()
   if ($upper -eq 'MY_GEMINI_API_KEY' -or $upper -eq 'YOUR_GEMINI_API_KEY' -or $upper -eq 'YOUR_API_KEY' -or $upper -eq 'REPLACE_ME') {
     return ''
@@ -66,7 +69,7 @@ $textOk      = [System.Drawing.Color]::FromArgb(52, 211, 153)
 $hasExistingKey = Test-HasSavedGeminiKey $InstallDir
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'VEXORA by TRGVC v2.0.0 — Windows Setup'
+$form.Text = 'VEXORA Studio by TRGVC v2.0.0 — Windows Setup'
 $form.ClientSize = New-Object System.Drawing.Size(560, 424)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
@@ -77,7 +80,7 @@ $form.ForeColor = $textPrimary
 
 # Shared Header
 $lblBrand = New-Object System.Windows.Forms.Label
-$lblBrand.Text = 'VEXORA by TRGVC'
+$lblBrand.Text = 'VEXORA Studio by TRGVC'
 $lblBrand.Font = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
 $lblBrand.ForeColor = $textPrimary
 $lblBrand.Location = New-Object System.Drawing.Point(24, 18)
@@ -184,7 +187,7 @@ $chkShowKey.Add_CheckedChanged({
 $apiCard.Controls.Add($chkShowKey)
 
 $lblLaterTip = New-Object System.Windows.Forms.Label
-$lblLaterTip.Text = 'You can also add or change your key anytime later via Start Menu > VEXORA - TRGVC Studio > Configure Gemini API Key.'
+$lblLaterTip.Text = 'You can also add or change your key anytime later via Start Menu > VEXORA Studio by TRGVC > Configure Gemini API Key.'
 $lblLaterTip.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblLaterTip.ForeColor = $textMuted
 $lblLaterTip.Location = New-Object System.Drawing.Point(14, 136)
@@ -220,7 +223,7 @@ $btnBrowseDir.FlatAppearance.BorderColor = $borderCol
 $btnBrowseDir.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $btnBrowseDir.Add_Click({
   $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-  $dlg.Description = 'Choose where to install VEXORA by TRGVC Studio'
+  $dlg.Description = 'Choose where to install VEXORA Studio by TRGVC'
   $dlg.ShowNewFolderButton = $true
   if (-not [string]::IsNullOrWhiteSpace($txtInstallDir.Text)) {
     $dlg.SelectedPath = $txtInstallDir.Text
@@ -242,7 +245,7 @@ $chkDesktopShortcut.AutoSize = $true
 $setupPanel.Controls.Add($chkDesktopShortcut)
 
 $chkLaunchAfter = New-Object System.Windows.Forms.CheckBox
-$chkLaunchAfter.Text = 'Launch VEXORA Studio after install'
+$chkLaunchAfter.Text = 'Launch VEXORA Studio by TRGVC after install'
 $chkLaunchAfter.Checked = $true
 $chkLaunchAfter.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $chkLaunchAfter.ForeColor = $textMuted
@@ -266,9 +269,9 @@ $btnCancelSetup.Add_Click({
 $setupPanel.Controls.Add($btnCancelSetup)
 
 $btnStartInstall = New-Object System.Windows.Forms.Button
-$btnStartInstall.Text = 'Install VEXORA Studio'
-$btnStartInstall.Location = New-Object System.Drawing.Point(342, 290)
-$btnStartInstall.Size = New-Object System.Drawing.Size(194, 36)
+$btnStartInstall.Text = 'Install VEXORA Studio by TRGVC'
+$btnStartInstall.Location = New-Object System.Drawing.Point(312, 290)
+$btnStartInstall.Size = New-Object System.Drawing.Size(224, 36)
 $btnStartInstall.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnStartInstall.BackColor = $accentCyan
 $btnStartInstall.ForeColor = $bgDark
@@ -287,7 +290,7 @@ $progressPanel.Visible = $false
 $form.Controls.Add($progressPanel)
 
 $lblStatus = New-Object System.Windows.Forms.Label
-$lblStatus.Text = 'Preparing VEXORA Studio installation...'
+$lblStatus.Text = 'Preparing VEXORA Studio by TRGVC installation...'
 $lblStatus.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Regular)
 $lblStatus.ForeColor = $accentCyan
 $lblStatus.Location = New-Object System.Drawing.Point(24, 12)
@@ -409,7 +412,7 @@ $pollTimer.Add_Tick({
     $script:installExitCode = $script:childProc.ExitCode
     if ($script:installExitCode -eq 0) {
       Update-ProgressVisual 100
-      $lblStatus.Text = 'VEXORA Studio installed and launching!'
+      $lblStatus.Text = 'VEXORA Studio by TRGVC installed and launching!'
       $lblStatus.ForeColor = $textOk
       $fillPanel.BackColor = $textOk
       $btnAction.Text = 'Done'

@@ -23,10 +23,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'VEXORA by TRGVC — Visualizer Studio',
-          short_name: 'VEXORA',
+          name: 'VEXORA Studio by TRGVC',
+          short_name: 'VEXORA Studio',
           description:
-            'VEXORA by TRGVC — beat-reactive audio visualizer and synced lyric video studio with GPU .mp4 export.',
+            'VEXORA Studio by TRGVC — beat-reactive audio visualizer and synced lyric video studio with GPU .mp4 export.',
           theme_color: '#07090e',
           background_color: '#07090e',
           display: 'standalone',
@@ -120,6 +120,57 @@ export default defineConfig(() => {
     },
     optimizeDeps: {
       include: ['react', 'react-dom', 'motion/react'],
+    },
+    build: {
+      chunkSizeWarningLimit: 600,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+                priority: 40,
+              },
+              {
+                name: 'vendor-motion',
+                test: /node_modules[\\/](?:motion|framer-motion)[\\/]/,
+                priority: 35,
+              },
+              {
+                name: 'vendor-icons',
+                test: /node_modules[\\/]lucide-react[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-color',
+                test: /node_modules[\\/](?:node-vibrant|@vibrant)[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'studio-export',
+                test: /src[\\/](?:components[\\/](?:ExportModal|ExportDiagnosticPanel|PreviewExportResultCard)|utils[\\/](?:hevcExport|gpuAcceleration|safeModeExport|streamingExport|exportFormats|exportResolution|exportDiagnostics|backgroundExportKeepalive))/,
+                priority: 20,
+              },
+              {
+                name: 'studio-inspector',
+                test: /src[\\/](?:components[\\/](?:InspectorSidebar|InspectorSectionDropdown)|utils[\\/](?:inspectorSections|presetGallery|studioCinemaFx|audioMaster))/,
+                priority: 18,
+              },
+              {
+                name: 'studio-lyrics-timeline',
+                test: /src[\\/](?:components[\\/](?:LyricsPanel|LyricFlowTrack|StudioTimeline)|utils[\\/](?:lyrics|lyricAutoSync|lyricBeatGrid|lyricBeatVibration|lyricFlowMode|timelineEditor|waveformZoom|studioToolkit2026))/,
+                priority: 16,
+              },
+              {
+                name: 'studio-renderer',
+                test: /src[\\/](?:components[\\/]StagePreview|utils[\\/](?:visualizerRenderer|visualizerSmoothing|visualizerTransform|visualizerTransitions|waveformStyle|offscreenStagePipeline|beatFade|beatPulseOverlay|bpmAnalyzer|musicalKeyDetector))/,
+                priority: 14,
+              },
+            ],
+          },
+        },
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

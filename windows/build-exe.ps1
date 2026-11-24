@@ -8,7 +8,7 @@ if (-not (Test-Path $IExpressExe)) {
 
 Write-Host ''
 Write-Host '============================================================' -ForegroundColor Cyan
-Write-Host '  Building VEXORA installer.exe (Windows Self-Extractor)' -ForegroundColor White
+Write-Host '  Building VEXORA Studio by TRGVC installer.exe' -ForegroundColor White
 Write-Host '============================================================' -ForegroundColor Cyan
 Write-Host ''
 
@@ -17,9 +17,15 @@ $npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -
 if ($npmCmd -and (Test-Path (Join-Path $SourceRoot 'node_modules'))) {
   Write-Host '[..] Refreshing production dist/ bundle before packaging...' -ForegroundColor Cyan
   Push-Location $SourceRoot
+  $prevErrorAction = $ErrorActionPreference
   try {
-    & $npmCmd run build
+    $ErrorActionPreference = 'Continue'
+    & $npmCmd run build 2>&1 | ForEach-Object { Write-Host $_ }
+    if ($LASTEXITCODE -ne 0) {
+      throw "npm run build failed with exit code $LASTEXITCODE."
+    }
   } finally {
+    $ErrorActionPreference = $prevErrorAction
     Pop-Location
   }
 }
@@ -75,7 +81,7 @@ InstallPrompt=
 DisplayLicense=
 FinishMessage=
 TargetName=$outputExe
-FriendlyName=VEXORA by TRGVC Studio Installer
+FriendlyName=VEXORA Studio by TRGVC Installer
 AppLaunched=cmd.exe /c setup-bootstrap.cmd
 PostInstallCmd=<None>
 AdminQuietInstCmd=

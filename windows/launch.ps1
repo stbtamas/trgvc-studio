@@ -7,17 +7,53 @@ $PidFile = Join-Path $InstallDir '.signal-server.pid'
 $LogsDir = Join-Path $InstallDir 'logs'
 New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
 
+function Get-ExpectedInstanceTag {
+  $pkgVersion = '2.0.0'
+  $pkgPath = Join-Path $InstallDir 'package.json'
+  if (Test-Path -LiteralPath $pkgPath) {
+    try {
+      $pkgObj = Get-Content -LiteralPath $pkgPath -Raw | ConvertFrom-Json
+      if ($pkgObj.version) { $pkgVersion = [string]$pkgObj.version }
+    } catch {}
+  }
+  $resolvedDir = ([System.IO.Path]::GetFullPath($InstallDir)).TrimEnd('\').ToLowerInvariant()
+  $payload = "$resolvedDir|$pkgVersion"
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
+    $hash = $sha.ComputeHash($bytes)
+    return (([System.BitConverter]::ToString($hash)).Replace('-', '').ToLowerInvariant()).Substring(0, 12)
+  } finally {
+    $sha.Dispose()
+  }
+}
+
+$ExpectedInstanceTag = Get-ExpectedInstanceTag
+
 function Test-ServerHealthy {
-  param([string]$Url)
+  param(
+    [string]$Url,
+    [string]$RequiredTag = ''
+  )
   try {
     $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 2
-    return $res.StatusCode -eq 200
+    if ($res.StatusCode -ne 200) { return $false }
+    if ([string]::IsNullOrWhiteSpace($RequiredTag)) { return $true }
+    $json = $res.Content | ConvertFrom-Json
+    return ($json -and $json.instanceTag -eq $RequiredTag)
   } catch {
     return $false
   }
 }
 
-if (-not (Test-ServerHealthy -Url $HealthUrl)) {
+if (-not (Test-ServerHealthy -Url $HealthUrl -RequiredTag $ExpectedInstanceTag)) {
+  # If an older/different VEXORA or SIGNAL server is already occupying the port, stop it first
+  if (Test-ServerHealthy -Url $HealthUrl) {
+    $stopScript = Join-Path $PSScriptRoot 'stop.ps1'
+    if (Test-Path -LiteralPath $stopScript) {
+      try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null } catch {}
+    }
+  }
   Push-Location $InstallDir
   try {
     # Ensure bundled portable runtimes (Node.js & FFmpeg) and WinGet tools are on PATH

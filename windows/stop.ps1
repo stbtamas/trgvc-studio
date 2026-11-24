@@ -34,6 +34,16 @@ try {
   }
 } catch {}
 
+try {
+  $nodeProcs = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue
+  foreach ($p in $nodeProcs) {
+    $cmd = [string]$p.CommandLine
+    if ($cmd -match 'server\.ts' -and ($cmd -match 'VEXORA Studio by TRGVC|VEXORA-TRGVC|SIGNAL-TRGVC' -or $cmd -match [Regex]::Escape($InstallDir))) {
+      & taskkill /PID $p.ProcessId /T /F 2>$null | Out-Null
+    }
+  }
+} catch {}
+
 $deadline = (Get-Date).AddSeconds(4)
 while ((Get-Date) -lt $deadline) {
   $stillUp = $false

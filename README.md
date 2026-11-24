@@ -1,6 +1,6 @@
-# VEXORA by TRGVC — Audio Visualizer, Mastering & Lyric Video Studio
+# VEXORA Studio by TRGVC — Audio Visualizer, Mastering & Lyric Video Studio
 
-**VEXORA by TRGVC** (`v2.0.0`) is a standalone desktop & web studio for building beat-reactive music visualizers, cinema-grade FX, mastered audio tracks, synced animated lyrics, and GPU-accelerated video & lossless audio masters up to **4K 60 FPS** and **100 GB**.
+**VEXORA Studio by TRGVC** (`v2.0.0`) is a standalone desktop & web studio for building beat-reactive music visualizers, cinema-grade FX, mastered audio tracks, synced animated lyrics, and GPU-accelerated video & lossless audio masters up to **4K 60 FPS** and **100 GB**.
 
 ---
 
@@ -26,19 +26,19 @@
 
 ## 1. One-Click Native Windows Installer (`setup.exe`)
 
-Install **VEXORA by TRGVC Studio v2.0.0** on **Windows 10/11 (64-bit)** using a single self-extracting native executable — no manual unzipping, multi-step wizard, or terminal commands required.
+Install **VEXORA Studio by TRGVC v2.0.0** on **Windows 10/11 (64-bit)** using a single self-extracting native executable — no manual unzipping, multi-step wizard, or terminal commands required.
 
 ### Download & Run `setup.exe`
 1. Click **setup.exe** in the top header of the running studio (or download directly from `/api/installer/setup.exe`) and click **Download setup.exe**.
 2. Double-click **`setup.exe`** *(if Windows SmartScreen prompts for an unsigned local build, click **More info → Run anyway**)*.
-3. In the native Windows setup dialog, optionally pick a custom **Install Folder** (`Browse...`), toggle **Create Desktop shortcut** / **Launch after install**, paste your optional **Gemini API key** (or leave blank to skip), and click **Install VEXORA Studio**. The native PE32+ x64 installer automatically:
-   - Extracts the embedded VEXORA studio bundle into a temporary staging folder and cleans it up on completion.
+3. In the native Windows setup dialog, optionally pick a custom **Install Folder** (`Browse...`), toggle **Create Desktop shortcut** / **Launch after install**, paste your optional **Gemini API key** (or leave blank to skip), and click **Install VEXORA Studio by TRGVC**. The native PE32+ x64 installer automatically:
+   - Extracts the embedded **VEXORA Studio by TRGVC** bundle into a temporary staging folder and cleans it up on completion.
    - Prepares portable **Node.js LTS (v20+)** and **FFmpeg** (with NVENC/AMF/QSV & H.265 support) automatically without requiring `winget` or Administrator rights.
-   - Installs per-user into your selected folder (default `%LOCALAPPDATA%\Programs\VEXORA-TRGVC`, *zero UAC prompts*) while preserving any existing `.env` configuration on upgrades.
-   - Generates the **TRGVC** desktop icon, creates **Desktop (`VEXORA - TRGVC Studio`)** and **Start Menu** shortcuts (*Configure Gemini API Key*, *Check for VEXORA Updates*, *Stop VEXORA Server*, *Uninstall VEXORA*), registers an entry in Windows **Installed Apps**, and opens VEXORA immediately in a hardware-accelerated standalone window.
+   - Installs per-user into your selected folder (default `%LOCALAPPDATA%\Programs\VEXORA Studio by TRGVC`, *zero UAC prompts*) while preserving any existing `.env` configuration on upgrades.
+   - Generates the **TRGVC** desktop icon, creates **Desktop (`VEXORA Studio by TRGVC`)** and **Start Menu (`VEXORA Studio by TRGVC`)** shortcuts (*Configure Gemini API Key*, *Check for Updates*, *Stop Server*, *Uninstall*), registers an entry in Windows **Installed Apps**, and opens VEXORA Studio by TRGVC immediately in a hardware-accelerated standalone window.
 
 ### Manual `.zip` Kit (Enterprise / Restricted Networks)
-If your network blocks `.exe` downloads, choose **Manual .zip kit** in the Windows Installer dialog (or download `/api/installer/windows-kit.zip`), extract it, and run `windows\install.ps1`.
+If your network blocks `.exe` downloads, choose **Manual .zip kit** in the Windows Installer dialog (or download `/api/installer/windows-kit.zip`), extract it, and double-click `Install-VEXORA-Studio-by-TRGVC.cmd` (or run `windows\install.ps1`).
 
 ### Automatic Updates & Offline PWA
 - **Installed PWA / Web App**: Installable directly from Chrome/Edge and updated automatically in the background via Workbox Service Worker (`vite-plugin-pwa`).
@@ -209,12 +209,12 @@ Press **`?`** for the searchable Keyboard Shortcuts panel, or **`Ctrl+K` / `Cmd+
 All visualizers, Cinema FX, template transitions, mastering controls, Flow Mode, manual/LRC lyrics, and video/audio exports work **100% offline** with no API key. To enable **Auto-Generate Lyrics from Audio**, create a free key at **[Google AI Studio — API Keys](https://aistudio.google.com/apikey)** and add it using whichever method fits your setup:
 
 ### Option A — During Windows Installation (`setup.exe`)
-- Double-click `setup.exe`, paste your Gemini API key into the masked **Gemini API Key (Optional)** box (or click **Paste** / **Get a free key**), pick your install folder, and click **Install VEXORA Studio**. Your key is written directly to your private local `.env` file and AI Auto-Lyrics is ready on first launch.
+- Double-click `setup.exe`, paste your Gemini API key into the masked **Gemini API Key (Optional)** box (or click **Paste** / **Get a free key**), pick your install folder, and click **Install VEXORA Studio by TRGVC**. Your key is written directly to your private local `.env` file and AI Auto-Lyrics is ready on first launch.
 
 ### Option B — Anytime After Windows Installation (Start Menu)
-1. Open **Start Menu → VEXORA - TRGVC Studio → Configure Gemini API Key**.
+1. Open **Start Menu → VEXORA Studio by TRGVC → Configure Gemini API Key**.
 2. View your current masked key status, click **Paste** to add or replace your key (or **Remove Key** to clear it), and click **Save & Apply**.
-3. The menu saves directly to `%LOCALAPPDATA%\Programs\VEXORA-TRGVC\.env` (or your custom install folder) and restarts VEXORA Studio automatically.
+3. The menu saves directly to `%LOCALAPPDATA%\Programs\VEXORA Studio by TRGVC\.env` (or your custom install folder) and restarts VEXORA Studio by TRGVC automatically.
 
 ### Option C — Manual / Local Development (`.env`)
 1. Add the key to `.env` in your project folder:

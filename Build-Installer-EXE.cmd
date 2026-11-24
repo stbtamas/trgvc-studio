@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title SIGNAL — TRGVC .EXE Installer Builder
+title VEXORA Studio by TRGVC — .EXE Installer Builder
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0windows\build-exe.ps1"
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (

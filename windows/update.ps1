@@ -81,7 +81,7 @@ if ($BackgroundCheck -and -not $Force -and (Test-Path $stateFile)) {
 }
 
 try {
-  $headers = @{ 'User-Agent' = 'SIGNAL-TRGVC-Updater' }
+  $headers = @{ 'User-Agent' = 'VEXORA-Studio-by-TRGVC-Updater' }
   $manifest = Invoke-RestMethod -Uri $ManifestUrl -Headers $headers -TimeoutSec 12
 } catch {
   if (-not $BackgroundCheck) {
@@ -140,7 +140,7 @@ New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 
 try {
   $pkgPath = Join-Path $workDir 'update-package.bin'
-  Invoke-WebRequest -Uri $downloadUrl -Headers @{ 'User-Agent' = 'VEXORA-TRGVC-Updater' } -OutFile $pkgPath -TimeoutSec 120
+  Invoke-WebRequest -Uri $downloadUrl -Headers @{ 'User-Agent' = 'VEXORA-Studio-by-TRGVC-Updater' } -OutFile $pkgPath -TimeoutSec 120
 
   $extractDir = Join-Path $workDir 'extracted'
   New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
@@ -195,25 +195,37 @@ try {
     }
     $npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (-not $npmCmd) { $npmCmd = 'npm' }
-    & $npmCmd install --no-audit --no-fund
-    if (-not (Test-Path (Join-Path $InstallDir 'dist\index.html'))) {
-      & $npmCmd run build
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+      & $npmCmd install --no-audit --no-fund 2>&1 | Out-Null
+      if ($LASTEXITCODE -ne 0) {
+        throw "npm install failed with exit code $LASTEXITCODE."
+      }
+      if (-not (Test-Path (Join-Path $InstallDir 'dist\index.html'))) {
+        & $npmCmd run build 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+          throw "Production build failed with exit code $LASTEXITCODE."
+        }
+      }
+    } finally {
+      $ErrorActionPreference = $prevPref
     }
   } finally {
     Pop-Location
   }
 
-  foreach ($regKey in @('VEXORA-TRGVC', 'SIGNAL-TRGVC')) {
+  foreach ($regKey in @('VEXORA Studio by TRGVC', 'VEXORA-TRGVC', 'SIGNAL-TRGVC')) {
     $uninstallRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$regKey"
     if (Test-Path $uninstallRegPath) {
       Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value ($remoteVer.ToString())
     }
   }
 
-  Write-Host "[OK] Updated VEXORA by TRGVC to v$($remoteVer.ToString())!" -ForegroundColor Green
+  Write-Host "[OK] Updated VEXORA Studio by TRGVC to v$($remoteVer.ToString())!" -ForegroundColor Green
 
   if (-not $BackgroundCheck) {
-    Write-Host '[..] Relaunching VEXORA Studio...' -ForegroundColor Cyan
+    Write-Host '[..] Relaunching VEXORA Studio by TRGVC...' -ForegroundColor Cyan
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
   }
 } finally {

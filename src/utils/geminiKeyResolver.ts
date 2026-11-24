@@ -14,6 +14,20 @@ export interface GeminiKeyResolution {
   hadPlaceholderOnly: boolean;
 }
 
+export interface GeminiKeyCandidate {
+  apiKey: string;
+  source: Exclude<GeminiKeyResolution['source'], 'none'>;
+  resolvedFilePath: string | null;
+}
+
+export interface GeminiKeyDiagnosticInfo {
+  source: GeminiKeyResolution['source'];
+  resolvedFilePath?: string | null;
+  maskedKey: string;
+  keyLength: number;
+  formatHint?: string | null;
+}
+
 export interface HostGeminiEnvSnapshot {
   GEMINI_API_KEY?: string;
   GOOGLE_API_KEY?: string;
@@ -81,36 +95,57 @@ export const DEFAULT_TRANSCRIPTION_MODELS = [
 
 /**
  * Cleans a raw Gemini API key string from env vars, .env files, or pasted text.
- * Strips UTF-8 BOM, control chars, accidental `GEMINI_API_KEY=` prefixes, and surrounding quotes.
- * Returns an empty string for empty or known placeholder values.
+ * Strips UTF-8 BOM, zero-width/invisible Unicode chars, smart quotes, accidental
+ * `GEMINI_API_KEY=` / `Bearer ` / `key=` prefixes, escaped/surrounding quotes,
+ * trailing code punctuation, and stray whitespace.
+ * Returns an empty string for empty, masked, or known placeholder values.
  */
 export function sanitizeGeminiApiKey(raw: string | undefined | null): string {
   if (!raw || typeof raw !== 'string') return '';
   let clean = raw
-    .replace(/^\uFEFF/, '')
+    // Strip BOM, zero-width spaces/joiners/direction marks, and ASCII control chars
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
     .replace(/[\r\n\x00-\x1F\x7F]/g, '')
+    .replace(/\u00A0/g, ' ')
     .trim();
 
   if (!clean) return '';
 
-  // Handle pasted lines like `export GEMINI_API_KEY="AIza..."` or `GEMINI_API_KEY=AIza...`
+  // Reject masked display strings like "AIza••••••1234" or "********"
+  if (/[•*]/.test(clean)) {
+    return '';
+  }
+
+  // Handle pasted lines like `export GEMINI_API_KEY="AIza..."`, `Bearer AIza...`, or `?key=AIza...`
   const prefixMatch = clean.match(
     /^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*(.+)$/i
   );
   if (prefixMatch) {
     clean = prefixMatch[1].trim();
   }
-
-  // Strip balanced or unbalanced surrounding quotes repeatedly (handles double-wrapped quotes)
-  while (
-    clean.length >= 2 &&
-    ((clean.startsWith('"') && clean.endsWith('"')) ||
-      (clean.startsWith("'") && clean.endsWith("'")))
-  ) {
-    clean = clean.slice(1, -1).trim();
+  clean = clean.replace(/^Bearer\s+/i, '').trim();
+  const queryKeyMatch = clean.match(/^[?&]?key\s*=\s*(.+)$/i);
+  if (queryKeyMatch) {
+    clean = queryKeyMatch[1].trim();
   }
-  clean = clean.replace(/^["']+/, '').replace(/["']+$/, '').trim();
-  clean = clean.replace(/\\"/g, '"').replace(/\\\\/g, '\\').trim();
+
+  // Unescape backslash-escaped quotes first so outer quote stripping removes them cleanly
+  clean = clean.replace(/\\"/g, '"').replace(/\\'/g, "'").replace(/\\\\/g, '\\').trim();
+
+  // Strip trailing JS/JSON delimiters (e.g. copied from `"apiKey": "AIza...",`)
+  clean = clean.replace(/[,;]+$/, '').trim();
+
+  // Strip balanced or unbalanced surrounding straight/smart quotes & backticks repeatedly
+  const quoteChars = `"'` + '`\u201C\u201D\u2018\u2019';
+  const trimQuotesRe = new RegExp(`^[${quoteChars}]+|[${quoteChars}]+$`, 'g');
+  let prev = '';
+  while (clean !== prev) {
+    prev = clean;
+    clean = clean.replace(trimQuotesRe, '').replace(/[,;]+$/, '').trim();
+  }
+
+  // Google API keys never contain whitespace — strip any accidental internal spaces/tabs
+  clean = clean.replace(/\s+/g, '');
 
   if (!clean) return '';
 
@@ -120,6 +155,71 @@ export function sanitizeGeminiApiKey(raw: string | undefined | null): string {
   }
 
   return clean;
+}
+
+/**
+ * Returns a safe non-secret masked preview (e.g. `AIza••••9xQ2`) for diagnostics.
+ */
+export function formatMaskedGeminiKey(apiKey: string): string {
+  if (!apiKey) return '(empty)';
+  if (apiKey.length <= 8) return `${apiKey.slice(0, 2)}••••`;
+  return `${apiKey.slice(0, 4)}••••${apiKey.slice(-4)}`;
+}
+
+/**
+ * Inspects a sanitized key for common user copy/paste mistakes without exposing the key itself.
+ */
+export function inspectGeminiKeyFormatHint(apiKey: string): string | null {
+  if (!apiKey) return null;
+  if (
+    apiKey.length >= 60 &&
+    apiKey.length % 2 === 0 &&
+    apiKey.slice(0, apiKey.length / 2) === apiKey.slice(apiKey.length / 2)
+  ) {
+    return `The saved key is ${apiKey.length} characters and appears to have been pasted twice.`;
+  }
+  if (/^sk-/i.test(apiKey)) {
+    return 'The saved key starts with "sk-", which looks like an OpenAI/third-party key rather than a Google AI Studio Gemini API key.';
+  }
+  if (!apiKey.startsWith('AIza')) {
+    return `Standard Google AI Studio Gemini API keys start with "AIza" (~39 characters); the active key starts with "${apiKey.slice(0, 4)}" (${apiKey.length} chars).`;
+  }
+  if (apiKey.length < 35 || apiKey.length > 45) {
+    return `Standard Google AI Studio Gemini API keys are 39 characters long; the active key is ${apiKey.length} characters (it may be truncated or have extra characters).`;
+  }
+  return null;
+}
+
+export function describeGeminiKeySource(
+  source: GeminiKeyResolution['source'],
+  resolvedFilePath?: string | null
+): string {
+  switch (source) {
+    case 'dotenv-local':
+      return resolvedFilePath ? `.env.local (${path.basename(resolvedFilePath)})` : '.env.local file';
+    case 'dotenv':
+      return resolvedFilePath ? `.env (${path.basename(resolvedFilePath)})` : '.env file';
+    case 'env-gemini':
+      return 'GEMINI_API_KEY environment secret';
+    case 'env-google':
+      return 'GOOGLE_API_KEY environment variable';
+    case 'env-api':
+      return 'API_KEY environment variable';
+    default:
+      return 'unconfigured';
+  }
+}
+
+export function buildGeminiKeyDiagnosticInfo(
+  candidate: Pick<GeminiKeyCandidate, 'apiKey' | 'source' | 'resolvedFilePath'>
+): GeminiKeyDiagnosticInfo {
+  return {
+    source: candidate.source,
+    resolvedFilePath: candidate.resolvedFilePath,
+    maskedKey: formatMaskedGeminiKey(candidate.apiKey),
+    keyLength: candidate.apiKey.length,
+    formatHint: inspectGeminiKeyFormatHint(candidate.apiKey),
+  };
 }
 
 export function isPlaceholderGeminiKey(raw: string | undefined | null): boolean {
@@ -245,24 +345,25 @@ function uniqueOrderedPaths(candidates: string[]): string[] {
   return out;
 }
 
+export interface GeminiKeyCandidateSearchResult {
+  candidates: GeminiKeyCandidate[];
+  hadPlaceholderOnly: boolean;
+}
+
 /**
- * Dynamically resolves the active Gemini API key on every request.
+ * Collects all distinct, sanitized Gemini API keys in priority order across
+ * `.env.local`, `.env`, and runtime environment variables (`GEMINI_API_KEY`,
+ * `GOOGLE_API_KEY`, `API_KEY`).
  *
- * Priority:
- * 1. Freshly read `.env.local` and `.env` files in `appDir` and `cwd` (so edits made via
- *    Windows "Configure Gemini API Key" or direct `.env` edits apply immediately without
- *    requiring a server restart, even if `process.env` had a stale/empty startup value).
- * 2. Live runtime `process.env` (`GEMINI_API_KEY` -> `GOOGLE_API_KEY` -> `API_KEY`),
- *    which covers AI Studio Settings > Secrets and OS environment variables.
- *    If a local `.env` file explicitly cleared `GEMINI_API_KEY=""` AND the host environment
- *    did not supply a key at startup, stale dotenv-cached values are ignored.
+ * Allows server routes to try the primary key first and automatically fall back
+ * to another configured source if a stale file key is rejected with API_KEY_INVALID.
  */
-export function resolveGeminiApiKey(options: {
+export function resolveGeminiApiKeyCandidates(options: {
   appDir: string;
   cwd?: string;
   processEnv?: NodeJS.ProcessEnv;
   initialHostEnv?: HostGeminiEnvSnapshot;
-}): GeminiKeyResolution {
+}): GeminiKeyCandidateSearchResult {
   const appDir = options.appDir;
   const cwd = options.cwd ?? process.cwd();
   const processEnv = options.processEnv ?? process.env;
@@ -275,6 +376,18 @@ export function resolveGeminiApiKey(options: {
     path.join(cwd, '.env'),
   ]);
 
+  const candidates: GeminiKeyCandidate[] = [];
+  const seenKeys = new Set<string>();
+  const addCandidate = (
+    apiKey: string | null | undefined,
+    source: GeminiKeyCandidate['source'],
+    resolvedFilePath: string | null
+  ) => {
+    if (!apiKey || seenKeys.has(apiKey)) return;
+    seenKeys.add(apiKey);
+    candidates.push({ apiKey, source, resolvedFilePath });
+  };
+
   let hadPlaceholderOnly = false;
   let dotEnvExplicitlyClearedGemini = false;
 
@@ -284,20 +397,17 @@ export function resolveGeminiApiKey(options: {
       const content = fs.readFileSync(filePath, 'utf8');
       const parsed = parseDotEnvGeminiKey(content);
       const isLocal = path.basename(filePath) === '.env.local';
+      const source: GeminiKeyCandidate['source'] = isLocal ? 'dotenv-local' : 'dotenv';
       const foundKey = parsed.geminiKey || parsed.googleKey || parsed.apiKey;
       if (foundKey) {
-        return {
-          apiKey: foundKey,
-          source: isLocal ? 'dotenv-local' : 'dotenv',
-          resolvedFilePath: filePath,
-          hadPlaceholderOnly: false,
-        };
-      }
-      if (parsed.hasExplicitGeminiDeclaration) {
-        dotEnvExplicitlyClearedGemini = true;
-      }
-      if (parsed.hadPlaceholderOnly) {
-        hadPlaceholderOnly = true;
+        addCandidate(foundKey, source, filePath);
+      } else {
+        if (parsed.hasExplicitGeminiDeclaration) {
+          dotEnvExplicitlyClearedGemini = true;
+        }
+        if (parsed.hadPlaceholderOnly) {
+          hadPlaceholderOnly = true;
+        }
       }
     } catch {
       // Ignore unreadable candidate file and continue
@@ -314,39 +424,50 @@ export function resolveGeminiApiKey(options: {
 
   // If .env explicitly cleared GEMINI_API_KEY="" and the OS/host never supplied one originally,
   // respect the removal instead of returning a stale value previously populated by dotenv.
-  if (dotEnvExplicitlyClearedGemini && !hostHasOriginalKey) {
+  if (!(candidates.length === 0 && dotEnvExplicitlyClearedGemini && !hostHasOriginalKey)) {
+    const envSources: Array<{
+      val: string | undefined;
+      source: 'env-gemini' | 'env-google' | 'env-api';
+    }> = [
+      { val: processEnv.GEMINI_API_KEY, source: 'env-gemini' },
+      { val: processEnv.GOOGLE_API_KEY, source: 'env-google' },
+      { val: processEnv.API_KEY, source: 'env-api' },
+    ];
+
+    for (const entry of envSources) {
+      const clean = sanitizeGeminiApiKey(entry.val);
+      if (clean) {
+        addCandidate(clean, entry.source, null);
+      } else if (isPlaceholderGeminiKey(entry.val)) {
+        hadPlaceholderOnly = true;
+      }
+    }
+  }
+
+  return {
+    candidates,
+    hadPlaceholderOnly: candidates.length === 0 && hadPlaceholderOnly,
+  };
+}
+
+/**
+ * Dynamically resolves the primary active Gemini API key on every request.
+ */
+export function resolveGeminiApiKey(options: {
+  appDir: string;
+  cwd?: string;
+  processEnv?: NodeJS.ProcessEnv;
+  initialHostEnv?: HostGeminiEnvSnapshot;
+}): GeminiKeyResolution {
+  const { candidates, hadPlaceholderOnly } = resolveGeminiApiKeyCandidates(options);
+  if (candidates.length > 0) {
     return {
-      apiKey: null,
-      source: 'none',
-      resolvedFilePath: null,
-      hadPlaceholderOnly,
+      apiKey: candidates[0].apiKey,
+      source: candidates[0].source,
+      resolvedFilePath: candidates[0].resolvedFilePath,
+      hadPlaceholderOnly: false,
     };
   }
-
-  const envSources: Array<{
-    val: string | undefined;
-    source: 'env-gemini' | 'env-google' | 'env-api';
-  }> = [
-    { val: processEnv.GEMINI_API_KEY, source: 'env-gemini' },
-    { val: processEnv.GOOGLE_API_KEY, source: 'env-google' },
-    { val: processEnv.API_KEY, source: 'env-api' },
-  ];
-
-  for (const entry of envSources) {
-    const clean = sanitizeGeminiApiKey(entry.val);
-    if (clean) {
-      return {
-        apiKey: clean,
-        source: entry.source,
-        resolvedFilePath: null,
-        hadPlaceholderOnly: false,
-      };
-    }
-    if (isPlaceholderGeminiKey(entry.val)) {
-      hadPlaceholderOnly = true;
-    }
-  }
-
   return {
     apiKey: null,
     source: 'none',
@@ -631,7 +752,10 @@ function extractRawErrorDetails(err: unknown): { status?: number; text: string }
 /**
  * Classifies Gemini SDK errors into clear, actionable HTTP responses and retry/fallback decisions.
  */
-export function classifyGeminiApiError(err: unknown): ClassifiedGeminiError {
+export function classifyGeminiApiError(
+  err: unknown,
+  keyDiagnostics?: GeminiKeyDiagnosticInfo | null
+): ClassifiedGeminiError {
   const { status, text } = extractRawErrorDetails(err);
   const upper = text.toUpperCase();
 
@@ -640,7 +764,7 @@ export function classifyGeminiApiError(err: unknown): ClassifiedGeminiError {
       httpStatus: 500,
       code: 'MISSING_KEY',
       message:
-        'Gemini API key is not configured. In AI Studio, add GEMINI_API_KEY under Settings > Secrets; on Windows desktop, open Start Menu > VEXORA - TRGVC Studio > Configure Gemini API Key (or set GEMINI_API_KEY in .env) — changes apply immediately.',
+        'Gemini API key is not configured. In AI Studio, add GEMINI_API_KEY under Settings > Secrets; on Windows desktop, open Start Menu > VEXORA Studio by TRGVC > Configure Gemini API Key (or set GEMINI_API_KEY in .env) — changes apply immediately.',
       retryable: false,
       tryNextModel: false,
     };
@@ -652,22 +776,37 @@ export function classifyGeminiApiError(err: unknown): ClassifiedGeminiError {
     upper.includes('INVALID API KEY') ||
     status === 401
   ) {
+    const diagParts: string[] = [];
+    if (keyDiagnostics) {
+      const srcLabel = describeGeminiKeySource(
+        keyDiagnostics.source,
+        keyDiagnostics.resolvedFilePath
+      );
+      diagParts.push(
+        `Active key loaded from ${srcLabel} (${keyDiagnostics.maskedKey}, ${keyDiagnostics.keyLength} chars).`
+      );
+      if (keyDiagnostics.formatHint) {
+        diagParts.push(keyDiagnostics.formatHint);
+      }
+    }
+    const diagSuffix = diagParts.length > 0 ? ` ${diagParts.join(' ')}` : '';
     return {
       httpStatus: 400,
       code: 'INVALID_KEY',
-      message:
-        'Your Gemini API key was rejected by Google (API_KEY_INVALID). Please check for extra spaces or expired credentials in Settings > Secrets (or Configure Gemini API Key on Windows).',
+      message: `Google rejected the Gemini API key (API_KEY_INVALID).${diagSuffix} Verify the key in Settings > Secrets (or Start Menu > Configure Gemini API Key on Windows), make sure it was created in Google AI Studio (aistudio.google.com/apikey) without HTTP-referrer restrictions, and ensure the Generative Language API is enabled.`,
       retryable: false,
       tryNextModel: false,
     };
   }
 
   if (status === 403 || upper.includes('PERMISSION_DENIED')) {
+    const diagSuffix = keyDiagnostics
+      ? ` Active key loaded from ${describeGeminiKeySource(keyDiagnostics.source, keyDiagnostics.resolvedFilePath)} (${keyDiagnostics.maskedKey}).`
+      : '';
     return {
       httpStatus: 403,
       code: 'PERMISSION_DENIED',
-      message:
-        'Gemini API access was denied for this key (PERMISSION_DENIED). Verify that the Gemini API is enabled for your key in Google AI Studio.',
+      message: `Gemini API access was denied for this key (PERMISSION_DENIED).${diagSuffix} Verify that the Generative Language API is enabled and that no HTTP referrer or IP restrictions block server-side requests.`,
       retryable: false,
       tryNextModel: false,
     };

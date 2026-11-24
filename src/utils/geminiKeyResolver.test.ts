@@ -4,11 +4,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  buildGeminiKeyDiagnosticInfo,
   classifyGeminiApiError,
+  formatMaskedGeminiKey,
   getLyricsTranscriptionModelCandidates,
+  inspectGeminiKeyFormatHint,
   parseDotEnvGeminiKey,
   parseTranscribedLyricsOutput,
   resolveGeminiApiKey,
+  resolveGeminiApiKeyCandidates,
   sanitizeGeminiApiKey,
 } from './geminiKeyResolver';
 
@@ -165,3 +169,64 @@ test('classifyGeminiApiError distinguishes missing key, invalid key, model 404, 
   assert.equal(busy.retryable, true);
   assert.equal(busy.tryNextModel, true);
 });
+
+test('sanitizeGeminiApiKey handles zero-width chars, smart quotes, escaped quotes, Bearer prefix, and rejects masked copies', () => {
+  assert.equal(sanitizeGeminiApiKey('\u200B“AIzaSyCleanKey1234567890”\u2060,'), 'AIzaSyCleanKey1234567890');
+  assert.equal(sanitizeGeminiApiKey('Bearer AIzaSyBearerKey999;'), 'AIzaSyBearerKey999');
+  assert.equal(sanitizeGeminiApiKey('\\"AIzaSyEscapedQuotes\\"'), 'AIzaSyEscapedQuotes');
+  assert.equal(sanitizeGeminiApiKey('AIzaSy Space Inside \u00A0 Key'), 'AIzaSySpaceInsideKey');
+  assert.equal(sanitizeGeminiApiKey('?key=AIzaSyQueryParamKey'), 'AIzaSyQueryParamKey');
+  assert.equal(sanitizeGeminiApiKey('AIza••••••9xQ2'), '');
+  assert.equal(sanitizeGeminiApiKey('********'), '');
+});
+
+test('resolveGeminiApiKeyCandidates returns deduplicated multi-source candidates for automatic fallback', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-key-candidates-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, '.env.local'), 'GEMINI_API_KEY="AIzaSyOldLocalKey1234567890123456789012"\n', 'utf8');
+    fs.writeFileSync(path.join(tmpDir, '.env'), 'GEMINI_API_KEY="AIzaSyFreshDotEnvKey1234567890123456789"\n', 'utf8');
+
+    const result = resolveGeminiApiKeyCandidates({
+      appDir: tmpDir,
+      cwd: tmpDir,
+      processEnv: {
+        GEMINI_API_KEY: 'AIzaSyHostSecretKey12345678901234567890',
+        GOOGLE_API_KEY: 'AIzaSyFreshDotEnvKey1234567890123456789', // duplicate should be skipped
+      },
+      initialHostEnv: { GEMINI_API_KEY: 'AIzaSyHostSecretKey12345678901234567890' },
+    });
+
+    assert.equal(result.candidates.length, 3);
+    assert.equal(result.candidates[0].source, 'dotenv-local');
+    assert.equal(result.candidates[1].source, 'dotenv');
+    assert.equal(result.candidates[2].source, 'env-gemini');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('key diagnostic helpers detect double-pasted or non-AIza keys and enrich API_KEY_INVALID messages safely', () => {
+  const validShape = 'AIzaSyA12345678901234567890123456789012';
+  assert.equal(formatMaskedGeminiKey(validShape), 'AIza••••9012');
+  assert.equal(inspectGeminiKeyFormatHint(validShape), null);
+
+  const doublePasted = validShape + validShape;
+  assert.match(inspectGeminiKeyFormatHint(doublePasted) ?? '', /pasted twice/i);
+
+  assert.match(inspectGeminiKeyFormatHint('sk-proj-1234567890abcdef') ?? '', /OpenAI/i);
+
+  const diag = buildGeminiKeyDiagnosticInfo({
+    apiKey: doublePasted,
+    source: 'dotenv',
+    resolvedFilePath: '/app/.env',
+  });
+  const classified = classifyGeminiApiError(
+    new Error('{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}'),
+    diag
+  );
+  assert.equal(classified.code, 'INVALID_KEY');
+  assert.match(classified.message, /AIza••••9012/);
+  assert.match(classified.message, /pasted twice/i);
+  assert.doesNotMatch(classified.message, new RegExp(validShape));
+});
+

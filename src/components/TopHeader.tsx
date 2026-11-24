@@ -173,23 +173,23 @@ export function TopHeader({
       <div className="flex items-center gap-3 min-w-0">
         <a
           href="#top"
-          aria-label="VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio"
+          aria-label="VEXORA Studio by TRGVC"
           data-testid="brand-lockup"
           className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] rounded-lg"
         >
           <img
             src="/assets/aistudio/logoback_18eb1053.png"
-            alt="VEXORA Logo"
+            alt="VEXORA Studio by TRGVC Logo"
             width={32}
             height={32}
             className="h-8 w-8 rounded-lg object-cover border border-[var(--studio-border-strong)] group-hover:border-[var(--studio-accent)] transition-colors shrink-0"
           />
           <span className="flex flex-col leading-none">
-            <span className="font-display text-[13.5px] font-bold tracking-[0.16em] uppercase text-[var(--studio-ink)]">
-              VEXORA
+            <span className="font-display text-[13px] font-bold tracking-[0.12em] uppercase text-[var(--studio-ink)]">
+              VEXORA Studio
             </span>
             <span className="mt-0.5 text-[9.5px] font-mono tracking-[0.14em] uppercase text-[var(--studio-ink-muted)]">
-              Studio 2026
+              by TRGVC
             </span>
           </span>
         </a>

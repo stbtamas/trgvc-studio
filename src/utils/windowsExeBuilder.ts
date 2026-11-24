@@ -104,7 +104,7 @@ export interface Pe64HeaderSummary {
 export function buildOneClickBootstrapScript(
   rootFolderName: string = WINDOWS_INSTALLER_ROOT_DIR
 ): string {
-  const safeRoot = rootFolderName.replace(/[^A-Za-z0-9._-]/g, '');
+  const safeRoot = rootFolderName.replace(/[^A-Za-z0-9._ -]/g, '').trim();
   return [
     "$ErrorActionPreference='Stop'",
     '$t=$null',
@@ -134,7 +134,7 @@ export function buildOneClickBootstrapScript(
     "if(Test-Path -Lit $g){& $g}elseif(Test-Path -Lit $s){& $s -Unattended}else{throw 'Setup script missing.'}",
     '}catch{',
     '$m=$_.Exception.Message',
-    "try{Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show($m,'VEXORA Installer',0,16)|Out-Null}catch{}",
+    "try{Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show($m,'VEXORA Studio by TRGVC Installer',0,16)|Out-Null}catch{}",
     'exit 1',
     '}finally{',
     'if($t -and (Test-Path -Lit $t)){Remove-Item -Lit $t -Recurse -Force -EA 0}',

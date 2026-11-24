@@ -1,6 +1,6 @@
 param(
   [switch]$Unattended,
-  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC'),
+  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA Studio by TRGVC'),
   [string]$LiveLogPath = '',
   [switch]$NoDesktopShortcut,
   [switch]$SkipLaunch
@@ -34,6 +34,31 @@ function Write-SetupLog {
     } catch {}
   }
   Write-Host $Message -ForegroundColor $Color
+}
+
+function Invoke-NativeCli {
+  param(
+    [Parameter(Mandatory = $true)][string]$FilePath,
+    [string[]]$Arguments = @()
+  )
+  # PowerShell 5.1 turns any native stderr warning (e.g. npm/vite build notices) into a terminating
+  # NativeCommandError when ErrorActionPreference is Stop. Run under Continue and trust $LASTEXITCODE.
+  $prevPref = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $global:LASTEXITCODE = 0
+    $output = & $FilePath @Arguments 2>&1
+    $exitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+    if ($exitCode -ne 0 -and $output) {
+      $tail = ($output | ForEach-Object { [string]$_ } | Select-Object -Last 8) -join "`n"
+      if (-not [string]::IsNullOrWhiteSpace($tail)) {
+        Write-SetupLog -Message $tail -Color Yellow
+      }
+    }
+    return $exitCode
+  } finally {
+    $ErrorActionPreference = $prevPref
+  }
 }
 
 function Refresh-SessionPath {
@@ -210,15 +235,17 @@ try {
   Ensure-NodeRuntime
   Ensure-PortableFfmpeg
 
-  # 2. Stop any previously running VEXORA server before updating files
-  $stopScript = Join-Path $InstallDir 'windows\stop.ps1'
-  if (Test-Path -LiteralPath $stopScript) {
+  # 2. Stop any previously running VEXORA / legacy SIGNAL server (preferring this installer's hardened stop.ps1)
+  $bundledStopScript = Join-Path $SourceRoot 'windows\stop.ps1'
+  $installedStopScript = Join-Path $InstallDir 'windows\stop.ps1'
+  $stopScript = if (Test-Path -LiteralPath $bundledStopScript) { $bundledStopScript } elseif (Test-Path -LiteralPath $installedStopScript) { $installedStopScript } else { $null }
+  if ($stopScript) {
     Write-SetupLog -Progress 50 -Message 'Stopping previous VEXORA background service...' -Color Yellow
     & powershell -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null
   }
 
   # 3. Copy application files to install directory (preserving .env and portable runtime/)
-  Write-SetupLog -Progress 56 -Message "Copying VEXORA Studio files..." -Color Cyan
+  Write-SetupLog -Progress 56 -Message "Copying VEXORA Studio by TRGVC files..." -Color Cyan
 
   $preservedEnv = $null
   $existingEnvPath = Join-Path $InstallDir '.env'
@@ -250,25 +277,26 @@ try {
     $npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (-not $npmCmd) { $npmCmd = Join-Path $PortableNodeDir 'npm.cmd' }
 
-    & $npmCmd install --no-audit --no-fund --loglevel=error
-    if ($LASTEXITCODE -ne 0) {
+    $npmExit = Invoke-NativeCli -FilePath $npmCmd -Arguments @('install', '--no-audit', '--no-fund', '--loglevel=error')
+    if ($npmExit -ne 0) {
       Write-SetupLog -Progress 74 -Message 'Retrying package install with legacy peer resolution...' -Color Yellow
       if (Test-Path 'node_modules') {
         Remove-Item -Recurse -Force 'node_modules' -ErrorAction SilentlyContinue
       }
-      & $npmCmd install --no-audit --no-fund --legacy-peer-deps --loglevel=error
-      if ($LASTEXITCODE -ne 0) {
-        throw "npm install failed with exit code $LASTEXITCODE."
+      $npmRetryExit = Invoke-NativeCli -FilePath $npmCmd -Arguments @('install', '--no-audit', '--no-fund', '--legacy-peer-deps', '--loglevel=error')
+      if ($npmRetryExit -ne 0) {
+        throw "npm install failed with exit code $npmRetryExit."
       }
     }
     Write-SetupLog -Progress 82 -Message '[OK] Studio packages installed.' -Color Green
 
     if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'dist\index.html'))) {
       Write-SetupLog -Progress 86 -Message 'Building optimized studio bundle...' -Color Cyan
-      & $npmCmd run build
-      if ($LASTEXITCODE -ne 0) {
-        throw "Production build failed with exit code $LASTEXITCODE."
+      $buildExit = Invoke-NativeCli -FilePath $npmCmd -Arguments @('run', 'build')
+      if ($buildExit -ne 0) {
+        throw "Production build failed with exit code $buildExit."
       }
+      Write-SetupLog -Progress 88 -Message '[OK] Production studio bundle built.' -Color Green
     } else {
       Write-SetupLog -Progress 88 -Message '[OK] Pre-built production bundle verified.' -Color Green
     }
@@ -291,33 +319,42 @@ try {
     $setupGeminiKey = [string]$env:VEXORA_SETUP_GEMINI_KEY
     Remove-Item Env:\VEXORA_SETUP_GEMINI_KEY -ErrorAction SilentlyContinue
     if (-not [string]::IsNullOrWhiteSpace($setupGeminiKey)) {
-      $cleanKey = ($setupGeminiKey -replace '^\uFEFF', '' -replace '[\r\n\x00-\x1F\x7F]', '').Trim()
-      if ($cleanKey -match '^(?:export\s+)?GEMINI_API_KEY\s*=\s*(.+)$') {
+      $cleanKey = ($setupGeminiKey -replace '[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]', '' -replace '[\r\n\x00-\x1F\x7F]', '' -replace '\u00A0', ' ').Trim()
+      if ($cleanKey -match '^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*(.+)$') {
         $cleanKey = $Matches[1].Trim()
       }
-      $cleanKey = $cleanKey.Trim('"').Trim("'").Trim()
-      if (-not [string]::IsNullOrWhiteSpace($cleanKey)) {
+      $cleanKey = ($cleanKey -replace '^Bearer\s+', '').Trim()
+      $cleanKey = $cleanKey.Trim('"', "'", '`', [char]0x201C, [char]0x201D, [char]0x2018, [char]0x2019, ',', ';')
+      $cleanKey = ($cleanKey -replace '\s+', '')
+      if (-not [string]::IsNullOrWhiteSpace($cleanKey) -and $cleanKey -notmatch '[•*]') {
         $escapedKey = $cleanKey.Replace('\', '\\').Replace('"', '\"')
         $keyLine = "GEMINI_API_KEY=`"$escapedKey`""
-        $rawEnvText = ([System.IO.File]::ReadAllText($targetEnv, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', '')
-        $existingLines = $rawEnvText -split "\r?\n"
-        $envLines = New-Object System.Collections.Generic.List[string]
-        $replacedKey = $false
-        foreach ($l in $existingLines) {
-          $cleanLine = ($l -replace '^\uFEFF', '')
-          if ($cleanLine -match '^\s*(?:export\s+)?GEMINI_API_KEY\s*=') {
-            if (-not $replacedKey) {
-              $envLines.Add($keyLine)
-              $replacedKey = $true
+        $envTargets = @($targetEnv)
+        $localEnv = Join-Path $InstallDir '.env.local'
+        if (Test-Path -LiteralPath $localEnv) {
+          $envTargets += $localEnv
+        }
+        foreach ($envFile in $envTargets) {
+          $rawEnvText = ([System.IO.File]::ReadAllText($envFile, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', '')
+          $existingLines = $rawEnvText -split "\r?\n"
+          $envLines = New-Object System.Collections.Generic.List[string]
+          $replacedKey = $false
+          foreach ($l in $existingLines) {
+            $cleanLine = ($l -replace '^\uFEFF', '')
+            if ($cleanLine -match '^\s*(?:export\s+)?GEMINI_API_KEY\s*=') {
+              if (-not $replacedKey) {
+                $envLines.Add($keyLine)
+                $replacedKey = $true
+              }
+            } else {
+              $envLines.Add($cleanLine)
             }
-          } else {
-            $envLines.Add($cleanLine)
           }
+          if (-not $replacedKey -and ($envFile -eq $targetEnv)) {
+            $envLines.Add($keyLine)
+          }
+          [System.IO.File]::WriteAllLines($envFile, $envLines.ToArray(), $utf8NoBomEnv)
         }
-        if (-not $replacedKey) {
-          $envLines.Add($keyLine)
-        }
-        [System.IO.File]::WriteAllLines($targetEnv, $envLines.ToArray(), $utf8NoBomEnv)
         Write-SetupLog -Progress 90 -Message '[OK] Saved Gemini API key to local .env (AI Auto-Lyrics enabled).' -Color Green
       }
     }
@@ -328,12 +365,12 @@ try {
   # 6. Generate Windows .ico & create Desktop + Start Menu shortcuts
   Write-SetupLog -Progress 92 -Message 'Creating Desktop & Start Menu shortcuts...' -Color Cyan
   $logoPng = Join-Path $InstallDir 'public\assets\aistudio\logoback_18eb1053.png'
-  $iconIco = Join-Path $InstallDir 'windows\vexora-trgvc.ico'
+  $iconIco = Join-Path $InstallDir 'windows\vexora-studio-by-trgvc.ico'
   $hasIco = Convert-PngToIco -PngPath $logoPng -IcoPath $iconIco
 
   $wshShell = New-Object -ComObject WScript.Shell
   $desktopDir = [Environment]::GetFolderPath('Desktop')
-  $startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'VEXORA - TRGVC Studio'
+  $startMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'VEXORA Studio by TRGVC'
   New-Item -ItemType Directory -Path $startMenuDir -Force | Out-Null
 
   $vbsLauncher = Join-Path $InstallDir 'windows\launch-silent.vbs'
@@ -360,19 +397,19 @@ try {
 
   if (-not $NoDesktopShortcut) {
     New-ShortcutFile `
-      -ShortcutPath (Join-Path $desktopDir 'VEXORA - TRGVC Studio.lnk') `
+      -ShortcutPath (Join-Path $desktopDir 'VEXORA Studio by TRGVC.lnk') `
       -TargetPath 'wscript.exe' `
       -Arguments "`"$vbsLauncher`"" `
       -WorkingDirectory $InstallDir `
-      -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
+      -Description 'Launch VEXORA Studio by TRGVC'
   }
 
   New-ShortcutFile `
-    -ShortcutPath (Join-Path $startMenuDir 'VEXORA - TRGVC Studio.lnk') `
+    -ShortcutPath (Join-Path $startMenuDir 'VEXORA Studio by TRGVC.lnk') `
     -TargetPath 'wscript.exe' `
     -Arguments "`"$vbsLauncher`"" `
     -WorkingDirectory $InstallDir `
-    -Description 'Launch VEXORA by TRGVC — Audio Visualizer & Lyric Video Studio'
+    -Description 'Launch VEXORA Studio by TRGVC'
 
   New-ShortcutFile `
     -ShortcutPath (Join-Path $startMenuDir 'Configure Gemini API Key.lnk') `
@@ -386,21 +423,21 @@ try {
     -TargetPath 'powershell.exe' `
     -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\stop.ps1')`"" `
     -WorkingDirectory $InstallDir `
-    -Description 'Stop the background VEXORA server'
+    -Description 'Stop the background VEXORA Studio by TRGVC server'
 
   New-ShortcutFile `
     -ShortcutPath (Join-Path $startMenuDir 'Check for VEXORA Updates.lnk') `
     -TargetPath 'powershell.exe' `
     -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\update.ps1')`" -Force" `
     -WorkingDirectory $InstallDir `
-    -Description 'Check for and install VEXORA by TRGVC Studio updates'
+    -Description 'Check for and install VEXORA Studio by TRGVC updates'
 
   New-ShortcutFile `
-    -ShortcutPath (Join-Path $startMenuDir 'Uninstall VEXORA.lnk') `
+    -ShortcutPath (Join-Path $startMenuDir 'Uninstall VEXORA Studio by TRGVC.lnk') `
     -TargetPath 'powershell.exe' `
     -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\uninstall.ps1')`"" `
     -WorkingDirectory $InstallDir `
-    -Description 'Uninstall VEXORA by TRGVC Studio'
+    -Description 'Uninstall VEXORA Studio by TRGVC'
 
   # 7. Register in Windows Installed Apps (per-user, no Admin UAC prompt)
   $pkgVersion = '2.0.0'
@@ -412,9 +449,9 @@ try {
     } catch {}
   }
 
-  $uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VEXORA-TRGVC'
+  $uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VEXORA Studio by TRGVC'
   New-Item -Path $uninstallRegPath -Force | Out-Null
-  Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'VEXORA by TRGVC — Audio Visualizer Studio'
+  Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'VEXORA Studio by TRGVC'
   Set-ItemProperty -Path $uninstallRegPath -Name 'Publisher' -Value 'TRGVC'
   Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value $pkgVersion
   Set-ItemProperty -Path $uninstallRegPath -Name 'InstallLocation' -Value $InstallDir
@@ -426,10 +463,10 @@ try {
   Set-ItemProperty -Path $uninstallRegPath -Name 'NoRepair' -Value 1 -Type DWord
 
   if (-not $SkipLaunch) {
-    Write-SetupLog -Progress 97 -Message 'Launching VEXORA by TRGVC Studio...' -Color Cyan
+    Write-SetupLog -Progress 97 -Message 'Launching VEXORA Studio by TRGVC...' -Color Cyan
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
   }
-  Write-SetupLog -Progress 100 -Message '[OK] Installation complete! VEXORA Studio is ready.' -Color Green
+  Write-SetupLog -Progress 100 -Message '[OK] Installation complete! VEXORA Studio by TRGVC is ready.' -Color Green
 } catch {
   Write-SetupLog -Message "[ERROR] $($_.Exception.Message)" -Color Red
   exit 1

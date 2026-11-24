@@ -127,7 +127,7 @@ export function WindowsInstallerModal({
                 <code className="font-mono text-[#00d8ff]">{activeFilename}</code> (if Windows
                 SmartScreen prompts, click <em>More info &rarr; Run anyway</em>). Optionally paste
                 your Gemini API key in the setup window (or leave blank to skip), then click{' '}
-                <strong className="text-[#f5f5f8]">Install VEXORA Studio</strong>.
+                <strong className="text-[#f5f5f8]">Install VEXORA Studio by TRGVC</strong>.
               </li>
             </ol>
           </div>
@@ -155,7 +155,7 @@ export function WindowsInstallerModal({
                 <span>
                   <strong className="text-[#f5f5f8]">After install:</strong> Open{' '}
                   <code className="font-mono text-[#00d8ff]">
-                    Start Menu &rarr; VEXORA - TRGVC Studio &rarr; Configure Gemini API Key
+                    Start Menu &rarr; VEXORA Studio by TRGVC &rarr; Configure Gemini API Key
                   </code>{' '}
                   anytime to add, update, or remove your key in your local{' '}
                   <code className="font-mono text-[#d0d6e4]">.env</code> and restart automatically.
@@ -176,7 +176,7 @@ export function WindowsInstallerModal({
               <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
               <span>
                 Native Windows Setup Wizard lets you pick a custom install folder (defaults to{' '}
-                <code className="font-mono text-[#d0d6e4]">%LOCALAPPDATA%\Programs\VEXORA-TRGVC</code>
+                <code className="font-mono text-[#d0d6e4]">%LOCALAPPDATA%\Programs\VEXORA Studio by TRGVC</code>
                 ), toggle Desktop shortcut, and auto-launch — zero Administrator UAC prompts and
                 clean 1-click uninstall via Windows Installed Apps.
               </span>
