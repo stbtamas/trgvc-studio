@@ -66,6 +66,7 @@ import {
   stepVisualizerScale,
 } from '../utils/visualizerChanges';
 import type { ABLoopRegion, ABSlotId } from '../utils/studioWorkflow';
+import { formatBarsBeatsTimecode } from '../utils/studioProSuite';
 import { LiveAudioMeterStrip } from './LiveAudioMeterStrip';
 import { SnapBeatGuideOverlay, type StageDragTarget } from './SnapBeatGuideOverlay';
 import { StageSafeAreaOverlay } from './StageSafeAreaOverlay';
@@ -437,8 +438,16 @@ export function StagePreview({
               </span>
             )}
           </span>
-          <span className="text-[#c9d2e3]">
+          <span className="text-[var(--studio-ink-secondary)]">
             {estimatedBpm} BPM{isManualBpm ? ' · Manual' : ''}
+          </span>
+          <span className="hidden md:inline text-[var(--studio-ink-muted)]" aria-hidden="true">·</span>
+          <span
+            data-testid="stage-bars-beats-readout"
+            className="hidden md:inline text-[var(--studio-accent)] tabular-nums"
+            title="Musical Bar.Beat position synced to tempo"
+          >
+            {formatBarsBeatsTimecode(currentTime, estimatedBpm)}
           </span>
           <LiveAudioMeterStrip subscribeBeatMetrics={subscribeBeatMetrics} isPlaying={isPlaying} />
           {onToggleLyricsPanel && (
@@ -449,10 +458,10 @@ export function StagePreview({
               aria-label={showLyricsPanel ? 'Hide lyrics panel' : 'Show lyrics panel'}
               aria-pressed={showLyricsPanel}
               title={showLyricsPanel ? 'Hide Lyrics Panel' : 'Show Lyrics Panel'}
-              className={`hidden md:inline-flex items-center justify-center p-1 rounded transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+              className={`hidden md:inline-flex items-center justify-center p-1 rounded transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                 showLyricsPanel
-                  ? 'text-[#00d8ff] bg-[#00d8ff]/10 hover:bg-[#00d8ff]/16'
-                  : 'text-[#7b8394] hover:text-[#f5f5f8] hover:bg-white/8'
+                  ? 'text-[var(--studio-accent)] bg-[var(--studio-accent)]/12 hover:bg-[var(--studio-accent)]/18'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
               }`}
             >
               <PanelRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -464,8 +473,8 @@ export function StagePreview({
       {/* Stage Alignment & Beat-Guide Toolbar */}
       <div className="px-4 md:px-5 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)] studio-palette-bg-transition flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-2">
-          <span className="text-[#8d96aa] whitespace-nowrap">Move on Stage:</span>
-          <div className="inline-flex items-center p-0.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)]">
+          <span className="text-[var(--studio-ink-muted)] whitespace-nowrap">Move on Stage:</span>
+          <div className="inline-flex items-center p-0.5 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)]">
             <button
               type="button"
               data-testid="drag-target-visualizer"
@@ -473,8 +482,8 @@ export function StagePreview({
               onClick={() => setDragTargetMode('visualizer')}
               className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                 dragTargetMode === 'visualizer'
-                  ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/35'
-                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                  ? 'bg-[var(--studio-elevated)] text-[var(--studio-accent)] border border-[var(--studio-border-strong)]'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
               }`}
             >
               Visualizer
@@ -486,8 +495,8 @@ export function StagePreview({
               onClick={() => setDragTargetMode('lyrics')}
               className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                 dragTargetMode === 'lyrics'
-                  ? 'bg-[#181e2c] text-[#e273ee] border border-[#e273ee]/40'
-                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                  ? 'bg-[var(--studio-elevated)] text-[var(--studio-accent)] border border-[var(--studio-border-strong)]'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
               }`}
             >
               Lyrics
@@ -589,8 +598,8 @@ export function StagePreview({
             title="Magnetically snap visualizer and lyrics to center and beat-grid lines"
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
               snapEnabled
-                ? 'bg-[#00d8ff]/12 text-[#00d8ff] border-[#00d8ff]/40'
-                : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+                ? 'bg-[var(--studio-accent)]/12 text-[var(--studio-accent)] border-[var(--studio-accent)]/40'
+                : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] border-[var(--studio-border)] hover:text-[var(--studio-ink)]'
             }`}
           >
             <Magnet className="w-3 h-3" aria-hidden="true" />
@@ -605,8 +614,8 @@ export function StagePreview({
             title="Show or hide the visual snap-to-beat guide reticle and grid on stage (G)"
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
               showBeatGuide
-                ? 'bg-[#00d8ff]/12 text-[#00d8ff] border-[#00d8ff]/40'
-                : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+                ? 'bg-[var(--studio-accent)]/12 text-[var(--studio-accent)] border-[var(--studio-accent)]/40'
+                : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] border-[var(--studio-border)] hover:text-[var(--studio-ink)]'
             }`}
           >
             <Crosshair className="w-3 h-3" aria-hidden="true" />
@@ -616,7 +625,7 @@ export function StagePreview({
           {onSwitchABSlot && (
             <div
               data-testid="stage-ab-compare"
-              className="hidden sm:inline-flex items-center p-0.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)]"
+              className="hidden sm:inline-flex items-center p-0.5 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)]"
               title="A/B Compare two visual looks instantly"
             >
               {(['A', 'B'] as const).map((slot) => (
@@ -628,8 +637,8 @@ export function StagePreview({
                   onClick={() => onSwitchABSlot(slot)}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold transition-colors ${
                     abActiveSlot === slot
-                      ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
-                      : 'text-[#8d96aa] hover:text-[#f5f5f8] border border-transparent'
+                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-accent)] border border-[var(--studio-border-strong)]'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
                   }`}
                 >
                   {slot}
@@ -644,9 +653,9 @@ export function StagePreview({
               data-testid="stage-remix-btn"
               onClick={onRemixLook}
               title="Remix Look — randomize template, palette & cinema FX (R · undoable with Ctrl+Z)"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium bg-[#07090e] hover:bg-[#141821] text-[#e273ee] border border-[#e273ee]/30 hover:border-[#e273ee]/60 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/50 transition-colors whitespace-nowrap shrink-0"
             >
-              <Shuffle className="w-3 h-3" aria-hidden="true" />
+              <Shuffle className="w-3 h-3 text-[var(--studio-accent)]" aria-hidden="true" />
               <span className="hidden sm:inline">Remix</span>
             </button>
           )}

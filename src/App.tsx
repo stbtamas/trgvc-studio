@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { ExportModal } from './components/ExportModal';
@@ -8,9 +8,20 @@ import { LyricsPanel } from './components/LyricsPanel';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { StagePreview } from './components/StagePreview';
+import type { AIStudioTab } from './components/AIStudioSuiteModal';
+import type { StudioProToolsTab } from './components/StudioProToolsModal';
 import { TopHeader, type MobilePaneId } from './components/TopHeader';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
+import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
+import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
+
+const StudioProToolsModal = lazy(() =>
+  import('./components/StudioProToolsModal').then((m) => ({ default: m.StudioProToolsModal }))
+);
+const AIStudioSuiteModal = lazy(() =>
+  import('./components/AIStudioSuiteModal').then((m) => ({ default: m.AIStudioSuiteModal }))
+);
 import type {
   AudioMetrics,
   ExportStreamMode,
@@ -184,6 +195,60 @@ import {
   stripBracketedAnnotations,
   suggestNextChapterLabel,
 } from './utils/studioToolkit2026';
+import {
+  AUDIO_EQ_SIGNATURE_PRESETS,
+  COLOR_GRADE_LUTS,
+  SOCIAL_PLATFORM_PRESETS,
+  addLineBreaksEveryNWords,
+  adjustPaletteBrightness,
+  adjustPaletteSaturation,
+  applyAudioEqSignature,
+  applyColorGradeLut,
+  applyRandomSafePalette,
+  applySocialPlatformPreset,
+  buildAtmospherePatch,
+  buildBeatFadePresetPatch,
+  buildCameraRigPatch,
+  buildColorblindSafePalette,
+  buildFadeInOutPatch,
+  buildMonochromePalette,
+  buildSocialCaptionPack,
+  buildTriadicCinemaPalette,
+  censorExplicitLyrics,
+  closeTinyCueGaps,
+  computeAutoGainCompensationDb,
+  cycleLetterboxMode,
+  cycleLyricPosition,
+  cycleMirrorMode,
+  cycleTemplateTransition,
+  cycleWaveformStyle,
+  deduplicateMarkers,
+  distributeCuesEvenly,
+  estimateTrackStructureMarkers,
+  exportMarkersAsAudacityLabels,
+  exportMarkersAsEdl,
+  flipVisualizerRotation,
+  formatAssSubtitles,
+  formatCsvLyrics,
+  generateBarMarkers,
+  generateMarkersFromLyrics,
+  insertLeadInGap,
+  matchLyricsToVisualizerContrast,
+  nudgeVisualizerOffset,
+  quantizeCuesToSubdivision,
+  resetVisualizerTransform,
+  reverseCueOrder,
+  rotateVisualizerStep,
+  shiftAllMarkers,
+  shiftPaletteHue,
+  stripPunctuationFromCues,
+  suggestTrimLoopForBars,
+  warmOrCoolPalette,
+  zoomVisualizerStep,
+  type AtmosphereMoodId,
+  type BeatFadePresetId,
+  type CameraRigId,
+} from './utils/studioProSuite';
 import type { TemplateTransitionType, VisualizerTemplateId } from './types';
 
 export default function App() {
@@ -237,6 +302,11 @@ export default function App() {
   const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+  const [isProToolsOpen, setIsProToolsOpen] = useState<boolean>(false);
+  const [proToolsTab, setProToolsTab] = useState<StudioProToolsTab>('color');
+  const [isAiStudioOpen, setIsAiStudioOpen] = useState<boolean>(false);
+  const [aiStudioTab, setAiStudioTab] = useState<AIStudioTab>('music');
+  const { user: firebaseUser, signInWithGoogle, saveCloudProject } = useFirebase();
   const [history, setHistory] = useState<StudioHistoryState>(() => createStudioHistory());
   const historyRef = useRef<StudioHistoryState>(history);
   historyRef.current = history;
@@ -391,9 +461,12 @@ export default function App() {
     []
   );
 
-  // Persist project configuration backup in localStorage whenever settings change
+  // Debounced persistence of project configuration backup (avoids main-thread stalls during 60fps slider drags)
   useEffect(() => {
-    saveProjectBackup(config);
+    const timer = window.setTimeout(() => {
+      saveProjectBackup(config);
+    }, 260);
+    return () => window.clearTimeout(timer);
   }, [config]);
 
   const loadBlobIntoStudio = useCallback(
@@ -1363,9 +1436,49 @@ export default function App() {
         e.preventDefault();
         setIsShortcutsOpen(false);
         setIsWindowsInstallerOpen(false);
+        setIsProToolsOpen(false);
+        setIsAiStudioOpen(false);
         setIsCommandPaletteOpen((open) => !open);
         return;
       }
+
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'p') {
+        const activeTag = (document.activeElement?.tagName ?? '').toLowerCase();
+        if (activeTag !== 'input' && activeTag !== 'textarea' && activeTag !== 'select') {
+          e.preventDefault();
+          setIsCommandPaletteOpen(false);
+          setIsShortcutsOpen(false);
+          setIsAiStudioOpen(false);
+          setIsProToolsOpen((open) => !open);
+          return;
+        }
+      }
+
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'a') {
+        const activeTag = (document.activeElement?.tagName ?? '').toLowerCase();
+        if (activeTag !== 'input' && activeTag !== 'textarea' && activeTag !== 'select') {
+          e.preventDefault();
+          setIsCommandPaletteOpen(false);
+          setIsShortcutsOpen(false);
+          setIsProToolsOpen(false);
+          setIsAiStudioOpen((open) => !open);
+          return;
+        }
+      }
+
+      if (e.key === 'Escape' && isAiStudioOpen) {
+        e.preventDefault();
+        setIsAiStudioOpen(false);
+        return;
+      }
+      if (isAiStudioOpen) return;
+
+      if (e.key === 'Escape' && isProToolsOpen) {
+        e.preventDefault();
+        setIsProToolsOpen(false);
+        return;
+      }
+      if (isProToolsOpen) return;
 
       if (e.key === 'Escape' && isCommandPaletteOpen) {
         e.preventDefault();
@@ -1544,6 +1657,8 @@ export default function App() {
     isWindowsInstallerOpen,
     isShortcutsOpen,
     isCommandPaletteOpen,
+    isProToolsOpen,
+    isAiStudioOpen,
     handleTogglePlay,
     handleSeek,
     handleUndo,
@@ -1997,6 +2112,52 @@ export default function App() {
     [savedProjects, activeProjectName]
   );
 
+  const handleSaveCloudProjectSlot = useCallback(
+    async (name: string, existingId?: string): Promise<boolean> => {
+      const saved = await saveCloudProject({
+        name,
+        config: configRef.current,
+        cues: cuesRef.current,
+        markers: timelineMarkers,
+        existingId,
+      });
+      if (!saved) return false;
+      setActiveProjectName(saved.name);
+      showTemporaryProjectFeedback('ok', `Synced "${saved.name}" to Cloud`);
+      return true;
+    },
+    [saveCloudProject, timelineMarkers, showTemporaryProjectFeedback]
+  );
+
+  const handleLoadCloudProjectSlot = useCallback(
+    (project: CloudStudioProject) => {
+      setConfig((prev) => ({
+        ...prev,
+        ...project.config,
+        aspectRatio: project.aspectRatio ?? prev.aspectRatio,
+        template: (project.template as VisualizerTemplateId) ?? prev.template,
+        paletteId: project.paletteId ?? prev.paletteId,
+      }));
+      setCues(project.cues);
+      setTimelineMarkers(project.markers);
+      setActiveProjectName(project.name);
+      setTranscriptionError(null);
+      setTranscriptionMeta(`${project.cues.length} lines · Cloud · ${project.name}`);
+      showTemporaryProjectFeedback('ok', `Loaded cloud project "${project.name}"`);
+    },
+    [showTemporaryProjectFeedback]
+  );
+
+  const openAiStudioOnTab = useCallback((tab: AIStudioTab) => {
+    setIsCommandPaletteOpen(false);
+    setIsShortcutsOpen(false);
+    setIsProToolsOpen(false);
+    setIsProjectManagerOpen(false);
+    setIsExportOpen(false);
+    setAiStudioTab(tab);
+    setIsAiStudioOpen(true);
+  }, []);
+
   const handleNewProjectReset = useCallback(() => {
     handleRemoveBackgroundImage();
     setActiveProjectName(null);
@@ -2040,6 +2201,57 @@ export default function App() {
 
   const commandItems = useMemo<StudioCommandItem[]>(() => {
     const items: StudioCommandItem[] = [
+      {
+        id: 'ai-transcribe-mic',
+        label: 'AI Studio: Transcribe Microphone Audio (Gemini 3.5 Transcribe)',
+        category: 'AI Studio',
+        keywords: 'microphone transcribe speech voice lyrics audio gemini',
+        shortcut: 'Shift+A',
+        onSelect: () => openAiStudioOnTab('transcribe'),
+      },
+      {
+        id: 'ai-generate-music',
+        label: 'AI Studio: Generate Music Track / 30s Clip (Lyria 3)',
+        category: 'AI Studio',
+        keywords: 'lyria music compose generate song track audio clip pro',
+        onSelect: () => openAiStudioOnTab('music'),
+      },
+      {
+        id: 'ai-live-voice',
+        label: 'AI Studio: Start Live Voice Conversation (Gemini 3.8 Live)',
+        category: 'AI Studio',
+        keywords: 'live voice conversation talk realtime director audio',
+        onSelect: () => openAiStudioOnTab('live'),
+      },
+      {
+        id: 'ai-video-studio',
+        label: 'AI Studio: Generate Video or Animate Image (Gemini Omni 1.2 Flash)',
+        category: 'AI Studio',
+        keywords: 'video generate text animate image photo 16:9 9:16 omni flash',
+        onSelect: () => openAiStudioOnTab('video'),
+      },
+      {
+        id: 'ai-image-lab',
+        label: 'AI Studio: Create & Edit Stage Artwork (Nano Banana 2.1)',
+        category: 'AI Studio',
+        keywords: 'image create edit artwork background cover nano banana',
+        onSelect: () => openAiStudioOnTab('image'),
+      },
+      {
+        id: 'cloud-auth-projects',
+        label: firebaseUser
+          ? `Cloud Sync: Open Cloud Projects (${firebaseUser.email || 'Signed In'})`
+          : 'Cloud Sync: Sign In with Google (Firestore Sync)',
+        category: 'AI Studio',
+        keywords: 'firebase google sign in login cloud database sync project',
+        onSelect: () => {
+          if (firebaseUser) {
+            setIsProjectManagerOpen(true);
+          } else {
+            void signInWithGoogle();
+          }
+        },
+      },
       {
         id: 'stage-play',
         label: isPlaying ? 'Pause Playback' : 'Play Track',
@@ -2687,6 +2899,653 @@ export default function App() {
       });
     }
 
+    // ── Studio Pro Workbench Launchers ───────────────────────────────────────
+    const openWorkbench = (tab: StudioProToolsTab) => {
+      setProToolsTab(tab);
+      setIsProToolsOpen(true);
+    };
+    const effectiveBpmNow = config.bpmOverride ?? estimatedBpm;
+    const currentPal = resolveActivePalette(config);
+
+    items.push(
+      {
+        id: 'pro-open-workbench',
+        label: 'Open Studio Pro Workbench (LUTs, Social, Lyrics, Audio, EDL)',
+        category: 'Navigation',
+        shortcut: 'Shift+P',
+        keywords: 'workbench pro tools suite lut social lyrics audio timeline',
+        onSelect: () => openWorkbench('color'),
+      },
+      {
+        id: 'pro-open-lyrics-find-replace',
+        label: 'Open Lyrics Find & Replace / Readability Audit',
+        category: 'Lyrics',
+        keywords: 'find replace search audit syllable cps',
+        onSelect: () => openWorkbench('lyrics'),
+      },
+      {
+        id: 'pro-open-project-health',
+        label: 'Open Project Readiness Health Checklist',
+        category: 'Timeline',
+        keywords: 'health audit checklist readiness verify export',
+        onSelect: () => openWorkbench('timeline'),
+      }
+    );
+
+    // ── Color Science & Cinema LUTs (18 commands) ────────────────────────────
+    for (const lut of COLOR_GRADE_LUTS) {
+      items.push({
+        id: `pro-${lut.id}`,
+        label: `Color Grade LUT: ${lut.name}`,
+        category: 'Color & LUT',
+        subCategory: 'Cinema LUT',
+        keywords: `lut color grade film ${lut.name} ${lut.description}`,
+        onSelect: () => {
+          const patch = applyColorGradeLut(config, lut.id);
+          if (patch) {
+            updateConfigWithHistory(patch, true);
+            showTemporaryProjectFeedback('ok', `Applied ${lut.name} LUT`);
+          }
+        },
+      });
+    }
+    items.push(
+      {
+        id: 'pro-color-hue-plus-30',
+        label: 'Color: Rotate Palette Hue +30°',
+        category: 'Color & LUT',
+        keywords: 'hue rotate shift tint color',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: shiftPaletteHue(currentPal, 30) }, true);
+          showTemporaryProjectFeedback('ok', 'Rotated palette hue +30°');
+        },
+      },
+      {
+        id: 'pro-color-hue-minus-30',
+        label: 'Color: Rotate Palette Hue -30°',
+        category: 'Color & LUT',
+        keywords: 'hue rotate shift tint color',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: shiftPaletteHue(currentPal, -30) }, true);
+          showTemporaryProjectFeedback('ok', 'Rotated palette hue -30°');
+        },
+      },
+      {
+        id: 'pro-color-complement',
+        label: 'Color: Invert Palette Complement (180°)',
+        category: 'Color & LUT',
+        keywords: 'complement opposite invert color hue',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: shiftPaletteHue(currentPal, 180) }, true);
+          showTemporaryProjectFeedback('ok', 'Inverted palette to complementary hue');
+        },
+      },
+      {
+        id: 'pro-color-vivid',
+        label: 'Color: Boost Palette Saturation (+22%)',
+        category: 'Color & LUT',
+        keywords: 'vivid saturation vibrant color',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: adjustPaletteSaturation(currentPal, 1.22) }, true);
+          showTemporaryProjectFeedback('ok', 'Boosted palette saturation');
+        },
+      },
+      {
+        id: 'pro-color-pastel',
+        label: 'Color: Soften Palette to Pastel (-28% Sat)',
+        category: 'Color & LUT',
+        keywords: 'pastel mute soft desaturate color',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: adjustPaletteSaturation(currentPal, 0.72) }, true);
+          showTemporaryProjectFeedback('ok', 'Softened palette saturation');
+        },
+      },
+      {
+        id: 'pro-color-warm',
+        label: 'Color: Warm Golden Temperature Grade',
+        category: 'Color & LUT',
+        keywords: 'warm amber golden temperature',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: warmOrCoolPalette(currentPal, 0.75) }, true);
+          showTemporaryProjectFeedback('ok', 'Warmed studio palette');
+        },
+      },
+      {
+        id: 'pro-color-cool',
+        label: 'Color: Cool Glacier Temperature Grade',
+        category: 'Color & LUT',
+        keywords: 'cool blue glacier temperature',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: warmOrCoolPalette(currentPal, -0.75) }, true);
+          showTemporaryProjectFeedback('ok', 'Cooled studio palette');
+        },
+      },
+      {
+        id: 'pro-color-lift',
+        label: 'Color: Lift Palette Brightness (+6L)',
+        category: 'Color & LUT',
+        keywords: 'brighter lift exposure luminance',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: adjustPaletteBrightness(currentPal, 6) }, true);
+          showTemporaryProjectFeedback('ok', 'Lifted palette brightness');
+        },
+      },
+      {
+        id: 'pro-color-mono-harmony',
+        label: 'Color: Generate Monochrome Accent Palette',
+        category: 'Color & LUT',
+        keywords: 'monochrome harmony generator palette',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: buildMonochromePalette(currentPal.primary) }, true);
+          showTemporaryProjectFeedback('ok', 'Generated monochrome studio palette');
+        },
+      },
+      {
+        id: 'pro-color-triadic-harmony',
+        label: 'Color: Generate Triadic Cinema Palette',
+        category: 'Color & LUT',
+        keywords: 'triadic harmony generator cinema palette',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: buildTriadicCinemaPalette(currentPal.primary) }, true);
+          showTemporaryProjectFeedback('ok', 'Generated triadic cinema palette');
+        },
+      },
+      {
+        id: 'pro-color-cb-deuteranopia',
+        label: 'Color: Colorblind-Safe Palette (Deuteranopia)',
+        category: 'Color & LUT',
+        keywords: 'accessible colorblind deuteranopia safe',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: buildColorblindSafePalette('deuteranopia') }, true);
+          showTemporaryProjectFeedback('ok', 'Applied Deuteranopia-safe palette');
+        },
+      },
+      {
+        id: 'pro-color-cb-protanopia',
+        label: 'Color: Colorblind-Safe Palette (Protanopia)',
+        category: 'Color & LUT',
+        keywords: 'accessible colorblind protanopia safe',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: buildColorblindSafePalette('protanopia') }, true);
+          showTemporaryProjectFeedback('ok', 'Applied Protanopia-safe palette');
+        },
+      },
+      {
+        id: 'pro-color-cb-tritanopia',
+        label: 'Color: Colorblind-Safe Palette (Tritanopia)',
+        category: 'Color & LUT',
+        keywords: 'accessible colorblind tritanopia safe',
+        onSelect: () => {
+          updateConfigWithHistory({ syncWithAlbumArt: false, customPalette: buildColorblindSafePalette('tritanopia') }, true);
+          showTemporaryProjectFeedback('ok', 'Applied Tritanopia-safe palette');
+        },
+      },
+      {
+        id: 'pro-color-random-safe',
+        label: 'Color: Pick Random Studio Palette',
+        category: 'Color & LUT',
+        keywords: 'random shuffle palette color',
+        onSelect: () => {
+          updateConfigWithHistory(applyRandomSafePalette(config), true);
+          showTemporaryProjectFeedback('ok', 'Switched to a fresh studio palette');
+        },
+      }
+    );
+
+    // ── Social & Delivery Formats (10 commands) ──────────────────────────────
+    for (const social of SOCIAL_PLATFORM_PRESETS) {
+      items.push({
+        id: `pro-social-${social.id}`,
+        label: `Format: ${social.name} (${social.aspectRatio})`,
+        category: 'Social & Delivery',
+        subCategory: social.platform,
+        keywords: `social format aspect ${social.platform} ${social.name} ${social.summary}`,
+        onSelect: () => {
+          const patch = applySocialPlatformPreset(config, social.id);
+          if (patch) {
+            updateConfigWithHistory(patch, true);
+            showTemporaryProjectFeedback('ok', `Stage formatted for ${social.name}`);
+          }
+        },
+      });
+    }
+    items.push(
+      {
+        id: 'pro-social-copy-yt-pack',
+        label: 'Copy YouTube Description & Chapters Pack',
+        category: 'Social & Delivery',
+        keywords: 'youtube description chapters hashtags copy clipboard',
+        onSelect: () => {
+          const pack = buildSocialCaptionPack({
+            trackTitle: config.trackTitle,
+            artistName: config.artistName,
+            bpm: effectiveBpmNow,
+            musicalKey: detectedKey?.label,
+            markers: timelineMarkers,
+            cues,
+          });
+          void navigator.clipboard?.writeText(pack.youtubeDescription);
+          showTemporaryProjectFeedback('ok', 'Copied YouTube description & chapters');
+        },
+      },
+      {
+        id: 'pro-social-open-calculator',
+        label: 'Open Export Bitrate & File Size Calculator',
+        category: 'Social & Delivery',
+        keywords: 'bitrate file size estimator upload time ffmpeg',
+        onSelect: () => openWorkbench('social'),
+      }
+    );
+
+    // ── Audio Mastering, Camera Rigs, Atmosphere & Beat Macros (23 commands) ─
+    for (const eq of AUDIO_EQ_SIGNATURE_PRESETS) {
+      items.push({
+        id: `pro-${eq.id}`,
+        label: `Audio EQ: ${eq.name}`,
+        category: 'Audio & Beat',
+        subCategory: 'Mastering EQ',
+        keywords: `eq audio master sound ${eq.name} ${eq.description}`,
+        onSelect: () => {
+          const patch = applyAudioEqSignature(config, eq.id);
+          if (patch) {
+            updateConfigWithHistory(patch, true);
+            showTemporaryProjectFeedback('ok', `Applied ${eq.name} EQ`);
+          }
+        },
+      });
+    }
+    for (const rig of ['static', 'steadicam', 'handheld', 'club-punch', 'drift-zoom'] as CameraRigId[]) {
+      items.push({
+        id: `pro-cam-${rig}`,
+        label: `Camera Rig: ${rig.replace('-', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}`,
+        category: 'Stage',
+        subCategory: 'Camera Rig',
+        keywords: `camera shake zoom pulse rig ${rig}`,
+        onSelect: () => {
+          updateConfigWithHistory(buildCameraRigPatch(config, rig), true);
+          showTemporaryProjectFeedback('ok', `Camera rig: ${rig}`);
+        },
+      });
+    }
+    for (const mood of ['clean', 'analog-35mm', 'crt-retro', 'starlight', 'concert-haze'] as AtmosphereMoodId[]) {
+      items.push({
+        id: `pro-atmo-${mood}`,
+        label: `Atmosphere: ${mood.replace('-', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}`,
+        category: 'Stage',
+        subCategory: 'Atmosphere',
+        keywords: `atmosphere grain scanlines particles bloom ${mood}`,
+        onSelect: () => {
+          updateConfigWithHistory(buildAtmospherePatch(config, mood), true);
+          showTemporaryProjectFeedback('ok', `Atmosphere mood: ${mood}`);
+        },
+      });
+    }
+    for (const bf of ['off', 'subtle-breath', 'sidechain-pump', 'drop-flash'] as BeatFadePresetId[]) {
+      items.push({
+        id: `pro-beatfade-${bf}`,
+        label: `Beat Fade: ${bf.replace('-', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}`,
+        category: 'Audio & Beat',
+        subCategory: 'Sidechain',
+        keywords: `beat fade sidechain ducking pump kick ${bf}`,
+        onSelect: () => {
+          updateConfigWithHistory(buildBeatFadePresetPatch(bf), true);
+          showTemporaryProjectFeedback('ok', `Beat-fade preset: ${bf}`);
+        },
+      });
+    }
+    items.push(
+      {
+        id: 'pro-audio-autogain',
+        label: 'Audio: Apply Auto-Gain Peak Compensation',
+        category: 'Audio & Beat',
+        keywords: 'auto gain normalize peak loudness dbfs',
+        onSelect: () => {
+          const db = computeAutoGainCompensationDb(timelinePeaks);
+          updateConfigWithHistory(
+            { audioMaster: { ...config.audioMaster, bypass: false, volumeDb: db } },
+            true
+          );
+          showTemporaryProjectFeedback('ok', `Applied ${db >= 0 ? '+' : ''}${db} dB auto-gain`);
+        },
+      },
+      {
+        id: 'pro-audio-fade-smooth',
+        label: 'Audio: Set Smooth 1.5s Fade-In / 3s Fade-Out',
+        category: 'Audio & Beat',
+        keywords: 'fade in out smooth ending intro',
+        onSelect: () => {
+          updateConfigWithHistory(buildFadeInOutPatch(config, 1.5, 3.0), true);
+          showTemporaryProjectFeedback('ok', 'Set 1.5s fade-in and 3.0s fade-out');
+        },
+      },
+      {
+        id: 'pro-audio-trim-8bars',
+        label: 'Audio: Trim 8-Bar Loop From Playhead',
+        category: 'Audio & Beat',
+        keywords: 'trim loop bars hook clip 8 bars',
+        onSelect: () => {
+          const loop = suggestTrimLoopForBars(currentTime, effectiveBpmNow, 8, duration > 0 ? duration : 30);
+          updateConfigWithHistory({ audioTrim: { startSec: loop.startSec, endSec: loop.endSec } }, true);
+          showTemporaryProjectFeedback('ok', 'Trimmed 8-bar loop from playhead');
+        },
+      }
+    );
+
+    // ── Stage Geometry & Quick Cycle Macros (10 commands) ────────────────────
+    items.push(
+      {
+        id: 'pro-stage-rot-plus45',
+        label: 'Stage: Rotate Visualizer +45°',
+        category: 'Stage',
+        keywords: 'rotate angle spin turn 45',
+        onSelect: () => updateConfigWithHistory(rotateVisualizerStep(config, 45), true),
+      },
+      {
+        id: 'pro-stage-flip-180',
+        label: 'Stage: Flip Visualizer 180°',
+        category: 'Stage',
+        keywords: 'flip invert upside down 180',
+        onSelect: () => updateConfigWithHistory(flipVisualizerRotation(config), true),
+      },
+      {
+        id: 'pro-stage-zoom-in',
+        label: 'Stage: Scale Visualizer Up (+15%)',
+        category: 'Stage',
+        keywords: 'zoom scale bigger enlarge',
+        onSelect: () => updateConfigWithHistory(zoomVisualizerStep(config, 0.15), true),
+      },
+      {
+        id: 'pro-stage-zoom-out',
+        label: 'Stage: Scale Visualizer Down (-15%)',
+        category: 'Stage',
+        keywords: 'zoom scale smaller shrink',
+        onSelect: () => updateConfigWithHistory(zoomVisualizerStep(config, -0.15), true),
+      },
+      {
+        id: 'pro-stage-nudge-up',
+        label: 'Stage: Nudge Visualizer Up (-5%)',
+        category: 'Stage',
+        keywords: 'move offset nudge position up',
+        onSelect: () => updateConfigWithHistory(nudgeVisualizerOffset(config, 0, -0.05), true),
+      },
+      {
+        id: 'pro-stage-reset-transform',
+        label: 'Stage: Reset Visualizer Position, Scale & Rotation',
+        category: 'Stage',
+        keywords: 'reset center transform scale rotation',
+        onSelect: () => {
+          updateConfigWithHistory(resetVisualizerTransform(config), true);
+          showTemporaryProjectFeedback('ok', 'Reset visualizer transform');
+        },
+      },
+      {
+        id: 'pro-stage-cycle-lyric-pos',
+        label: 'Stage: Cycle Lyric Position (Bottom / Center / Top)',
+        category: 'Stage',
+        keywords: 'lyric position cycle top center bottom',
+        onSelect: () => updateConfigWithHistory(cycleLyricPosition(config), true),
+      },
+      {
+        id: 'pro-stage-cycle-waveform',
+        label: 'Stage: Cycle Waveform Overlay Style',
+        category: 'Stage',
+        keywords: 'waveform line bars circular particles cycle',
+        onSelect: () => updateConfigWithHistory(cycleWaveformStyle(config), true),
+      },
+      {
+        id: 'pro-stage-cycle-mirror',
+        label: 'Stage: Cycle Mirror Symmetry Mode',
+        category: 'Stage',
+        keywords: 'mirror symmetry quad kaleidoscope',
+        onSelect: () => updateConfigWithHistory(cycleMirrorMode(config), true),
+      },
+      {
+        id: 'pro-stage-cycle-letterbox',
+        label: 'Stage: Cycle Cinema Letterbox Matte (Off / 1.85 / 2.35)',
+        category: 'Stage',
+        keywords: 'letterbox cinema bars anamorphic 2.35',
+        onSelect: () => updateConfigWithHistory(cycleLetterboxMode(config), true),
+      },
+      {
+        id: 'pro-stage-cycle-transition',
+        label: 'Stage: Cycle Template Transition Style',
+        category: 'Stage',
+        keywords: 'transition fade zoom slide template',
+        onSelect: () => updateConfigWithHistory(cycleTemplateTransition(config), true),
+      },
+      {
+        id: 'pro-stage-match-lyric-contrast',
+        label: 'Stage: Auto-Optimize Lyric Weight & Shadow Contrast',
+        category: 'Stage',
+        keywords: 'contrast accessibility readable shadow lyrics',
+        onSelect: () => {
+          updateConfigWithHistory(matchLyricsToVisualizerContrast(config, currentPal), true);
+          showTemporaryProjectFeedback('ok', 'Optimized lyric contrast');
+        },
+      }
+    );
+
+    // ── Lyrics Pro Batch & Subtitle Exports (9 commands) ─────────────────────
+    items.push(
+      {
+        id: 'pro-lyrics-censor',
+        label: 'Lyrics: Radio-Clean / Censor Explicit Words',
+        category: 'Lyrics',
+        keywords: 'censor clean explicit profanity radio edit',
+        onSelect: () => {
+          const res = censorExplicitLyrics(cues);
+          updateCuesWithHistory(res.cues);
+          showTemporaryProjectFeedback(
+            'ok',
+            res.censoredCount > 0 ? `Censored ${res.censoredCount} explicit word(s)` : 'Lyrics already radio-clean'
+          );
+        },
+      },
+      {
+        id: 'pro-lyrics-strip-punct',
+        label: 'Lyrics: Strip Punctuation From All Cues',
+        category: 'Lyrics',
+        keywords: 'strip remove punctuation clean minimal',
+        onSelect: () => {
+          updateCuesWithHistory(stripPunctuationFromCues(cues));
+          showTemporaryProjectFeedback('ok', 'Stripped punctuation from lyrics');
+        },
+      },
+      {
+        id: 'pro-lyrics-wrap-6',
+        label: 'Lyrics: Wrap Long Lines at 6 Words',
+        category: 'Lyrics',
+        keywords: 'wrap line breaks words formatting',
+        onSelect: () => {
+          updateCuesWithHistory(addLineBreaksEveryNWords(cues, 6));
+          showTemporaryProjectFeedback('ok', 'Wrapped lyrics at 6 words per line');
+        },
+      },
+      {
+        id: 'pro-lyrics-quantize-eighth',
+        label: 'Lyrics: Quantize Cues to 1/8 Beat Grid',
+        category: 'Lyrics',
+        keywords: 'quantize beat grid sync rhythm tempo',
+        onSelect: () => {
+          updateCuesWithHistory(quantizeCuesToSubdivision(cues, effectiveBpmNow, 2));
+          showTemporaryProjectFeedback('ok', `Quantized cues to 1/8 beat (${Math.round(effectiveBpmNow)} BPM)`);
+        },
+      },
+      {
+        id: 'pro-lyrics-close-gaps',
+        label: 'Lyrics: Close Tiny Gaps Under 0.35s',
+        category: 'Lyrics',
+        keywords: 'close gaps smooth continuous subtitles',
+        onSelect: () => {
+          updateCuesWithHistory(closeTinyCueGaps(cues, 0.35));
+          showTemporaryProjectFeedback('ok', 'Closed micro-gaps under 0.35s');
+        },
+      },
+      {
+        id: 'pro-lyrics-lead-in',
+        label: 'Lyrics: Insert +1.0s Intro Lead-In Shift',
+        category: 'Lyrics',
+        keywords: 'lead in delay shift offset intro',
+        onSelect: () => {
+          updateCuesWithHistory(insertLeadInGap(cues, 1.0));
+          showTemporaryProjectFeedback('ok', 'Inserted +1.0s lyric lead-in');
+        },
+      },
+      {
+        id: 'pro-lyrics-distribute',
+        label: 'Lyrics: Distribute Cues Evenly Across Track',
+        category: 'Lyrics',
+        keywords: 'distribute spread evenly timing',
+        onSelect: () => {
+          updateCuesWithHistory(distributeCuesEvenly(cues, 0, duration > 0 ? duration : 30));
+          showTemporaryProjectFeedback('ok', 'Distributed cues evenly across track');
+        },
+      },
+      {
+        id: 'pro-lyrics-reverse',
+        label: 'Lyrics: Reverse Cue Text Order',
+        category: 'Lyrics',
+        keywords: 'reverse flip order lyrics',
+        onSelect: () => {
+          updateCuesWithHistory(reverseCueOrder(cues));
+          showTemporaryProjectFeedback('ok', 'Reversed lyric cue text order');
+        },
+      },
+      {
+        id: 'pro-lyrics-export-ass',
+        label: 'Lyrics: Download SubStation Alpha (.ASS)',
+        category: 'Lyrics',
+        keywords: 'export download ass subtitle broadcast',
+        onSelect: () => {
+          const content = formatAssSubtitles(cues, { title: config.trackTitle });
+          const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(config.trackTitle || 'vexora-lyrics').replace(/\s+/g, '_')}.ass`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showTemporaryProjectFeedback('ok', 'Downloaded SubStation Alpha (.ass)');
+        },
+      },
+      {
+        id: 'pro-lyrics-export-csv',
+        label: 'Lyrics: Download Spreadsheet (.CSV)',
+        category: 'Lyrics',
+        keywords: 'export download csv spreadsheet lyrics',
+        onSelect: () => {
+          const content = formatCsvLyrics(cues);
+          const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(config.trackTitle || 'vexora-lyrics').replace(/\s+/g, '_')}.csv`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showTemporaryProjectFeedback('ok', 'Downloaded Lyrics (.csv)');
+        },
+      }
+    );
+
+    // ── Timeline, Auto-Structure Markers & EDL Exports (7 commands) ──────────
+    items.push(
+      {
+        id: 'pro-tl-auto-structure',
+        label: 'Timeline: Auto-Detect Song Structure Markers (Drops/Build/Outro)',
+        category: 'Timeline',
+        keywords: 'auto detect drop build chorus structure markers energy',
+        onSelect: () => {
+          const next = estimateTrackStructureMarkers(timelinePeaks, duration > 0 ? duration : 60, effectiveBpmNow);
+          setTimelineMarkers(next);
+          showTemporaryProjectFeedback('ok', `Auto-detected ${next.length} structure markers`);
+        },
+      },
+      {
+        id: 'pro-tl-bar-markers',
+        label: 'Timeline: Generate Markers Every 8 Bars',
+        category: 'Timeline',
+        keywords: 'bars grid markers beat 8 bars',
+        onSelect: () => {
+          const next = generateBarMarkers(effectiveBpmNow, duration > 0 ? duration : 60, 8);
+          setTimelineMarkers(next);
+          showTemporaryProjectFeedback('ok', `Generated ${next.length} bar markers`);
+        },
+      },
+      {
+        id: 'pro-tl-lyric-markers',
+        label: 'Timeline: Generate Chapter Markers From Lyrics',
+        category: 'Timeline',
+        keywords: 'lyrics markers chapters timeline',
+        onSelect: () => {
+          const next = generateMarkersFromLyrics(cues, 10);
+          setTimelineMarkers(next);
+          showTemporaryProjectFeedback('ok', `Created ${next.length} markers from lyrics`);
+        },
+      },
+      {
+        id: 'pro-tl-dedupe-markers',
+        label: 'Timeline: Deduplicate Nearby Markers (<2s)',
+        category: 'Timeline',
+        keywords: 'deduplicate clean markers',
+        onSelect: () => {
+          setTimelineMarkers((prev) => deduplicateMarkers(prev, 2.0));
+          showTemporaryProjectFeedback('ok', 'Deduplicated nearby markers');
+        },
+      },
+      {
+        id: 'pro-tl-shift-markers',
+        label: 'Timeline: Shift All Markers +0.5s',
+        category: 'Timeline',
+        keywords: 'shift offset nudge markers',
+        onSelect: () => {
+          setTimelineMarkers((prev) => shiftAllMarkers(prev, 0.5, duration > 0 ? duration : 60));
+          showTemporaryProjectFeedback('ok', 'Shifted all markers +0.5s');
+        },
+      },
+      {
+        id: 'pro-tl-export-edl',
+        label: 'Timeline: Export CMX 3600 .EDL (DaVinci / Premiere)',
+        category: 'Timeline',
+        keywords: 'edl davinci resolve premiere export markers',
+        onSelect: () => {
+          const content = exportMarkersAsEdl(timelineMarkers, config.trackTitle || 'VEXORA_STUDIO', config.exportFps);
+          const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(config.trackTitle || 'vexora-cut').replace(/\s+/g, '_')}.edl`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showTemporaryProjectFeedback('ok', 'Downloaded CMX 3600 .EDL');
+        },
+      },
+      {
+        id: 'pro-tl-export-audacity',
+        label: 'Timeline: Export Audacity Labels (.TXT)',
+        category: 'Timeline',
+        keywords: 'audacity labels markers txt export',
+        onSelect: () => {
+          const content = exportMarkersAsAudacityLabels(timelineMarkers);
+          const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(config.trackTitle || 'vexora-labels').replace(/\s+/g, '_')}_audacity.txt`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showTemporaryProjectFeedback('ok', 'Downloaded Audacity Labels (.txt)');
+        },
+      }
+    );
+
     return items;
   }, [
     isPlaying,
@@ -2700,6 +3559,7 @@ export default function App() {
     config,
     cues,
     timelineMarkers,
+    timelinePeaks,
     currentTime,
     duration,
     estimatedBpm,
@@ -2719,6 +3579,9 @@ export default function App() {
     updateConfigWithHistory,
     updateCuesWithHistory,
     showTemporaryProjectFeedback,
+    openAiStudioOnTab,
+    firebaseUser,
+    signInWithGoogle,
   ]);
 
   const activeTemplateId = resolveActiveVisualizerTemplate(
@@ -2918,6 +3781,14 @@ export default function App() {
             setShowInspector(next.showInspector);
             setShowLyricsPanel(next.showLyricsPanel);
           }}
+          onOpenProTools={() => {
+            setIsCommandPaletteOpen(false);
+            setIsShortcutsOpen(false);
+            setIsAiStudioOpen(false);
+            setProToolsTab('color');
+            setIsProToolsOpen(true);
+          }}
+          onOpenAiStudio={() => openAiStudioOnTab('music')}
         />
 
         <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
@@ -3164,6 +4035,8 @@ export default function App() {
           onSaveProject={handleSaveProjectSlot}
           onLoadProject={handleLoadProjectSlot}
           onDeleteProject={handleDeleteProjectSlot}
+          onSaveCloudProject={handleSaveCloudProjectSlot}
+          onLoadCloudProject={handleLoadCloudProjectSlot}
           onExportProjectJson={handleExportProjectJson}
           onImportProjectJson={(file) => {
             void handleImportProjectJson(file);
@@ -3190,6 +4063,78 @@ export default function App() {
           onClose={() => setIsCommandPaletteOpen(false)}
           items={commandItems}
         />
+
+        <Suspense fallback={null}>
+          {isProToolsOpen && (
+            <StudioProToolsModal
+              isOpen={isProToolsOpen}
+              initialTab={proToolsTab}
+              onClose={() => setIsProToolsOpen(false)}
+              config={config}
+              activePalette={activePalette}
+              cues={cues}
+              markers={timelineMarkers}
+              waveformPeaks={timelinePeaks}
+              durationSec={duration}
+              currentTime={currentTime}
+              effectiveBpm={config.bpmOverride ?? estimatedBpm}
+              hasAudio={Boolean(audioUrl)}
+              detectedKey={detectedKey}
+              onPatchConfig={(patch) => updateConfigWithHistory(patch, true)}
+              onUpdateCues={(nextCues) => updateCuesWithHistory(nextCues)}
+              onUpdateMarkers={(nextMarkers) => setTimelineMarkers(nextMarkers)}
+              onSeek={(t) => handleSeek(t)}
+              onTriggerUploadAudio={() => globalAudioUploadRef.current?.click()}
+              onAutoFixLyricsOverlaps={() => {
+                updateCuesWithHistory(fixOverlappingLyricCues(cues));
+                showTemporaryProjectFeedback('ok', 'Fixed overlapping lyric cues');
+              }}
+              onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+            />
+          )}
+          {isAiStudioOpen && (
+            <AIStudioSuiteModal
+              isOpen={isAiStudioOpen}
+              initialTab={aiStudioTab}
+              onClose={() => setIsAiStudioOpen(false)}
+              currentTime={currentTime}
+              onInsertTranscriptAsLyrics={(newCues, replaceExisting) => {
+                const next = replaceExisting
+                  ? newCues
+                  : [...cuesRef.current, ...newCues].sort((a, b) => a.startTime - b.startTime);
+                updateCuesWithHistory(next);
+                setTranscriptionMeta(`${next.length} cues · Mic Transcribe`);
+              }}
+              onLoadGeneratedMusicToStage={(blob, title, lyricsText) => {
+                void loadBlobIntoStudio(blob, `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.wav`, {
+                  title,
+                  artist: 'Lyria AI',
+                  demo: false,
+                }).then(() => {
+                  if (lyricsText && lyricsText.trim()) {
+                    const lyricCues = transcriptTextToLyricCues(lyricsText, 0, durationRef.current || 30);
+                    if (lyricCues.length > 0) {
+                      setCues(lyricCues);
+                      setTranscriptionMeta(`${lyricCues.length} lines · Lyria AI`);
+                    }
+                  }
+                  showTemporaryProjectFeedback('ok', `Loaded "${title}" onto VEXORA Stage`);
+                });
+              }}
+              onApplyBackgroundImage={(file) => {
+                handleUploadBackgroundImage(file);
+              }}
+              onCaptureStageDataUrl={() => {
+                try {
+                  return canvasRef.current ? canvasRef.current.toDataURL('image/png') : null;
+                } catch {
+                  return null;
+                }
+              }}
+              onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+            />
+          )}
+        </Suspense>
 
         <KeyboardShortcutsPanel
           isOpen={isShortcutsOpen}

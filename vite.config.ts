@@ -133,6 +133,11 @@ export default defineConfig(() => {
                 priority: 40,
               },
               {
+                name: 'vendor-firebase',
+                test: /node_modules[\\/](?:firebase|@firebase)[\\/]/,
+                priority: 38,
+              },
+              {
                 name: 'vendor-motion',
                 test: /node_modules[\\/](?:motion|framer-motion)[\\/]/,
                 priority: 35,

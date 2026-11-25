@@ -37,15 +37,32 @@ test('BUILTIN_STUDIO_PRESETS provides curated distinct full studio configuration
 
   assert.deepEqual(
     filterStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS, 'Cinematic').map((p) => p.id),
-    ['studio-anamorphic-cinema', 'studio-synthwave-sunset']
+    [
+      'studio-anamorphic-cinema',
+      'studio-synthwave-sunset',
+      'studio-aurora-score',
+      'studio-starlight-odyssey',
+    ]
   );
   assert.deepEqual(
     filterStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS, 'Minimal').map((p) => p.id),
-    ['studio-nocturne-halo', 'studio-editorial-vinyl', 'studio-sacred-meditation']
+    [
+      'studio-nocturne-halo',
+      'studio-editorial-vinyl',
+      'studio-sacred-meditation',
+      'studio-horizon-minimal',
+      'studio-orbital-calm',
+    ]
   );
   assert.deepEqual(
     filterStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS, 'High Energy').map((p) => p.id),
-    ['studio-neon-bass-club', 'studio-cyber-tunnel', 'studio-tokyo-neon-rush']
+    [
+      'studio-neon-bass-club',
+      'studio-cyber-tunnel',
+      'studio-tokyo-neon-rush',
+      'studio-prism-festival',
+      'studio-mirror-rave',
+    ]
   );
   assert.equal(
     filterStudioPresetsByCategory(BUILTIN_STUDIO_PRESETS, 'all').length,

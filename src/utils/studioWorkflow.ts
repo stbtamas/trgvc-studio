@@ -302,7 +302,11 @@ export interface StudioCommandItem {
   id: string;
   label: string;
   category:
+    | 'AI Studio'
     | 'GPU & Safe'
+    | 'Color & LUT'
+    | 'Audio & Beat'
+    | 'Social & Delivery'
     | 'Stage'
     | 'Lyrics'
     | 'Timeline'

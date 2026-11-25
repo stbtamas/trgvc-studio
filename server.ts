@@ -79,6 +79,10 @@ import {
   STREAM_MAX_CHUNK_BYTES,
   STREAM_SESSION_TTL_MS,
 } from './src/utils/streamingExport';
+import {
+  attachLiveVoiceWebSocketBridge,
+  registerAiStudioRoutes,
+} from './src/server/aiStudioRoutes';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2762,6 +2766,12 @@ app.post('/api/export/audio', exportUpload.single('audio'), async (req, res) => 
   }
 });
 
+// Register VEXORA AI Studio endpoints (Transcribe Mic, Lyria Music, Nano Banana 2.1 Image, Omni Flash Video)
+registerAiStudioRoutes(app, {
+  resolveKeyCandidates: resolveActiveGeminiKeyCandidates,
+  createGeminiClient: createGeminiClientForKey,
+});
+
 // Multer & payload upload size error handler
 app.use(
   (
@@ -2869,6 +2879,12 @@ async function startServer() {
     console.log(
       `VEXORA Studio by TRGVC server running at http://localhost:${PORT} (listening on 0.0.0.0:${PORT})`
     );
+  });
+
+  // Attach real-time Gemini Live Voice WebSocket bridge (/api/ai/live-voice)
+  attachLiveVoiceWebSocketBridge(httpServer, {
+    resolveKeyCandidates: resolveActiveGeminiKeyCandidates,
+    createGeminiClient: createGeminiClientForKey,
   });
 
   // Disable request & socket timeout so multi-gigabyte uploads (up to 100 GB) and long 4K/60fps renders never abort mid-transfer

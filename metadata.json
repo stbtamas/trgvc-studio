@@ -1,6 +1,6 @@
 {
   "name": "PulseFrame — Audio Visualizer & Lyric Video Studio",
   "description": "Upload any song to generate beat-reactive audio visualizer clips with auto-transcribed synced lyrics and customizable studio templates.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

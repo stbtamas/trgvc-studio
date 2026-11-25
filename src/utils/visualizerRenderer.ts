@@ -71,6 +71,10 @@ import {
   drawStudioScanlinesPass,
   normalizeCinemaFx,
 } from './studioCinemaFx';
+import { hexToRgbaCached } from './renderPerfCache';
+
+const wrapTextCache = new Map<string, string[]>();
+const MAX_WRAP_TEXT_CACHE = 256;
 
 export type RenderCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
 export type Canvas2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -790,19 +794,7 @@ function getBackgroundImageDimensions(
 }
 
 function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '');
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean;
-  const num = parseInt(full, 16);
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  return hexToRgbaCached(hex, alpha);
 }
 
 function wrapTextLines(
@@ -810,6 +802,10 @@ function wrapTextLines(
   text: string,
   maxWidth: number
 ): string[] {
+  const cacheKey = `${ctx.font}|${Math.round(maxWidth)}|${text}`;
+  const cached = wrapTextCache.get(cacheKey);
+  if (cached) return cached;
+
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const lines: string[] = [];
@@ -825,6 +821,12 @@ function wrapTextLines(
     }
   }
   lines.push(current);
+
+  if (wrapTextCache.size >= MAX_WRAP_TEXT_CACHE) {
+    const oldest = wrapTextCache.keys().next().value;
+    if (oldest !== undefined) wrapTextCache.delete(oldest);
+  }
+  wrapTextCache.set(cacheKey, lines);
   return lines;
 }
 

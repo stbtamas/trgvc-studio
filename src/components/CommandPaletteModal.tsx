@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Command, Search, X } from 'lucide-react';
+import { Check, Command, Search, Star, X } from 'lucide-react';
 import {
   STUDIO_PRESET_CATEGORIES,
   type StudioPresetCategory,
 } from '../utils/presetGallery';
+import {
+  loadPinnedCommandIds,
+  loadRecentCommandIds,
+  prioritizeCommandsByPinsAndRecents,
+  recordRecentCommandId,
+  togglePinnedCommandId,
+} from '../utils/renderPerfCache';
 import { filterStudioCommands, type StudioCommandItem } from '../utils/studioWorkflow';
 
 interface CommandPaletteModalProps {
@@ -13,13 +20,17 @@ interface CommandPaletteModalProps {
 }
 
 const CATEGORY_ORDER: readonly StudioCommandItem['category'][] = [
+  'Preset',
+  'Color & LUT',
+  'Social & Delivery',
+  'Audio & Beat',
+  'AI Studio',
   'GPU & Safe',
   'Stage',
   'Lyrics',
   'Timeline',
   'Workspace',
   'Template',
-  'Preset',
   'Palette',
   'Navigation',
   'Export',
@@ -28,6 +39,10 @@ const CATEGORY_ORDER: readonly StudioCommandItem['category'][] = [
 const QUICK_FILTER_TABS: ReadonlyArray<{ id: 'all' | StudioCommandItem['category']; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'Preset', label: 'Presets' },
+  { id: 'Color & LUT', label: 'Color & LUT' },
+  { id: 'Social & Delivery', label: 'Social' },
+  { id: 'Audio & Beat', label: 'Audio & Beat' },
+  { id: 'AI Studio', label: 'AI Studio' },
   { id: 'GPU & Safe', label: 'GPU & Safe' },
   { id: 'Stage', label: 'Stage' },
   { id: 'Lyrics', label: 'Lyrics' },
@@ -48,6 +63,8 @@ export function CommandPaletteModal({
   const [activeCategory, setActiveCategory] = useState<'all' | StudioCommandItem['category']>('all');
   const [activePresetCategory, setActivePresetCategory] = useState<'all' | StudioPresetCategory>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadPinnedCommandIds());
+  const [recentIds, setRecentIds] = useState<string[]>(() => loadRecentCommandIds());
 
   const presetCategoryCounts = useMemo(() => {
     const counts: Record<'all' | StudioPresetCategory, number> = {
@@ -74,7 +91,7 @@ export function CommandPaletteModal({
       category: activeCategory,
       subCategory: activeCategory === 'Preset' ? activePresetCategory : 'all',
     });
-    return [...matches].sort((a, b) => {
+    const baseSorted = [...matches].sort((a, b) => {
       const catA = CATEGORY_ORDER.indexOf(a.category);
       const catB = CATEGORY_ORDER.indexOf(b.category);
       if (catA !== catB) return catA - catB;
@@ -87,7 +104,11 @@ export function CommandPaletteModal({
       }
       return 0;
     });
-  }, [items, query, activeCategory, activePresetCategory]);
+    if (query.trim() || activeCategory !== 'all') {
+      return baseSorted;
+    }
+    return prioritizeCommandsByPinsAndRecents(baseSorted, pinnedIds, recentIds);
+  }, [items, query, activeCategory, activePresetCategory, pinnedIds, recentIds]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -114,8 +135,14 @@ export function CommandPaletteModal({
 
   const runSelected = (item: StudioCommandItem | undefined) => {
     if (!item) return;
+    setRecentIds((prev) => recordRecentCommandId(item.id, prev));
     onClose();
     item.onSelect();
+  };
+
+  const handleTogglePin = (e: React.MouseEvent, commandId: string) => {
+    e.stopPropagation();
+    setPinnedIds((prev) => togglePinnedCommandId(commandId, prev));
   };
 
   return (
@@ -181,7 +208,7 @@ export function CommandPaletteModal({
         <div
           role="tablist"
           aria-label="Filter command categories"
-          className="px-3 py-2 border-b border-[var(--studio-border)] flex items-center gap-1 overflow-x-auto studio-scroll"
+          className="px-3 py-2 border-b border-[var(--studio-border)] flex flex-wrap items-center gap-1"
         >
           {QUICK_FILTER_TABS.map((tab) => {
             const active = activeCategory === tab.id;
@@ -201,8 +228,8 @@ export function CommandPaletteModal({
                 }}
                 className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-accent)] border border-[var(--studio-border-strong)]'
-                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
+                    ? 'bg-[var(--studio-accent)]/14 text-[var(--studio-accent)] border border-[var(--studio-accent)]/45'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]/60 border border-transparent'
                 }`}
               >
                 {tab.label}
@@ -265,15 +292,29 @@ export function CommandPaletteModal({
           ) : (
             filtered.map((item, idx) => {
               const isHighlighted = idx === selectedIndex;
+              const isPinned = pinnedIds.includes(item.id);
+              const isRecent = !isPinned && recentIds.includes(item.id);
+              const showPinRecentGroup = !query.trim() && activeCategory === 'all';
               const groupKey =
-                item.category === 'Preset' && item.subCategory
+                showPinRecentGroup && isPinned
+                  ? 'Pinned Favorites'
+                  : showPinRecentGroup && isRecent
+                  ? 'Recently Used'
+                  : item.category === 'Preset' && item.subCategory
                   ? `Preset · ${item.subCategory}`
                   : item.category;
               const prevItem = idx > 0 ? filtered[idx - 1] : null;
-              const prevGroupKey =
-                prevItem && prevItem.category === 'Preset' && prevItem.subCategory
-                  ? `Preset · ${prevItem.subCategory}`
-                  : prevItem?.category ?? null;
+              const prevPinned = prevItem ? pinnedIds.includes(prevItem.id) : false;
+              const prevRecent = prevItem ? !prevPinned && recentIds.includes(prevItem.id) : false;
+              const prevGroupKey = !prevItem
+                ? null
+                : showPinRecentGroup && prevPinned
+                ? 'Pinned Favorites'
+                : showPinRecentGroup && prevRecent
+                ? 'Recently Used'
+                : prevItem.category === 'Preset' && prevItem.subCategory
+                ? `Preset · ${prevItem.subCategory}`
+                : prevItem.category;
               const showGroupHeader = groupKey !== prevGroupKey;
               return (
                 <div key={item.id}>
@@ -282,14 +323,13 @@ export function CommandPaletteModal({
                       {groupKey}
                     </div>
                   )}
-                  <button
-                    type="button"
+                  <div
                     role="option"
                     aria-selected={isHighlighted}
                     data-testid={`command-item-${item.id}`}
                     onMouseEnter={() => setSelectedIndex(idx)}
                     onClick={() => runSelected(item)}
-                    className={`w-full flex items-center justify-between gap-3 px-4 py-2 text-xs text-left transition-colors ${
+                    className={`w-full flex items-center justify-between gap-3 px-4 py-2 text-xs text-left cursor-pointer transition-colors ${
                       isHighlighted
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)]'
                         : 'text-[var(--studio-ink-secondary)] hover:bg-[var(--studio-elevated)]/60'
@@ -314,8 +354,26 @@ export function CommandPaletteModal({
                           {item.shortcut}
                         </kbd>
                       )}
+                      <button
+                        type="button"
+                        data-testid={`command-pin-${item.id}`}
+                        aria-label={isPinned ? `Unpin ${item.label}` : `Pin ${item.label}`}
+                        title={isPinned ? 'Unpin favorite' : 'Pin to top'}
+                        onClick={(e) => handleTogglePin(e, item.id)}
+                        className={`p-1 rounded transition-colors ${
+                          isPinned
+                            ? 'text-amber-400 hover:text-amber-300'
+                            : 'text-[var(--studio-ink-muted)]/40 hover:text-[var(--studio-ink)]'
+                        }`}
+                      >
+                        <Star
+                          className="w-3 h-3"
+                          fill={isPinned ? 'currentColor' : 'none'}
+                          aria-hidden="true"
+                        />
+                      </button>
                     </span>
-                  </button>
+                  </div>
                 </div>
               );
             })
@@ -323,7 +381,7 @@ export function CommandPaletteModal({
         </div>
 
         <div className="px-4 py-2.5 border-t border-[var(--studio-border)] flex items-center justify-between text-[11px] font-mono text-[var(--studio-ink-muted)]">
-          <span>↑↓ navigate · Enter run · Esc close</span>
+          <span>↑↓ navigate · Enter run · ★ pin · Esc close</span>
           <span className="tabular-nums">{filtered.length} studio commands</span>
         </div>
       </div>

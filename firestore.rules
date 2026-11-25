@@ -1,0 +1,266 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Validation Blueprints (synchronized verbatim with firebase-blueprint.json)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.photoURL is string
+        && data.photoURL.size() <= 512
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudProject(data) {
+      return data.keys().hasAll([
+          'uid',
+          'name',
+          'trackTitle',
+          'artistName',
+          'aspectRatio',
+          'template',
+          'paletteId',
+          'config',
+          'cues',
+          'markers',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'name',
+          'trackTitle',
+          'artistName',
+          'aspectRatio',
+          'template',
+          'paletteId',
+          'config',
+          'cues',
+          'markers',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.trackTitle is string
+        && data.trackTitle.size() <= 160
+        && data.artistName is string
+        && data.artistName.size() <= 160
+        && data.aspectRatio is string
+        && data.aspectRatio.size() <= 8
+        && data.aspectRatio in ['16:9', '9:16', '1:1', '4:5']
+        && data.template is string
+        && data.template.size() >= 1
+        && data.template.size() <= 64
+        && data.paletteId is string
+        && data.paletteId.size() >= 1
+        && data.paletteId.size() <= 64
+        && data.config is map
+        && data.config.keys().size() <= 80
+        && data.cues is list
+        && data.cues.size() <= 400
+        && (data.cues.size() == 0 || data.cues[0] is map)
+        && data.markers is list
+        && data.markers.size() <= 100
+        && (data.markers.size() == 0 || data.markers[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiCreationRecord(data) {
+      return data.keys().hasAll([
+          'uid',
+          'kind',
+          'model',
+          'prompt',
+          'summary',
+          'aspectRatio',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'kind',
+          'model',
+          'prompt',
+          'summary',
+          'aspectRatio',
+          'createdAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.kind is string
+        && data.kind.size() <= 24
+        && data.kind in ['transcript', 'music', 'image', 'video', 'live-session']
+        && data.model is string
+        && data.model.size() >= 1
+        && data.model.size() <= 80
+        && data.prompt is string
+        && data.prompt.size() >= 1
+        && data.prompt.size() <= 2000
+        && data.summary is string
+        && data.summary.size() <= 4000
+        && data.aspectRatio is string
+        && data.aspectRatio.size() <= 16
+        && data.createdAt is timestamp;
+    }
+
+    // Collection 1: Private owner-only user profiles (PII isolated)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      // Collection 2: Cloud-synced VEXORA Studio projects (Master Gate + Action Updates)
+      match /projects/{projectId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(projectId)
+          && isOwner(userId)
+          && existing().uid == request.auth.uid;
+
+        allow list: if isSignedIn()
+          && isOwner(userId)
+          && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(projectId)
+          && isOwner(userId)
+          && isValidCloudProject(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(projectId)
+          && isOwner(userId)
+          && isValidCloudProject(incoming())
+          && existing().uid == request.auth.uid
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Full studio snapshot save
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'trackTitle',
+              'artistName',
+              'aspectRatio',
+              'template',
+              'paletteId',
+              'config',
+              'cues',
+              'markers',
+              'updatedAt'
+            ])
+            ||
+            // Action 2: Rename project only
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          )
+          && parentUserExists(userId);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(projectId)
+          && isOwner(userId)
+          && existing().uid == request.auth.uid
+          && parentUserExists(userId);
+      }
+
+      // Collection 3: Lightweight AI Creation metadata history (append/delete only)
+      match /aiCreations/{creationId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(creationId)
+          && isOwner(userId)
+          && existing().uid == request.auth.uid;
+
+        allow list: if isSignedIn()
+          && isOwner(userId)
+          && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(creationId)
+          && isOwner(userId)
+          && isValidAiCreationRecord(incoming())
+          && incoming().createdAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(creationId)
+          && isOwner(userId)
+          && existing().uid == request.auth.uid
+          && parentUserExists(userId);
+      }
+    }
+  }
+}

@@ -4,6 +4,7 @@ import {
   Bookmark,
   Check,
   ChevronDown,
+  Cloud,
   Cpu,
   FileJson,
   FilePlus2,
@@ -14,6 +15,8 @@ import {
   ImagePlus,
   Keyboard,
   LayoutGrid,
+  LogIn,
+  LogOut,
   MonitorDown,
   Moon,
   Music2,
@@ -29,8 +32,11 @@ import {
   Sun,
   Type,
   Undo2,
+  User as UserIcon,
   Video,
+  Wand2,
 } from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
 import type {
   ExportStreamMode,
   GpuPerformanceProfile,
@@ -41,7 +47,7 @@ import { GPU_PERFORMANCE_PROFILES, getGpuProfileSpec } from '../utils/gpuResourc
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type MobilePaneId = 'stage' | 'customize' | 'lyrics';
-type MenuId = 'file' | 'edit' | 'view' | 'export';
+type MenuId = 'file' | 'edit' | 'view' | 'export' | 'account';
 
 interface TopHeaderProps {
   activeMobilePane: MobilePaneId;
@@ -78,6 +84,8 @@ interface TopHeaderProps {
   exportSafeMode?: boolean;
   onToggleExportSafeMode?: () => void;
   onSelectWorkspaceLayout?: (preset: WorkspaceLayoutPreset) => void;
+  onOpenProTools?: () => void;
+  onOpenAiStudio?: () => void;
 }
 
 export function TopHeader({
@@ -115,15 +123,22 @@ export function TopHeader({
   exportSafeMode = false,
   onToggleExportSafeMode,
   onSelectWorkspaceLayout,
+  onOpenProTools,
+  onOpenAiStudio,
 }: TopHeaderProps) {
+  const { user, authBusy, cloudProjects, signInWithGoogle, signOutUser } = useFirebase();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const menuBarRef = useRef<HTMLDivElement | null>(null);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
 
   useEffect(() => {
     if (!openMenu) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const insideMenuBar = menuBarRef.current?.contains(target) ?? false;
+      const insideAccount = accountMenuRef.current?.contains(target) ?? false;
+      if (!insideMenuBar && !insideAccount) {
         setOpenMenu(null);
       }
     };
@@ -334,6 +349,36 @@ export function TopHeader({
 
             {openMenu === 'edit' && (
               <div role="menu" data-testid="menu-edit-dropdown" className={dropdownPanelClass}>
+                {onOpenAiStudio && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-edit-ai-studio"
+                    onClick={() => runMenuAction(onOpenAiStudio)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Wand2 className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>AI Creative Studio...</span>
+                    </span>
+                    <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Shift+A</kbd>
+                  </button>
+                )}
+                {onOpenProTools && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-edit-pro-tools"
+                    onClick={() => runMenuAction(onOpenProTools)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>Studio Pro Workbench...</span>
+                    </span>
+                    <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Shift+P</kbd>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -789,6 +834,32 @@ export function TopHeader({
           }}
         />
 
+        {onOpenAiStudio && (
+          <button
+            type="button"
+            data-testid="open-ai-studio-btn"
+            onClick={onOpenAiStudio}
+            title="Open AI Creative Studio (Transcribe, Lyria Music, Live Voice, Video & Image Lab · Shift+A)"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/40 hover:border-[var(--studio-accent)] rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Wand2 className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+            <span>AI Studio</span>
+          </button>
+        )}
+
+        {onOpenProTools && (
+          <button
+            type="button"
+            data-testid="open-pro-tools-btn"
+            onClick={onOpenProTools}
+            title="Open Studio Pro Workbench (LUTs, Social Formats, Lyrics Pro, Audio EQ & EDL · Shift+P)"
+            className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+            <span>Pro Tools</span>
+          </button>
+        )}
+
         {onUndo && onRedo && (
           <div className="hidden md:inline-flex items-center rounded-lg bg-[var(--studio-elevated)] border border-[var(--studio-border)] overflow-hidden shrink-0">
             <button
@@ -857,6 +928,86 @@ export function TopHeader({
         )}
 
         <PWAInstallButton />
+
+        {/* Cloud Auth / Google Sign-In */}
+        <div ref={accountMenuRef} className="relative shrink-0">
+          {user ? (
+            <>
+              <button
+                type="button"
+                data-testid="header-account-btn"
+                onClick={() => setOpenMenu((m) => (m === 'account' ? null : 'account'))}
+                className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                title={user.email || user.displayName || 'Cloud Account'}
+              >
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Account'}
+                    className="w-5 h-5 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <UserIcon className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                )}
+                <span className="hidden xl:inline max-w-[96px] truncate">
+                  {user.displayName?.split(' ')[0] || 'Account'}
+                </span>
+              </button>
+              {openMenu === 'account' && (
+                <div
+                  role="menu"
+                  data-testid="header-account-dropdown"
+                  className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1.5 z-50"
+                >
+                  <div className="px-3 py-2 border-b border-[var(--studio-border)]">
+                    <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                      {user.displayName || 'Studio Creator'}
+                    </div>
+                    <div className="text-[11px] text-[var(--studio-ink-muted)] truncate">
+                      {user.email}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMenuAction(onOpenProjectManager)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Cloud className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>Cloud Projects ({cloudProjects.length})</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="header-signout-btn"
+                    onClick={() => runMenuAction(() => void signOutUser())}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <LogOut className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                      <span>Sign Out</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <button
+              type="button"
+              data-testid="header-signin-btn"
+              disabled={authBusy}
+              onClick={() => void signInWithGoogle()}
+              title="Sign in with Google to sync projects and AI history to Cloud Firestore"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              <LogIn className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+              <span className="hidden sm:inline">Sign In</span>
+            </button>
+          )}
+        </div>
 
         <button
           type="button"

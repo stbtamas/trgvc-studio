@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private authenticated studio user profile containing account identity and timestamps.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "User display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified email address of the user (PII, owner-only)."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 512,
+          "description": "Optional Google profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "CloudProject": {
+      "title": "Cloud Studio Project",
+      "description": "Cloud-synced VEXORA Studio project snapshot storing visualizer config, lyrics cues, and timeline markers (no raw media binaries).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User-assigned studio project name."
+        },
+        "trackTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Track title metadata."
+        },
+        "artistName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Artist name metadata."
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["16:9", "9:16", "1:1", "4:5"],
+          "maxLength": 8,
+          "description": "Stage aspect ratio."
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Active visualizer template identifier."
+        },
+        "paletteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Active studio palette identifier."
+        },
+        "config": {
+          "type": "object",
+          "description": "Structured visualizer configuration map (native Firestore map, <= 80 keys)."
+        },
+        "cues": {
+          "type": "array",
+          "description": "Bounded list of synced lyric cue objects (max 400 items)."
+        },
+        "markers": {
+          "type": "array",
+          "description": "Bounded list of timeline marker objects (max 100 items)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when project was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when project was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "trackTitle",
+        "artistName",
+        "aspectRatio",
+        "template",
+        "paletteId",
+        "config",
+        "cues",
+        "markers",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiCreationRecord": {
+      "title": "AI Creation History Record",
+      "description": "Lightweight metadata log for AI generations (music, images, videos, transcripts, live sessions). Never stores raw media payloads.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["transcript", "music", "image", "video", "live-session"],
+          "maxLength": 24,
+          "description": "Category of AI studio creation."
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Gemini or Lyria model ID used."
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Prompt or input description."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000,
+          "description": "Transcript text, lyrics excerpt, or output notes."
+        },
+        "aspectRatio": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16,
+          "description": "Aspect ratio or format tag if applicable."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when creation was logged."
+        }
+      },
+      "required": ["uid", "kind", "model", "prompt", "summary", "aspectRatio", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile document storing verified identity metadata."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/CloudProject" },
+      "description": "User-owned cloud-synced VEXORA Studio projects."
+    },
+    "/users/{userId}/aiCreations/{creationId}": {
+      "schema": { "$ref": "#/entities/AiCreationRecord" },
+      "description": "User-owned lightweight metadata history of AI Studio creations."
+    }
+  }
+}
