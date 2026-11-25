@@ -4,61 +4,64 @@
 @property --studio-palette-bg {
   syntax: '<color>';
   inherits: true;
-  initial-value: #07090e;
+  initial-value: #181818;
 }
 
 @property --studio-palette-surface {
   syntax: '<color>';
   inherits: true;
-  initial-value: #10131b;
+  initial-value: #1f1f1f;
 }
 
 @property --studio-palette-well {
   syntax: '<color>';
   inherits: true;
-  initial-value: #05070b;
+  initial-value: #111111;
 }
 
 @property --studio-palette-primary {
   syntax: '<color>';
   inherits: true;
-  initial-value: #00d8ff;
+  initial-value: #2680eb;
 }
 
 @property --studio-palette-secondary {
   syntax: '<color>';
   inherits: true;
-  initial-value: #e273ee;
+  initial-value: #6ea8fe;
 }
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-display: 'Segoe UI Variable Display', 'Segoe UI', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* 2026 Obsidian Studio (Default Dark) */
-    --studio-palette-bg: #07090e;
-    --studio-palette-surface: #10131b;
-    --studio-palette-well: #05070b;
-    --studio-palette-primary: #00d8ff;
-    --studio-palette-secondary: #e273ee;
-    --studio-bg: var(--studio-palette-bg);
-    --studio-panel: #0e1118;
-    --studio-elevated: #141923;
-    --studio-hover: #1a2130;
-    --studio-border: rgba(255, 255, 255, 0.08);
-    --studio-border-strong: rgba(255, 255, 255, 0.14);
-    --studio-ink: #f8fafc;
-    --studio-ink-secondary: #cbd5e1;
-    --studio-ink-muted: #8b97ad;
-    --studio-accent: #38bdf8;
-    --studio-accent-strong: #0ea5e9;
-    --studio-accent-ink: #04131c;
-    --studio-stage-well: var(--studio-palette-well);
-    --studio-wave-bar: rgba(234, 241, 255, 0.28);
-    --studio-wave-bar-dim: rgba(234, 241, 255, 0.1);
-    --studio-wave-bar-active: #00d8ff;
+    /* Adobe Spectrum Dark (Premiere Pro / After Effects) x Windows 11 Workstation */
+    --studio-palette-bg: #181818;
+    --studio-palette-surface: #1f1f1f;
+    --studio-palette-well: #111111;
+    --studio-palette-primary: #2680eb;
+    --studio-palette-secondary: #6ea8fe;
+
+    --studio-frame: #0f0f0f;
+    --studio-bg: #181818;
+    --studio-panel: #1f1f1f;
+    --studio-panel-header: #252525;
+    --studio-elevated: #2a2a2a;
+    --studio-hover: #343434;
+    --studio-border: rgba(255, 255, 255, 0.085);
+    --studio-border-strong: rgba(255, 255, 255, 0.16);
+    --studio-ink: #ebebeb;
+    --studio-ink-secondary: #c2c2c2;
+    --studio-ink-muted: #8a8a8a;
+    --studio-accent: #2680eb;
+    --studio-accent-strong: #378ef0;
+    --studio-accent-ink: #ffffff;
+    --studio-stage-well: #121212;
+    --studio-wave-bar: rgba(235, 235, 235, 0.32);
+    --studio-wave-bar-dim: rgba(235, 235, 235, 0.11);
+    --studio-wave-bar-active: #378ef0;
 
     color-scheme: dark;
     transition:
@@ -70,22 +73,25 @@
   }
 
   .studio-light {
-    --studio-bg: var(--studio-palette-bg);
-    --studio-panel: #ffffff;
-    --studio-elevated: #f1f5f9;
-    --studio-hover: #e2e8f0;
-    --studio-border: rgba(15, 23, 42, 0.1);
-    --studio-border-strong: rgba(15, 23, 42, 0.18);
-    --studio-ink: #0f172a;
-    --studio-ink-secondary: #334155;
-    --studio-ink-muted: #64748b;
-    --studio-accent: #0284c7;
-    --studio-accent-strong: #0369a1;
+    /* Adobe Spectrum Light x Windows 11 Light Workstation */
+    --studio-frame: #d1d1d1;
+    --studio-bg: #eaeaea;
+    --studio-panel: #f5f5f5;
+    --studio-panel-header: #ededed;
+    --studio-elevated: #ffffff;
+    --studio-hover: #e1e1e1;
+    --studio-border: rgba(0, 0, 0, 0.11);
+    --studio-border-strong: rgba(0, 0, 0, 0.2);
+    --studio-ink: #1e1e1e;
+    --studio-ink-secondary: #464646;
+    --studio-ink-muted: #6e6e6e;
+    --studio-accent: #1473e6;
+    --studio-accent-strong: #0d66d0;
     --studio-accent-ink: #ffffff;
-    --studio-stage-well: var(--studio-palette-well);
-    --studio-wave-bar: rgba(15, 23, 42, 0.28);
-    --studio-wave-bar-dim: rgba(15, 23, 42, 0.09);
-    --studio-wave-bar-active: #0284c7;
+    --studio-stage-well: #dcdcdc;
+    --studio-wave-bar: rgba(30, 30, 30, 0.32);
+    --studio-wave-bar-dim: rgba(30, 30, 30, 0.1);
+    --studio-wave-bar-active: #1473e6;
 
     color-scheme: light;
   }
@@ -94,13 +100,13 @@
   body,
   #root {
     height: 100%;
-    background-color: var(--studio-bg);
+    background-color: var(--studio-frame);
     color: var(--studio-ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-    transition: background-color 650ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   h1,
@@ -115,7 +121,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Clean 2026 range sliders */
+  /* Adobe Spectrum precision sliders */
   input[type='range'] {
     -webkit-appearance: none;
     appearance: none;
@@ -124,8 +130,8 @@
   }
 
   input[type='range']::-webkit-slider-runnable-track {
-    height: 4px;
-    border-radius: 9999px;
+    height: 2px;
+    border-radius: 1px;
     background: var(--studio-border-strong);
   }
 
@@ -133,38 +139,40 @@
     -webkit-appearance: none;
     appearance: none;
     margin-top: -5px;
-    height: 14px;
-    width: 14px;
+    height: 12px;
+    width: 12px;
     border-radius: 9999px;
-    background: var(--studio-accent);
-    border: 2px solid var(--studio-panel);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-    transition: transform 0.12s ease, background-color 0.12s ease;
+    background: var(--studio-ink);
+    border: 2px solid var(--studio-accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    transition: transform 0.1s ease, background-color 0.1s ease;
   }
 
   input[type='range']::-webkit-slider-thumb:hover {
     transform: scale(1.12);
+    background: var(--studio-accent-strong);
+    border-color: #ffffff;
   }
 
   input[type='range']::-moz-range-track {
-    height: 4px;
-    border-radius: 9999px;
+    height: 2px;
+    border-radius: 1px;
     background: var(--studio-border-strong);
   }
 
   input[type='range']::-moz-range-thumb {
-    height: 14px;
-    width: 14px;
+    height: 12px;
+    width: 12px;
     border-radius: 9999px;
-    background: var(--studio-accent);
-    border: 2px solid var(--studio-panel);
+    background: var(--studio-ink);
+    border: 2px solid var(--studio-accent);
   }
 }
 
-/* Crisp minimal scrollbars */
+/* Native Windows / Adobe compact scrollbars */
 .studio-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 .studio-scroll::-webkit-scrollbar-track {
@@ -172,32 +180,37 @@
 }
 
 .studio-scroll::-webkit-scrollbar-thumb {
-  background: var(--studio-border-strong);
-  border-radius: 9999px;
+  background: rgba(140, 140, 140, 0.32);
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background-clip: content-box;
 }
 
 .studio-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--studio-accent);
+  background: rgba(140, 140, 140, 0.58);
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background-clip: content-box;
 }
 
-/* Smooth studio palette background surface */
+/* Smooth studio palette transition helper */
 .studio-palette-bg-transition {
   transition: background-color 650ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Calm 2026 studio matte stage well with smoothly transitioning palette ambiance */
+/* Adobe Program Monitor matte well with smoothly transitioning palette ambiance */
 .trgvc-stage-backdrop {
-  background-color: var(--studio-palette-well);
+  background-color: color-mix(in srgb, var(--studio-stage-well) 86%, var(--studio-palette-well) 14%);
   background-image:
     radial-gradient(
-      ellipse 74% 62% at 50% 46%,
-      color-mix(in srgb, var(--studio-palette-primary) 14%, transparent) 0%,
-      transparent 70%
+      ellipse 72% 58% at 50% 48%,
+      color-mix(in srgb, var(--studio-palette-primary) 11%, transparent) 0%,
+      transparent 72%
     ),
     radial-gradient(
-      ellipse 56% 48% at 78% 76%,
-      color-mix(in srgb, var(--studio-palette-secondary) 9%, transparent) 0%,
-      transparent 72%
+      ellipse 52% 44% at 78% 76%,
+      color-mix(in srgb, var(--studio-palette-secondary) 7%, transparent) 0%,
+      transparent 74%
     );
   transition:
     background-color 650ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -207,16 +220,17 @@
 }
 
 .studio-light .trgvc-stage-backdrop {
+  background-color: color-mix(in srgb, var(--studio-stage-well) 88%, var(--studio-palette-well) 12%);
   background-image:
     radial-gradient(
-      ellipse 74% 62% at 50% 46%,
-      color-mix(in srgb, var(--studio-palette-primary) 10%, transparent) 0%,
-      transparent 70%
+      ellipse 72% 58% at 50% 48%,
+      color-mix(in srgb, var(--studio-palette-primary) 8%, transparent) 0%,
+      transparent 72%
     ),
     radial-gradient(
-      ellipse 56% 48% at 78% 76%,
-      color-mix(in srgb, var(--studio-palette-secondary) 6%, transparent) 0%,
-      transparent 72%
+      ellipse 52% 44% at 78% 76%,
+      color-mix(in srgb, var(--studio-palette-secondary) 5%, transparent) 0%,
+      transparent 74%
     );
 }
 
@@ -231,7 +245,166 @@
   }
 }
 
-/* Studio Light Theme overrides for legacy dark hex utility surfaces so every panel adapts cleanly */
+/* ============================================================================
+   Adobe Spectrum Dark Token Unification (maps legacy dark-navy / neon-cyan
+   subpanel utilities to true Adobe neutral charcoal + Spectrum Blue #2680EB)
+   ============================================================================ */
+:root:not(.studio-light) .bg-\[\#040508\],
+:root:not(.studio-light) .bg-\[\#04060b\],
+:root:not(.studio-light) .bg-\[\#05070c\],
+:root:not(.studio-light) .bg-\[\#06080d\],
+:root:not(.studio-light) .bg-\[\#07090e\],
+:root:not(.studio-light) .bg-\[\#070a10\],
+:root:not(.studio-light) .bg-\[\#080b12\],
+:root:not(.studio-light) .bg-\[\#090b10\],
+:root:not(.studio-light) .bg-\[\#0b0d13\] {
+  background-color: #181818 !important;
+}
+
+:root:not(.studio-light) .bg-\[\#090c12\],
+:root:not(.studio-light) .bg-\[\#090d14\],
+:root:not(.studio-light) .bg-\[\#0b0e15\],
+:root:not(.studio-light) .bg-\[\#0b0e16\],
+:root:not(.studio-light) .bg-\[\#0c0f16\],
+:root:not(.studio-light) .bg-\[\#0c1018\],
+:root:not(.studio-light) .bg-\[\#0d111a\],
+:root:not(.studio-light) .bg-\[\#0e1118\],
+:root:not(.studio-light) .bg-\[\#090c13\]\/70,
+:root:not(.studio-light) .bg-\[\#10131b\],
+:root:not(.studio-light) .bg-\[\#10141e\],
+:root:not(.studio-light) .bg-\[\#101521\]\/70 {
+  background-color: #1f1f1f !important;
+}
+
+:root:not(.studio-light) .bg-\[\#121722\],
+:root:not(.studio-light) .bg-\[\#131824\],
+:root:not(.studio-light) .bg-\[\#141821\],
+:root:not(.studio-light) .bg-\[\#141923\],
+:root:not(.studio-light) .bg-\[\#141925\],
+:root:not(.studio-light) .bg-\[\#141a26\],
+:root:not(.studio-light) .bg-\[\#141a28\],
+:root:not(.studio-light) .bg-\[\#151c2b\],
+:root:not(.studio-light) .bg-\[\#161b27\],
+:root:not(.studio-light) .bg-\[\#172033\],
+:root:not(.studio-light) .bg-\[\#181e2c\],
+:root:not(.studio-light) .bg-\[\#1a1f2d\],
+:root:not(.studio-light) .bg-\[\#1a2030\],
+:root:not(.studio-light) .bg-\[\#1b2130\],
+:root:not(.studio-light) .bg-\[\#1b2232\],
+:root:not(.studio-light) .bg-\[\#1c2230\],
+:root:not(.studio-light) .bg-\[\#1c2333\],
+:root:not(.studio-light) .bg-\[\#1c2537\],
+:root:not(.studio-light) .bg-\[\#20283a\],
+:root:not(.studio-light) .bg-\[\#222a3d\] {
+  background-color: #2a2a2a !important;
+}
+
+:root:not(.studio-light) .bg-\[\#07141d\],
+:root:not(.studio-light) .bg-\[\#07141d\]\/85,
+:root:not(.studio-light) .bg-\[\#08121c\],
+:root:not(.studio-light) .bg-\[\#09101a\],
+:root:not(.studio-light) .bg-\[\#0c1420\] {
+  background-color: #1f2b3a !important;
+}
+
+:root:not(.studio-light) .bg-\[\#00d8ff\] {
+  background-color: #2680eb !important;
+  color: #ffffff !important;
+}
+
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/8,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/10,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/12,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/14,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/15,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/16,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/18,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/20,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/22,
+:root:not(.studio-light) .bg-\[\#00d8ff\]\/25 {
+  background-color: rgba(38, 128, 235, 0.16) !important;
+}
+
+:root:not(.studio-light) .bg-\[\#e273ee\]\/12,
+:root:not(.studio-light) .bg-\[\#e273ee\]\/14,
+:root:not(.studio-light) .bg-\[\#e273ee\]\/20,
+:root:not(.studio-light) .bg-\[\#e273ee\]\/25 {
+  background-color: rgba(155, 138, 251, 0.16) !important;
+}
+
+:root:not(.studio-light) .text-\[\#00d8ff\],
+:root:not(.studio-light) .text-\[\#00d8ff\]\/90,
+:root:not(.studio-light) .text-\[\#00d8ff\]\/80,
+:root:not(.studio-light) .text-\[\#82e5ff\],
+:root:not(.studio-light) .text-\[\#82e5ff\]\/85,
+:root:not(.studio-light) .text-\[\#82e5ff\]\/80,
+:root:not(.studio-light) .text-\[\#9be8ff\],
+:root:not(.studio-light) .text-\[\#a7e9ff\],
+:root:not(.studio-light) .text-\[\#7dd3fc\],
+:root:not(.studio-light) .text-\[\#38bdf8\],
+:root:not(.studio-light) .text-\[\#5ea8c4\] {
+  color: #4b9cf5 !important;
+}
+
+:root:not(.studio-light) .text-\[\#e273ee\],
+:root:not(.studio-light) .text-\[\#e273ee\]\/85 {
+  color: #a992ff !important;
+}
+
+:root:not(.studio-light) .text-\[\#f5f5f8\],
+:root:not(.studio-light) .text-\[\#f8fafc\],
+:root:not(.studio-light) .text-\[\#e8ecf4\],
+:root:not(.studio-light) .text-\[\#e6edf7\] {
+  color: #ebebeb !important;
+}
+
+:root:not(.studio-light) .text-\[\#a0a5b4\],
+:root:not(.studio-light) .text-\[\#9aa4b8\],
+:root:not(.studio-light) .text-\[\#9aa3b5\],
+:root:not(.studio-light) .text-\[\#98a1b5\],
+:root:not(.studio-light) .text-\[\#8d96aa\],
+:root:not(.studio-light) .text-\[\#8d95a6\],
+:root:not(.studio-light) .text-\[\#848ea3\],
+:root:not(.studio-light) .text-\[\#848e9f\],
+:root:not(.studio-light) .text-\[\#7f899f\],
+:root:not(.studio-light) .text-\[\#7b8394\] {
+  color: #969696 !important;
+}
+
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.07\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.08\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.09\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.1\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.11\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.12\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.13\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.14\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.15\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.16\)\],
+:root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.18\)\] {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+:root:not(.studio-light) .border-\[\#00d8ff\],
+:root:not(.studio-light) .border-\[\#00d8ff\]\/25,
+:root:not(.studio-light) .border-\[\#00d8ff\]\/30,
+:root:not(.studio-light) .border-\[\#00d8ff\]\/35,
+:root:not(.studio-light) .border-\[\#00d8ff\]\/40,
+:root:not(.studio-light) .border-\[\#00d8ff\]\/45,
+:root:not(.studio-light) .border-\[\#00d8ff\]\/50,
+:root:not(.studio-light) .border-\[\#00d8ff\]\/55,
+:root:not(.studio-light) .border-\[\#00d8ff\]\/60,
+:root:not(.studio-light) .border-\[\#00d8ff\]\/70 {
+  border-color: rgba(55, 142, 240, 0.72) !important;
+}
+
+:root:not(.studio-light) .border-\[\#e273ee\]\/40 {
+  border-color: rgba(169, 146, 255, 0.45) !important;
+}
+
+/* ============================================================================
+   Adobe Spectrum Light Theme overrides for legacy dark hex utility surfaces
+   ============================================================================ */
 .studio-light .bg-\[\#040508\],
 .studio-light .bg-\[\#04060b\],
 .studio-light .bg-\[\#05070c\],
@@ -241,7 +414,7 @@
 .studio-light .bg-\[\#080b12\],
 .studio-light .bg-\[\#090b10\],
 .studio-light .bg-\[\#0b0d13\] {
-  background-color: #f4f6fa !important;
+  background-color: #ededed !important;
 }
 
 .studio-light .bg-\[\#090c12\],
@@ -256,7 +429,7 @@
 .studio-light .bg-\[\#10131b\],
 .studio-light .bg-\[\#10141e\],
 .studio-light .bg-\[\#101521\]\/70 {
-  background-color: #ffffff !important;
+  background-color: #f7f7f7 !important;
 }
 
 .studio-light .bg-\[\#121722\],
@@ -279,7 +452,7 @@
 .studio-light .bg-\[\#1c2537\],
 .studio-light .bg-\[\#20283a\],
 .studio-light .bg-\[\#222a3d\] {
-  background-color: #edf1f7 !important;
+  background-color: #ffffff !important;
 }
 
 .studio-light .bg-\[\#07141d\],
@@ -287,9 +460,10 @@
 .studio-light .bg-\[\#08121c\],
 .studio-light .bg-\[\#09101a\],
 .studio-light .bg-\[\#0c1420\] {
-  background-color: #e0f2fe !important;
+  background-color: #e6f0fc !important;
 }
 
+.studio-light .bg-\[\#00d8ff\]\/8,
 .studio-light .bg-\[\#00d8ff\]\/10,
 .studio-light .bg-\[\#00d8ff\]\/12,
 .studio-light .bg-\[\#00d8ff\]\/14,
@@ -299,14 +473,14 @@
 .studio-light .bg-\[\#00d8ff\]\/20,
 .studio-light .bg-\[\#00d8ff\]\/22,
 .studio-light .bg-\[\#00d8ff\]\/25 {
-  background-color: rgba(2, 132, 199, 0.12) !important;
+  background-color: rgba(20, 115, 230, 0.12) !important;
 }
 
 .studio-light .bg-\[\#e273ee\]\/12,
 .studio-light .bg-\[\#e273ee\]\/14,
 .studio-light .bg-\[\#e273ee\]\/20,
 .studio-light .bg-\[\#e273ee\]\/25 {
-  background-color: rgba(162, 28, 175, 0.11) !important;
+  background-color: rgba(110, 72, 204, 0.11) !important;
 }
 
 .studio-light .text-\[\#f5f5f8\],
@@ -322,7 +496,7 @@
 .studio-light .text-\[\#c9d2e3\],
 .studio-light .text-\[\#c9d1e0\],
 .studio-light .text-\[\#c5cde0\] {
-  color: #0f172a !important;
+  color: #1e1e1e !important;
 }
 
 .studio-light .text-\[\#a0a5b4\],
@@ -341,7 +515,7 @@
 .studio-light .text-\[\#666f80\],
 .studio-light .text-\[\#566075\],
 .studio-light .text-\[\#525b70\] {
-  color: #475569 !important;
+  color: #5c5c5c !important;
 }
 
 .studio-light .text-\[\#00d8ff\],
@@ -356,18 +530,18 @@
 .studio-light .text-\[\#7dd3fc\],
 .studio-light .text-\[\#38bdf8\],
 .studio-light .text-\[\#5ea8c4\] {
-  color: #0369a1 !important;
+  color: #0d66d0 !important;
 }
 
 .studio-light .text-\[\#34d399\],
 .studio-light .text-emerald-300,
 .studio-light .text-emerald-200 {
-  color: #047857 !important;
+  color: #0f7a53 !important;
 }
 
 .studio-light .text-\[\#e273ee\],
 .studio-light .text-\[\#e273ee\]\/85 {
-  color: #a21caf !important;
+  color: #6b46c1 !important;
 }
 
 .studio-light .text-\[\#facc15\],
@@ -396,9 +570,12 @@
 .studio-light .border-\[rgba\(234\,241\,255\,0\.15\)\],
 .studio-light .border-\[rgba\(234\,241\,255\,0\.16\)\],
 .studio-light .border-\[rgba\(234\,241\,255\,0\.18\)\] {
-  border-color: rgba(15, 23, 42, 0.13) !important;
+  border-color: rgba(0, 0, 0, 0.13) !important;
 }
 
+.studio-light .border-\[\#00d8ff\],
+.studio-light .border-\[\#00d8ff\]\/25,
+.studio-light .border-\[\#00d8ff\]\/30,
 .studio-light .border-\[\#00d8ff\]\/35,
 .studio-light .border-\[\#00d8ff\]\/40,
 .studio-light .border-\[\#00d8ff\]\/45,
@@ -406,29 +583,54 @@
 .studio-light .border-\[\#00d8ff\]\/55,
 .studio-light .border-\[\#00d8ff\]\/60,
 .studio-light .border-\[\#00d8ff\]\/70 {
-  border-color: rgba(2, 132, 199, 0.45) !important;
+  border-color: rgba(20, 115, 230, 0.72) !important;
 }
 
-/* Primary cyan action buttons in light mode stay crisp white-on-blue */
 .studio-light .bg-\[\#00d8ff\] {
-  background-color: #0284c7 !important;
+  background-color: #1473e6 !important;
   color: #ffffff !important;
 }
 
-/* Keep the actual visualizer canvas surface dark in both themes for vivid artwork contrast */
+/* Keep the actual visualizer canvas surface deep obsidian in both themes for vivid artwork contrast */
 .studio-light canvas[data-testid='visualizer-canvas'] {
-  background-color: #07090e !important;
-  border-color: rgba(15, 23, 42, 0.2) !important;
+  background-color: #0b0b0c !important;
+  border-color: rgba(0, 0, 0, 0.24) !important;
 }
 
-/* 2026 Studio Stage Elevation & Micro-Interactions */
+/* Adobe Program Monitor precision frame */
 canvas[data-testid='visualizer-canvas'] {
-  box-shadow: 0 24px 64px -20px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  box-shadow: 0 18px 48px -18px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.08);
   transition: box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .studio-light canvas[data-testid='visualizer-canvas'] {
-  box-shadow: 0 20px 54px -18px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.24), 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+
+/* Adobe Spectrum docked panel header active top accent tab */
+.adobe-panel-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 100%;
+  padding: 0 0.75rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--studio-ink);
+  background-color: var(--studio-panel);
+  border-right: 1px solid var(--studio-border);
+  user-select: none;
+}
+
+.adobe-panel-tab::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background-color: var(--studio-accent);
 }
 
 button:focus-visible,
@@ -436,6 +638,14 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--studio-accent);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 
+/* Native Windows Electron desktop titlebar drag regions */
+.vexora-drag-region {
+  -webkit-app-region: drag;
+}
+
+.vexora-no-drag {
+  -webkit-app-region: no-drag;
+}

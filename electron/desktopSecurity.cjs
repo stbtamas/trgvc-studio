@@ -1,0 +1,122 @@
+'use strict';
+
+const path = require('node:path');
+
+const ALLOWED_AUTH_HOSTS = new Set([
+  'accounts.google.com',
+  'accounts.youtube.com',
+  'apis.google.com',
+  'ssl.gstatic.com',
+  'www.gstatic.com',
+  'securetoken.googleapis.com',
+  'identitytoolkit.googleapis.com',
+]);
+
+const ALLOWED_AUTH_SUFFIXES = [
+  '.firebaseapp.com',
+  '.web.app',
+  '.googleusercontent.com',
+];
+
+const ALLOWED_WINDOW_ACTIONS = new Set([
+  'minimize',
+  'maximize',
+  'close',
+  'toggle-fullscreen',
+  'reload',
+]);
+
+const ALLOWED_APP_FOLDERS = new Set(['install', 'logs']);
+
+/**
+ * Validates that a frame URL belongs strictly to the local embedded studio server origin.
+ */
+function isAllowedAppOrigin(rawUrl, expectedPort) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  if (!Number.isInteger(expectedPort) || expectedPort <= 0 || expectedPort > 65535) {
+    return false;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'localhost' && host !== '127.0.0.1') return false;
+    const port = parsed.port ? Number(parsed.port) : 80;
+    return port === expectedPort;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates whether a popup URL is an allowed Firebase / Google OAuth sign-in popup.
+ */
+function isAllowedAuthPopupUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (ALLOWED_AUTH_HOSTS.has(host)) return true;
+    return ALLOWED_AUTH_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Validates external URLs opened via shell.openExternal (strictly HTTPS only).
+ */
+function isSafeExternalUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Strips directory components, control chars, and invalid Windows filename chars.
+ */
+function sanitizeSaveFilename(rawName, fallbackName = 'vexora-export.bin') {
+  const fallback = String(fallbackName || 'vexora-export.bin');
+  if (typeof rawName !== 'string' || !rawName.trim()) return fallback;
+  const base = path.basename(rawName.replace(/\\/g, '/'));
+  const cleaned = base
+    .replace(/[\x00-\x1f\x7f<>:"/\\|?*]/g, '_')
+    .replace(/^\.+/, '')
+    .trim()
+    .slice(0, 180);
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
+  return cleaned;
+}
+
+/**
+ * Resolves an allowlisted desktop app folder and enforces path confinement within installDir.
+ */
+function resolveAllowedAppFolder(folderKey, installDir) {
+  if (!ALLOWED_APP_FOLDERS.has(folderKey)) return null;
+  if (typeof installDir !== 'string' || !installDir.trim()) return null;
+  const base = path.resolve(installDir);
+  if (folderKey === 'install') return base;
+  const target = path.resolve(base, 'logs');
+  if (target !== base && !target.startsWith(base + path.sep)) {
+    return null;
+  }
+  return target;
+}
+
+function isAllowedWindowAction(action) {
+  return typeof action === 'string' && ALLOWED_WINDOW_ACTIONS.has(action);
+}
+
+module.exports = {
+  isAllowedAppOrigin,
+  isAllowedAuthPopupUrl,
+  isSafeExternalUrl,
+  sanitizeSaveFilename,
+  resolveAllowedAppFolder,
+  isAllowedWindowAction,
+};

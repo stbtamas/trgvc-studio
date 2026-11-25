@@ -709,46 +709,46 @@ export function InspectorSidebar({
     <aside
       aria-label="Visualizer studio controls"
       data-testid="inspector-sidebar"
-      className="w-full md:w-[332px] lg:w-[356px] h-full border-r border-[var(--studio-border)] bg-[var(--studio-panel)] flex flex-col shrink-0 min-h-0"
+      className="w-full md:w-[324px] lg:w-[348px] h-full bg-[var(--studio-panel)] flex flex-col shrink-0 min-h-0"
     >
-      {/* Top Workspace Header + Dedicated 5-Function Tab Switcher */}
-      <div className="px-4 pt-3.5 pb-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] space-y-3 shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-[13px] font-semibold text-[var(--studio-ink)] tracking-tight">
-              Studio Controls
-            </h2>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {activeGroupSections.length > 1 && (
-              <button
-                type="button"
-                data-testid="toggle-all-sections-btn"
-                onClick={handleToggleAllSections}
-                className="px-2 py-1 text-[10.5px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-md transition-colors whitespace-nowrap"
-              >
-                {allOpen ? 'Collapse' : 'Expand All'}
-              </button>
-            )}
+      {/* Adobe Docked Panel Tab Bar */}
+      <div className="h-[30px] shrink-0 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between pr-2">
+        <div className="adobe-panel-tab">
+          <h2 className="text-[11.5px] font-semibold text-[var(--studio-ink)] tracking-normal">
+            Effect Controls
+          </h2>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {activeGroupSections.length > 1 && (
             <button
               type="button"
-              data-testid="reset-all-sections-btn"
-              disabled={!anySectionModified}
-              onClick={handleResetAllSections}
-              title="Reset all studio controls back to default"
-              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium text-[var(--studio-accent)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)] disabled:opacity-35 disabled:pointer-events-none rounded-md transition-colors whitespace-nowrap"
+              data-testid="toggle-all-sections-btn"
+              onClick={handleToggleAllSections}
+              className="px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] rounded-[3px] transition-colors whitespace-nowrap"
             >
-              <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
-              <span>Reset</span>
+              {allOpen ? 'Collapse' : 'Expand All'}
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            data-testid="reset-all-sections-btn"
+            disabled={!anySectionModified}
+            onClick={handleResetAllSections}
+            title="Reset all studio controls back to default"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-accent-strong)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none rounded-[3px] transition-colors whitespace-nowrap"
+          >
+            <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+            <span>Reset</span>
+          </button>
         </div>
+      </div>
 
-        {/* 5 Clearly Separated Studio Workspaces */}
+      {/* 5 Clearly Separated Studio Property Groups */}
+      <div className="px-2.5 pt-2 pb-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] space-y-2 shrink-0">
         <div
           role="tablist"
           aria-label="Studio control workspaces"
-          className="grid grid-cols-5 gap-1 bg-[var(--studio-bg)] p-1 rounded-xl border border-[var(--studio-border)]"
+          className="grid grid-cols-5 gap-0.5 bg-[var(--studio-bg)] p-0.5 rounded-[4px] border border-[var(--studio-border)]"
         >
           {INSPECTOR_GROUPS.map((group) => {
             const active = activeGroup === group.id;
@@ -760,47 +760,46 @@ export function InspectorSidebar({
                 aria-selected={active}
                 data-testid={`inspector-tab-${group.id}`}
                 onClick={() => setActiveGroup(group.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-lg text-[10.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-[3px] text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   active
-                    ? 'bg-[var(--studio-panel)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)]'
-                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
+                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] shadow-xs'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/50'
                 }`}
               >
-                <span className={active ? 'text-[var(--studio-accent)]' : 'text-[var(--studio-ink-muted)]'}>
+                <span className={active ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-muted)]'}>
                   <GroupIcon id={group.id} />
                 </span>
                 <span>{group.shortLabel}</span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-1.5 right-1.5 h-[2px] bg-[var(--studio-accent)] rounded-full"
+                  />
+                )}
               </button>
             );
           })}
         </div>
 
-        {/* Active Workspace Description Strip */}
+        {/* Active Property Group Subheader */}
         <div
           data-testid="active-workspace-banner"
-          className="flex items-start justify-between gap-2 pt-0.5"
+          className="flex items-center justify-between gap-2 px-0.5"
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                {activeGroupMeta.label}
-              </span>
-              <span className="text-[10.5px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
-                · {activeGroupSections.length}{' '}
-                {activeGroupSections.length === 1 ? 'panel' : 'panels'}
-              </span>
-            </div>
-            <p className="text-[11px] text-[var(--studio-ink-muted)] leading-snug mt-0.5">
-              {activeGroupMeta.description}
-            </p>
-          </div>
+          <span className="text-[11px] font-semibold text-[var(--studio-ink-secondary)] truncate">
+            {activeGroupMeta.label}
+          </span>
+          <span className="text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
+            {activeGroupSections.length}{' '}
+            {activeGroupSections.length === 1 ? 'group' : 'groups'}
+          </span>
         </div>
       </div>
 
       {/* Scrollable Active Workspace Accordion Stack */}
-      <div className="flex-1 overflow-y-auto studio-scroll px-3 py-3 space-y-2.5">
+      <div className="flex-1 overflow-y-auto studio-scroll px-2.5 py-2.5 space-y-2">
         {activeGroup === 'audio' && (
-          <div data-testid="inspector-group-audio" className="space-y-2.5 pb-2">
+          <div data-testid="inspector-group-audio" className="space-y-2 pb-2">
 
         {/* 1. Audio Track & Trim */}
         <InspectorSectionDropdown

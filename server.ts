@@ -84,8 +84,16 @@ import {
   registerAiStudioRoutes,
 } from './src/server/aiStudioRoutes';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const RESOLVED_SCRIPT_DIR =
+  typeof __dirname !== 'undefined'
+    ? __dirname
+    : path.dirname(fileURLToPath(import.meta.url));
+const APP_ROOT_DIR = process.env.VEXORA_APP_ROOT
+  ? path.resolve(process.env.VEXORA_APP_ROOT)
+  : RESOLVED_SCRIPT_DIR;
+const ENV_ROOT_DIR = process.env.VEXORA_ENV_DIR
+  ? path.resolve(process.env.VEXORA_ENV_DIR)
+  : APP_ROOT_DIR;
 
 // Snapshot host-provided Gemini secrets BEFORE loading .env files so runtime edits/removals
 // in local .env files work immediately without stale startup cache interference.
@@ -95,8 +103,8 @@ const INITIAL_HOST_GEMINI_ENV: HostGeminiEnvSnapshot = {
   API_KEY: process.env.API_KEY,
 };
 
-dotenv.config({ path: path.join(__dirname, '.env.local') });
-dotenv.config({ path: path.join(__dirname, '.env') });
+dotenv.config({ path: path.join(ENV_ROOT_DIR, '.env.local') });
+dotenv.config({ path: path.join(ENV_ROOT_DIR, '.env') });
 dotenv.config();
 
 // Never let startup dotenv.config() cache a static .env key into process.env —
@@ -107,7 +115,8 @@ if (!INITIAL_HOST_GEMINI_ENV.GOOGLE_API_KEY) delete process.env.GOOGLE_API_KEY;
 if (!INITIAL_HOST_GEMINI_ENV.API_KEY) delete process.env.API_KEY;
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = process.env.PORT !== undefined && process.env.PORT !== '' ? Number(process.env.PORT) : 3000;
+const LISTEN_HOST = (process.env.HOST || '').trim() || '0.0.0.0';
 
 app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
@@ -160,7 +169,8 @@ const exportUpload = multer({
 function findWindowsBinary(exeName: 'ffmpeg.exe' | 'ffprobe.exe'): string | null {
   if (process.platform !== 'win32') return null;
   const candidates: string[] = [
-    path.join(__dirname, 'runtime', 'ffmpeg', 'bin', exeName),
+    path.join(ENV_ROOT_DIR, 'runtime', 'ffmpeg', 'bin', exeName),
+    path.join(APP_ROOT_DIR, 'runtime', 'ffmpeg', 'bin', exeName),
   ];
   const localAppData = process.env.LOCALAPPDATA;
   if (localAppData) {
@@ -497,13 +507,13 @@ async function probeExportedMediaStreams(mediaPath: string): Promise<ExportedMed
 
 const SERVER_INSTANCE_TAG = crypto
   .createHash('sha256')
-  .update(`${path.resolve(__dirname).toLowerCase()}|${APP_VERSION}`)
+  .update(`${path.resolve(ENV_ROOT_DIR).toLowerCase()}|${APP_VERSION}`)
   .digest('hex')
   .slice(0, 12);
 
 function resolveActiveGeminiKey() {
   return resolveGeminiApiKey({
-    appDir: __dirname,
+    appDir: ENV_ROOT_DIR,
     cwd: process.cwd(),
     processEnv: process.env,
     initialHostEnv: INITIAL_HOST_GEMINI_ENV,
@@ -512,7 +522,7 @@ function resolveActiveGeminiKey() {
 
 function resolveActiveGeminiKeyCandidates() {
   return resolveGeminiApiKeyCandidates({
-    appDir: __dirname,
+    appDir: ENV_ROOT_DIR,
     cwd: process.cwd(),
     processEnv: process.env,
     initialHostEnv: INITIAL_HOST_GEMINI_ENV,
@@ -558,6 +568,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     version: APP_VERSION,
+    runtime: process.env.VEXORA_DESKTOP_RUNTIME || 'web',
     instanceTag: SERVER_INSTANCE_TAG,
     geminiConfigured: Boolean(keyStatus.apiKey),
     geminiKeySource: keyStatus.source,
@@ -597,7 +608,7 @@ app.get('/api/app/update-check', async (_req, res) => {
 
   if (!manifestUrl) {
     // Check local update-state.json written by windows/update.ps1 if present
-    const statePath = path.join(__dirname, 'logs', 'update-state.json');
+    const statePath = path.join(ENV_ROOT_DIR, 'logs', 'update-state.json');
     try {
       const raw = await fs.promises.readFile(statePath, 'utf8');
       const localState = JSON.parse(raw) as Record<string, unknown>;
@@ -711,16 +722,19 @@ async function collectWindowsKitEntries(
 app.get('/api/installer/info', async (_req, res) => {
   try {
     const entries: ZipEntryInput[] = [];
-    await collectWindowsKitEntries(__dirname, __dirname, entries);
+    await collectWindowsKitEntries(APP_ROOT_DIR, APP_ROOT_DIR, entries);
     const totalPayloadBytes = entries.reduce((sum, entry) => sum + entry.data.length, 0);
-    const hasPrebuiltDist = fs.existsSync(path.join(__dirname, 'dist', 'index.html'));
+    const hasPrebuiltDist = fs.existsSync(path.join(APP_ROOT_DIR, 'dist', 'index.html'));
+    const hasBundledServer = fs.existsSync(path.join(APP_ROOT_DIR, 'dist-desktop', 'server.cjs'));
     res.json({
       filename: WINDOWS_INSTALLER_EXE_NAME,
       downloadPath: WINDOWS_INSTALLER_DOWNLOAD_PATH,
       version: APP_VERSION,
-      format: 'pe32plus-sfx',
+      format: 'pe32plus-native-desktop-sfx',
+      desktopEngine: 'electron-native-x64',
       architecture: 'x64',
       prebuiltBundleReady: hasPrebuiltDist,
+      bundledDesktopServerReady: hasBundledServer,
       fileCount: entries.length,
       estimatedBytes: totalPayloadBytes,
     });
@@ -733,8 +747,9 @@ app.get('/api/installer/info', async (_req, res) => {
 async function handleDownloadWindowsInstallerExe(_req: express.Request, res: express.Response) {
   try {
     const entries: ZipEntryInput[] = [];
-    await collectWindowsKitEntries(__dirname, __dirname, entries);
-    const hasPrebuiltDist = fs.existsSync(path.join(__dirname, 'dist', 'index.html'));
+    await collectWindowsKitEntries(APP_ROOT_DIR, APP_ROOT_DIR, entries);
+    const hasPrebuiltDist = fs.existsSync(path.join(APP_ROOT_DIR, 'dist', 'index.html'));
+    const hasBundledServer = fs.existsSync(path.join(APP_ROOT_DIR, 'dist-desktop', 'server.cjs'));
     const exeBuffer = buildWindowsSelfExtractingExe(entries, {
       rootFolderName: WINDOWS_INSTALLER_ROOT_DIR,
     });
@@ -746,8 +761,10 @@ async function handleDownloadWindowsInstallerExe(_req: express.Request, res: exp
     res.setHeader('Content-Length', String(exeBuffer.length));
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Installer-Format', 'pe32plus-sfx');
+    res.setHeader('X-Installer-Format', 'pe32plus-native-desktop-sfx');
+    res.setHeader('X-Desktop-Engine', 'electron-native-x64');
     res.setHeader('X-Bundled-Dist', hasPrebuiltDist ? 'true' : 'false');
+    res.setHeader('X-Bundled-Desktop-Server', hasBundledServer ? 'true' : 'false');
     res.send(exeBuffer);
   } catch (err) {
     console.error('Windows one-click setup.exe export failed:', err);
@@ -762,7 +779,7 @@ app.get('/api/installer/install.exe', handleDownloadWindowsInstallerExe);
 app.get('/api/installer/windows-kit.zip', async (_req, res) => {
   try {
     const entries: ZipEntryInput[] = [];
-    await collectWindowsKitEntries(__dirname, __dirname, entries);
+    await collectWindowsKitEntries(APP_ROOT_DIR, APP_ROOT_DIR, entries);
     const zipBuffer = createZipBuffer(entries);
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
@@ -2865,7 +2882,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
+    const distPath = path.resolve(APP_ROOT_DIR, 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
@@ -2875,9 +2892,11 @@ async function startServer() {
   // Warm hardware GPU encoder capability check
   void getExportCapabilities();
 
-  const httpServer = app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, LISTEN_HOST, () => {
+    const address = httpServer.address();
+    const activePort = typeof address === 'object' && address ? address.port : PORT;
     console.log(
-      `VEXORA Studio by TRGVC server running at http://localhost:${PORT} (listening on 0.0.0.0:${PORT})`
+      `VEXORA Studio by TRGVC server running at http://localhost:${activePort} (listening on ${LISTEN_HOST}:${activePort})`
     );
   });
 

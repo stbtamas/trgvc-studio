@@ -104,14 +104,14 @@ try {
   exit $LASTEXITCODE
 }
 
-$bgDark      = [System.Drawing.Color]::FromArgb(11, 14, 22)
-$surfaceDark = [System.Drawing.Color]::FromArgb(18, 22, 34)
-$inputDark   = [System.Drawing.Color]::FromArgb(12, 16, 26)
-$borderCol   = [System.Drawing.Color]::FromArgb(42, 54, 78)
-$accentCyan  = [System.Drawing.Color]::FromArgb(0, 216, 255)
-$textPrimary = [System.Drawing.Color]::FromArgb(245, 246, 250)
-$textMuted   = [System.Drawing.Color]::FromArgb(152, 162, 184)
-$textError   = [System.Drawing.Color]::FromArgb(255, 107, 129)
+$bgDark      = [System.Drawing.Color]::FromArgb(24, 24, 24)
+$surfaceDark = [System.Drawing.Color]::FromArgb(31, 31, 31)
+$inputDark   = [System.Drawing.Color]::FromArgb(37, 37, 37)
+$borderCol   = [System.Drawing.Color]::FromArgb(58, 58, 58)
+$accentCyan  = [System.Drawing.Color]::FromArgb(38, 128, 235)
+$textPrimary = [System.Drawing.Color]::FromArgb(235, 235, 235)
+$textMuted   = [System.Drawing.Color]::FromArgb(150, 150, 150)
+$textError   = [System.Drawing.Color]::FromArgb(248, 113, 113)
 $textOk      = [System.Drawing.Color]::FromArgb(52, 211, 153)
 
 $hasExistingKey = Test-HasSavedGeminiKey $InstallDir
@@ -136,7 +136,7 @@ $lblBrand.AutoSize = $true
 $form.Controls.Add($lblBrand)
 
 $lblSub = New-Object System.Windows.Forms.Label
-$lblSub.Text = 'Audio Visualizer & Lyric Video Studio · v2.0.0 Native Windows Setup (setup.exe)'
+$lblSub.Text = 'Native Windows Desktop Application (VEXORA Studio by TRGVC.exe · No Browser) · v2.0.0'
 $lblSub.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblSub.ForeColor = $textMuted
 $lblSub.Location = New-Object System.Drawing.Point(24, 46)
@@ -160,7 +160,7 @@ $apiCard.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 $setupPanel.Controls.Add($apiCard)
 
 $lblApiHeading = New-Object System.Windows.Forms.Label
-$lblApiHeading.Text = 'Gemini API Key (Optional — for AI Auto-Lyrics)'
+$lblApiHeading.Text = 'Gemini API Key (Optional — for AI Creative Studio & Lyrics)'
 $lblApiHeading.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
 $lblApiHeading.ForeColor = $textPrimary
 $lblApiHeading.Location = New-Object System.Drawing.Point(14, 12)
@@ -186,7 +186,7 @@ if ($hasExistingKey) {
   $lblApiNote.Text = 'An existing Gemini API key is already saved. Leave blank to keep it, or paste a new key below to replace it.'
   $lblApiNote.ForeColor = $textOk
 } else {
-  $lblApiNote.Text = 'Paste your key now to enable AI Auto-Lyrics right away, or leave blank to skip. All visualizers, mastering, and 4K exports work 100% offline.'
+  $lblApiNote.Text = 'Paste your key now to enable AI Auto-Lyrics, Lyria Music, Live Voice, Video & Image Lab — or skip for 100% offline desktop studio use.'
   $lblApiNote.ForeColor = $textMuted
 }
 $lblApiNote.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
@@ -353,7 +353,7 @@ $btnStartInstall.Location = New-Object System.Drawing.Point(312, 290)
 $btnStartInstall.Size = New-Object System.Drawing.Size(224, 36)
 $btnStartInstall.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnStartInstall.BackColor = $accentCyan
-$btnStartInstall.ForeColor = $bgDark
+$btnStartInstall.ForeColor = [System.Drawing.Color]::White
 $btnStartInstall.FlatAppearance.BorderSize = 0
 $btnStartInstall.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
 $setupPanel.Controls.Add($btnStartInstall)

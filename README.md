@@ -28,17 +28,28 @@
 
 Install **VEXORA Studio by TRGVC v2.0.0** on **Windows 10/11 (64-bit)** using a single self-extracting native executable — no manual unzipping, multi-step wizard, or terminal commands required.
 
-### Download & Run `setup.exe`
-1. Click **setup.exe** in the top header of the running studio (or download directly from `/api/installer/setup.exe`) and click **Download setup.exe**.
-2. Double-click **`setup.exe`** *(if Windows SmartScreen prompts for an unsigned local build, click **More info → Run anyway**)*.
-3. In the native Windows setup dialog, optionally pick a custom **Install Folder** (`Browse...`), toggle **Create Desktop shortcut** / **Launch after install**, paste your optional **Gemini API key** (or leave blank to skip), and click **Install VEXORA Studio by TRGVC**. The native PE32+ x64 installer automatically:
-   - Extracts the embedded **VEXORA Studio by TRGVC** bundle into a temporary staging folder and cleans it up on completion.
-   - Prepares portable **Node.js LTS (v20+)** and **FFmpeg** (with NVENC/AMF/QSV & H.265 support) automatically without requiring `winget` or Administrator rights.
-   - Installs per-user into your selected folder (default `%LOCALAPPDATA%\Programs\VEXORA Studio by TRGVC`, *zero UAC prompts*) while preserving any existing `.env` configuration on upgrades.
-   - Generates the **TRGVC** desktop icon, creates **Desktop (`VEXORA Studio by TRGVC`)** and **Start Menu (`VEXORA Studio by TRGVC`)** shortcuts (*Configure Gemini API Key*, *Check for Updates*, *Stop Server*, *Uninstall*), registers an entry in Windows **Installed Apps**, and opens VEXORA Studio by TRGVC immediately in a hardware-accelerated standalone window.
+### How to Get `setup.exe`
+1. **GitHub Actions / Releases (Automatic when published to GitHub)**:
+   - Every push to `main`/`master` (or manual click of **Actions → Build Windows setup.exe → Run workflow**) automatically builds and uploads **`setup.exe`** as a downloadable build artifact.
+   - Pushing a version tag (e.g. `git tag v2.0.0 && git push origin v2.0.0`) automatically publishes **`setup.exe`** directly onto your repository's **Releases** page.
+2. **Inside the Running App**: Click **Windows setup.exe** in the studio status bar (or **File / Export → Windows Desktop setup.exe**, or `/api/installer/setup.exe`) and click **Download setup.exe**.
+3. **Build Locally from Source (Windows / macOS / Linux)**:
+   ```bash
+   npm install
+   npm run build:setup-exe
+   ```
+   Outputs a ready-to-distribute **`release/setup.exe`** with pre-built `dist/` and embedded `dist-desktop/server.cjs` inside (on Windows you can also double-click `Build-Installer-EXE.cmd`).
 
-### Manual `.zip` Kit (Enterprise / Restricted Networks)
-If your network blocks `.exe` downloads, choose **Manual .zip kit** in the Windows Installer dialog (or download `/api/installer/windows-kit.zip`), extract it, and double-click `Install-VEXORA-Studio-by-TRGVC.cmd` (or run `windows\install.ps1`).
+### Run `setup.exe` on Windows 10/11
+1. Double-click **`setup.exe`** *(if Windows SmartScreen prompts for an unsigned local build, click **More info → Run anyway**)*.
+2. In the native Windows setup dialog, optionally pick a custom **Install Folder** (`Browse...`), toggle **Create Desktop shortcut** / **Launch after install**, paste your optional **Gemini API key** (or leave blank to skip), and click **Install VEXORA Studio by TRGVC**. The native PE32+ x64 installer automatically:
+   - Extracts the embedded **VEXORA Studio by TRGVC** native desktop bundle into a temporary staging folder and cleans it up on completion.
+   - Downloads the genuine **Native Windows Desktop Engine (`VEXORA Studio by TRGVC.exe`)** and portable **FFmpeg** (with NVENC/AMF/QSV & H.265 support) automatically without requiring `winget` or Administrator rights.
+   - Installs per-user into your selected folder (default `%LOCALAPPDATA%\Programs\VEXORA Studio by TRGVC`, *zero UAC prompts*) while preserving any existing `.env` configuration on upgrades.
+   - Generates the **TRGVC** desktop icon, creates **Desktop (`VEXORA Studio by TRGVC`)** and **Start Menu (`VEXORA Studio by TRGVC`)** shortcuts (*Configure Gemini API Key*, *Check for Updates*, *Uninstall*), registers an entry in Windows **Installed Apps**, and launches **`VEXORA Studio by TRGVC.exe`** immediately as a true native Windows desktop application.
+
+### Installing Directly from a GitHub Clone (No `setup.exe`)
+If you cloned or downloaded the source ZIP from GitHub, double-click **`Install-VEXORA-Studio-by-TRGVC.cmd`** (or run `windows\install.ps1`). If pre-built bundles are absent, the installer automatically installs build dependencies (`npm install --include=dev`) — even downloading a temporary portable Node.js if needed — builds the studio, and installs the native Windows desktop app.
 
 ### Automatic Updates & Offline PWA
 - **Installed PWA / Web App**: Installable directly from Chrome/Edge and updated automatically in the background via Workbox Service Worker (`vite-plugin-pwa`).

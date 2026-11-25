@@ -1,17 +1,30 @@
 import { useEffect, useState } from 'react';
-import { Check, Download, KeyRound, Monitor, RefreshCw, ShieldCheck, X, Zap } from 'lucide-react';
+import {
+  Check,
+  Download,
+  FolderOpen,
+  KeyRound,
+  Monitor,
+  RefreshCw,
+  ShieldCheck,
+  X,
+  Zap,
+} from 'lucide-react';
 import type { ServerUpdateStatus } from '../utils/usePWAInstall';
 import {
   WINDOWS_INSTALLER_DOWNLOAD_PATH,
   WINDOWS_INSTALLER_EXE_NAME,
 } from '../utils/windowsInstallerKit';
+import { getVexoraDesktopBridge, type VexoraDesktopInfo } from '../utils/desktopBridge';
 
 interface InstallerPackageInfo {
   filename: string;
   downloadPath: string;
   version: string;
   architecture: string;
+  desktopEngine?: string;
   prebuiltBundleReady: boolean;
+  bundledDesktopServerReady?: boolean;
   fileCount: number;
   estimatedBytes: number;
 }
@@ -44,7 +57,10 @@ export function WindowsInstallerModal({
   onApplySwUpdate,
 }: WindowsInstallerModalProps) {
   const [pkgInfo, setPkgInfo] = useState<InstallerPackageInfo | null>(null);
+  const [desktopInfo, setDesktopInfo] = useState<VexoraDesktopInfo | null>(null);
   const [downloadStarted, setDownloadStarted] = useState(false);
+
+  const desktopBridge = getVexoraDesktopBridge();
 
   useEffect(() => {
     if (!isOpen) {
@@ -58,10 +74,20 @@ export function WindowsInstallerModal({
         if (!cancelled && data) setPkgInfo(data);
       })
       .catch(() => undefined);
+
+    if (desktopBridge) {
+      desktopBridge
+        .getDesktopInfo()
+        .then((info) => {
+          if (!cancelled) setDesktopInfo(info);
+        })
+        .catch(() => undefined);
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, [isOpen, desktopBridge]);
 
   if (!isOpen) return null;
 
@@ -81,7 +107,7 @@ export function WindowsInstallerModal({
           <div className="flex items-center gap-2">
             <Monitor className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
             <h2 id="windows-installer-title" className="text-sm font-semibold text-[#f5f5f8]">
-              Windows 1-File Installer ({activeFilename})
+              Native Windows App Setup ({activeFilename})
             </h2>
           </div>
           <button
@@ -95,11 +121,44 @@ export function WindowsInstallerModal({
         </div>
 
         <div className="p-5 space-y-3.5 overflow-y-auto studio-scroll text-xs text-[#a0a5b4]">
+          {desktopBridge && (
+            <div
+              data-testid="native-desktop-active-card"
+              className="rounded-lg bg-emerald-500/10 border border-emerald-400/30 p-3 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 text-emerald-300 font-medium">
+                <span>Running Installed Native Windows Desktop App</span>
+                <span className="font-mono text-[10px]">
+                  Electron {desktopInfo?.electronVersion || desktopBridge.electronVersion}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void desktopBridge.openApiKeyManager()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0b0d13] hover:bg-[#141925] border border-white/12 text-[11px] text-[#f5f5f8] transition-colors"
+                >
+                  <KeyRound className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                  Configure Gemini API Key
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void desktopBridge.openAppFolder('install')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0b0d13] hover:bg-[#141925] border border-white/12 text-[11px] text-[#f5f5f8] transition-colors"
+                >
+                  <FolderOpen className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                  Open Install Folder
+                </button>
+              </div>
+            </div>
+          )}
+
           <p className="leading-relaxed text-[#f5f5f8]/90">
-            Download a single standalone{' '}
-            <code className="font-mono text-[#00d8ff]">{activeFilename}</code> for Windows 10/11
-            (64-bit). Just double-click it — no zip extraction, no manual Node.js or FFmpeg setup,
-            and no terminal commands needed.
+            Install <strong className="text-[#f5f5f8]">VEXORA Studio by TRGVC.exe</strong> as a
+            standalone native Windows 10/11 (64-bit) desktop application —{' '}
+            <strong className="text-[#00d8ff]">not a web browser app</strong>. Runs in its own
+            dedicated native window with GPU acceleration, embedded studio backend, and zero Edge or
+            Chrome dependency.
           </p>
 
           <div
@@ -109,13 +168,13 @@ export function WindowsInstallerModal({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
                 <Zap className="w-3.5 h-3.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
-                <span>2-Step Zero-Effort Setup</span>
+                <span>2-Step Native Windows Install</span>
               </div>
               <span
                 data-testid="installer-pkg-meta"
                 className="font-mono text-[10px] uppercase tracking-wider text-[#00d8ff]/90"
               >
-                1 File · x64{pkgInfo ? ` · ${formatPackageSize(pkgInfo.estimatedBytes)}` : ''}
+                Native x64{pkgInfo ? ` · ${formatPackageSize(pkgInfo.estimatedBytes)}` : ''}
               </span>
             </div>
             <ol className="space-y-1.5 pl-4 list-decimal text-[11px] leading-relaxed">
@@ -125,8 +184,8 @@ export function WindowsInstallerModal({
               <li>
                 Double-click{' '}
                 <code className="font-mono text-[#00d8ff]">{activeFilename}</code> (if Windows
-                SmartScreen prompts, click <em>More info &rarr; Run anyway</em>). Optionally paste
-                your Gemini API key in the setup window (or leave blank to skip), then click{' '}
+                SmartScreen prompts, click <em>More info &rarr; Run anyway</em>). Choose your
+                install folder, optionally paste your Gemini API key, and click{' '}
                 <strong className="text-[#f5f5f8]">Install VEXORA Studio by TRGVC</strong>.
               </li>
             </ol>
@@ -138,7 +197,7 @@ export function WindowsInstallerModal({
           >
             <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
               <KeyRound className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span>Gemini API Key Menu (Optional AI Auto-Lyrics)</span>
+              <span>Gemini API Key (AI Studio, Lyrics, Music, Voice &amp; Video)</span>
             </div>
             <ul className="space-y-1.5 text-[11px] leading-relaxed">
               <li className="flex items-start gap-2">
@@ -146,19 +205,20 @@ export function WindowsInstallerModal({
                 <span>
                   <strong className="text-[#f5f5f8]">During install:</strong> Paste your key
                   directly into the <code className="font-mono text-[#d0d6e4]">{activeFilename}</code>{' '}
-                  setup prompt (with one-click Paste &amp; Get a free key link) — or skip for 100%
-                  offline studio use.
+                  wizard (with one-click Test Key &amp; Paste) — or skip for 100% offline studio
+                  use.
                 </span>
               </li>
               <li className="flex items-start gap-2">
                 <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
                 <span>
-                  <strong className="text-[#f5f5f8]">After install:</strong> Open{' '}
+                  <strong className="text-[#f5f5f8]">After install:</strong> Click{' '}
+                  <strong className="text-[#f5f5f8]">API Key</strong> in the native window title bar
+                  or open{' '}
                   <code className="font-mono text-[#00d8ff]">
                     Start Menu &rarr; VEXORA Studio by TRGVC &rarr; Configure Gemini API Key
                   </code>{' '}
-                  anytime to add, update, or remove your key in your local{' '}
-                  <code className="font-mono text-[#d0d6e4]">.env</code> and restart automatically.
+                  anytime.
                 </span>
               </li>
             </ul>
@@ -168,25 +228,27 @@ export function WindowsInstallerModal({
             <li className="flex items-start gap-2">
               <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
               <span>
-                100% self-bootstrapping — automatically bundles portable Node.js LTS &amp; FFmpeg
-                even on a fresh Windows PC without <code className="font-mono text-[#d0d6e4]">winget</code>.
+                Installs genuine standalone{' '}
+                <code className="font-mono text-[#d0d6e4]">VEXORA Studio by TRGVC.exe</code>{' '}
+                (SHA-256 verified Electron x64 engine) — zero Edge/Chrome windows, zero manual
+                Node.js or <code className="font-mono text-[#d0d6e4]">npm install</code>, and
+                automatic portable FFmpeg for GPU 4K/HEVC export.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
               <span>
-                Native Windows Setup Wizard lets you pick a custom install folder (defaults to{' '}
-                <code className="font-mono text-[#d0d6e4]">%LOCALAPPDATA%\Programs\VEXORA Studio by TRGVC</code>
-                ), toggle Desktop shortcut, and auto-launch — zero Administrator UAC prompts and
-                clean 1-click uninstall via Windows Installed Apps.
+                Native Windows 11/10 dark title bar with Snap Layouts, native Save File dialogs,
+                embedded loopback backend that shuts down automatically when you close the app, and
+                clean uninstall via Windows Installed Apps.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <ShieldCheck className="w-3.5 h-3.5 mt-0.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
               <span>
                 Re-running <code className="font-mono text-[#d0d6e4]">{activeFilename}</code>{' '}
-                upgrades smoothly while preserving your saved settings and{' '}
-                <code className="font-mono text-[#d0d6e4]">.env</code>.
+                upgrades smoothly in place while preserving your saved{' '}
+                <code className="font-mono text-[#d0d6e4]">.env</code> and settings.
               </span>
             </li>
           </ul>
@@ -221,7 +283,7 @@ export function WindowsInstallerModal({
                 : serverUpdate.updateAvailable
                   ? `Update v${serverUpdate.latestVersion} is ready to install.`
                   : serverUpdate.message ||
-                    'Auto-updates active: desktop installs check automatically on launch.'}
+                    'Auto-updates active: native desktop installs check automatically on launch.'}
             </p>
             {(swUpdateReady || (serverUpdate.updateAvailable && serverUpdate.downloadUrl)) && (
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -256,7 +318,7 @@ export function WindowsInstallerModal({
           >
             {downloadStarted
               ? `Downloading ${activeFilename}…`
-              : 'Windows 10 / 11 (x64) · 1-file setup'}
+              : 'Windows 10 / 11 (x64) · Native App Setup'}
           </span>
 
           <div className="flex items-center gap-2 shrink-0">

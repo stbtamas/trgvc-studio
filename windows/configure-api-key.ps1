@@ -156,27 +156,21 @@ function Save-GeminiKeyToDotEnv([string]$Path, [string]$KeyValue) {
 }
 
 function Restart-VexoraStudio {
-  $port = if ($env:PORT) { $env:PORT } else { '3000' }
-  $healthUrl = "http://localhost:$port/api/health"
+  $nativeExe = Join-Path $InstallDir 'VEXORA Studio by TRGVC.exe'
   if (Test-Path -LiteralPath $StopScript) {
     try {
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript | Out-Null
     } catch {}
   }
-  # Wait up to 5 seconds for previous server instance to actually close port before relaunching
   $stopDeadline = (Get-Date).AddSeconds(5)
   while ((Get-Date) -lt $stopDeadline) {
-    try {
-      $probe = Invoke-WebRequest -Uri $healthUrl -UseBasicParsing -TimeoutSec 1 -ErrorAction Stop
-      if ($probe.StatusCode -eq 200) {
-        Start-Sleep -Milliseconds 250
-        continue
-      }
-    } catch {
-      break
-    }
+    $stillRunning = Get-Process -Name 'VEXORA Studio by TRGVC' -ErrorAction SilentlyContinue
+    if (-not $stillRunning) { break }
+    Start-Sleep -Milliseconds 250
   }
-  if (Test-Path -LiteralPath $LaunchScript) {
+  if (Test-Path -LiteralPath $nativeExe) {
+    Start-Process -FilePath $nativeExe -WorkingDirectory $InstallDir | Out-Null
+  } elseif (Test-Path -LiteralPath $LaunchScript) {
     Start-Process -FilePath 'powershell.exe' -ArgumentList @(
       '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass',
       '-File', "`"$LaunchScript`""
@@ -214,13 +208,13 @@ try {
   exit 0
 }
 
-$bgDark      = [System.Drawing.Color]::FromArgb(11, 14, 22)
-$surfaceDark = [System.Drawing.Color]::FromArgb(18, 22, 34)
-$inputDark   = [System.Drawing.Color]::FromArgb(12, 16, 26)
-$borderCol   = [System.Drawing.Color]::FromArgb(42, 54, 78)
-$accentCyan  = [System.Drawing.Color]::FromArgb(0, 216, 255)
-$textPrimary = [System.Drawing.Color]::FromArgb(245, 246, 250)
-$textMuted   = [System.Drawing.Color]::FromArgb(152, 162, 184)
+$bgDark      = [System.Drawing.Color]::FromArgb(24, 24, 24)
+$surfaceDark = [System.Drawing.Color]::FromArgb(31, 31, 31)
+$inputDark   = [System.Drawing.Color]::FromArgb(37, 37, 37)
+$borderCol   = [System.Drawing.Color]::FromArgb(58, 58, 58)
+$accentCyan  = [System.Drawing.Color]::FromArgb(38, 128, 235)
+$textPrimary = [System.Drawing.Color]::FromArgb(235, 235, 235)
+$textMuted   = [System.Drawing.Color]::FromArgb(150, 150, 150)
 $textOk      = [System.Drawing.Color]::FromArgb(52, 211, 153)
 $textWarn    = [System.Drawing.Color]::FromArgb(251, 191, 36)
 $textDanger  = [System.Drawing.Color]::FromArgb(248, 113, 113)
@@ -452,7 +446,7 @@ $btnSave.Location = New-Object System.Drawing.Point(328, 272)
 $btnSave.Size = New-Object System.Drawing.Size(168, 32)
 $btnSave.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnSave.BackColor = $accentCyan
-$btnSave.ForeColor = $bgDark
+$btnSave.ForeColor = [System.Drawing.Color]::White
 $btnSave.FlatAppearance.BorderSize = 0
 $btnSave.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
 $btnSave.Add_Click({

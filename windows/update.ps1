@@ -177,42 +177,69 @@ try {
   }
 
   $stopScript = Join-Path $InstallDir 'windows\stop.ps1'
-  if (Test-Path $stopScript) {
+  if (Test-Path -LiteralPath $stopScript) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null
   }
 
-  $excludeDirs = @('node_modules', '.git', '.playwright-cli', '.aistudio', 'tmp', 'logs', 'runtime', '.app-window-profile')
-  & robocopy $payloadRoot $InstallDir /E /XD $excludeDirs /XF '*.exe' '*.mp4' '.signal-server.pid' '.vexora-server.pid' '.env' /NFL /NDL /NJH /NJS /NC /NS | Out-Null
-  if ($LASTEXITCODE -ge 8) {
-    throw "Update copy failed with robocopy exit code $LASTEXITCODE."
+  $resourcesAppDir = Join-Path $InstallDir 'resources\app'
+  New-Item -ItemType Directory -Path $resourcesAppDir -Force | Out-Null
+
+  # Copy packaged native app payload into resources\app (zero npm install needed when pre-built!)
+  foreach ($subDir in @('dist', 'dist-desktop', 'electron', 'public')) {
+    $srcSub = Join-Path $payloadRoot $subDir
+    $dstSub = Join-Path $resourcesAppDir $subDir
+    if (Test-Path -LiteralPath $srcSub) {
+      & robocopy $srcSub $dstSub /MIR /NFL /NDL /NJH /NJS /NC /NS | Out-Null
+      if ($LASTEXITCODE -ge 8) {
+        throw "Update copy of $subDir failed with robocopy exit code $LASTEXITCODE."
+      }
+    }
+  }
+  foreach ($appFile in @('firebase-applet-config.json', '.env.example', 'metadata.json')) {
+    $srcFile = Join-Path $payloadRoot $appFile
+    if (Test-Path -LiteralPath $srcFile) {
+      Copy-Item -LiteralPath $srcFile -Destination (Join-Path $resourcesAppDir $appFile) -Force
+    }
+  }
+  $dstWindowsDir = Join-Path $InstallDir 'windows'
+  if (Test-Path -LiteralPath (Join-Path $payloadRoot 'windows')) {
+    & robocopy (Join-Path $payloadRoot 'windows') $dstWindowsDir /E /NFL /NDL /NJH /NJS /NC /NS | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+      throw "Update copy of windows scripts failed with robocopy exit code $LASTEXITCODE."
+    }
   }
 
-  Push-Location $InstallDir
-  try {
-    $portableNode = Join-Path $InstallDir 'runtime\node'
-    if (Test-Path -LiteralPath $portableNode) {
-      $env:Path = "$portableNode;$env:Path"
-    }
-    $npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-    if (-not $npmCmd) { $npmCmd = 'npm' }
-    $prevPref = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
+  # Refresh packaged resources\app\package.json version & Electron main entry
+  $desktopPkgJson = @{
+    name        = 'vexora-studio-by-trgvc'
+    productName = 'VEXORA Studio by TRGVC'
+    version     = ($remoteVer.ToString())
+    private     = $true
+    main        = 'electron/main.cjs'
+  } | ConvertTo-Json -Depth 4
+  $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+  [System.IO.File]::WriteAllText((Join-Path $resourcesAppDir 'package.json'), $desktopPkgJson, $utf8NoBom)
+
+  # Fallback build only if a raw unbuilt source update package was provided
+  if ((-not (Test-Path -LiteralPath (Join-Path $resourcesAppDir 'dist\index.html'))) -or (-not (Test-Path -LiteralPath (Join-Path $resourcesAppDir 'dist-desktop\server.cjs')))) {
+    Push-Location $payloadRoot
     try {
-      & $npmCmd install --no-audit --no-fund 2>&1 | Out-Null
-      if ($LASTEXITCODE -ne 0) {
-        throw "npm install failed with exit code $LASTEXITCODE."
-      }
-      if (-not (Test-Path (Join-Path $InstallDir 'dist\index.html'))) {
-        & $npmCmd run build 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-          throw "Production build failed with exit code $LASTEXITCODE."
+      $npmCmd = (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+      if ($npmCmd) {
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+          & $npmCmd run build 2>&1 | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "Production build failed with exit code $LASTEXITCODE."
+          }
+        } finally {
+          $ErrorActionPreference = $prevPref
         }
       }
     } finally {
-      $ErrorActionPreference = $prevPref
+      Pop-Location
     }
-  } finally {
-    Pop-Location
   }
 
   foreach ($regKey in @('VEXORA Studio by TRGVC', 'VEXORA-TRGVC', 'SIGNAL-TRGVC')) {
@@ -225,7 +252,7 @@ try {
   Write-Host "[OK] Updated VEXORA Studio by TRGVC to v$($remoteVer.ToString())!" -ForegroundColor Green
 
   if (-not $BackgroundCheck) {
-    Write-Host '[..] Relaunching VEXORA Studio by TRGVC...' -ForegroundColor Cyan
+    Write-Host '[..] Relaunching native VEXORA Studio by TRGVC...' -ForegroundColor Cyan
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
   }
 } finally {

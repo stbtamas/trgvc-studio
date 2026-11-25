@@ -1,0 +1,35 @@
+appId: com.trgvc.vexora.studio
+productName: VEXORA Studio by TRGVC
+copyright: Copyright © TRGVC
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-desktop/server.cjs
+  - electron/**/*
+  - firebase-applet-config.json
+  - public/pwa-512x512.png
+  - public/assets/**/*
+  - windows/configure-api-key.ps1
+  - windows/configure-api-key-silent.vbs
+  - .env.example
+  - package.json
+extraMetadata:
+  main: electron/main.cjs
+asar: false
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: public/pwa-512x512.png
+  executableName: VEXORA Studio by TRGVC
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: VEXORA Studio by TRGVC
+  artifactName: setup.exe
+  deleteAppDataOnUninstall: false

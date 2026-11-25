@@ -436,52 +436,53 @@ export function StudioTimeline({
   return (
     <div
       data-testid="studio-timeline"
-      className="px-4 md:px-5 py-2.5 border-t border-[rgba(234,241,255,0.11)] bg-[#0b0d13] space-y-2 select-none"
+      className="border-t-[2px] border-[var(--studio-frame)] bg-[var(--studio-panel)] select-none"
     >
-      {/* Top NLE Timeline Toolbar: Row 1 (Info + View), Row 2 (Edit Tools + Markers) */}
-      <div className="space-y-1.5 text-[11px] text-[#a0a5b4]">
-        <div className="flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-2 min-w-0 truncate">
-            <span className="font-semibold text-[#f5f5f8] shrink-0">Timeline</span>
-            {showBeatGrid && beatGrid && (
-              <span
-                data-testid="timeline-beat-grid-readout"
-                className="hidden md:inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-[#8d96aa] shrink-0"
-              >
-                <span className="text-[#c9d2e3]">{Math.round(beatGrid.effectiveBpm)} BPM</span>
-                {beatPhaseOffsetMs !== 0 && (
-                  <span className="text-[#e273ee]">{formatPhaseOffsetMs(beatPhaseOffsetMs)}</span>
-                )}
-                {beatStrideLabel && beatGrid.strideBeats !== 1 && (
-                  <span className="text-[#7b8394]">· {beatStrideLabel}</span>
-                )}
-              </span>
-            )}
-            {resolvedTrim.isTrimmed && (
-              <span
-                data-testid="stage-trim-readout"
-                className="font-mono tabular-nums text-[#00d8ff] truncate"
-              >
-                Trim {formatTimecode(resolvedTrim.startSec)}–{formatTimecode(resolvedTrim.endSec)} (
-                {resolvedTrim.trimmedDuration.toFixed(1)}s)
-              </span>
-            )}
-            {zoomLevel > 1 && (
-              <span
-                data-testid="waveform-window-range"
-                className="font-mono tabular-nums text-[#8d96aa] hidden sm:inline shrink-0"
-              >
-                · {formatTimecode(waveformWindow.startTime)}–{formatTimecode(waveformWindow.endTime)}
-              </span>
-            )}
-            {snapBadge && (
-              <span className="font-mono text-[10px] text-[#00d8ff] shrink-0">{snapBadge}</span>
-            )}
+      {/* Adobe Premiere Pro Timeline Docked Panel Tab Strip */}
+      <div className="h-[30px] bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between pr-3 gap-2 text-[11px] text-[var(--studio-ink-muted)]">
+        <div className="flex items-center h-full min-w-0 gap-2.5">
+          <div className="adobe-panel-tab shrink-0">
+            <span>Timeline</span>
           </div>
+          {showBeatGrid && beatGrid && (
+            <span
+              data-testid="timeline-beat-grid-readout"
+              className="hidden md:inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-[var(--studio-ink-muted)] shrink-0"
+            >
+              <span className="text-[var(--studio-ink-secondary)]">{Math.round(beatGrid.effectiveBpm)} BPM</span>
+              {beatPhaseOffsetMs !== 0 && (
+                <span className="text-[var(--studio-accent-strong)]">{formatPhaseOffsetMs(beatPhaseOffsetMs)}</span>
+              )}
+              {beatStrideLabel && beatGrid.strideBeats !== 1 && (
+                <span>· {beatStrideLabel}</span>
+              )}
+            </span>
+          )}
+          {resolvedTrim.isTrimmed && (
+            <span
+              data-testid="stage-trim-readout"
+              className="font-mono text-[10.5px] tabular-nums text-[var(--studio-accent-strong)] truncate"
+            >
+              Trim {formatTimecode(resolvedTrim.startSec)}–{formatTimecode(resolvedTrim.endSec)} (
+              {resolvedTrim.trimmedDuration.toFixed(1)}s)
+            </span>
+          )}
+          {zoomLevel > 1 && (
+            <span
+              data-testid="waveform-window-range"
+              className="font-mono text-[10px] tabular-nums text-[var(--studio-ink-muted)] hidden sm:inline shrink-0"
+            >
+              · {formatTimecode(waveformWindow.startTime)}–{formatTimecode(waveformWindow.endTime)}
+            </span>
+          )}
+          {snapBadge && (
+            <span className="font-mono text-[10px] text-[var(--studio-accent-strong)] shrink-0">{snapBadge}</span>
+          )}
+        </div>
 
-          {/* Right Timeline View Controls: Snap, Beat Grid, Zoom, Expand */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
+        {/* Right Timeline View Controls: Snap, Beat Grid, Zoom, Expand */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
               type="button"
               data-testid="timeline-snap-btn"
               aria-pressed={snapEnabled}
@@ -573,8 +574,11 @@ export function StudioTimeline({
           </div>
         </div>
 
-        {/* Row 2: Direct NLE Edit Tools + Quick Marker Jumps */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
+      {/* Timeline Body: NLE Edit Tools + Multi-Track Workspace + Transport */}
+      <div className="px-3 py-2 space-y-2">
+        <div className="text-[11px] text-[var(--studio-ink-muted)]">
+          {/* Row 2: Direct NLE Edit Tools + Quick Marker Jumps */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
@@ -735,23 +739,29 @@ export function StudioTimeline({
       <div className="rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.12)] overflow-hidden">
         <div className="flex">
           {/* Left Track Headers */}
-          <div className="w-12 sm:w-14 shrink-0 border-r border-[rgba(234,241,255,0.1)] bg-[#090c12] flex flex-col text-[10px] font-mono text-[#7b8394]">
-            <div className="h-5 px-1.5 flex items-center border-b border-[rgba(234,241,255,0.08)]">
+          <div className="w-[72px] sm:w-[78px] shrink-0 border-r border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-col text-[10px] font-mono text-[var(--studio-ink-muted)]">
+            <div className="h-5 px-1.5 flex items-center border-b border-[var(--studio-border)]">
               Time
             </div>
             <div
               className={`${
                 isExpanded ? 'h-16' : 'h-11'
-              } px-1.5 flex items-center border-b border-[rgba(234,241,255,0.08)] text-[#00d8ff] transition-all`}
+              } px-1.5 flex items-center gap-1 border-b border-[var(--studio-border)] text-[var(--studio-accent-strong)] transition-all`}
             >
-              Audio
+              <span className="px-1 py-0.5 rounded-[2px] bg-[var(--studio-accent)]/20 text-[9px] font-bold leading-none">
+                A1
+              </span>
+              <span className="truncate text-[9.5px] text-[var(--studio-ink-secondary)]">Audio</span>
             </div>
             <div
               className={`${
                 isExpanded ? 'h-10' : 'h-7'
-              } px-1.5 flex items-center text-[#e273ee] transition-all`}
+              } px-1.5 flex items-center gap-1 text-[#a992ff] transition-all`}
             >
-              Lyrics
+              <span className="px-1 py-0.5 rounded-[2px] bg-[#a992ff]/20 text-[9px] font-bold leading-none">
+                T1
+              </span>
+              <span className="truncate text-[9.5px] text-[var(--studio-ink-secondary)]">Lyrics</span>
             </div>
           </div>
 
@@ -1159,7 +1169,11 @@ export function StudioTimeline({
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
             data-testid="play-toggle-btn"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] text-xs font-bold bg-[#f5f5f8] text-[#07090e] hover:bg-[#82e5ff] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] text-[11.5px] font-semibold border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+              isPlaying
+                ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)]'
+                : 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border-[var(--studio-border-strong)] hover:bg-[var(--studio-hover)] hover:border-[var(--studio-accent)]'
+            }`}
           >
             {isPlaying ? (
               <>
@@ -1263,13 +1277,14 @@ export function StudioTimeline({
 
           <div
             data-testid="timeline-timecode"
-            className="font-mono text-xs tabular-nums text-[#a0a5b4]"
+            className="font-mono text-xs tabular-nums text-[var(--studio-ink-muted)]"
           >
-            <span className="text-[#f5f5f8]">{formatTimecode(currentTime)}</span>
-            <span className="text-[#7b8394] mx-1">/</span>
-            <span className="text-[#a0a5b4]">{formatTimecode(safeDuration)}</span>
+            <span className="text-[var(--studio-accent-strong)] font-medium">{formatTimecode(currentTime)}</span>
+            <span className="opacity-50 mx-1">/</span>
+            <span>{formatTimecode(safeDuration)}</span>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

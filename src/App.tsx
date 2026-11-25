@@ -11,6 +11,9 @@ import { StagePreview } from './components/StagePreview';
 import type { AIStudioTab } from './components/AIStudioSuiteModal';
 import type { StudioProToolsTab } from './components/StudioProToolsModal';
 import { TopHeader, type MobilePaneId } from './components/TopHeader';
+import { DesktopTitleBar } from './components/DesktopTitleBar';
+import { AdobeToolRail } from './components/AdobeToolRail';
+import { DesktopStatusBar } from './components/DesktopStatusBar';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
@@ -3695,6 +3698,8 @@ export default function App() {
           }}
         />
 
+        <DesktopTitleBar projectTitle={activeProjectName || config.trackTitle || undefined} />
+
         <TopHeader
           activeMobilePane={mobilePane}
           onSelectMobilePane={handleSelectMobilePane}
@@ -3791,7 +3796,49 @@ export default function App() {
           onOpenAiStudio={() => openAiStudioOnTab('music')}
         />
 
-        <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+        <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px] p-[2px]">
+          {/* Far-Left Docked Adobe Vertical Tool Rail */}
+          <AdobeToolRail
+            showInspector={showInspector}
+            showLyricsPanel={showLyricsPanel}
+            showBeatGuide={showBeatGuide}
+            safeAreaMode={safeAreaMode}
+            isCinemaMode={isCinemaMode}
+            onFocusVisuals={() => {
+              setIsCinemaMode(false);
+              setShowInspector(true);
+              handleJumpToSection('section-templates', 'customize');
+            }}
+            onFocusLyrics={() => {
+              setIsCinemaMode(false);
+              setShowLyricsPanel(true);
+              handleJumpToSection('section-lyrics', 'lyrics');
+            }}
+            onToggleInspector={() => setShowInspector((v) => !v)}
+            onToggleLyricsPanel={() => setShowLyricsPanel((v) => !v)}
+            onToggleBeatGuide={() => setShowBeatGuide((prev) => !prev)}
+            onCycleSafeAreaMode={handleCycleSafeAreaMode}
+            onRemixLook={handleRemixLook}
+            onCaptureSnapshot={handleCaptureSnapshot}
+            onToggleCinemaMode={handleToggleCinemaMode}
+            onOpenAiStudio={() => openAiStudioOnTab('music')}
+            onOpenProTools={() => {
+              setIsCommandPaletteOpen(false);
+              setIsShortcutsOpen(false);
+              setIsAiStudioOpen(false);
+              setProToolsTab('color');
+              setIsProToolsOpen(true);
+            }}
+            onOpenWindowsInstaller={() => {
+              setIsShortcutsOpen(false);
+              setIsExportOpen(false);
+              setIsProjectManagerOpen(false);
+              setIsWindowsInstallerOpen(true);
+              void autoUpdate.checkForUpdates();
+            }}
+            onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
+          />
+
           {/* Left Studio Inspector */}
           <AnimatePresence initial={false}>
             {isInspectorVisible && (
@@ -3993,6 +4040,26 @@ export default function App() {
             )}
           </AnimatePresence>
         </main>
+
+        <DesktopStatusBar
+          projectName={activeProjectName || config.trackTitle || fileName || 'Untitled Sequence'}
+          resolutionLabel={(() => {
+            const dims = getResolutionDimensions(config.aspectRatio, config.exportResolution);
+            return `${dims.width}×${dims.height}`;
+          })()}
+          fps={config.exportFps}
+          bpm={effectiveBeatGridBpm}
+          keyLabel={detectedKey ? `${detectedKey.tonic} ${detectedKey.mode}` : null}
+          cuesCount={cues.length}
+          gpuProfile={config.gpuPerformanceProfile ?? 'balanced'}
+          onOpenWindowsInstaller={() => {
+            setIsShortcutsOpen(false);
+            setIsExportOpen(false);
+            setIsProjectManagerOpen(false);
+            setIsWindowsInstallerOpen(true);
+            void autoUpdate.checkForUpdates();
+          }}
+        />
 
         <ExportModal
           isOpen={isExportOpen}

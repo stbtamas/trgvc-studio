@@ -1,12 +1,16 @@
 const EXCLUDED_TOP_SEGMENTS = new Set([
   'node_modules',
   '.git',
+  '.github',
   '.playwright-cli',
   '.aistudio',
   'tmp',
   'logs',
   'dev-dist',
   'runtime',
+  'release',
+  'dist-electron',
+  'resources',
   '.app-window-profile',
 ]);
 

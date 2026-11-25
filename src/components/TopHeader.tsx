@@ -3,7 +3,6 @@ import {
   Activity,
   Bookmark,
   Check,
-  ChevronDown,
   Cloud,
   Cpu,
   FileJson,
@@ -131,6 +130,7 @@ export function TopHeader({
   const menuBarRef = useRef<HTMLDivElement | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'editing' | 'audio' | 'lyrics'>('editing');
 
   useEffect(() => {
     if (!openMenu) return;
@@ -170,51 +170,84 @@ export function TopHeader({
   };
 
   const menuButtonClass = (id: MenuId) =>
-    `inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--studio-accent)] ${
+    `inline-flex items-center px-2 py-1 text-[11.5px] font-medium rounded-[3px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--studio-accent)] ${
       openMenu === id
-        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)]'
-        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]/60'
+        ? 'bg-[var(--studio-hover)] text-[var(--studio-ink)]'
+        : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/70'
     }`;
 
   const menuItemClass =
-    'w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)] transition-colors text-left';
+    'w-full flex items-center justify-between gap-3 px-3 py-1.5 text-[11.5px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/20 transition-colors text-left';
 
   const dropdownPanelClass =
-    'absolute left-0 top-full mt-1.5 w-64 rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1.5 z-50';
+    'absolute left-0 top-full mt-1 w-64 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50';
+
+  const workspaceTabs: Array<{
+    id: 'editing' | 'audio' | 'lyrics';
+    label: string;
+    onSelect: () => void;
+  }> = [
+    {
+      id: 'editing',
+      label: 'Editing',
+      onSelect: () => {
+        setActiveWorkspaceTab('editing');
+        onSelectWorkspaceLayout?.('balanced');
+        onJumpToSection('section-templates', 'customize');
+      },
+    },
+    {
+      id: 'audio',
+      label: 'Audio',
+      onSelect: () => {
+        setActiveWorkspaceTab('audio');
+        onSelectWorkspaceLayout?.('inspector-focus');
+        onJumpToSection('section-audio-editor', 'customize');
+      },
+    },
+    {
+      id: 'lyrics',
+      label: 'Lyrics',
+      onSelect: () => {
+        setActiveWorkspaceTab('lyrics');
+        onSelectWorkspaceLayout?.('lyrics-focus');
+        onJumpToSection('section-lyrics', 'lyrics');
+      },
+    },
+  ];
 
   return (
-    <header className="relative z-40 h-14 border-b border-[var(--studio-border)] bg-[var(--studio-panel)]/95 backdrop-blur-xl px-3.5 md:px-5 flex items-center justify-between gap-3 shrink-0">
-      {/* Zone 1: Brand Lockup + Clean Studio Menu Bar */}
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="relative z-40 h-11 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] px-2.5 md:px-3 flex items-center justify-between gap-2 shrink-0 select-none">
+      {/* Zone 1: Adobe-style Vx Product Tile + Windows Native Menu Bar */}
+      <div className="flex items-center gap-2 min-w-0">
         <a
           href="#top"
           aria-label="VEXORA Studio by TRGVC"
           data-testid="brand-lockup"
-          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] rounded-lg"
+          className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] rounded-[4px]"
         >
-          <img
-            src="/assets/aistudio/logoback_18eb1053.png"
-            alt="VEXORA Studio by TRGVC Logo"
-            width={32}
-            height={32}
-            className="h-8 w-8 rounded-lg object-cover border border-[var(--studio-border-strong)] group-hover:border-[var(--studio-accent)] transition-colors shrink-0"
-          />
+          <span
+            aria-hidden="true"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-[5px] bg-[#001e36] border border-[#31a8ff] text-[#31a8ff] font-display text-[12px] font-extrabold tracking-tight leading-none shrink-0 group-hover:bg-[#002847] transition-colors"
+          >
+            Vx
+          </span>
           <span className="flex flex-col leading-none">
-            <span className="font-display text-[13px] font-bold tracking-[0.12em] uppercase text-[var(--studio-ink)]">
+            <span className="font-display text-[12px] font-bold tracking-[0.04em] text-[var(--studio-ink)]">
               VEXORA Studio
             </span>
-            <span className="mt-0.5 text-[9.5px] font-mono tracking-[0.14em] uppercase text-[var(--studio-ink-muted)]">
+            <span className="mt-0.5 text-[9px] font-mono tracking-[0.1em] uppercase text-[var(--studio-ink-muted)]">
               by TRGVC
             </span>
           </span>
         </a>
 
         <span
-          className="hidden md:block h-5 w-px bg-[var(--studio-border)] shrink-0"
+          className="hidden md:block h-4 w-px bg-[var(--studio-border-strong)] shrink-0"
           aria-hidden="true"
         />
 
-        {/* Desktop Menu Bar */}
+        {/* Native Windows Desktop Menu Bar */}
         <div
           ref={menuBarRef}
           role="menubar"
@@ -236,7 +269,6 @@ export function TopHeader({
               className={menuButtonClass('file')}
             >
               <span>File</span>
-              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
 
             {openMenu === 'file' && (
@@ -344,7 +376,6 @@ export function TopHeader({
               className={menuButtonClass('edit')}
             >
               <span>Edit</span>
-              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
 
             {openMenu === 'edit' && (
@@ -518,7 +549,6 @@ export function TopHeader({
               className={menuButtonClass('view')}
             >
               <span>View</span>
-              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
 
             {openMenu === 'view' && (
@@ -664,7 +694,6 @@ export function TopHeader({
               className={menuButtonClass('export')}
             >
               <span>Export</span>
-              <ChevronDown className="w-3 h-3 opacity-60" aria-hidden="true" />
             </button>
 
             {openMenu === 'export' && (
@@ -773,8 +802,40 @@ export function TopHeader({
         )}
       </div>
 
-      {/* Zone 2: Clean Center Command Bar (Desktop) / Mobile Pane Switcher */}
-      <div className="flex items-center justify-center min-w-0">
+      {/* Zone 2: Adobe Workspace Switcher Tabs (Desktop) / Mobile Pane Switcher */}
+      <div className="flex items-center justify-center gap-2 min-w-0 h-full">
+        <nav
+          aria-label="Adobe studio workspaces"
+          data-testid="adobe-workspace-tabs"
+          className="hidden lg:flex items-center h-full gap-0.5 shrink-0"
+        >
+          {workspaceTabs.map((tab) => {
+            const active = activeWorkspaceTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`workspace-tab-${tab.id}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={tab.onSelect}
+                className={`relative h-full px-3 inline-flex items-center text-[11.5px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                  active
+                    ? 'text-[var(--studio-ink)]'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-2 right-2 h-[2px] bg-[var(--studio-accent)]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
         {onOpenCommandPalette && (
           <button
             type="button"
@@ -782,21 +843,21 @@ export function TopHeader({
             onClick={onOpenCommandPalette}
             aria-label="Open Studio Command Palette"
             title="Open Command Palette (Ctrl+K)"
-            className="hidden lg:inline-flex items-center justify-between gap-6 w-72 xl:w-80 px-3 py-1.5 text-xs text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)]/80 hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
+            className="hidden xl:inline-flex items-center justify-between gap-4 w-56 2xl:w-64 px-2.5 py-1 text-[11px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] bg-[var(--studio-bg)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] rounded-[4px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
           >
-            <span className="inline-flex items-center gap-2 truncate">
-              <Search className="w-3.5 h-3.5 text-[var(--studio-accent)] shrink-0" aria-hidden="true" />
-              <span className="truncate">Search tools, presets &amp; lyrics...</span>
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <Search className="w-3 h-3 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+              <span className="truncate">Search tools &amp; presets...</span>
             </span>
-            <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)] shrink-0">Ctrl+K</kbd>
+            <kbd className="font-mono text-[9.5px] text-[var(--studio-ink-muted)] shrink-0">Ctrl+K</kbd>
           </button>
         )}
 
-        <div className="flex md:hidden items-center gap-0.5 bg-[var(--studio-elevated)] border border-[var(--studio-border)] p-0.5 rounded-lg shrink-0">
+        <div className="flex md:hidden items-center gap-0.5 bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5 rounded-[4px] shrink-0">
           {(
             [
               { id: 'stage', label: 'Stage' },
-              { id: 'customize', label: 'Studio' },
+              { id: 'customize', label: 'Controls' },
               { id: 'lyrics', label: 'Lyrics' },
             ] as const
           ).map((tab) => (
@@ -804,9 +865,9 @@ export function TopHeader({
               key={tab.id}
               type="button"
               onClick={() => onSelectMobilePane(tab.id)}
-              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-0.5 text-[11px] font-medium rounded-[3px] transition-colors whitespace-nowrap shrink-0 ${
                 activeMobilePane === tab.id
-                  ? 'bg-[var(--studio-panel)] text-[var(--studio-ink)]'
+                  ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)]'
                   : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
@@ -816,8 +877,8 @@ export function TopHeader({
         </div>
       </div>
 
-      {/* Zone 3: Focused Utility Controls + Single Primary Export CTA */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Zone 3: Focused Utility Controls + Adobe Spectrum Blue Export CTA */}
+      <div className="flex items-center gap-1.5 shrink-0">
         <input
           ref={importInputRef}
           type="file"
@@ -840,9 +901,9 @@ export function TopHeader({
             data-testid="open-ai-studio-btn"
             onClick={onOpenAiStudio}
             title="Open AI Creative Studio (Transcribe, Lyria Music, Live Voice, Video & Image Lab · Shift+A)"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/40 hover:border-[var(--studio-accent)] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] rounded-[4px] transition-colors whitespace-nowrap shrink-0"
           >
-            <Wand2 className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+            <Wand2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
             <span>AI Studio</span>
           </button>
         )}
@@ -853,15 +914,15 @@ export function TopHeader({
             data-testid="open-pro-tools-btn"
             onClick={onOpenProTools}
             title="Open Studio Pro Workbench (LUTs, Social Formats, Lyrics Pro, Audio EQ & EDL · Shift+P)"
-            className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-[4px] transition-colors whitespace-nowrap shrink-0"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+            <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
             <span>Pro Tools</span>
           </button>
         )}
 
         {onUndo && onRedo && (
-          <div className="hidden md:inline-flex items-center rounded-lg bg-[var(--studio-elevated)] border border-[var(--studio-border)] overflow-hidden shrink-0">
+          <div className="hidden md:inline-flex items-center rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] overflow-hidden shrink-0">
             <button
               type="button"
               data-testid="header-undo-btn"
@@ -869,7 +930,7 @@ export function TopHeader({
               disabled={!canUndo}
               aria-label="Undo last studio change"
               title="Undo (Ctrl+Z)"
-              className="p-1.5 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              className="p-1 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
             >
               <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -881,7 +942,7 @@ export function TopHeader({
               disabled={!canRedo}
               aria-label="Redo last undone change"
               title="Redo (Ctrl+Y)"
-              className="p-1.5 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              className="p-1 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
             >
               <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -894,19 +955,19 @@ export function TopHeader({
             data-testid="header-gpu-profile-btn"
             onClick={cycleGpuProfile}
             title={`GPU Preview Profile: ${gpuSpec.label} — ${gpuSpec.description} (Click to cycle)`}
-            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-[4px] transition-colors whitespace-nowrap shrink-0"
           >
             <Cpu
               className={`w-3.5 h-3.5 ${
                 gpuProfile === 'eco'
                   ? 'text-emerald-400'
                   : gpuProfile === 'balanced'
-                    ? 'text-[var(--studio-accent)]'
+                    ? 'text-[var(--studio-accent-strong)]'
                     : 'text-amber-400'
               }`}
               aria-hidden="true"
             />
-            <span className="font-mono text-[11px]">{gpuSpec.shortLabel}</span>
+            <span className="font-mono text-[10.5px]">{gpuSpec.shortLabel}</span>
           </button>
         )}
 
@@ -916,8 +977,8 @@ export function TopHeader({
             data-testid="header-theme-toggle-btn"
             onClick={onToggleStudioTheme}
             aria-label={studioTheme === 'dark' ? 'Switch to Light Studio Theme' : 'Switch to Dark Studio Theme'}
-            title={studioTheme === 'dark' ? 'Switch to Daylight Studio Theme' : 'Switch to Obsidian Dark Theme'}
-            className="inline-flex items-center justify-center p-1.5 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-lg transition-colors shrink-0"
+            title={studioTheme === 'dark' ? 'Switch to Adobe Spectrum Light Theme' : 'Switch to Adobe Spectrum Dark Theme'}
+            className="inline-flex items-center justify-center p-1 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-[4px] transition-colors shrink-0"
           >
             {studioTheme === 'dark' ? (
               <Sun className="w-3.5 h-3.5" aria-hidden="true" />
@@ -937,20 +998,20 @@ export function TopHeader({
                 type="button"
                 data-testid="header-account-btn"
                 onClick={() => setOpenMenu((m) => (m === 'account' ? null : 'account'))}
-                className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2 py-1 text-[11.5px] font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-[4px] transition-colors whitespace-nowrap shrink-0"
                 title={user.email || user.displayName || 'Cloud Account'}
               >
                 {user.photoURL ? (
                   <img
                     src={user.photoURL}
                     alt={user.displayName || 'Account'}
-                    className="w-5 h-5 rounded-full object-cover"
+                    className="w-4 h-4 rounded-full object-cover"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <UserIcon className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                  <UserIcon className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                 )}
-                <span className="hidden xl:inline max-w-[96px] truncate">
+                <span className="hidden xl:inline max-w-[92px] truncate">
                   {user.displayName?.split(' ')[0] || 'Account'}
                 </span>
               </button>
@@ -958,7 +1019,7 @@ export function TopHeader({
                 <div
                   role="menu"
                   data-testid="header-account-dropdown"
-                  className="absolute right-0 top-full mt-1.5 w-60 rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1.5 z-50"
+                  className="absolute right-0 top-full mt-1 w-60 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50"
                 >
                   <div className="px-3 py-2 border-b border-[var(--studio-border)]">
                     <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
@@ -975,7 +1036,7 @@ export function TopHeader({
                     className={menuItemClass}
                   >
                     <span className="inline-flex items-center gap-2">
-                      <Cloud className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <Cloud className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                       <span>Cloud Projects ({cloudProjects.length})</span>
                     </span>
                   </button>
@@ -1001,9 +1062,9 @@ export function TopHeader({
               disabled={authBusy}
               onClick={() => void signInWithGoogle()}
               title="Sign in with Google to sync projects and AI history to Cloud Firestore"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-[4px] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
             >
-              <LogIn className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+              <LogIn className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
               <span className="hidden sm:inline">Sign In</span>
             </button>
           )}
@@ -1014,7 +1075,7 @@ export function TopHeader({
           onClick={() => onOpenExport('both')}
           disabled={!hasAudio}
           data-testid="open-export-btn"
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
+          className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none rounded-[4px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
         >
           <Film className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Export{exportSafeMode ? ' · Safe' : ''}</span>
