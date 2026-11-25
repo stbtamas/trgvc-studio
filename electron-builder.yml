@@ -1,35 +1,59 @@
 appId: com.trgvc.vexora.studio
 productName: VEXORA Studio by TRGVC
 copyright: Copyright © TRGVC
+npmRebuild: false
+buildDependenciesFromSource: false
 directories:
+  buildResources: build-resources
   output: release
+asar: false
 files:
   - dist/**/*
   - dist-desktop/server.cjs
   - electron/**/*
   - firebase-applet-config.json
+  - metadata.json
   - public/pwa-512x512.png
   - public/assets/**/*
-  - windows/configure-api-key.ps1
-  - windows/configure-api-key-silent.vbs
   - .env.example
   - package.json
+  - "!node_modules/**/*"
+extraResources:
+  - from: windows/configure-api-key.ps1
+    to: windows/configure-api-key.ps1
+  - from: windows/configure-api-key-silent.vbs
+    to: windows/configure-api-key-silent.vbs
+  - from: windows/stop.ps1
+    to: windows/stop.ps1
+  - from: build-resources/icon.ico
+    to: windows/vexora-studio-by-trgvc.ico
+  - from: .env.example
+    to: .env.example
 extraMetadata:
   main: electron/main.cjs
-asar: false
+  name: vexora-studio-by-trgvc
 win:
   target:
     - target: nsis
       arch:
         - x64
-  icon: public/pwa-512x512.png
+  icon: build-resources/icon.ico
   executableName: VEXORA Studio by TRGVC
+  requestedExecutionLevel: asInvoker
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  createDesktopShortcut: true
+  createDesktopShortcut: always
   createStartMenuShortcut: true
+  menuCategory: VEXORA Studio by TRGVC
   shortcutName: VEXORA Studio by TRGVC
+  uninstallDisplayName: VEXORA Studio by TRGVC
   artifactName: setup.exe
+  installerIcon: build-resources/icon.ico
+  uninstallerIcon: build-resources/icon.ico
+  installerHeaderIcon: build-resources/icon.ico
+  runAfterFinish: true
   deleteAppDataOnUninstall: false
+  warningsAsErrors: false
+  include: build-resources/installer.nsh

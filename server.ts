@@ -719,8 +719,32 @@ async function collectWindowsKitEntries(
   }
 }
 
+function getElectronBuilderSetupExePath(): string | null {
+  const candidate = path.join(APP_ROOT_DIR, 'release', WINDOWS_INSTALLER_EXE_NAME);
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
 app.get('/api/installer/info', async (_req, res) => {
   try {
+    const builtExePath = getElectronBuilderSetupExePath();
+    if (builtExePath) {
+      const stat = await fs.promises.stat(builtExePath);
+      res.json({
+        filename: WINDOWS_INSTALLER_EXE_NAME,
+        downloadPath: WINDOWS_INSTALLER_DOWNLOAD_PATH,
+        version: APP_VERSION,
+        format: 'electron-builder-nsis',
+        desktopEngine: 'electron-native-x64',
+        architecture: 'x64',
+        prebuiltBundleReady: true,
+        bundledDesktopServerReady: true,
+        electronBuilderReady: true,
+        fileCount: 1,
+        estimatedBytes: stat.size,
+      });
+      return;
+    }
+
     const entries: ZipEntryInput[] = [];
     await collectWindowsKitEntries(APP_ROOT_DIR, APP_ROOT_DIR, entries);
     const totalPayloadBytes = entries.reduce((sum, entry) => sum + entry.data.length, 0);
@@ -735,6 +759,7 @@ app.get('/api/installer/info', async (_req, res) => {
       architecture: 'x64',
       prebuiltBundleReady: hasPrebuiltDist,
       bundledDesktopServerReady: hasBundledServer,
+      electronBuilderReady: false,
       fileCount: entries.length,
       estimatedBytes: totalPayloadBytes,
     });
@@ -746,6 +771,25 @@ app.get('/api/installer/info', async (_req, res) => {
 
 async function handleDownloadWindowsInstallerExe(_req: express.Request, res: express.Response) {
   try {
+    const builtExePath = getElectronBuilderSetupExePath();
+    if (builtExePath) {
+      const stat = await fs.promises.stat(builtExePath);
+      res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${WINDOWS_INSTALLER_EXE_NAME}"`
+      );
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Installer-Format', 'electron-builder-nsis');
+      res.setHeader('X-Desktop-Engine', 'electron-native-x64');
+      res.setHeader('X-Bundled-Dist', 'true');
+      res.setHeader('X-Bundled-Desktop-Server', 'true');
+      fs.createReadStream(builtExePath).pipe(res);
+      return;
+    }
+
     const entries: ZipEntryInput[] = [];
     await collectWindowsKitEntries(APP_ROOT_DIR, APP_ROOT_DIR, entries);
     const hasPrebuiltDist = fs.existsSync(path.join(APP_ROOT_DIR, 'dist', 'index.html'));

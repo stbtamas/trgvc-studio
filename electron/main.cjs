@@ -61,7 +61,9 @@ let isShuttingDown = false;
 
 function resolveAppIconPath() {
   const candidates = [
+    path.join(INSTALL_ROOT_DIR, 'resources', 'windows', 'vexora-studio-by-trgvc.ico'),
     path.join(INSTALL_ROOT_DIR, 'windows', 'vexora-studio-by-trgvc.ico'),
+    path.join(APP_ROOT_DIR, 'build-resources', 'icon.ico'),
     path.join(APP_ROOT_DIR, 'windows', 'vexora-studio-by-trgvc.ico'),
     path.join(APP_ROOT_DIR, 'public', 'pwa-512x512.png'),
     path.join(APP_ROOT_DIR, 'public', 'assets', 'aistudio', 'logoback_18eb1053.png'),
@@ -87,12 +89,24 @@ function readAppVersion() {
 
 const APP_VERSION = readAppVersion();
 
-function ensureLogsDir() {
+function resolveLogsDir() {
   try {
     fs.mkdirSync(LOGS_DIR, { recursive: true });
+    fs.accessSync(LOGS_DIR, fs.constants.W_OK);
+    return LOGS_DIR;
   } catch {
-    // ignore
+    const fallbackDir = path.join(app.getPath('userData'), 'logs');
+    try {
+      fs.mkdirSync(fallbackDir, { recursive: true });
+    } catch {
+      // ignore
+    }
+    return fallbackDir;
   }
+}
+
+function ensureLogsDir() {
+  resolveLogsDir();
 }
 
 function checkPortFree(port) {
@@ -175,8 +189,9 @@ async function startEmbeddedBackend() {
   const port = await selectDesktopPort();
   activeServerPort = port;
 
-  const outLogPath = path.join(LOGS_DIR, 'desktop-server-out.log');
-  const errLogPath = path.join(LOGS_DIR, 'desktop-server-err.log');
+  const activeLogsDir = resolveLogsDir();
+  const outLogPath = path.join(activeLogsDir, 'desktop-server-out.log');
+  const errLogPath = path.join(activeLogsDir, 'desktop-server-err.log');
   const outStream = fs.createWriteStream(outLogPath, { flags: 'a' });
   const errStream = fs.createWriteStream(errLogPath, { flags: 'a' });
 
@@ -410,12 +425,28 @@ function buildDesktopMenu() {
 
 function launchApiKeyManager() {
   if (process.platform !== 'win32') return false;
-  const scriptPath = path.resolve(INSTALL_ROOT_DIR, 'windows', 'configure-api-key.ps1');
-  if (!scriptPath.startsWith(path.resolve(INSTALL_ROOT_DIR) + path.sep)) return false;
-  if (!fs.existsSync(scriptPath)) return false;
+  const installBase = path.resolve(INSTALL_ROOT_DIR);
+  const candidates = [
+    path.resolve(INSTALL_ROOT_DIR, 'resources', 'windows', 'configure-api-key.ps1'),
+    path.resolve(INSTALL_ROOT_DIR, 'windows', 'configure-api-key.ps1'),
+  ];
+  const scriptPath = candidates.find(
+    (candidate) => candidate.startsWith(installBase + path.sep) && fs.existsSync(candidate)
+  );
+  if (!scriptPath) return false;
   spawn(
     'powershell.exe',
-    ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
+    [
+      '-NoProfile',
+      '-WindowStyle',
+      'Hidden',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      scriptPath,
+      '-InstallDir',
+      INSTALL_ROOT_DIR,
+    ],
     {
       cwd: INSTALL_ROOT_DIR,
       detached: true,

@@ -14,8 +14,8 @@ permissions:
 
 jobs:
   build-windows-setup:
-    name: Build VEXORA Studio by TRGVC setup.exe
-    runs-on: ubuntu-latest
+    name: Build VEXORA Studio by TRGVC setup.exe (Electron Builder NSIS)
+    runs-on: windows-latest
 
     steps:
       - name: Checkout repository
@@ -25,22 +25,27 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
 
-      - name: Install dependencies (including dev build tools)
+      - name: Install dependencies (including Electron & Electron Builder)
         run: npm install --include=dev --no-audit --no-fund
 
-      - name: Build production app & package single-file setup.exe
+      - name: Build production app & package native NSIS setup.exe
         run: npm run build:setup-exe
 
-      - name: Verify setup.exe PE32+ executable
+      - name: Verify native Electron Builder setup.exe
+        shell: pwsh
         run: |
-          node -e "
-            const fs = require('node:fs');
-            const buf = fs.readFileSync('release/setup.exe');
-            if (buf[0] !== 0x4d || buf[1] !== 0x5a) throw new Error('Invalid PE header');
-            if (buf.length < 100 * 1024) throw new Error('setup.exe unexpectedly small: ' + buf.length);
-            console.log('Verified release/setup.exe:', (buf.length / 1024 / 1024).toFixed(2), 'MB');
-          "
+          $exe = Get-Item 'release/setup.exe'
+          $bytes = [System.IO.File]::ReadAllBytes($exe.FullName)
+          if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+            throw 'release/setup.exe does not have a valid Windows PE MZ header.'
+          }
+          if ($exe.Length -lt 30MB) {
+            throw "release/setup.exe is unexpectedly small ($($exe.Length) bytes) for a bundled Electron installer."
+          }
+          $mb = [Math]::Round($exe.Length / 1MB, 2)
+          Write-Host "[OK] Verified native Electron Builder NSIS installer: release/setup.exe ($mb MB)"
 
       - name: Upload setup.exe build artifact
         uses: actions/upload-artifact@v4

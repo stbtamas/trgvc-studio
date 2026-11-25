@@ -4,6 +4,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+if ((Split-Path -Leaf $InstallDir).ToLowerInvariant() -eq 'resources') {
+  $InstallDir = Split-Path -Parent $InstallDir
+}
 $EnvPath = Join-Path $InstallDir '.env'
 $EnvLocalPath = Join-Path $InstallDir '.env.local'
 $StopScript = Join-Path $PSScriptRoot 'stop.ps1'
@@ -229,7 +232,10 @@ $form.MinimizeBox = $false
 $form.BackColor = $bgDark
 $form.ForeColor = $textPrimary
 
-$iconPath = Join-Path $InstallDir 'windows\vexora-studio-by-trgvc.ico'
+$iconPath = Join-Path $PSScriptRoot 'vexora-studio-by-trgvc.ico'
+if (-not (Test-Path -LiteralPath $iconPath)) {
+  $iconPath = Join-Path $InstallDir 'windows\vexora-studio-by-trgvc.ico'
+}
 if (-not (Test-Path -LiteralPath $iconPath)) {
   $iconPath = Join-Path $InstallDir 'windows\vexora-trgvc.ico'
 }

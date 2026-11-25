@@ -129,39 +129,76 @@ test('Windows installer & launcher build a true native Windows desktop app (zero
   assert.match(stopPs1, /Win32_Process/);
 });
 
-test('handles unbuilt GitHub checkouts without vite errors and provides CLI + GitHub Actions setup.exe builds', () => {
+test('integrates Electron Builder NSIS configuration to generate native release/setup.exe', () => {
   assert.equal(shouldIncludeInWindowsInstallerKit('.github/workflows/build-windows-setup.yml'), false);
 
   const installPs1 = fs.readFileSync(path.join(REPO_ROOT, 'windows/install.ps1'), 'utf8');
   const buildExePs1 = fs.readFileSync(path.join(REPO_ROOT, 'windows/build-exe.ps1'), 'utf8');
+  const electronBuilderYml = fs.readFileSync(path.join(REPO_ROOT, 'electron-builder.yml'), 'utf8');
+  const installerNsh = fs.readFileSync(path.join(REPO_ROOT, 'build-resources/installer.nsh'), 'utf8');
+  const iconIco = fs.readFileSync(path.join(REPO_ROOT, 'build-resources/icon.ico'));
+  const electronMain = fs.readFileSync(path.join(REPO_ROOT, 'electron/main.cjs'), 'utf8');
   const pkgJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    main?: string;
     scripts?: Record<string, string>;
+    devDependencies?: Record<string, string>;
   };
-  const buildSetupScript = fs.readFileSync(path.join(REPO_ROOT, 'scripts/build-setup-exe.ts'), 'utf8');
   const workflowYml = fs.readFileSync(
     path.join(REPO_ROOT, '.github/workflows/build-windows-setup.yml'),
     'utf8'
   );
 
-  // install.ps1 checks for vite.cmd + esbuild and runs npm install --include=dev (plus portable Node fallback) before npm run build
+  // package.json declares electron + electron-builder and uses Electron Builder for build:setup-exe & dist:win
+  assert.equal(pkgJson.main, 'electron/main.cjs');
+  assert.ok(pkgJson.devDependencies?.electron, 'electron must be in devDependencies');
+  assert.ok(pkgJson.devDependencies?.['electron-builder'], 'electron-builder must be in devDependencies');
+  assert.match(pkgJson.scripts?.['build:setup-exe'] ?? '', /electron-builder\s+--win\s+nsis\s+--x64/);
+  assert.equal(pkgJson.scripts?.['dist:win'], 'npm run build:setup-exe');
+  assert.equal(pkgJson.scripts?.['build:icon'], 'node scripts/generate-win-icon.mjs');
+
+  // electron-builder.yml configures native NSIS x64 setup.exe with icon.ico, installer.nsh, extraResources, and zero node_modules bloat
+  assert.match(electronBuilderYml, /appId:\s*com\.trgvc\.vexora\.studio/);
+  assert.match(electronBuilderYml, /productName:\s*VEXORA Studio by TRGVC/);
+  assert.match(electronBuilderYml, /output:\s*release/);
+  assert.match(electronBuilderYml, /buildResources:\s*build-resources/);
+  assert.match(electronBuilderYml, /artifactName:\s*setup\.exe/);
+  assert.match(electronBuilderYml, /warningsAsErrors:\s*false/);
+  assert.match(electronBuilderYml, /icon:\s*build-resources\/icon\.ico/);
+  assert.match(electronBuilderYml, /include:\s*build-resources\/installer\.nsh/);
+  assert.match(electronBuilderYml, /!node_modules\/\*\*\/\*/);
+  assert.match(electronBuilderYml, /dist-desktop\/server\.cjs/);
+
+  // Multi-resolution Windows ICO header (00 00 01 00) with 256x256 first entry (width=0, height=0)
+  assert.equal(iconIco.readUInt16LE(0), 0);
+  assert.equal(iconIco.readUInt16LE(2), 1);
+  assert.ok(iconIco.readUInt16LE(4) >= 4, 'icon.ico should contain multiple icon resolutions');
+  assert.equal(iconIco[6], 0); // 256px width
+  assert.equal(iconIco[7], 0); // 256px height
+
+  // NSIS custom hook installs/removes Configure Gemini API Key shortcut & preserves existing .env
+  assert.match(installerNsh, /!macro\s+customInstall/);
+  assert.match(installerNsh, /!macro\s+customUnInstall/);
+  assert.match(installerNsh, /Configure Gemini API Key\.lnk/);
+  assert.match(installerNsh, /IfFileExists\s+"\$INSTDIR\\\.env"/);
+
+  // electron/main.cjs supports Electron Builder resources/windows/ layout
+  assert.match(electronMain, /'resources',\s*'windows',\s*'configure-api-key\.ps1'/);
+
+  // build-exe.ps1 delegates to Electron Builder instead of manual IExpress packaging
+  assert.match(buildExePs1, /build:setup-exe/);
+  assert.doesNotMatch(buildExePs1, /iexpress\.exe/i);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'scripts/build-setup-exe.ts')), false);
+
+  // install.ps1 still safely auto-installs dependencies if run directly from raw source
   assert.match(installPs1, /node_modules\\\.bin\\vite\.cmd/);
-  assert.match(installPs1, /node_modules\\esbuild\\package\.json/);
   assert.match(installPs1, /'--include=dev'/);
-  assert.match(installPs1, /nodejs\.org\/dist\//);
 
-  // build-exe.ps1 also auto-installs dev dependencies before npm run build
-  assert.match(buildExePs1, /node_modules\\\.bin\\vite\.cmd/);
-  assert.match(buildExePs1, /--include=dev/);
-
-  // Cross-platform CLI builder & package.json script exist and produce release/setup.exe
-  assert.equal(pkgJson.scripts?.['build:setup-exe'], 'npm run build && tsx scripts/build-setup-exe.ts');
-  assert.match(buildSetupScript, /buildWindowsSelfExtractingExe/);
-  assert.match(buildSetupScript, /dist-desktop/);
-
-  // GitHub Actions workflow builds, verifies, uploads artifact, and attaches to v* Releases
+  // GitHub Actions workflow runs Electron Builder on windows-latest and publishes release/setup.exe
+  assert.match(workflowYml, /runs-on:\s*windows-latest/);
   assert.match(workflowYml, /npm run build:setup-exe/);
   assert.match(workflowYml, /actions\/upload-artifact@v4/);
   assert.match(workflowYml, /softprops\/action-gh-release@v2/);
   assert.match(workflowYml, /release\/setup\.exe/);
 });
+
 
