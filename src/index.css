@@ -58,6 +58,9 @@
     --studio-accent: #2680eb;
     --studio-accent-strong: #378ef0;
     --studio-accent-ink: #ffffff;
+    --studio-ok: #34d399;
+    --studio-warn: #fbbf24;
+    --studio-danger: #f87171;
     --studio-stage-well: #121212;
     --studio-wave-bar: rgba(235, 235, 235, 0.32);
     --studio-wave-bar-dim: rgba(235, 235, 235, 0.11);
@@ -88,6 +91,9 @@
     --studio-accent: #1473e6;
     --studio-accent-strong: #0d66d0;
     --studio-accent-ink: #ffffff;
+    --studio-ok: #047857;
+    --studio-warn: #b45309;
+    --studio-danger: #b91c1c;
     --studio-stage-well: #dcdcdc;
     --studio-wave-bar: rgba(30, 30, 30, 0.32);
     --studio-wave-bar-dim: rgba(30, 30, 30, 0.1);

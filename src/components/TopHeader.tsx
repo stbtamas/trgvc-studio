@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Headphones,
   ImagePlus,
+  KeyRound,
   Keyboard,
   LayoutGrid,
   LogIn,
@@ -85,6 +86,7 @@ interface TopHeaderProps {
   onSelectWorkspaceLayout?: (preset: WorkspaceLayoutPreset) => void;
   onOpenProTools?: () => void;
   onOpenAiStudio?: () => void;
+  onOpenApiKeySettings?: () => void;
 }
 
 export function TopHeader({
@@ -124,6 +126,7 @@ export function TopHeader({
   onSelectWorkspaceLayout,
   onOpenProTools,
   onOpenAiStudio,
+  onOpenApiKeySettings,
 }: TopHeaderProps) {
   const { user, authBusy, cloudProjects, signInWithGoogle, signOutUser } = useFirebase();
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -346,6 +349,20 @@ export function TopHeader({
                   </span>
                 </button>
                 <div className="my-1 border-t border-[var(--studio-border)]" />
+                {onOpenApiKeySettings && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-file-api-key"
+                    onClick={() => runMenuAction(onOpenApiKeySettings)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>Gemini API Key...</span>
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -905,6 +922,20 @@ export function TopHeader({
           >
             <Wand2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
             <span>AI Studio</span>
+          </button>
+        )}
+
+        {onOpenApiKeySettings && (
+          <button
+            type="button"
+            data-testid="open-api-key-btn"
+            onClick={onOpenApiKeySettings}
+            aria-label="Configure Gemini API Key"
+            title="Configure Gemini API Key (Live — No Restart Needed)"
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11.5px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)] rounded-[4px] transition-colors whitespace-nowrap shrink-0"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+            <span className="hidden 2xl:inline">API Key</span>
           </button>
         )}
 

@@ -8,6 +8,7 @@ import {
   History,
   Image as ImageIcon,
   ImagePlus,
+  KeyRound,
   Loader2,
   Mic,
   MicOff,
@@ -50,6 +51,7 @@ interface AIStudioSuiteModalProps {
   onApplyBackgroundImage: (file: File) => void;
   onCaptureStageDataUrl: () => string | null;
   onNotify: (message: string) => void;
+  onOpenApiKeySettings?: () => void;
 }
 
 interface LiveTranscriptEntry {
@@ -124,6 +126,7 @@ export function AIStudioSuiteModal({
   onApplyBackgroundImage,
   onCaptureStageDataUrl,
   onNotify,
+  onOpenApiKeySettings,
 }: AIStudioSuiteModalProps) {
   const { user, aiCreations, logAiCreation, deleteAiCreation } = useFirebase();
   const [activeTab, setActiveTab] = useState<AIStudioTab>(initialTab);
@@ -814,6 +817,18 @@ export function AIStudioSuiteModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenApiKeySettings && (
+              <button
+                type="button"
+                data-testid="ai-studio-api-key-btn"
+                onClick={onOpenApiKeySettings}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-accent)] transition-colors"
+                title="Configure Gemini API Key"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                <span>API Key</span>
+              </button>
+            )}
             {user && (
               <button
                 type="button"

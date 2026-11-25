@@ -11,10 +11,11 @@
       "$INSTDIR\resources\windows\vexora-studio-by-trgvc.ico" 0 \
       SW_SHOWNORMAL "" "Add, update, or remove your Gemini API key for AI Studio features"
 
-  ; Preserve any existing .env on upgrade; create clean empty template on first install
-  IfFileExists "$INSTDIR\.env" skipEnvInit 0
+  ; Preserve any existing user .env in writable %APPDATA%; create clean template on first install
+  CreateDirectory "$APPDATA\VEXORA Studio by TRGVC"
+  IfFileExists "$APPDATA\VEXORA Studio by TRGVC\.env" skipEnvInit 0
     IfFileExists "$INSTDIR\resources\.env.example" 0 skipEnvInit
-      CopyFiles /SILENT "$INSTDIR\resources\.env.example" "$INSTDIR\.env"
+      CopyFiles /SILENT "$INSTDIR\resources\.env.example" "$APPDATA\VEXORA Studio by TRGVC\.env"
   skipEnvInit:
 !macroend
 

@@ -52,6 +52,7 @@ export interface VexoraDesktopBridge {
   openApiKeyManager: () => Promise<{ launched: boolean }>;
   windowControl: (action: VexoraDesktopWindowAction) => Promise<{ ok: boolean }>;
   onWindowStateChange: (callback: (state: VexoraDesktopWindowState) => void) => () => void;
+  onOpenApiKeyModal?: (callback: () => void) => () => void;
 }
 
 declare global {

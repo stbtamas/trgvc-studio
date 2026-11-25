@@ -30,4 +30,13 @@ contextBridge.exposeInMainWorld('vexoraDesktop', Object.freeze({
       ipcRenderer.removeListener('vexora:window-state', handler);
     };
   },
+
+  onOpenApiKeyModal: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = () => callback();
+    ipcRenderer.on('vexora:open-api-key-modal', handler);
+    return () => {
+      ipcRenderer.removeListener('vexora:open-api-key-modal', handler);
+    };
+  },
 }));

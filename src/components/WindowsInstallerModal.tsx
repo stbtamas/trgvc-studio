@@ -38,6 +38,7 @@ interface WindowsInstallerModalProps {
   serverUpdate: ServerUpdateStatus;
   onCheckForUpdates: () => void;
   onApplySwUpdate: () => void;
+  onOpenApiKeySettings?: () => void;
 }
 
 function formatPackageSize(bytes: number): string {
@@ -55,6 +56,7 @@ export function WindowsInstallerModal({
   serverUpdate,
   onCheckForUpdates,
   onApplySwUpdate,
+  onOpenApiKeySettings,
 }: WindowsInstallerModalProps) {
   const [pkgInfo, setPkgInfo] = useState<InstallerPackageInfo | null>(null);
   const [desktopInfo, setDesktopInfo] = useState<VexoraDesktopInfo | null>(null);
@@ -135,7 +137,14 @@ export function WindowsInstallerModal({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void desktopBridge.openApiKeyManager()}
+                  onClick={() => {
+                    if (onOpenApiKeySettings) {
+                      onClose();
+                      onOpenApiKeySettings();
+                    } else {
+                      void desktopBridge.openApiKeyManager();
+                    }
+                  }}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0b0d13] hover:bg-[#141925] border border-white/12 text-[11px] text-[#f5f5f8] transition-colors"
                 >
                   <KeyRound className="w-3 h-3 text-emerald-400" aria-hidden="true" />

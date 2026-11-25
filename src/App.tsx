@@ -15,6 +15,7 @@ import { DesktopTitleBar } from './components/DesktopTitleBar';
 import { AdobeToolRail } from './components/AdobeToolRail';
 import { DesktopStatusBar } from './components/DesktopStatusBar';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
+import { ApiKeySettingsModal } from './components/ApiKeySettingsModal';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
 import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
@@ -303,6 +304,7 @@ export default function App() {
   );
   const [activeProjectName, setActiveProjectName] = useState<string | null>(null);
   const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
+  const [isApiKeySettingsOpen, setIsApiKeySettingsOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isProToolsOpen, setIsProToolsOpen] = useState<boolean>(false);
@@ -1490,6 +1492,13 @@ export default function App() {
       }
       if (isCommandPaletteOpen) return;
 
+      if (e.key === 'Escape' && isApiKeySettingsOpen) {
+        e.preventDefault();
+        setIsApiKeySettingsOpen(false);
+        return;
+      }
+      if (isApiKeySettingsOpen) return;
+
       if (e.key === 'Escape' && isWindowsInstallerOpen) {
         e.preventDefault();
         setIsWindowsInstallerOpen(false);
@@ -1658,6 +1667,7 @@ export default function App() {
     isExportOpen,
     isProjectManagerOpen,
     isWindowsInstallerOpen,
+    isApiKeySettingsOpen,
     isShortcutsOpen,
     isCommandPaletteOpen,
     isProToolsOpen,
@@ -2239,6 +2249,13 @@ export default function App() {
         category: 'AI Studio',
         keywords: 'image create edit artwork background cover nano banana',
         onSelect: () => openAiStudioOnTab('image'),
+      },
+      {
+        id: 'settings-gemini-api-key',
+        label: 'Settings: Configure Gemini API Key (Live, No Restart)',
+        category: 'AI Studio',
+        keywords: 'api key gemini token secret settings configure env appdata',
+        onSelect: () => setIsApiKeySettingsOpen(true),
       },
       {
         id: 'cloud-auth-projects',
@@ -3698,7 +3715,10 @@ export default function App() {
           }}
         />
 
-        <DesktopTitleBar projectTitle={activeProjectName || config.trackTitle || undefined} />
+        <DesktopTitleBar
+          projectTitle={activeProjectName || config.trackTitle || undefined}
+          onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
+        />
 
         <TopHeader
           activeMobilePane={mobilePane}
@@ -3794,6 +3814,7 @@ export default function App() {
             setIsProToolsOpen(true);
           }}
           onOpenAiStudio={() => openAiStudioOnTab('music')}
+          onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
         />
 
         <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px] p-[2px]">
@@ -4123,6 +4144,16 @@ export default function App() {
           onApplySwUpdate={() => {
             void autoUpdate.applySwUpdate();
           }}
+          onOpenApiKeySettings={() => {
+            setIsWindowsInstallerOpen(false);
+            setIsApiKeySettingsOpen(true);
+          }}
+        />
+
+        <ApiKeySettingsModal
+          isOpen={isApiKeySettingsOpen}
+          onClose={() => setIsApiKeySettingsOpen(false)}
+          onNotify={(kind, message) => showTemporaryProjectFeedback(kind, message)}
         />
 
         <CommandPaletteModal
@@ -4199,6 +4230,7 @@ export default function App() {
                 }
               }}
               onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+              onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
             />
           )}
         </Suspense>

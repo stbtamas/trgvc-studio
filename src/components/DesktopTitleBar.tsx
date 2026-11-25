@@ -8,6 +8,7 @@ import {
 
 interface DesktopTitleBarProps {
   projectTitle?: string;
+  onOpenApiKeySettings?: () => void;
 }
 
 /**
@@ -16,7 +17,7 @@ interface DesktopTitleBarProps {
  * Creative Cloud × Windows 11 DWM caption chrome, reserving the right 142px
  * for Windows' native titleBarOverlay Minimize / Maximize / Close buttons.
  */
-export function DesktopTitleBar({ projectTitle }: DesktopTitleBarProps) {
+export function DesktopTitleBar({ projectTitle, onOpenApiKeySettings }: DesktopTitleBarProps) {
   const bridge = getVexoraDesktopBridge();
   const [info, setInfo] = useState<VexoraDesktopInfo | null>(null);
   const [winState, setWinState] = useState<VexoraDesktopWindowState>({
@@ -36,11 +37,18 @@ export function DesktopTitleBar({ projectTitle }: DesktopTitleBarProps) {
     const unsub = bridge.onWindowStateChange((next) => {
       if (active) setWinState(next);
     });
+    const unsubApiKey =
+      onOpenApiKeySettings && bridge.onOpenApiKeyModal
+        ? bridge.onOpenApiKeyModal(() => {
+            if (active) onOpenApiKeySettings();
+          })
+        : () => undefined;
     return () => {
       active = false;
       unsub();
+      unsubApiKey();
     };
-  }, [bridge]);
+  }, [bridge, onOpenApiKeySettings]);
 
   if (!bridge) return null;
 
@@ -80,7 +88,14 @@ export function DesktopTitleBar({ projectTitle }: DesktopTitleBarProps) {
       <div className="vexora-no-drag flex items-center gap-1 shrink-0">
         <button
           type="button"
-          onClick={() => void bridge.openApiKeyManager()}
+          data-testid="desktop-titlebar-api-key-btn"
+          onClick={() => {
+            if (onOpenApiKeySettings) {
+              onOpenApiKeySettings();
+            } else {
+              void bridge.openApiKeyManager();
+            }
+          }}
           title="Configure Gemini API Key"
           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10.5px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
         >

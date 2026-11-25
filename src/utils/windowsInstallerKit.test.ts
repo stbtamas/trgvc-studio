@@ -76,9 +76,12 @@ test('Windows setup GUI & post-install API key menu enforce masked input, env-va
   assert.match(installPs1, /\[switch\]\$SkipLaunch/);
   assert.doesNotMatch(installPs1, /Write-SetupLog.*\$(?:cleanKey|setupGeminiKey|escapedKey)/);
 
-  // Post-install dialog masks input, strips CR/LF control chars, supports Remove Key, and restarts native desktop exe
+  // Post-install dialog masks input, writes to writable %APPDATA% (not read-only Program Files), strips CR/LF, escapes Save && Apply, and avoids UTF-8 mojibake
   assert.match(configPs1, /UseSystemPasswordChar\s*=\s*\$true/);
+  assert.match(configPs1, /\$env:APPDATA/);
   assert.match(configPs1, /\[\\r\\n\\x00-\\x1F\\x7F\]/);
+  assert.match(configPs1, /Save && Apply/);
+  assert.doesNotMatch(configPs1, /[—•â€]/);
   assert.match(configPs1, /stop\.ps1/);
   assert.match(configPs1, /VEXORA Studio by TRGVC\.exe/);
   assert.match(configPs1, /Remove Key/);
@@ -175,14 +178,16 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.equal(iconIco[6], 0); // 256px width
   assert.equal(iconIco[7], 0); // 256px height
 
-  // NSIS custom hook installs/removes Configure Gemini API Key shortcut & preserves existing .env
+  // NSIS custom hook installs/removes Configure Gemini API Key shortcut & initializes writable %APPDATA% .env
   assert.match(installerNsh, /!macro\s+customInstall/);
   assert.match(installerNsh, /!macro\s+customUnInstall/);
   assert.match(installerNsh, /Configure Gemini API Key\.lnk/);
-  assert.match(installerNsh, /IfFileExists\s+"\$INSTDIR\\\.env"/);
+  assert.match(installerNsh, /IfFileExists\s+"\$APPDATA\\VEXORA Studio by TRGVC\\\.env"/);
 
-  // electron/main.cjs supports Electron Builder resources/windows/ layout
-  assert.match(electronMain, /'resources',\s*'windows',\s*'configure-api-key\.ps1'/);
+  // electron/main.cjs passes VEXORA_USER_CONFIG_DIR from app.getPath('userData') and triggers in-app modal via IPC
+  assert.match(electronMain, /app\.getPath\('userData'\)/);
+  assert.match(electronMain, /VEXORA_USER_CONFIG_DIR:\s*userConfigDir/);
+  assert.match(electronMain, /vexora:open-api-key-modal/);
 
   // build-exe.ps1 delegates to Electron Builder instead of manual IExpress packaging
   assert.match(buildExePs1, /build:setup-exe/);

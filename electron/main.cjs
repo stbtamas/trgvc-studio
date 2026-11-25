@@ -195,6 +195,13 @@ async function startEmbeddedBackend() {
   const outStream = fs.createWriteStream(outLogPath, { flags: 'a' });
   const errStream = fs.createWriteStream(errLogPath, { flags: 'a' });
 
+  const userConfigDir = app.getPath('userData');
+  try {
+    fs.mkdirSync(userConfigDir, { recursive: true });
+  } catch {
+    // ignore
+  }
+
   const env = {
     ...process.env,
     ELECTRON_RUN_AS_NODE: '1',
@@ -203,6 +210,7 @@ async function startEmbeddedBackend() {
     PORT: String(port),
     VEXORA_APP_ROOT: APP_ROOT_DIR,
     VEXORA_ENV_DIR: INSTALL_ROOT_DIR,
+    VEXORA_USER_CONFIG_DIR: userConfigDir,
     VEXORA_DESKTOP_RUNTIME: 'electron',
   };
 
@@ -353,7 +361,13 @@ function buildDesktopMenu() {
         { type: 'separator' },
         {
           label: 'Configure Gemini API Key...',
-          click: () => launchApiKeyManager(),
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('vexora:open-api-key-modal');
+            } else {
+              launchApiKeyManager();
+            }
+          },
         },
         {
           label: 'Open Install Folder',

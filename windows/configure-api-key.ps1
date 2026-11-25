@@ -7,8 +7,16 @@ $ErrorActionPreference = 'Stop'
 if ((Split-Path -Leaf $InstallDir).ToLowerInvariant() -eq 'resources') {
   $InstallDir = Split-Path -Parent $InstallDir
 }
-$EnvPath = Join-Path $InstallDir '.env'
-$EnvLocalPath = Join-Path $InstallDir '.env.local'
+# Always store user .env in writable %APPDATA% so installing into C:\Program Files never hits Access Denied
+$ConfigDir = if ($env:APPDATA) {
+  Join-Path $env:APPDATA 'VEXORA Studio by TRGVC'
+} else {
+  $InstallDir
+}
+New-Item -ItemType Directory -Path $ConfigDir -Force | Out-Null
+$EnvPath = Join-Path $ConfigDir '.env'
+$EnvLocalPath = Join-Path $ConfigDir '.env.local'
+$LegacyInstallEnvPath = Join-Path $InstallDir '.env'
 $StopScript = Join-Path $PSScriptRoot 'stop.ps1'
 $LaunchScript = Join-Path $PSScriptRoot 'launch.ps1'
 $ApiKeyHelpUrl = 'https://aistudio.google.com/apikey'
@@ -17,7 +25,7 @@ function Sanitize-EnvSecret([string]$Raw) {
   if ([string]::IsNullOrWhiteSpace($Raw)) { return '' }
   # Strip BOM, invisible zero-width Unicode chars, and line breaks / control chars so a pasted value can never inject extra .env lines
   $clean = ($Raw -replace '[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]', '' -replace '[\r\n\x00-\x1F\x7F]', '' -replace '\u00A0', ' ').Trim()
-  if ($clean -match '[•*]') { return '' }
+  if ($clean -match '[\u2022*]') { return '' }
   # Strip surrounding quotes / prefixes if user copied export GEMINI_API_KEY="..." or Bearer ... or "..."
   if ($clean -match '^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*(.+)$') {
     $clean = $Matches[1].Trim()
@@ -102,7 +110,7 @@ function Read-ExistingGeminiKey([string]$Path) {
 function Format-MaskedKey([string]$Key) {
   if ([string]::IsNullOrWhiteSpace($Key)) { return '' }
   if ($Key.Length -le 8) { return ('*' * $Key.Length) }
-  return ($Key.Substring(0, 4) + '••••••' + $Key.Substring($Key.Length - 4))
+  return ($Key.Substring(0, 4) + '******' + $Key.Substring($Key.Length - 4))
 }
 
 function Write-GeminiKeyLineToFile([string]$Path, [string]$NewLine, [bool]$CreateFromExample) {
@@ -111,10 +119,16 @@ function Write-GeminiKeyLineToFile([string]$Path, [string]$NewLine, [bool]$Creat
     $rawText = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', ''
     $rawLines = $rawText -split "\r?\n"
   } elseif ($CreateFromExample) {
-    $examplePath = Join-Path $InstallDir '.env.example'
-    if (Test-Path -LiteralPath $examplePath) {
-      $rawText = [System.IO.File]::ReadAllText($examplePath, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', ''
-      $rawLines = $rawText -split "\r?\n"
+    $exampleCandidates = @(
+      (Join-Path $InstallDir 'resources\.env.example'),
+      (Join-Path $InstallDir '.env.example')
+    )
+    foreach ($examplePath in $exampleCandidates) {
+      if (Test-Path -LiteralPath $examplePath) {
+        $rawText = [System.IO.File]::ReadAllText($examplePath, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', ''
+        $rawLines = $rawText -split "\r?\n"
+        break
+      }
     }
   } else {
     return
@@ -188,7 +202,7 @@ try {
   [System.Windows.Forms.Application]::EnableVisualStyles()
 } catch {
   $existing = Read-ExistingGeminiKey $EnvPath
-  Write-Host 'VEXORA Studio by TRGVC — Configure Gemini API Key' -ForegroundColor Cyan
+  Write-Host 'VEXORA Studio by TRGVC - Configure Gemini API Key' -ForegroundColor Cyan
   if ($existing) {
     Write-Host ("Current key: " + (Format-MaskedKey $existing)) -ForegroundColor Green
   } else {
@@ -223,8 +237,8 @@ $textWarn    = [System.Drawing.Color]::FromArgb(251, 191, 36)
 $textDanger  = [System.Drawing.Color]::FromArgb(248, 113, 113)
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'VEXORA Studio by TRGVC — Configure Gemini API Key'
-$form.ClientSize = New-Object System.Drawing.Size(520, 326)
+$form.Text = 'VEXORA Studio by TRGVC - Configure Gemini API Key'
+$form.ClientSize = New-Object System.Drawing.Size(540, 344)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
 $form.MaximizeBox = $false
@@ -252,33 +266,37 @@ $lblTitle.AutoSize = $true
 $form.Controls.Add($lblTitle)
 
 $lblDesc = New-Object System.Windows.Forms.Label
-$lblDesc.Text = 'Enables AI Auto-Generate Lyrics inside VEXORA Studio by TRGVC. Saved locally in your private .env file and never shared.'
+$lblDesc.Text = 'Enables AI Auto-Generate Lyrics & AI Creative Studio inside VEXORA Studio by TRGVC. Saved privately in your user AppData folder and applied immediately.'
 $lblDesc.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblDesc.ForeColor = $textMuted
 $lblDesc.Location = New-Object System.Drawing.Point(24, 46)
-$lblDesc.Size = New-Object System.Drawing.Size(472, 34)
+$lblDesc.Size = New-Object System.Drawing.Size(492, 34)
 $form.Controls.Add($lblDesc)
 
 # Current status box
 $statusPanel = New-Object System.Windows.Forms.Panel
 $statusPanel.Location = New-Object System.Drawing.Point(24, 88)
-$statusPanel.Size = New-Object System.Drawing.Size(472, 38)
+$statusPanel.Size = New-Object System.Drawing.Size(492, 44)
 $statusPanel.BackColor = $surfaceDark
 $statusPanel.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
 $form.Controls.Add($statusPanel)
 
 $lblStatus = New-Object System.Windows.Forms.Label
-$lblStatus.Font = New-Object System.Drawing.Font('Consolas', 9)
-$lblStatus.Location = New-Object System.Drawing.Point(12, 10)
-$lblStatus.Size = New-Object System.Drawing.Size(448, 18)
+$lblStatus.Font = New-Object System.Drawing.Font('Consolas', 8.5)
+$lblStatus.Location = New-Object System.Drawing.Point(10, 6)
+$lblStatus.Size = New-Object System.Drawing.Size(470, 32)
 $statusPanel.Controls.Add($lblStatus)
 
 function Refresh-KeyStatusBanner {
   $currentKey = Read-ExistingGeminiKey $EnvLocalPath
-  $keySrc = '.env.local'
+  $keySrc = 'AppData .env.local'
   if (-not $currentKey) {
     $currentKey = Read-ExistingGeminiKey $EnvPath
-    $keySrc = '.env'
+    $keySrc = 'AppData .env'
+  }
+  if (-not $currentKey -and (Test-Path -LiteralPath $LegacyInstallEnvPath)) {
+    $currentKey = Read-ExistingGeminiKey $LegacyInstallEnvPath
+    $keySrc = 'Install .env'
   }
   if (-not $currentKey) {
     $userEnvKey = Sanitize-EnvSecret ([Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'User'))
@@ -288,10 +306,10 @@ function Refresh-KeyStatusBanner {
     }
   }
   if ($currentKey) {
-    $lblStatus.Text = "Status: Active (" + (Format-MaskedKey $currentKey) + " · $($currentKey.Length) chars · $keySrc)"
+    $lblStatus.Text = "Status: Active (" + (Format-MaskedKey $currentKey) + " | $($currentKey.Length) chars | $keySrc)"
     $lblStatus.ForeColor = $textOk
   } else {
-    $lblStatus.Text = 'Status: Not configured (optional — offline studio works without a key)'
+    $lblStatus.Text = 'Status: Not configured (optional - offline studio works without a key)'
     $lblStatus.ForeColor = $textWarn
   }
 }
@@ -361,11 +379,11 @@ $chkShow.Add_CheckedChanged({
 $form.Controls.Add($chkShow)
 
 $chkRestart = New-Object System.Windows.Forms.CheckBox
-$chkRestart.Text = 'Restart VEXORA Studio automatically after saving'
+$chkRestart.Text = 'Restart VEXORA Studio after saving (optional - applies live)'
 $chkRestart.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $chkRestart.ForeColor = $textMuted
-$chkRestart.Checked = $true
-$chkRestart.Location = New-Object System.Drawing.Point(200, 198)
+$chkRestart.Checked = $false
+$chkRestart.Location = New-Object System.Drawing.Point(190, 206)
 $chkRestart.AutoSize = $true
 $form.Controls.Add($chkRestart)
 
@@ -373,14 +391,14 @@ $lblFeedback = New-Object System.Windows.Forms.Label
 $lblFeedback.Text = "Saved location: $EnvPath"
 $lblFeedback.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblFeedback.ForeColor = $textMuted
-$lblFeedback.Location = New-Object System.Drawing.Point(24, 224)
-$lblFeedback.Size = New-Object System.Drawing.Size(472, 38)
+$lblFeedback.Location = New-Object System.Drawing.Point(24, 234)
+$lblFeedback.Size = New-Object System.Drawing.Size(492, 42)
 $form.Controls.Add($lblFeedback)
 
 # Footer buttons
 $btnRemove = New-Object System.Windows.Forms.Button
 $btnRemove.Text = 'Remove Key'
-$btnRemove.Location = New-Object System.Drawing.Point(24, 272)
+$btnRemove.Location = New-Object System.Drawing.Point(24, 286)
 $btnRemove.Size = New-Object System.Drawing.Size(96, 32)
 $btnRemove.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnRemove.BackColor = $surfaceDark
@@ -391,7 +409,7 @@ $btnRemove.Add_Click({
   Save-GeminiKeyToDotEnv -Path $EnvPath -KeyValue ''
   $txtKey.Text = ''
   Refresh-KeyStatusBanner
-  $lblFeedback.Text = 'Gemini API key cleared from .env.'
+  $lblFeedback.Text = 'Gemini API key cleared from AppData .env.'
   $lblFeedback.ForeColor = $textWarn
   if ($chkRestart.Checked) {
     Restart-VexoraStudio
@@ -401,7 +419,7 @@ $form.Controls.Add($btnRemove)
 
 $btnTest = New-Object System.Windows.Forms.Button
 $btnTest.Text = 'Test Key'
-$btnTest.Location = New-Object System.Drawing.Point(128, 272)
+$btnTest.Location = New-Object System.Drawing.Point(128, 286)
 $btnTest.Size = New-Object System.Drawing.Size(86, 32)
 $btnTest.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnTest.BackColor = $surfaceDark
@@ -436,7 +454,7 @@ $form.Controls.Add($btnTest)
 
 $btnClose = New-Object System.Windows.Forms.Button
 $btnClose.Text = 'Close'
-$btnClose.Location = New-Object System.Drawing.Point(242, 272)
+$btnClose.Location = New-Object System.Drawing.Point(258, 286)
 $btnClose.Size = New-Object System.Drawing.Size(78, 32)
 $btnClose.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnClose.BackColor = $surfaceDark
@@ -447,9 +465,9 @@ $btnClose.Add_Click({ $form.Close() })
 $form.Controls.Add($btnClose)
 
 $btnSave = New-Object System.Windows.Forms.Button
-$btnSave.Text = 'Save & Apply'
-$btnSave.Location = New-Object System.Drawing.Point(328, 272)
-$btnSave.Size = New-Object System.Drawing.Size(168, 32)
+$btnSave.Text = 'Save && Apply'
+$btnSave.Location = New-Object System.Drawing.Point(344, 286)
+$btnSave.Size = New-Object System.Drawing.Size(172, 32)
 $btnSave.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $btnSave.BackColor = $accentCyan
 $btnSave.ForeColor = [System.Drawing.Color]::White

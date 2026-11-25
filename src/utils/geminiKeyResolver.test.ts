@@ -9,11 +9,14 @@ import {
   formatMaskedGeminiKey,
   getLyricsTranscriptionModelCandidates,
   inspectGeminiKeyFormatHint,
+  isLocalLoopbackRequest,
   parseDotEnvGeminiKey,
   parseTranscribedLyricsOutput,
   resolveGeminiApiKey,
   resolveGeminiApiKeyCandidates,
+  resolveWritableUserConfigDir,
   sanitizeGeminiApiKey,
+  upsertDotEnvGeminiKeyContent,
 } from './geminiKeyResolver';
 
 test('sanitizeGeminiApiKey strips BOM, quotes, env prefixes, control chars, and rejects placeholders', () => {
@@ -247,5 +250,117 @@ test('classifyGeminiApiError catches localized API_KEY_INVALID via details[].rea
   assert.equal(unsupportedSysInstr.code, 'INVALID_CONFIG');
   assert.equal(unsupportedSysInstr.tryNextModel, true);
 });
+
+test('resolveWritableUserConfigDir prefers VEXORA_USER_CONFIG_DIR and Windows APPDATA over read-only Program Files', () => {
+  const explicitDir = resolveWritableUserConfigDir({
+    env: { VEXORA_USER_CONFIG_DIR: '/tmp/vexora-custom-config', APPDATA: 'C:\\Users\\Demo\\AppData\\Roaming' },
+    platform: 'win32',
+    fallbackDir: '/app',
+  });
+  assert.equal(explicitDir, path.resolve('/tmp/vexora-custom-config'));
+
+  const winAppDataDir = resolveWritableUserConfigDir({
+    env: { APPDATA: '/tmp/mock-appdata' },
+    platform: 'win32',
+    fallbackDir: '/program-files/vexora',
+  });
+  assert.equal(winAppDataDir, path.resolve('/tmp/mock-appdata', 'VEXORA Studio by TRGVC'));
+
+  const linuxFallback = resolveWritableUserConfigDir({
+    env: {},
+    platform: 'linux',
+    fallbackDir: '/tmp/vexora-linux',
+  });
+  assert.equal(linuxFallback, path.resolve('/tmp/vexora-linux'));
+});
+
+test('resolveGeminiApiKeyCandidates prioritizes userConfigDir .env before appDir and cwd', () => {
+  const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-user-cfg-'));
+  const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-app-dir-'));
+  try {
+    fs.writeFileSync(path.join(userDir, '.env'), 'GEMINI_API_KEY="AIzaSyUserAppDataKey1234567890123456789"\n', 'utf8');
+    fs.writeFileSync(path.join(appDir, '.env'), 'GEMINI_API_KEY="AIzaSyLegacyAppDirKey123456789012345678"\n', 'utf8');
+
+    const result = resolveGeminiApiKeyCandidates({
+      userConfigDir: userDir,
+      appDir,
+      cwd: appDir,
+      processEnv: {},
+      initialHostEnv: {},
+    });
+
+    assert.equal(result.candidates.length, 2);
+    assert.equal(result.candidates[0].apiKey, 'AIzaSyUserAppDataKey1234567890123456789');
+    assert.equal(result.candidates[0].resolvedFilePath, path.join(userDir, '.env'));
+    assert.equal(result.candidates[1].apiKey, 'AIzaSyLegacyAppDirKey123456789012345678');
+  } finally {
+    fs.rmSync(userDir, { recursive: true, force: true });
+    fs.rmSync(appDir, { recursive: true, force: true });
+  }
+});
+
+test('upsertDotEnvGeminiKeyContent strips BOM/CR/LF injection, deduplicates keys, and preserves other entries', () => {
+  const existing = '\uFEFFAPP_URL="http://127.0.0.1:3000"\r\nGEMINI_API_KEY="old1"\r\nexport GEMINI_API_KEY="old2"\r\nCUSTOM_FLAG="true"\r\n';
+  const updated = upsertDotEnvGeminiKeyContent(existing, '  AIzaSyFreshSafeKey12345\r\nEVIL_VAR=injected  ');
+  assert.equal(updated.sanitizedKey, 'AIzaSyFreshSafeKey12345EVIL_VAR=injected');
+  assert.doesNotMatch(updated.content, /\r/);
+  assert.doesNotMatch(updated.content, /\uFEFF/);
+  const keyMatches = updated.content.match(/GEMINI_API_KEY=/g) ?? [];
+  assert.equal(keyMatches.length, 1);
+  assert.match(updated.content, /APP_URL="http:\/\/127\.0\.0\.1:3000"/);
+  assert.match(updated.content, /CUSTOM_FLAG="true"/);
+
+  const cleared = upsertDotEnvGeminiKeyContent(updated.content, '');
+  assert.equal(cleared.sanitizedKey, '');
+  assert.match(cleared.content, /GEMINI_API_KEY=""/);
+});
+
+test('isLocalLoopbackRequest allows local desktop loopback and blocks remote/proxied/cross-origin requests', () => {
+  assert.equal(
+    isLocalLoopbackRequest({
+      remoteAddress: '127.0.0.1',
+      host: '127.0.0.1:3000',
+      origin: 'http://127.0.0.1:3000',
+      method: 'POST',
+    }),
+    true
+  );
+  assert.equal(
+    isLocalLoopbackRequest({
+      remoteAddress: '::ffff:127.0.0.1',
+      host: 'localhost:3000',
+      origin: 'http://localhost:3000',
+      method: 'DELETE',
+    }),
+    true
+  );
+  assert.equal(
+    isLocalLoopbackRequest({
+      remoteAddress: '192.168.1.42',
+      host: '127.0.0.1:3000',
+      method: 'POST',
+    }),
+    false
+  );
+  assert.equal(
+    isLocalLoopbackRequest({
+      remoteAddress: '127.0.0.1',
+      forwardedFor: '203.0.113.10',
+      host: 'localhost:3000',
+      method: 'POST',
+    }),
+    false
+  );
+  assert.equal(
+    isLocalLoopbackRequest({
+      remoteAddress: '127.0.0.1',
+      host: 'localhost:3000',
+      origin: 'https://evil.example.com',
+      method: 'POST',
+    }),
+    false
+  );
+});
+
 
 

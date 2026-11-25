@@ -181,6 +181,12 @@ export function inspectGeminiKeyFormatHint(apiKey: string): string | null {
   if (/^sk-/i.test(apiKey)) {
     return 'The saved key starts with "sk-", which looks like an OpenAI/third-party key rather than a Google AI Studio Gemini API key.';
   }
+  if (apiKey.startsWith('AQ.')) {
+    if (apiKey.length < 30 || apiKey.length > 80) {
+      return `The active Google API key is ${apiKey.length} characters and may be truncated or have extra characters.`;
+    }
+    return null;
+  }
   if (!apiKey.startsWith('AIza')) {
     return `Standard Google AI Studio Gemini API keys start with "AIza" (~39 characters); the active key starts with "${apiKey.slice(0, 4)}" (${apiKey.length} chars).`;
   }
@@ -350,31 +356,183 @@ export interface GeminiKeyCandidateSearchResult {
   hadPlaceholderOnly: boolean;
 }
 
+export function resolveWritableUserConfigDir(options?: {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  fallbackDir?: string;
+}): string {
+  const env = options?.env ?? process.env;
+  const platform = options?.platform ?? process.platform;
+  const fallbackDir = options?.fallbackDir ?? process.cwd();
+
+  const explicit = (env.VEXORA_USER_CONFIG_DIR || '').trim();
+  if (explicit) {
+    return path.resolve(explicit);
+  }
+
+  if (platform === 'win32') {
+    const appData = (env.APPDATA || '').trim();
+    if (appData) {
+      return path.resolve(appData, 'VEXORA Studio by TRGVC');
+    }
+  }
+
+  return path.resolve(fallbackDir);
+}
+
+/**
+ * Updates or inserts a single sanitized `GEMINI_API_KEY="..."` line in `.env` text
+ * while stripping BOMs, preventing CR/LF injection, and deduplicating existing entries.
+ */
+export function upsertDotEnvGeminiKeyContent(
+  existingContent: string,
+  rawKey: string
+): { content: string; sanitizedKey: string } {
+  const sanitizedKey = sanitizeGeminiApiKey(rawKey);
+  const escaped = sanitizedKey.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const keyLine = `GEMINI_API_KEY="${escaped}"`;
+
+  const normalized = (existingContent || '').replace(/^\uFEFF/, '');
+  const lines = normalized.length > 0 ? normalized.split(/\r?\n/) : [];
+  const outLines: string[] = [];
+  let replaced = false;
+
+  for (const rawLine of lines) {
+    const cleanLine = rawLine.replace(/^\uFEFF/, '');
+    if (/^\s*(?:export\s+)?GEMINI_API_KEY\s*=/.test(cleanLine)) {
+      if (!replaced) {
+        outLines.push(keyLine);
+        replaced = true;
+      }
+    } else {
+      outLines.push(cleanLine);
+    }
+  }
+
+  if (!replaced) {
+    if (outLines.length > 0 && outLines[outLines.length - 1] !== '') {
+      outLines.push(keyLine);
+    } else if (outLines.length > 0) {
+      outLines[outLines.length - 1] = keyLine;
+    } else {
+      outLines.push(keyLine);
+    }
+  }
+
+  const joined = outLines.join('\n').replace(/\n*$/, '\n');
+  return { content: joined, sanitizedKey };
+}
+
+function isLoopbackHostName(rawHost: string | undefined): boolean {
+  if (!rawHost) return false;
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed) return false;
+  const hostWithoutPort = trimmed.startsWith('[')
+    ? trimmed.slice(0, trimmed.indexOf(']') + 1)
+    : trimmed.split(':')[0];
+  return (
+    hostWithoutPort === 'localhost' ||
+    hostWithoutPort === '127.0.0.1' ||
+    hostWithoutPort === '[::1]' ||
+    hostWithoutPort === '::1'
+  );
+}
+
+export function isLoopbackRemoteAddress(remoteAddress: string | undefined | null): boolean {
+  if (!remoteAddress || typeof remoteAddress !== 'string') return false;
+  const normalized = remoteAddress.trim().toLowerCase();
+  return (
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '::ffff:127.0.0.1'
+  );
+}
+
+/**
+ * Verifies that a request originates strictly from the local machine (loopback interface)
+ * and, for state-changing requests, carries a same-origin loopback Origin header when present.
+ */
+export function isLocalLoopbackRequest(info: {
+  remoteAddress?: string | null;
+  forwardedFor?: string | string[] | undefined;
+  origin?: string | undefined;
+  host?: string | undefined;
+  method?: string | undefined;
+  isElectronDesktop?: boolean;
+}): boolean {
+  if (!isLoopbackRemoteAddress(info.remoteAddress)) {
+    return false;
+  }
+
+  // Block requests arriving through an external reverse proxy (e.g. Cloud Run / shared preview)
+  if (info.forwardedFor) {
+    const raw = Array.isArray(info.forwardedFor) ? info.forwardedFor.join(',') : info.forwardedFor;
+    const hops = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (hops.length > 0 && !hops.every((hop) => isLoopbackRemoteAddress(hop))) {
+      return false;
+    }
+  }
+
+  if (info.host && !isLoopbackHostName(info.host)) {
+    return false;
+  }
+
+  const method = (info.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && info.origin) {
+    try {
+      const parsed = new URL(info.origin);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return false;
+      }
+      if (!isLoopbackHostName(parsed.hostname)) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * Collects all distinct, sanitized Gemini API keys in priority order across
- * `.env.local`, `.env`, and runtime environment variables (`GEMINI_API_KEY`,
- * `GOOGLE_API_KEY`, `API_KEY`).
+ * writable userConfigDir `.env`, app/cwd `.env.local` & `.env`, and runtime
+ * environment variables (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, `API_KEY`).
  *
  * Allows server routes to try the primary key first and automatically fall back
  * to another configured source if a stale file key is rejected with API_KEY_INVALID.
  */
 export function resolveGeminiApiKeyCandidates(options: {
   appDir: string;
+  userConfigDir?: string;
   cwd?: string;
   processEnv?: NodeJS.ProcessEnv;
   initialHostEnv?: HostGeminiEnvSnapshot;
 }): GeminiKeyCandidateSearchResult {
   const appDir = options.appDir;
+  const userConfigDir = options.userConfigDir;
   const cwd = options.cwd ?? process.cwd();
   const processEnv = options.processEnv ?? process.env;
   const initialHostEnv = options.initialHostEnv;
 
-  const fileCandidates = uniqueOrderedPaths([
+  const rawFileCandidates: string[] = [];
+  if (userConfigDir) {
+    rawFileCandidates.push(
+      path.join(userConfigDir, '.env.local'),
+      path.join(userConfigDir, '.env')
+    );
+  }
+  rawFileCandidates.push(
     path.join(appDir, '.env.local'),
     path.join(cwd, '.env.local'),
     path.join(appDir, '.env'),
-    path.join(cwd, '.env'),
-  ]);
+    path.join(cwd, '.env')
+  );
+  const fileCandidates = uniqueOrderedPaths(rawFileCandidates);
 
   const candidates: GeminiKeyCandidate[] = [];
   const seenKeys = new Set<string>();
@@ -455,6 +613,7 @@ export function resolveGeminiApiKeyCandidates(options: {
  */
 export function resolveGeminiApiKey(options: {
   appDir: string;
+  userConfigDir?: string;
   cwd?: string;
   processEnv?: NodeJS.ProcessEnv;
   initialHostEnv?: HostGeminiEnvSnapshot;
