@@ -10,12 +10,14 @@ import { OfflineIndicator } from './components/PWAInstallButton';
 import { StagePreview } from './components/StagePreview';
 import type { AIStudioTab } from './components/AIStudioSuiteModal';
 import type { StudioProToolsTab } from './components/StudioProToolsModal';
-import { TopHeader, type MobilePaneId } from './components/TopHeader';
+import { TopHeader, type MobilePaneId, type StudioPrimarySection } from './components/TopHeader';
 import { DesktopTitleBar } from './components/DesktopTitleBar';
 import { AdobeToolRail } from './components/AdobeToolRail';
 import { DesktopStatusBar } from './components/DesktopStatusBar';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { ApiKeySettingsModal } from './components/ApiKeySettingsModal';
+import { BatchExportFloatingIndicator } from './components/BatchExportFloatingIndicator';
+import { useBatchExportQueue } from './hooks/useBatchExportQueue';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
 import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
@@ -31,6 +33,9 @@ const VideoEditorModal = lazy(() =>
 );
 const AlbumBatchStudioModal = lazy(() =>
   import('./components/AlbumBatchStudioModal').then((m) => ({ default: m.AlbumBatchStudioModal }))
+);
+const PictureEditorWorkspace = lazy(() =>
+  import('./components/PictureEditorWorkspace').then((m) => ({ default: m.PictureEditorWorkspace }))
 );
 import type {
   AudioMetrics,
@@ -386,6 +391,17 @@ export default function App() {
   const globalAudioUploadRef = useRef<HTMLInputElement | null>(null);
   const globalBgUploadRef = useRef<HTMLInputElement | null>(null);
   const autoUpdate = useAppAutoUpdate();
+  const [activeSection, setActiveSection] = useState<StudioPrimarySection>('audio');
+  const [pictureImportPayload, setPictureImportPayload] = useState<{
+    id: string;
+    dataUrl: string;
+    name: string;
+  } | null>(null);
+  const [aiExternalEditImage, setAiExternalEditImage] = useState<{
+    id: string;
+    dataUrl: string;
+    name: string;
+  } | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePaneId>('stage');
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
@@ -1066,16 +1082,29 @@ export default function App() {
     return metrics.estimatedBpm;
   }, []);
 
-  // Suspend redundant background stage redraws whenever a full-screen studio modal covers the canvas
+  // Suspend redundant background stage redraws whenever a full-screen studio modal or non-audio section covers the canvas
   useEffect(() => {
     const occluded =
-      isVideoEditorOpen || isAlbumBatchOpen || isProToolsOpen || isAiStudioOpen || isExportOpen;
+      activeSection !== 'audio' ||
+      isVideoEditorOpen ||
+      isAlbumBatchOpen ||
+      isProToolsOpen ||
+      isAiStudioOpen ||
+      isExportOpen;
     const wasOccluded = isModalOccludedRef.current;
     isModalOccludedRef.current = occluded;
     if (wasOccluded && !occluded) {
       drawSingleFrame(performance.now());
     }
-  }, [isVideoEditorOpen, isAlbumBatchOpen, isProToolsOpen, isAiStudioOpen, isExportOpen, drawSingleFrame]);
+  }, [
+    activeSection,
+    isVideoEditorOpen,
+    isAlbumBatchOpen,
+    isProToolsOpen,
+    isAiStudioOpen,
+    isExportOpen,
+    drawSingleFrame,
+  ]);
 
   // Suspend stage OffscreenCanvas worker & release GPU VRAM during active exports;
   // resume and repaint cleanly as soon as export finishes.
@@ -1486,6 +1515,29 @@ export default function App() {
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (isExportOpen || isProjectManagerOpen) return;
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.key === '1') {
+          e.preventDefault();
+          setActiveSection('audio');
+          return;
+        }
+        if (e.key === '2') {
+          e.preventDefault();
+          setActiveSection('video');
+          return;
+        }
+        if (e.key === '3') {
+          e.preventDefault();
+          setActiveSection('picture');
+          return;
+        }
+        if (e.key === '4') {
+          e.preventDefault();
+          setActiveSection('ai');
+          return;
+        }
+      }
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -2377,6 +2429,16 @@ export default function App() {
         keywords: '400 features optimize gpu vram cache lut dsp mastering presets',
         onSelect: () => {
           setProToolsTab('mega400');
+          setIsProToolsOpen(true);
+        },
+      },
+      {
+        id: 'pro-batch-export-queue',
+        label: 'Pro Suite: Batch Export — Upload Audio Folder & Background Queue',
+        category: 'Export',
+        keywords: 'batch export folder multiple audio files queue background template palette zip',
+        onSelect: () => {
+          setProToolsTab('batch');
           setIsProToolsOpen(true);
         },
       },
@@ -3840,6 +3902,18 @@ export default function App() {
   const leftPanelVariants = createPanelContainerVariants('left', prefersReducedMotion);
   const rightPanelVariants = createPanelContainerVariants('right', prefersReducedMotion);
 
+  const batchExport = useBatchExportQueue({
+    backgroundImage: bgImageEl,
+    defaultArtistName: config.artistName || 'TRGVC',
+    onNotify: (msg) => showTemporaryProjectFeedback('ok', msg),
+  });
+
+  const handleSelectStudioSection = useCallback((section: StudioPrimarySection) => {
+    setActiveSection(section);
+    setIsVideoEditorOpen(false);
+    setIsAiStudioOpen(false);
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -3937,6 +4011,8 @@ export default function App() {
         />
 
         <TopHeader
+          activeSection={activeSection}
+          onSelectSection={handleSelectStudioSection}
           activeMobilePane={mobilePane}
           onSelectMobilePane={handleSelectMobilePane}
           onJumpToSection={handleJumpToSection}
@@ -4029,14 +4105,18 @@ export default function App() {
             setProToolsTab('mega400');
             setIsProToolsOpen(true);
           }}
-          onOpenAiStudio={() => openAiStudioOnTab('music')}
+          onOpenAiStudio={() => {
+            setIsCommandPaletteOpen(false);
+            setIsShortcutsOpen(false);
+            setIsProToolsOpen(false);
+            setActiveSection('ai');
+          }}
           onOpenVideoEditor={() => {
             setIsCommandPaletteOpen(false);
             setIsShortcutsOpen(false);
             setIsProToolsOpen(false);
-            setIsAiStudioOpen(false);
             setIsAlbumBatchOpen(false);
-            setIsVideoEditorOpen(true);
+            setActiveSection('video');
           }}
           onOpenAlbumBatch={() => {
             setIsCommandPaletteOpen(false);
@@ -4052,17 +4132,21 @@ export default function App() {
         <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px] p-[2px]">
           {/* Far-Left Docked Adobe Vertical Tool Rail */}
           <AdobeToolRail
+            activeSection={activeSection}
+            onSelectSection={handleSelectStudioSection}
             showInspector={showInspector}
             showLyricsPanel={showLyricsPanel}
             showBeatGuide={showBeatGuide}
             safeAreaMode={safeAreaMode}
             isCinemaMode={isCinemaMode}
             onFocusVisuals={() => {
+              setActiveSection('audio');
               setIsCinemaMode(false);
               setShowInspector(true);
               handleJumpToSection('section-templates', 'customize');
             }}
             onFocusLyrics={() => {
+              setActiveSection('audio');
               setIsCinemaMode(false);
               setShowLyricsPanel(true);
               handleJumpToSection('section-lyrics', 'lyrics');
@@ -4074,15 +4158,8 @@ export default function App() {
             onRemixLook={handleRemixLook}
             onCaptureSnapshot={handleCaptureSnapshot}
             onToggleCinemaMode={handleToggleCinemaMode}
-            onOpenAiStudio={() => openAiStudioOnTab('music')}
-            onOpenVideoEditor={() => {
-              setIsCommandPaletteOpen(false);
-              setIsShortcutsOpen(false);
-              setIsProToolsOpen(false);
-              setIsAiStudioOpen(false);
-              setIsAlbumBatchOpen(false);
-              setIsVideoEditorOpen(true);
-            }}
+            onOpenAiStudio={() => setActiveSection('ai')}
+            onOpenVideoEditor={() => setActiveSection('video')}
             onOpenAlbumBatch={() => {
               setIsCommandPaletteOpen(false);
               setIsShortcutsOpen(false);
@@ -4107,6 +4184,101 @@ export default function App() {
             }}
             onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
           />
+
+          {/* Docked Studio Sections (Video, Picture, AI) */}
+          {activeSection === 'video' && (
+            <div className="flex-1 min-w-0 min-h-0 flex">
+              <Suspense fallback={null}>
+                <VideoEditorModal
+                  isOpen
+                  mode="docked"
+                  onClose={() => setActiveSection('audio')}
+                  studioAudioBlob={audioBlob}
+                  studioTrackTitle={config.trackTitle}
+                  onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {activeSection === 'picture' && (
+            <div className="flex-1 min-w-0 min-h-0 flex">
+              <Suspense fallback={null}>
+                <PictureEditorWorkspace
+                  externalImportedPhoto={pictureImportPayload}
+                  onApplyToAudioStage={(file) => {
+                    handleUploadBackgroundImage(file);
+                    setActiveSection('audio');
+                  }}
+                  onSendToAiImageLab={(dataUrl, name) => {
+                    setAiExternalEditImage({ id: `pic-${Date.now()}`, dataUrl, name });
+                    setAiStudioTab('image');
+                    setActiveSection('ai');
+                  }}
+                  onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {activeSection === 'ai' && (
+            <div className="flex-1 min-w-0 min-h-0 flex">
+              <Suspense fallback={null}>
+                <AIStudioSuiteModal
+                  isOpen
+                  mode="docked"
+                  initialTab={aiStudioTab}
+                  externalEditImage={aiExternalEditImage}
+                  onClose={() => setActiveSection('audio')}
+                  currentTime={currentTime}
+                  onInsertTranscriptAsLyrics={(newCues, replaceExisting) => {
+                    const next = replaceExisting
+                      ? newCues
+                      : [...cuesRef.current, ...newCues].sort((a, b) => a.startTime - b.startTime);
+                    updateCuesWithHistory(next);
+                    setTranscriptionMeta(`${next.length} cues · Mic Transcribe`);
+                  }}
+                  onLoadGeneratedMusicToStage={(blob, title, lyricsText) => {
+                    void loadBlobIntoStudio(blob, `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.wav`, {
+                      title,
+                      artist: 'Lyria AI',
+                      demo: false,
+                    }).then(() => {
+                      if (lyricsText && lyricsText.trim()) {
+                        const lyricCues = transcriptTextToLyricCues(lyricsText, 0, durationRef.current || 30);
+                        if (lyricCues.length > 0) {
+                          setCues(lyricCues);
+                          setTranscriptionMeta(`${lyricCues.length} lines · Lyria AI`);
+                        }
+                      }
+                      setActiveSection('audio');
+                      showTemporaryProjectFeedback('ok', `Loaded "${title}" onto VEXORA Stage`);
+                    });
+                  }}
+                  onApplyBackgroundImage={(file) => {
+                    handleUploadBackgroundImage(file);
+                    setActiveSection('audio');
+                  }}
+                  onSendImageToPictureStudio={(dataUrl, name) => {
+                    setPictureImportPayload({ id: `ai-${Date.now()}`, dataUrl, name });
+                    setActiveSection('picture');
+                  }}
+                  onCaptureStageDataUrl={() => {
+                    try {
+                      return canvasRef.current ? canvasRef.current.toDataURL('image/png') : null;
+                    } catch {
+                      return null;
+                    }
+                  }}
+                  onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+                  onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
+                />
+              </Suspense>
+            </div>
+          )}
+
+          {/* Audio Studio Panes (kept mounted & hidden when on Video/Picture/AI so audio/canvas refs never drop) */}
+          <div className={`${activeSection === 'audio' ? 'flex' : 'hidden'} flex-1 min-w-0 min-h-0 flex-col md:flex-row gap-[2px]`}>
 
           {/* Left Studio Inspector */}
           <AnimatePresence initial={false}>
@@ -4321,9 +4493,12 @@ export default function App() {
               </motion.div>
             )}
           </AnimatePresence>
+          </div>
         </main>
 
         <DesktopStatusBar
+          activeSection={activeSection}
+          onSelectSection={handleSelectStudioSection}
           projectName={activeProjectName || config.trackTitle || fileName || 'Untitled Sequence'}
           resolutionLabel={(() => {
             const dims = getResolutionDimensions(config.aspectRatio, config.exportResolution);
@@ -4440,6 +4615,8 @@ export default function App() {
               effectiveBpm={config.bpmOverride ?? estimatedBpm}
               hasAudio={Boolean(audioUrl)}
               detectedKey={detectedKey}
+              backgroundImage={bgImageEl}
+              batchExport={batchExport}
               onPatchConfig={(patch) => updateConfigWithHistory(patch, true)}
               onUpdateCues={(nextCues) => updateCuesWithHistory(nextCues)}
               onUpdateMarkers={(nextMarkers) => setTimelineMarkers(nextMarkers)}
@@ -4581,6 +4758,15 @@ export default function App() {
             )}
           </div>
         )}
+
+        <BatchExportFloatingIndicator
+          controller={batchExport}
+          isModalOpen={isProToolsOpen}
+          onOpenBatchQueue={() => {
+            setProToolsTab('batch');
+            setIsProToolsOpen(true);
+          }}
+        />
 
         <OfflineIndicator />
       </div>

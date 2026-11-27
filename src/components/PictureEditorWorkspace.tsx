@@ -1008,7 +1008,7 @@ export function PictureEditorWorkspace({
         });
       }
       const zipBytes = createBrowserZipBytes(entries);
-      const zipBlob = new Blob([zipBytes], { type: 'application/zip' });
+      const zipBlob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
       const url = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = url;

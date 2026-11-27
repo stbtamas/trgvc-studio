@@ -1740,9 +1740,10 @@ export function VideoEditorModal({
             <div className="flex items-baseline gap-2 min-w-0">
               <h2
                 id="video-editor-modal-title"
-                className="text-[12px] font-semibold tracking-tight text-[var(--studio-ink)] truncate leading-none"
+                className="text-[12px] font-semibold tracking-normal text-[var(--studio-ink)] truncate leading-none inline-flex items-center gap-1.5"
               >
-                TRGVC Video NLE
+                <span className="font-bold">TRGVC</span>
+                <span>Video NLE</span>
               </h2>
               <p className="hidden md:inline text-[10px] text-[var(--studio-ink-muted)] font-mono truncate">
                 Multi-Track Sequence · 12 Formats · 1,200 Tools

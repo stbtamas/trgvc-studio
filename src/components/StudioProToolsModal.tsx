@@ -9,6 +9,7 @@ import {
   Cpu,
   Download,
   Film,
+  FolderUp,
   HeartPulse,
   Palette,
   Scissors,
@@ -23,6 +24,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { StudioMega400Panel } from './StudioMega400Panel';
+import { StudioBatchExportPanel } from './StudioBatchExportPanel';
+import { useBatchExportQueue, type BatchExportController } from '../hooks/useBatchExportQueue';
 import type {
   AudioChannelModeId,
   AudioFadeCurveId,
@@ -146,6 +149,7 @@ function formatTime(sec: number): string {
 
 export type StudioProToolsTab =
   | 'mega400'
+  | 'batch'
   | 'color'
   | 'social'
   | 'lyrics'
@@ -167,6 +171,8 @@ interface StudioProToolsModalProps {
   effectiveBpm: number;
   hasAudio: boolean;
   detectedKey: DetectedMusicalKey | null;
+  backgroundImage?: HTMLImageElement | null;
+  batchExport?: BatchExportController;
   onPatchConfig: (patch: Partial<VisualizerConfig>) => void;
   onUpdateCues: (nextCues: LyricCue[]) => void;
   onUpdateMarkers: (nextMarkers: TimelineMarker[]) => void;
@@ -205,6 +211,8 @@ export function StudioProToolsModal({
   effectiveBpm,
   hasAudio,
   detectedKey,
+  backgroundImage = null,
+  batchExport,
   onPatchConfig,
   onUpdateCues,
   onUpdateMarkers,
@@ -215,6 +223,12 @@ export function StudioProToolsModal({
   onNotify,
 }: StudioProToolsModalProps) {
   const [activeTab, setActiveTab] = useState<StudioProToolsTab>(initialTab);
+  const fallbackBatchExport = useBatchExportQueue({
+    backgroundImage,
+    defaultArtistName: config.artistName || 'TRGVC',
+    onNotify,
+  });
+  const activeBatchExport = batchExport ?? fallbackBatchExport;
   const [codec, setCodec] = useState<'h264' | 'hevc' | 'vp9'>('h264');
   const [findQuery, setFindQuery] = useState('');
   const [replaceQuery, setReplaceQuery] = useState('');
@@ -509,8 +523,13 @@ export function StudioProToolsModal({
     onNotify(label);
   };
 
+  const batchQueueCount = activeBatchExport.summary.total;
+  const batchTabLabel =
+    batchQueueCount > 0 ? `Batch Export (${batchQueueCount})` : 'Batch Export';
+
   const tabs: ReadonlyArray<{ id: StudioProToolsTab; label: string; icon: typeof Palette }> = [
     { id: 'mega400', label: '400+ Suite & Optimize', icon: Zap },
+    { id: 'batch', label: batchTabLabel, icon: FolderUp },
     { id: 'audio', label: 'Audio Mastering Lab', icon: Sliders },
     { id: 'video', label: 'Video & Encoding Lab', icon: Video },
     { id: 'color', label: 'Color & LUTs', icon: Palette },
@@ -606,6 +625,16 @@ export function StudioProToolsModal({
               onUpdateMarkers={onUpdateMarkers}
               onSeek={onSeek}
               onReleaseRendererBuffers={onReleaseRendererBuffers}
+              onNotify={onNotify}
+            />
+          )}
+
+          {/* TAB 0.5: BATCH EXPORT FOLDER QUEUE */}
+          {activeTab === 'batch' && (
+            <StudioBatchExportPanel
+              config={config}
+              activePalette={activePalette}
+              controller={activeBatchExport}
               onNotify={onNotify}
             />
           )}
