@@ -89,6 +89,7 @@ import {
   registerAiStudioRoutes,
 } from './src/server/aiStudioRoutes';
 import { registerVideoEditorRoutes } from './src/server/videoEditorRoutes';
+import { registerAlbumBatchRoutes } from './src/server/albumBatchRoutes';
 
 const RESOLVED_SCRIPT_DIR =
   typeof __dirname !== 'undefined'
@@ -3121,6 +3122,13 @@ registerAiStudioRoutes(app, {
 
 // Register VEXORA Video Editor multi-format endpoints (Probe, Proxy, 12-Format FFmpeg Render)
 registerVideoEditorRoutes(app, {
+  ffmpegBin: FFMPEG_BIN,
+  ffprobeBin: FFPROBE_BIN,
+  upload: exportUpload,
+});
+
+// Register VEXORA Album & Multi-File Batch endpoints (Multi-Probe, Mastering, Metadata & Simultaneous Export)
+registerAlbumBatchRoutes(app, {
   ffmpegBin: FFMPEG_BIN,
   ffprobeBin: FFPROBE_BIN,
   upload: exportUpload,

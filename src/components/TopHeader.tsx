@@ -5,6 +5,7 @@ import {
   Check,
   Cloud,
   Cpu,
+  Disc3,
   FileJson,
   FilePlus2,
   FileText,
@@ -87,6 +88,7 @@ interface TopHeaderProps {
   onOpenProTools?: () => void;
   onOpenAiStudio?: () => void;
   onOpenVideoEditor?: () => void;
+  onOpenAlbumBatch?: () => void;
   onOpenApiKeySettings?: () => void;
 }
 
@@ -128,6 +130,7 @@ export function TopHeader({
   onOpenProTools,
   onOpenAiStudio,
   onOpenVideoEditor,
+  onOpenAlbumBatch,
   onOpenApiKeySettings,
 }: TopHeaderProps) {
   const { user, authBusy, cloudProjects, signInWithGoogle, signOutUser } = useFirebase();
@@ -135,7 +138,9 @@ export function TopHeader({
   const menuBarRef = useRef<HTMLDivElement | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'editing' | 'audio' | 'lyrics' | 'video'>('editing');
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<
+    'editing' | 'audio' | 'lyrics' | 'video' | 'album'
+  >('editing');
 
   useEffect(() => {
     if (!openMenu) return;
@@ -188,7 +193,7 @@ export function TopHeader({
     'absolute left-0 top-full mt-1 w-64 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50';
 
   const workspaceTabs: Array<{
-    id: 'editing' | 'audio' | 'lyrics' | 'video';
+    id: 'editing' | 'audio' | 'lyrics' | 'video' | 'album';
     label: string;
     onSelect: () => void;
   }> = [
@@ -227,6 +232,18 @@ export function TopHeader({
             onSelect: () => {
               setActiveWorkspaceTab('video');
               onOpenVideoEditor();
+            },
+          },
+        ]
+      : []),
+    ...(onOpenAlbumBatch
+      ? [
+          {
+            id: 'album' as const,
+            label: 'Album',
+            onSelect: () => {
+              setActiveWorkspaceTab('album');
+              onOpenAlbumBatch();
             },
           },
         ]
@@ -373,6 +390,20 @@ export function TopHeader({
                     <span className="inline-flex items-center gap-2">
                       <Film className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
                       <span>Video Editor Studio (Multi-Format)...</span>
+                    </span>
+                  </button>
+                )}
+                {onOpenAlbumBatch && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-file-album-batch"
+                    onClick={() => runMenuAction(onOpenAlbumBatch)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Disc3 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                      <span>Album &amp; Multi-File Batch Studio (500+ Tools)...</span>
                     </span>
                   </button>
                 )}

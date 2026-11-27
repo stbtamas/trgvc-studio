@@ -2,6 +2,7 @@ import {
   Camera,
   Clapperboard,
   Crosshair,
+  Disc3,
   Frame,
   Keyboard,
   Maximize2,
@@ -35,6 +36,7 @@ interface AdobeToolRailProps {
   onToggleCinemaMode: () => void;
   onOpenAiStudio: () => void;
   onOpenVideoEditor: () => void;
+  onOpenAlbumBatch: () => void;
   onOpenProTools: () => void;
   onOpenWindowsInstaller: () => void;
   onToggleShortcuts: () => void;
@@ -61,6 +63,7 @@ export function AdobeToolRail({
   onToggleCinemaMode,
   onOpenAiStudio,
   onOpenVideoEditor,
+  onOpenAlbumBatch,
   onOpenProTools,
   onOpenWindowsInstaller,
   onToggleShortcuts,
@@ -216,11 +219,22 @@ export function AdobeToolRail({
           type="button"
           data-testid="tool-rail-video-editor-btn"
           onClick={onOpenVideoEditor}
-          title="Multi-Format Video Editor Studio (12 Formats · 200 Tools)"
+          title="Multi-Format Video Editor Studio (12 Formats · 700 Video Tools & Optimizations)"
           aria-label="Open Multi-Format Video Editor Studio"
           className={toolBtn(false)}
         >
           <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="tool-rail-album-batch-btn"
+          onClick={onOpenAlbumBatch}
+          title="Album & Multi-File Batch Studio (Multi-Import · Mastering · 500+ A/V Tools)"
+          aria-label="Open Album and Multi-File Batch Studio"
+          className="w-7 h-7 rounded-[3px] inline-flex items-center justify-center text-emerald-400 hover:text-white hover:bg-emerald-600 border border-emerald-500/35 transition-colors"
+        >
+          <Disc3 className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
         <button

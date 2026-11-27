@@ -29,6 +29,9 @@ const AIStudioSuiteModal = lazy(() =>
 const VideoEditorModal = lazy(() =>
   import('./components/VideoEditorModal').then((m) => ({ default: m.VideoEditorModal }))
 );
+const AlbumBatchStudioModal = lazy(() =>
+  import('./components/AlbumBatchStudioModal').then((m) => ({ default: m.AlbumBatchStudioModal }))
+);
 import type {
   AudioMetrics,
   ExportStreamMode,
@@ -327,6 +330,7 @@ export default function App() {
   const [isAiStudioOpen, setIsAiStudioOpen] = useState<boolean>(false);
   const [aiStudioTab, setAiStudioTab] = useState<AIStudioTab>('music');
   const [isVideoEditorOpen, setIsVideoEditorOpen] = useState<boolean>(false);
+  const [isAlbumBatchOpen, setIsAlbumBatchOpen] = useState<boolean>(false);
   const isModalOccludedRef = useRef<boolean>(false);
   const { user: firebaseUser, signInWithGoogle, saveCloudProject } = useFirebase();
   const [history, setHistory] = useState<StudioHistoryState>(() => createStudioHistory());
@@ -1064,13 +1068,14 @@ export default function App() {
 
   // Suspend redundant background stage redraws whenever a full-screen studio modal covers the canvas
   useEffect(() => {
-    const occluded = isVideoEditorOpen || isProToolsOpen || isAiStudioOpen || isExportOpen;
+    const occluded =
+      isVideoEditorOpen || isAlbumBatchOpen || isProToolsOpen || isAiStudioOpen || isExportOpen;
     const wasOccluded = isModalOccludedRef.current;
     isModalOccludedRef.current = occluded;
     if (wasOccluded && !occluded) {
       drawSingleFrame(performance.now());
     }
-  }, [isVideoEditorOpen, isProToolsOpen, isAiStudioOpen, isExportOpen, drawSingleFrame]);
+  }, [isVideoEditorOpen, isAlbumBatchOpen, isProToolsOpen, isAiStudioOpen, isExportOpen, drawSingleFrame]);
 
   // Suspend stage OffscreenCanvas worker & release GPU VRAM during active exports;
   // resume and repaint cleanly as soon as export finishes.
@@ -1530,6 +1535,13 @@ export default function App() {
       }
       if (isVideoEditorOpen) return;
 
+      if (e.key === 'Escape' && isAlbumBatchOpen) {
+        e.preventDefault();
+        setIsAlbumBatchOpen(false);
+        return;
+      }
+      if (isAlbumBatchOpen) return;
+
       if (e.key === 'Escape' && isProToolsOpen) {
         e.preventDefault();
         setIsProToolsOpen(false);
@@ -1725,6 +1737,7 @@ export default function App() {
     isProToolsOpen,
     isAiStudioOpen,
     isVideoEditorOpen,
+    isAlbumBatchOpen,
     handleTogglePlay,
     handleSeek,
     handleUndo,
@@ -4022,7 +4035,16 @@ export default function App() {
             setIsShortcutsOpen(false);
             setIsProToolsOpen(false);
             setIsAiStudioOpen(false);
+            setIsAlbumBatchOpen(false);
             setIsVideoEditorOpen(true);
+          }}
+          onOpenAlbumBatch={() => {
+            setIsCommandPaletteOpen(false);
+            setIsShortcutsOpen(false);
+            setIsProToolsOpen(false);
+            setIsAiStudioOpen(false);
+            setIsVideoEditorOpen(false);
+            setIsAlbumBatchOpen(true);
           }}
           onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
         />
@@ -4058,7 +4080,16 @@ export default function App() {
               setIsShortcutsOpen(false);
               setIsProToolsOpen(false);
               setIsAiStudioOpen(false);
+              setIsAlbumBatchOpen(false);
               setIsVideoEditorOpen(true);
+            }}
+            onOpenAlbumBatch={() => {
+              setIsCommandPaletteOpen(false);
+              setIsShortcutsOpen(false);
+              setIsProToolsOpen(false);
+              setIsAiStudioOpen(false);
+              setIsVideoEditorOpen(false);
+              setIsAlbumBatchOpen(true);
             }}
             onOpenProTools={() => {
               setIsCommandPaletteOpen(false);
@@ -4433,6 +4464,25 @@ export default function App() {
               studioAudioBlob={audioBlob}
               studioTrackTitle={config.trackTitle}
               onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+            />
+          )}
+          {isAlbumBatchOpen && (
+            <AlbumBatchStudioModal
+              isOpen={isAlbumBatchOpen}
+              onClose={() => setIsAlbumBatchOpen(false)}
+              onLoadAudioToStage={(file) => {
+                const cleanTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || file.name;
+                void loadBlobIntoStudio(file, file.name, {
+                  title: cleanTitle,
+                  artist: config.artistName || 'TRGVC',
+                  demo: false,
+                }).then(() => {
+                  showTemporaryProjectFeedback('ok', `Loaded "${cleanTitle}" onto VEXORA Stage`);
+                });
+              }}
+              onLoadImageToStage={(file) => {
+                handleUploadBackgroundImage(file);
+              }}
             />
           )}
           {isAiStudioOpen && (

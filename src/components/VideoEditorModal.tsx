@@ -15,6 +15,7 @@ import {
   MoveRight,
   Music2,
   Pause,
+  Pin,
   Play,
   Plus,
   Rewind,
@@ -74,6 +75,15 @@ import {
   type VideoTitleOverlaySettings,
   type VideoTransformSettings,
 } from '../utils/videoEditorPro200';
+import {
+  DEFAULT_VIDEO_PREVIEW_PERF,
+  executeVideoUltra500Feature,
+  filterVideoUltra500Features,
+  VIDEO_ULTRA_500_CATEGORIES,
+  VIDEO_ULTRA_500_FEATURES,
+  type VideoPreviewPerfConfig,
+  type VideoUltra500Category,
+} from '../utils/videoEditorUltra500';
 
 export interface VideoEditorModalProps {
   isOpen: boolean;
@@ -448,6 +458,19 @@ export function VideoEditorModal({
   const [featureSearch, setFeatureSearch] = useState<string>('');
   const [featureGroupFilter, setFeatureGroupFilter] = useState<'all' | ProVideoFeatureGroup>('all');
   const [lastAppliedFeatureId, setLastAppliedFeatureId] = useState<string | null>(null);
+  const [toolsCatalogMode, setToolsCatalogMode] = useState<'ultra500' | 'classic200'>('ultra500');
+  const [ultra500Category, setUltra500Category] = useState<VideoUltra500Category | 'all'>('all');
+  const [ultra500Search, setUltra500Search] = useState<string>('');
+  const [lastAppliedUltra500Id, setLastAppliedUltra500Id] = useState<string | null>(null);
+  const [pinnedUltra500Ids, setPinnedUltra500Ids] = useState<string[]>([
+    've500-playback-preview-opt-27',
+    've500-color-grading-lut-33',
+    've500-camera-framing-motion-44',
+    've500-render-pipeline-opt-47',
+  ]);
+  const [perfConfig, setPerfConfig] = useState<VideoPreviewPerfConfig>(() => ({
+    ...DEFAULT_VIDEO_PREVIEW_PERF,
+  }));
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -509,6 +532,69 @@ export function VideoEditorModal({
     });
   }, [featureSearch, featureGroupFilter]);
 
+  const filteredUltra500Features = useMemo(
+    () => filterVideoUltra500Features(ultra500Category, ultra500Search),
+    [ultra500Category, ultra500Search]
+  );
+
+  const handleApplyUltra500Feature = useCallback(
+    (featureId: string) => {
+      const result = executeVideoUltra500Feature(featureId, {
+        clips,
+        selectedClipId: selectedClip?.id ?? selectedClipId,
+        playheadSec,
+        grade,
+        transform,
+        titleOverlay,
+        exportOptions,
+        perfConfig,
+      });
+      if (!result.applied) {
+        showNotice(result.summary);
+        return;
+      }
+      if (result.nextClips) setClips(result.nextClips);
+      if (result.nextSelectedClipId) setSelectedClipId(result.nextSelectedClipId);
+      if (typeof result.nextPlayheadSec === 'number') setPlayheadSec(result.nextPlayheadSec);
+      if (result.nextGrade) setGrade(result.nextGrade);
+      if (result.nextTransform) setTransform(result.nextTransform);
+      if (result.nextTitleOverlay) setTitleOverlay(result.nextTitleOverlay);
+      if (result.nextExportOptions) setExportOptions(result.nextExportOptions);
+      if (result.nextPerfConfig) setPerfConfig(result.nextPerfConfig);
+      if (result.downloadFile) {
+        const blob = new Blob([result.downloadFile.content], { type: result.downloadFile.mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = result.downloadFile.filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+      setLastAppliedUltra500Id(featureId);
+      showNotice(result.summary);
+    },
+    [
+      clips,
+      exportOptions,
+      grade,
+      perfConfig,
+      playheadSec,
+      selectedClip?.id,
+      selectedClipId,
+      showNotice,
+      titleOverlay,
+      transform,
+    ]
+  );
+
+  const togglePinUltra500 = useCallback((featureId: string) => {
+    setPinnedUltra500Ids((prev) =>
+      prev.includes(featureId) ? prev.filter((id) => id !== featureId) : [featureId, ...prev]
+    );
+  }, []);
+
   const estimatedSizeMb = useMemo(
     () =>
       estimateTranscodeOutputSizeMb(
@@ -538,28 +624,38 @@ export function VideoEditorModal({
     [selectedClip?.id]
   );
 
-  // Playback loop (advances playhead smoothly when playing)
+  // Playback loop with adaptive FPS pacing (avoids redundant 120Hz React re-renders)
   useEffect(() => {
     if (!isOpen || !isPlaying) return;
     let rafId = 0;
     let lastTs = performance.now();
+    let lastCommitTs = lastTs;
+    const minFrameMs = 1000 / Math.max(15, perfConfig.previewFpsCap);
+
     const tick = (now: number) => {
-      const dt = Math.min(0.1, (now - lastTs) / 1000);
-      lastTs = now;
-      setPlayheadSec((prev) => {
-        const next = prev + dt;
-        if (next >= totalDurationSec) {
-          return 0;
-        }
-        return Number(next.toFixed(3));
-      });
+      if (now - lastCommitTs >= minFrameMs) {
+        const dt = Math.min(0.15, (now - lastTs) / 1000);
+        lastTs = now;
+        lastCommitTs = now;
+        setPlayheadSec((prev) => {
+          const next = prev + dt;
+          if (next >= totalDurationSec) {
+            if (!perfConfig.autoLoopPreview) {
+              setIsPlaying(false);
+              return totalDurationSec;
+            }
+            return 0;
+          }
+          return Number(next.toFixed(3));
+        });
+      }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [isOpen, isPlaying, totalDurationSec]);
+  }, [isOpen, isPlaying, totalDurationSec, perfConfig.previewFpsCap, perfConfig.autoLoopPreview]);
 
-  // Program Monitor live compositor rendering
+  // Program Monitor live compositor rendering (with proxy resolution scaling & filter bypass)
   useEffect(() => {
     if (!isOpen) return;
     const canvas = canvasRef.current;
@@ -568,16 +664,19 @@ export function VideoEditorModal({
     if (!ctx) return;
 
     const { w, h } = resolveMonitorCanvasSize(transform.targetAspect);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
+    const scale = perfConfig.previewScale;
+    const backingW = Math.max(96, Math.round(w * scale));
+    const backingH = Math.max(96, Math.round(h * scale));
+    if (canvas.width !== backingW || canvas.height !== backingH) {
+      canvas.width = backingW;
+      canvas.height = backingH;
     }
 
     const active = resolveActiveClipAtTimelineTime(clips, playheadSec);
     const activeClip = active?.slot.clip ?? clips[0];
     const sourceTime = active?.sourceTimeSec ?? 0;
 
-    // Sync hidden <video> element if active clip is an uploaded asset
+    // Sync hidden <video> element with adaptive seek tolerance & hardware fastSeek
     const asset =
       activeClip && activeClip.sourceKind === 'upload'
         ? assets[activeClip.fileIndex] ?? null
@@ -589,9 +688,16 @@ export function VideoEditorModal({
         vid.src = asset.previewUrl;
         vid.load();
       }
-      if (Math.abs((vid.currentTime || 0) - sourceTime) > 0.18 && vid.readyState >= 2) {
+      if (
+        Math.abs((vid.currentTime || 0) - sourceTime) > perfConfig.seekThresholdSec &&
+        vid.readyState >= 2
+      ) {
         try {
-          vid.currentTime = sourceTime;
+          if (perfConfig.fastSeekEnabled && typeof vid.fastSeek === 'function') {
+            vid.fastSeek(sourceTime);
+          } else {
+            vid.currentTime = sourceTime;
+          }
         } catch {
           // ignore seek errors before metadata
         }
@@ -600,11 +706,17 @@ export function VideoEditorModal({
 
     const drawFrame = () => {
       ctx.save();
+      ctx.setTransform(backingW / w, 0, 0, backingH / h, 0, 0);
       ctx.fillStyle = '#05070b';
       ctx.fillRect(0, 0, w, h);
 
-      // Apply live CSS filter (color grade + VFX)
-      ctx.filter = buildLiveCanvasFilterString(grade, activeClip?.vfxId);
+      // Apply live CSS filter (or bypass for zero-overhead raw preview)
+      ctx.filter = perfConfig.bypassColorPreview
+        ? 'none'
+        : buildLiveCanvasFilterString(
+            grade,
+            perfConfig.bypassVfxPreview ? 'vfx-none' : activeClip?.vfxId
+          );
 
       // Apply transform (rotate, flip, zoom, pan)
       ctx.translate(w * 0.5, h * 0.5);
@@ -643,8 +755,13 @@ export function VideoEditorModal({
       }
       ctx.restore();
 
-      // VFX & Vignette overlay (unfiltered)
-      drawVfxOverlay(ctx, w, h, activeClip?.vfxId ?? 'vfx-none', grade.vignette, playheadSec);
+      ctx.save();
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+      // VFX & Vignette overlay (unfiltered, optional bypass for performance)
+      if (!perfConfig.bypassVfxPreview) {
+        drawVfxOverlay(ctx, w, h, activeClip?.vfxId ?? 'vfx-none', grade.vignette, playheadSec);
+      }
 
       // Fade In / Fade Out black opacity envelope
       if (activeClip && active) {
@@ -662,11 +779,15 @@ export function VideoEditorModal({
         }
       }
 
+      const hideHudForPlayback = isPlaying && perfConfig.skipOverlaysDuringPlay;
+
       // Title / Lower-third overlay
-      drawTitleOverlay(ctx, w, h, titleOverlay);
+      if (!hideHudForPlayback) {
+        drawTitleOverlay(ctx, w, h, titleOverlay);
+      }
 
       // Broadcast Action/Title Safe Guides
-      if (titleOverlay.showSafeGuides) {
+      if (!hideHudForPlayback && titleOverlay.showSafeGuides) {
         ctx.save();
         ctx.setLineDash([5, 5]);
         ctx.strokeStyle = 'rgba(49, 168, 255, 0.72)';
@@ -678,7 +799,7 @@ export function VideoEditorModal({
       }
 
       // SMPTE Timecode Burn-In
-      if (titleOverlay.showTimecodeBurnIn) {
+      if (!hideHudForPlayback && titleOverlay.showTimecodeBurnIn) {
         const tc = computeSmpteFromSec(playheadSec, exportOptions.fps);
         ctx.save();
         ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
@@ -689,11 +810,14 @@ export function VideoEditorModal({
         ctx.fillText(tc, w * 0.5, 29);
         ctx.restore();
       }
+
+      ctx.restore();
     };
 
     drawFrame();
   }, [
     isOpen,
+    isPlaying,
     clips,
     assets,
     playheadSec,
@@ -701,6 +825,7 @@ export function VideoEditorModal({
     transform,
     titleOverlay,
     exportOptions.fps,
+    perfConfig,
   ]);
 
   // Import video of ANY supported format (probes via FFprobe, auto-generates proxy for MKV/AVI/TS/ProRes)
@@ -1240,7 +1365,7 @@ export function VideoEditorModal({
                 VEXORA Video Editor Studio
               </h2>
               <p className="text-[10px] text-[var(--studio-ink-muted)] font-mono mt-0.5 truncate">
-                Multi-Format NLE · 12 Containers · 200 Video Tools
+                Multi-Format NLE · 12 Containers · 700 Video Tools &amp; Optimizations
               </p>
             </div>
           </div>
@@ -1359,9 +1484,29 @@ export function VideoEditorModal({
                 <span className="truncate">{selectedClip?.name ?? 'No Clip'}</span>
               </div>
               <div className="flex items-center gap-2 text-[10px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                <span>LUT: {activeColorName}</span>
+                {perfConfig.showPerfHud && (
+                  <button
+                    type="button"
+                    data-testid="video-perf-proxy-btn"
+                    onClick={() => {
+                      const nextScale: 1 | 0.5 | 0.25 =
+                        perfConfig.previewScale === 1
+                          ? 0.5
+                          : perfConfig.previewScale === 0.5
+                            ? 0.25
+                            : 1;
+                      setPerfConfig((p) => ({ ...p, previewScale: nextScale }));
+                      showNotice(`Preview proxy resolution set to ${Math.round(nextScale * 100)}%`);
+                    }}
+                    title="Click to cycle live preview proxy resolution (100% / 50% / 25%)"
+                    className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] text-emerald-300"
+                  >
+                    Proxy {Math.round(perfConfig.previewScale * 100)}% · {perfConfig.previewFpsCap}fps
+                  </button>
+                )}
+                <span>LUT: {perfConfig.bypassColorPreview ? 'RAW' : activeColorName}</span>
                 <span>·</span>
-                <span>VFX: {activeVfxName}</span>
+                <span>VFX: {perfConfig.bypassVfxPreview ? 'BYPASS' : activeVfxName}</span>
                 <span>·</span>
                 <span className="text-[var(--studio-accent-strong)]">
                   {activeFormatSpec.shortLabel}
@@ -1371,11 +1516,23 @@ export function VideoEditorModal({
 
             {/* Live Compositor Canvas Stage */}
             <div className="flex-1 min-h-0 flex items-center justify-center p-3 bg-[#06080d] relative overflow-hidden">
-              <canvas
-                ref={canvasRef}
-                data-testid="video-editor-monitor"
-                className="max-w-full max-h-full object-contain rounded-[4px] border border-white/10 shadow-2xl bg-black"
-              />
+              {(() => {
+                const monitorSize = resolveMonitorCanvasSize(transform.targetAspect);
+                return (
+                  <div className="w-full h-full flex items-center justify-center [container-type:size]">
+                    <canvas
+                      ref={canvasRef}
+                      data-testid="video-editor-monitor"
+                      style={{
+                        aspectRatio: `${monitorSize.w} / ${monitorSize.h}`,
+                        width: `min(100cqw, 100cqh * ${monitorSize.w} / ${monitorSize.h})`,
+                        height: 'auto',
+                      }}
+                      className="max-w-full max-h-full block rounded-[4px] border border-white/10 shadow-2xl bg-black"
+                    />
+                  </div>
+                );
+              })()}
               {statusMessage && (
                 <div
                   role="status"
@@ -1648,7 +1805,7 @@ export function VideoEditorModal({
                   { id: 'edit', label: 'Edit', icon: Sliders, testId: 'video-editor-edit-tab' },
                   { id: 'color', label: 'Color', icon: Wand2, testId: 'video-editor-color-tab' },
                   { id: 'titles', label: 'Titles', icon: Type, testId: 'video-editor-titles-tab' },
-                  { id: 'tools200', label: '200 Tools', icon: Sparkles, testId: 'video-editor-200-tab' },
+                  { id: 'tools200', label: '700 Tools', icon: Sparkles, testId: 'video-editor-200-tab' },
                   { id: 'export', label: 'Export', icon: Download, testId: 'video-editor-export-tab' },
                 ] as const
               ).map((tab) => {
@@ -2310,89 +2467,256 @@ export function VideoEditorModal({
                 </>
               )}
 
-              {/* TAB 4: 200 NEW VIDEO PRO TOOLS EXPLORER */}
+              {/* TAB 4: 700 VIDEO PRO TOOLS & OPTIMIZATIONS (+500 NEW + CLASSIC 200) */}
               {activeTab === 'tools200' && (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="relative flex-1">
-                      <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="search"
-                        value={featureSearch}
-                        data-testid="video-200-search"
-                        aria-label="Search 200 video editing features"
-                        placeholder="Search 200 video features (LUT, ProRes, GIF, split...)"
-                        onChange={(e) => setFeatureSearch(e.target.value)}
-                        className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
-                      />
-                    </div>
-                    <span
-                      data-testid="video-200-count"
-                      className="text-[11px] font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0"
+                <div className="space-y-2.5" data-testid="video-500-panel">
+                  {/* Suite Switcher: +500 New & Opt vs Classic 200 */}
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                    <button
+                      type="button"
+                      data-testid="video-tools-mode-ultra500"
+                      onClick={() => setToolsCatalogMode('ultra500')}
+                      className={`py-1.5 px-2 rounded-[3px] text-[11px] font-semibold transition-colors ${
+                        toolsCatalogMode === 'ultra500'
+                          ? 'bg-[var(--studio-accent)] text-white'
+                          : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                      }`}
                     >
-                      {filteredFeatures.length} / {PRO_VIDEO_200_FEATURES.length}
-                    </span>
+                      +500 New &amp; Opt ({VIDEO_ULTRA_500_FEATURES.length})
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="video-tools-mode-classic200"
+                      onClick={() => setToolsCatalogMode('classic200')}
+                      className={`py-1.5 px-2 rounded-[3px] text-[11px] font-semibold transition-colors ${
+                        toolsCatalogMode === 'classic200'
+                          ? 'bg-[var(--studio-accent)] text-white'
+                          : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                      }`}
+                    >
+                      Classic Suite ({PRO_VIDEO_200_FEATURES.length})
+                    </button>
                   </div>
 
-                  {/* Category Filter Strip */}
-                  <div className="flex flex-wrap gap-1">
-                    {FEATURE_GROUP_FILTERS.map((gf) => (
-                      <button
-                        key={gf.id}
-                        type="button"
-                        onClick={() => setFeatureGroupFilter(gf.id)}
-                        className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
-                          featureGroupFilter === gf.id
-                            ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                            : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                        }`}
-                      >
-                        {gf.label}
-                      </button>
-                    ))}
-                  </div>
+                  {toolsCatalogMode === 'ultra500' ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="search"
+                            value={ultra500Search}
+                            data-testid="video-500-search"
+                            aria-label="Search 500 additional video editing features and optimizations"
+                            placeholder="Search 500 new video tools (proxy, ramp, LUT, 4K...)"
+                            onChange={(e) => setUltra500Search(e.target.value)}
+                            className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
+                          />
+                        </div>
+                        <span
+                          data-testid="video-500-count"
+                          className="text-[11px] font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0"
+                        >
+                          {filteredUltra500Features.length} / {VIDEO_ULTRA_500_FEATURES.length}
+                        </span>
+                      </div>
 
-                  {/* Interactive 200-Feature Catalog */}
-                  <div
-                    data-testid="video-200-list"
-                    className="space-y-1 max-h-[540px] overflow-y-auto pr-0.5"
-                  >
-                    {filteredFeatures.map((item) => {
-                      const applied = lastAppliedFeatureId === item.id;
-                      return (
+                      {/* 10 Category Filter Chips (50 each) */}
+                      <div className="flex flex-wrap gap-1">
                         <button
-                          key={item.id}
                           type="button"
-                          onClick={() => applyProFeature(item)}
-                          className={`w-full px-2.5 py-2 rounded-[4px] border text-left flex items-start justify-between gap-2 transition-colors ${
-                            applied
-                              ? 'bg-[#15283d] border-[#31a8ff] text-white'
-                              : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
+                          onClick={() => setUltra500Category('all')}
+                          className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                            ultra500Category === 'all'
+                              ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
+                              : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                           }`}
                         >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-[10px] text-[var(--studio-accent-strong)] shrink-0">
-                                #{String(item.number).padStart(3, '0')}
-                              </span>
-                              <span className="text-[11.5px] font-semibold truncate">
-                                {item.name}
-                              </span>
-                            </div>
-                            <p className="text-[10.5px] text-[var(--studio-ink-muted)] leading-snug mt-0.5">
-                              {item.description}
-                            </p>
-                          </div>
-                          <span className="shrink-0 flex flex-col items-end gap-1">
-                            <span className="text-[9.5px] font-mono uppercase text-[var(--studio-ink-muted)]">
-                              {item.groupLabel}
-                            </span>
-                            {applied && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                          </span>
+                          All (500)
                         </button>
-                      );
-                    })}
-                  </div>
+                        {VIDEO_ULTRA_500_CATEGORIES.map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            data-testid={`video-500-cat-${cat.id}`}
+                            onClick={() => setUltra500Category(cat.id)}
+                            className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                              ultra500Category === cat.id
+                                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
+                                : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                            }`}
+                          >
+                            {cat.shortLabel} (50)
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Pinned Quick Actions */}
+                      {pinnedUltra500Ids.length > 0 && !ultra500Search && ultra500Category === 'all' && (
+                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                          <span className="text-[9.5px] font-mono uppercase text-[var(--studio-ink-muted)] shrink-0">
+                            Pinned:
+                          </span>
+                          {pinnedUltra500Ids.map((pid) => {
+                            const feat = VIDEO_ULTRA_500_FEATURES.find((f) => f.id === pid);
+                            if (!feat) return null;
+                            return (
+                              <button
+                                key={pid}
+                                type="button"
+                                onClick={() => handleApplyUltra500Feature(pid)}
+                                className="px-2 py-0.5 text-[10px] rounded bg-[var(--studio-accent)]/15 hover:bg-[var(--studio-accent)]/30 text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/35 whitespace-nowrap shrink-0"
+                              >
+                                #{feat.number} {feat.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Scrollable 500-Feature Interactive List */}
+                      <div
+                        data-testid="video-500-list"
+                        className="space-y-1 max-h-[480px] overflow-y-auto pr-0.5"
+                      >
+                        {filteredUltra500Features.map((item) => {
+                          const applied = lastAppliedUltra500Id === item.id;
+                          const isPinned = pinnedUltra500Ids.includes(item.id);
+                          return (
+                            <div
+                              key={item.id}
+                              data-testid={`video-500-item-${item.localIndex}`}
+                              className={`w-full px-2.5 py-2 rounded-[4px] border flex items-center justify-between gap-2 transition-colors ${
+                                applied
+                                  ? 'bg-[#15283d] border-[#31a8ff] text-white'
+                                  : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono text-[10px] text-[var(--studio-accent-strong)] shrink-0">
+                                    #{item.number}
+                                  </span>
+                                  <span className="text-[11.5px] font-semibold truncate">
+                                    {item.name}
+                                  </span>
+                                  <span className="px-1 py-0.2 text-[9px] font-mono rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] text-emerald-300 shrink-0">
+                                    {item.badge}
+                                  </span>
+                                </div>
+                                <p className="text-[10.5px] text-[var(--studio-ink-muted)] leading-snug mt-0.5 truncate">
+                                  {item.description}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Pin ${item.name}`}
+                                  onClick={() => togglePinUltra500(item.id)}
+                                  className={`p-1 rounded hover:bg-[var(--studio-hover)] ${
+                                    isPinned ? 'text-amber-400' : 'text-[var(--studio-ink-muted)]'
+                                  }`}
+                                >
+                                  <Pin className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`video-500-apply-${item.localIndex}`}
+                                  onClick={() => handleApplyUltra500Feature(item.id)}
+                                  className="px-2 py-1 text-[10px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white"
+                                >
+                                  {applied ? 'Applied' : 'Apply'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="search"
+                            value={featureSearch}
+                            data-testid="video-200-search"
+                            aria-label="Search 200 classic video editing features"
+                            placeholder="Search 200 classic video features (LUT, ProRes, GIF, split...)"
+                            onChange={(e) => setFeatureSearch(e.target.value)}
+                            className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
+                          />
+                        </div>
+                        <span
+                          data-testid="video-200-count"
+                          className="text-[11px] font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0"
+                        >
+                          {filteredFeatures.length} / {PRO_VIDEO_200_FEATURES.length}
+                        </span>
+                      </div>
+
+                      {/* Category Filter Strip */}
+                      <div className="flex flex-wrap gap-1">
+                        {FEATURE_GROUP_FILTERS.map((gf) => (
+                          <button
+                            key={gf.id}
+                            type="button"
+                            onClick={() => setFeatureGroupFilter(gf.id)}
+                            className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                              featureGroupFilter === gf.id
+                                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
+                                : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                            }`}
+                          >
+                            {gf.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Interactive Classic 200-Feature Catalog */}
+                      <div
+                        data-testid="video-200-list"
+                        className="space-y-1 max-h-[480px] overflow-y-auto pr-0.5"
+                      >
+                        {filteredFeatures.map((item) => {
+                          const applied = lastAppliedFeatureId === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => applyProFeature(item)}
+                              className={`w-full px-2.5 py-2 rounded-[4px] border text-left flex items-start justify-between gap-2 transition-colors ${
+                                applied
+                                  ? 'bg-[#15283d] border-[#31a8ff] text-white'
+                                  : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono text-[10px] text-[var(--studio-accent-strong)] shrink-0">
+                                    #{String(item.number).padStart(3, '0')}
+                                  </span>
+                                  <span className="text-[11.5px] font-semibold truncate">
+                                    {item.name}
+                                  </span>
+                                </div>
+                                <p className="text-[10.5px] text-[var(--studio-ink-muted)] leading-snug mt-0.5">
+                                  {item.description}
+                                </p>
+                              </div>
+                              <span className="shrink-0 flex flex-col items-end gap-1">
+                                <span className="text-[9.5px] font-mono uppercase text-[var(--studio-ink-muted)]">
+                                  {item.groupLabel}
+                                </span>
+                                {applied && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
