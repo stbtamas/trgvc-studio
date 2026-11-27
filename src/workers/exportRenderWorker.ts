@@ -17,6 +17,11 @@ import {
   renderLyricsOverlay,
   renderVisualizerFrame,
 } from '../utils/visualizerRenderer';
+import {
+  compositeUpscaledKeyframePlate,
+  type AiUpscaleCompositeMode,
+  type UpscaledKeyframePlate,
+} from '../utils/aiKeyframeUpscaler';
 
 export interface ExportWorkerRequest {
   type?: 'start';
@@ -45,6 +50,9 @@ export interface ExportWorkerRequest {
   cues: LyricCue[];
   probe?: WebCodecsProbeResult;
   backgroundBitmap?: ImageBitmap | null;
+  upscaledKeyframes?: Array<{ timeSec: number; bitmap: ImageBitmap }>;
+  upscaledCompositeMode?: AiUpscaleCompositeMode;
+  upscaledBlendStrength?: number;
 }
 
 export interface ExportWorkerChunkAck {
@@ -189,7 +197,15 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     cues,
     probe,
     backgroundBitmap = null,
+    upscaledKeyframes = [],
+    upscaledCompositeMode = 'optical-detail',
+    upscaledBlendStrength = 0.72,
   } = req;
+
+  const upscaledPlates: UpscaledKeyframePlate[] = upscaledKeyframes.map((kf) => ({
+    timeSec: kf.timeSec,
+    source: kf.bitmap,
+  }));
 
   let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
   const peakCaps = new Float32Array(64);
@@ -341,6 +357,19 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
           backgroundImage: backgroundBitmap,
           cues,
         });
+
+        if (upscaledPlates.length > 0) {
+          compositeUpscaledKeyframePlate({
+            ctx: slot.ctx,
+            width,
+            height,
+            keyframes: upscaledPlates,
+            timeSec: tSec,
+            compositeMode: upscaledCompositeMode,
+            blendStrength: upscaledBlendStrength,
+            beatBoost: metrics.beatPulse,
+          });
+        }
 
         renderLyricsOverlay(
           slot.ctx,
@@ -509,6 +538,19 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         cues,
       });
 
+      if (upscaledPlates.length > 0) {
+        compositeUpscaledKeyframePlate({
+          ctx: activeSurface.ctx,
+          width,
+          height,
+          keyframes: upscaledPlates,
+          timeSec: tSec,
+          compositeMode: upscaledCompositeMode,
+          blendStrength: upscaledBlendStrength,
+          beatBoost: metrics.beatPulse,
+        });
+      }
+
       renderLyricsOverlay(
         activeSurface.ctx,
         width,
@@ -595,6 +637,13 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     if (backgroundBitmap) {
       try {
         backgroundBitmap.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+    for (const kf of upscaledKeyframes) {
+      try {
+        kf.bitmap.close();
       } catch {
         // Ignore close error
       }

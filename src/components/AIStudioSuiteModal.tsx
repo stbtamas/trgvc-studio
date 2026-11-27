@@ -28,7 +28,12 @@ import { useFirebase } from '../contexts/FirebaseContext';
 import type { LyricCue } from '../types';
 import {
   base64ToBlob,
+  buildEnhancedImagePrompt,
   float32ToPcm16Base64,
+  getImageResolutionDimensions,
+  IMAGE_4K_STYLE_PRESETS,
+  IMAGE_ASPECT_RATIO_OPTIONS,
+  IMAGE_RESOLUTION_OPTIONS,
   LIVE_VOICE_OPTIONS,
   pcm16Base64ToFloat32,
   transcriptTextToLyricCues,
@@ -209,11 +214,14 @@ export function AIStudioSuiteModal({
     prompt: string;
   } | null>(null);
 
-  // --- Tab 5: Create & Edit Images (gemini-nano-banana-2.1) ---
+  // --- Tab 5: Create & Edit Images up to 4K (gemini-nano-banana-2.1) ---
   const [imageMode, setImageMode] = useState<'create' | 'edit'>('create');
   const [imagePrompt, setImagePrompt] = useState(IMAGE_QUICK_PROMPTS[0]);
+  const [imageStylePresetId, setImageStylePresetId] = useState<string>('stage-backdrop');
+  const [imageAvoidPrompt, setImageAvoidPrompt] = useState('');
+  const [imageUseSearchGrounding, setImageUseSearchGrounding] = useState(false);
   const [imageAspect, setImageAspect] = useState<ImageAspectRatio>('16:9');
-  const [imageSize, setImageSize] = useState<ImageResolutionOption>('1K');
+  const [imageSize, setImageSize] = useState<ImageResolutionOption>('4K');
   const [imageSource, setImageSource] = useState<{
     base64: string;
     mimeType: string;
@@ -228,6 +236,9 @@ export function AIStudioSuiteModal({
     dataUrl: string;
     text: string;
     prompt: string;
+    imageSize: ImageResolutionOption;
+    aspectRatio: ImageAspectRatio;
+    groundingSources?: Array<{ title: string; uri: string }>;
   } | null>(null);
 
   useEffect(() => {
@@ -705,13 +716,14 @@ export function AIStudioSuiteModal({
     }
   };
 
-  // --- Handlers: Tab 5 (Image & Art Lab — gemini-nano-banana-2.1) ---
+  // --- Handlers: Tab 5 (4K Image & Art Lab — gemini-nano-banana-2.1) ---
   const handleGenerateImage = async () => {
     if (!imagePrompt.trim()) return;
     if (imageMode === 'edit' && !imageSource) {
       setImageError('Upload an image or capture the current stage frame to edit.');
       return;
     }
+    const finalPrompt = buildEnhancedImagePrompt(imagePrompt, imageStylePresetId, imageAvoidPrompt);
     setGeneratingImage(true);
     setImageError(null);
     try {
@@ -719,9 +731,10 @@ export function AIStudioSuiteModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: imagePrompt.trim(),
+          prompt: finalPrompt,
           aspectRatio: imageAspect,
           imageSize,
+          useSearchGrounding: imageUseSearchGrounding,
           sourceImageBase64: imageMode === 'edit' ? imageSource?.base64 : undefined,
           sourceMimeType: imageMode === 'edit' ? imageSource?.mimeType : undefined,
         }),
@@ -730,27 +743,35 @@ export function AIStudioSuiteModal({
         imageBase64?: string;
         mimeType?: string;
         text?: string;
+        imageSize?: ImageResolutionOption;
+        aspectRatio?: ImageAspectRatio;
+        groundingSources?: Array<{ title: string; uri: string }>;
         error?: string;
       };
       if (!res.ok || !data.imageBase64) {
         throw new Error(data.error || 'Image generation failed.');
       }
       const mimeType = data.mimeType || 'image/png';
+      const resolvedSize = data.imageSize || imageSize;
+      const resolvedAspect = data.aspectRatio || imageAspect;
       setGeneratedImage({
         base64: data.imageBase64,
         mimeType,
         dataUrl: `data:${mimeType};base64,${data.imageBase64}`,
         text: data.text || '',
-        prompt: imagePrompt.trim(),
+        prompt: finalPrompt,
+        imageSize: resolvedSize,
+        aspectRatio: resolvedAspect,
+        groundingSources: data.groundingSources,
       });
       void logAiCreation({
         kind: 'image',
         model: 'gemini-nano-banana-2.1',
-        prompt: imagePrompt.trim(),
-        summary: data.text || `${imageMode === 'edit' ? 'Edited' : 'Created'} ${imageSize} artwork`,
-        aspectRatio: imageAspect,
+        prompt: finalPrompt,
+        summary: data.text || `${imageMode === 'edit' ? 'Edited' : 'Created'} ${resolvedSize} (${resolvedAspect}) artwork`,
+        aspectRatio: resolvedAspect,
       });
-      onNotify('Artwork ready! Apply it as your stage background to sync the palette.');
+      onNotify(`${resolvedSize} artwork ready! Apply it as your stage background or animate it in Video Studio.`);
     } catch (err) {
       setImageError(err instanceof Error ? err.message : 'Image generation failed.');
     } finally {
@@ -790,7 +811,7 @@ export function AIStudioSuiteModal({
     { id: 'music', label: 'Music Gen', sub: 'Lyria 3', icon: Music },
     { id: 'live', label: 'Live Voice', sub: 'Real-Time', icon: PhoneCall },
     { id: 'video', label: 'Video Studio', sub: 'Text & Animate', icon: Film },
-    { id: 'image', label: 'Image Lab', sub: 'Create & Edit', icon: ImageIcon },
+    { id: 'image', label: '4K Image Lab', sub: '1K · 2K · 4K', icon: ImageIcon },
   ];
 
   return (
@@ -1722,23 +1743,25 @@ export function AIStudioSuiteModal({
               </div>
             )}
 
-            {/* TAB 5: IMAGE & ART LAB (CREATE & EDIT — gemini-nano-banana-2.1) */}
-            {activeTab === 'image' && (
+            {/* TAB 5: 4K IMAGE & ART LAB (CREATE & EDIT — gemini-nano-banana-2.1) */}
+            {activeTab === 'image' && (() => {
+              const targetDims = getImageResolutionDimensions(imageAspect, imageSize);
+              return (
               <div data-testid="ai-panel-image" className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--studio-border)]">
                   <div>
-                    <h3 className="text-sm font-semibold">Create &amp; Edit Stage Artwork</h3>
+                    <h3 className="text-sm font-semibold">4K AI Image &amp; Stage Artwork Lab</h3>
                     <p className="text-xs text-[var(--studio-ink-muted)] mt-0.5">
-                      Generate cover art and concert backdrops from prompts or edit uploaded images, then apply directly to VEXORA Stage.
+                      Generate native 1K, 2K, or 4K Ultra HD album covers and backdrops, edit photos, or hand off straight to Video Studio.
                     </p>
                   </div>
-                  <span className="text-[11px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                    gemini-nano-banana-2.1
+                  <span className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
+                    gemini-nano-banana-2.1 · {targetDims.label} (~{targetDims.megapixels} MP)
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-6 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4">
+                  <div className="lg:col-span-6 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-3.5">
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -1750,7 +1773,7 @@ export function AIStudioSuiteModal({
                             : 'bg-[var(--studio-panel)]/60 border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
                         }`}
                       >
-                        Create New Image
+                        Create New 4K Artwork
                       </button>
                       <button
                         type="button"
@@ -1762,7 +1785,7 @@ export function AIStudioSuiteModal({
                             : 'bg-[var(--studio-panel)]/60 border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
                         }`}
                       >
-                        Edit Existing Image
+                        Edit / Upscale Image
                       </button>
                     </div>
 
@@ -1817,11 +1840,53 @@ export function AIStudioSuiteModal({
                           </div>
                         ) : (
                           <p className="text-[11px] text-[var(--studio-ink-muted)]">
-                            Upload album art or capture your stage to transform it with natural-language edit prompts.
+                            Upload album art or capture your stage to transform or re-render it in 4K.
                           </p>
                         )}
                       </div>
                     )}
+
+                    {/* Resolution Segmented Selector (1K / 2K / 4K Ultra HD) */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-[var(--studio-ink-muted)]">Output Resolution</span>
+                        <span
+                          data-testid="image-resolution-readout"
+                          className="text-[11px] font-mono tabular-nums text-[var(--studio-accent)]"
+                        >
+                          {targetDims.label} · {targetDims.megapixels} MP
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {IMAGE_RESOLUTION_OPTIONS.map((opt) => {
+                          const active = imageSize === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-testid={`image-res-${opt.id}`}
+                              aria-pressed={active}
+                              onClick={() => setImageSize(opt.id)}
+                              className={`px-2.5 py-2 rounded-lg border text-left transition-colors ${
+                                active
+                                  ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                                  : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                              }`}
+                            >
+                              <div className="text-xs font-semibold flex items-center justify-between">
+                                <span>{opt.label}</span>
+                                {opt.id === '4K' && (
+                                  <span className="text-[9px] font-mono uppercase text-[var(--studio-accent)]">UHD</span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-[var(--studio-ink-muted)] truncate mt-0.5">
+                                {opt.subtitle}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
                     <div className="space-y-1.5">
                       <label htmlFor="image-prompt-input" className="block text-xs font-medium">
@@ -1835,51 +1900,102 @@ export function AIStudioSuiteModal({
                         rows={3}
                         placeholder={
                           imageMode === 'edit'
-                            ? 'e.g. Add volumetric cyan laser beams and subtle film grain...'
+                            ? 'e.g. Add volumetric cyan laser beams and crisp 4K lens reflections...'
                             : 'Describe the cover art, lighting, texture, and composition...'
                         }
                         className="w-full px-3 py-2 text-xs leading-relaxed rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] focus:outline-none focus:border-[var(--studio-accent)] resize-none"
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {IMAGE_QUICK_PROMPTS.map((preset, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setImagePrompt(preset)}
-                          className="px-2.5 py-1.5 text-[11px] text-left text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] rounded-lg truncate transition-colors"
-                        >
-                          {preset}
-                        </button>
-                      ))}
+                    {/* 4K Art Direction Style Presets */}
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] text-[var(--studio-ink-muted)]">Art Direction Preset</span>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {IMAGE_4K_STYLE_PRESETS.map((style) => {
+                          const active = imageStylePresetId === style.id;
+                          return (
+                            <button
+                              key={style.id}
+                              type="button"
+                              data-testid={`image-style-${style.id}`}
+                              onClick={() => setImageStylePresetId(style.id)}
+                              className={`px-2 py-1.5 text-[11px] font-medium rounded-md border truncate transition-colors ${
+                                active
+                                  ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                                  : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                              }`}
+                            >
+                              {style.name}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <label className="block text-[11px] text-[var(--studio-ink-muted)]">Aspect Ratio</label>
+                        <label htmlFor="image-aspect-select" className="block text-[11px] text-[var(--studio-ink-muted)]">
+                          Aspect Ratio (incl. Panoramic)
+                        </label>
                         <select
+                          id="image-aspect-select"
+                          data-testid="image-aspect-select"
                           value={imageAspect}
                           onChange={(e) => setImageAspect(e.target.value as ImageAspectRatio)}
                           className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)]"
                         >
-                          <option value="16:9">16:9 Widescreen</option>
-                          <option value="9:16">9:16 Vertical</option>
-                          <option value="1:1">1:1 Album Cover</option>
-                          <option value="4:3">4:3 Classic</option>
+                          {IMAGE_ASPECT_RATIO_OPTIONS.map((ar) => (
+                            <option key={ar.id} value={ar.id}>
+                              {ar.label}
+                            </option>
+                          ))}
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-[11px] text-[var(--studio-ink-muted)]">Resolution</label>
-                        <select
-                          value={imageSize}
-                          onChange={(e) => setImageSize(e.target.value as ImageResolutionOption)}
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)]"
-                        >
-                          <option value="1K">1K Fast</option>
-                          <option value="2K">2K Crisp Studio</option>
-                        </select>
+                        <label htmlFor="image-avoid-input" className="block text-[11px] text-[var(--studio-ink-muted)]">
+                          Exclude / Avoid (Optional)
+                        </label>
+                        <input
+                          id="image-avoid-input"
+                          type="text"
+                          value={imageAvoidPrompt}
+                          onChange={(e) => setImageAvoidPrompt(e.target.value)}
+                          placeholder="e.g. text, watermarks, clutter"
+                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] focus:outline-none focus:border-[var(--studio-accent)]"
+                        />
                       </div>
+                    </div>
+
+                    {/* Google Search + Image Grounding Toggle */}
+                    <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)]">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[var(--studio-ink)]">
+                          Live Web &amp; Visual Reference Grounding
+                        </div>
+                        <div className="text-[10px] text-[var(--studio-ink-muted)]">
+                          Ground real-world landmarks, instruments, or current visuals with Google Search.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={imageUseSearchGrounding}
+                        data-testid="image-search-grounding-toggle"
+                        onClick={() => setImageUseSearchGrounding((v) => !v)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                          imageUseSearchGrounding
+                            ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]'
+                            : 'bg-[var(--studio-elevated)] border-[var(--studio-border-strong)]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                            imageUseSearchGrounding
+                              ? 'translate-x-4 bg-[var(--studio-accent)]'
+                              : 'translate-x-0.5 bg-[var(--studio-ink-muted)]'
+                          }`}
+                        />
+                      </button>
                     </div>
 
                     <button
@@ -1892,12 +2008,18 @@ export function AIStudioSuiteModal({
                       {generatingImage ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                          <span>{imageMode === 'edit' ? 'Editing Artwork...' : 'Creating Artwork...'}</span>
+                          <span>
+                            {imageMode === 'edit' ? `Editing in ${imageSize}...` : `Rendering ${imageSize} Artwork...`}
+                          </span>
                         </>
                       ) : (
                         <>
                           <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{imageMode === 'edit' ? 'Edit Image' : 'Create Image'}</span>
+                          <span>
+                            {imageMode === 'edit'
+                              ? `Edit Image (${imageSize})`
+                              : `Generate ${imageSize} Image (${targetDims.label})`}
+                          </span>
                         </>
                       )}
                     </button>
@@ -1907,20 +2029,60 @@ export function AIStudioSuiteModal({
                         {imageError}
                       </p>
                     )}
+
+                    <div className="space-y-1">
+                      <span className="block text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
+                        Quick Prompt Starters
+                      </span>
+                      <div className="grid grid-cols-1 gap-1">
+                        {IMAGE_QUICK_PROMPTS.map((preset, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setImagePrompt(preset)}
+                            className="px-2.5 py-1 text-[11px] text-left text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] rounded-md truncate transition-colors"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Image Preview & Apply to Stage */}
+                  {/* Image Preview & Direct Stage / Video Handoff */}
                   <div className="lg:col-span-6 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col justify-between gap-3">
                     {generatedImage ? (
                       <>
                         <div className="space-y-2">
+                          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
+                            <span>
+                              Rendered: <strong className="text-[var(--studio-accent)]">{generatedImage.imageSize}</strong> · {generatedImage.aspectRatio}
+                            </span>
+                            <span>{generatedImage.mimeType}</span>
+                          </div>
                           <img
                             src={generatedImage.dataUrl}
-                            alt="Generated studio artwork"
-                            className="w-full max-h-72 object-contain rounded-lg bg-black/40 border border-[var(--studio-border)]"
+                            alt="Generated 4K studio artwork"
+                            className="w-full max-h-80 object-contain rounded-lg bg-black/40 border border-[var(--studio-border)]"
                           />
                           {generatedImage.text && (
                             <p className="text-[11px] text-[var(--studio-ink-muted)]">{generatedImage.text}</p>
+                          )}
+                          {generatedImage.groundingSources && generatedImage.groundingSources.length > 0 && (
+                            <div className="pt-1 border-t border-[var(--studio-border)] text-[10px] text-[var(--studio-ink-muted)] space-y-0.5">
+                              <div className="font-mono uppercase">Search Grounding Sources</div>
+                              {generatedImage.groundingSources.map((src, i) => (
+                                <a
+                                  key={i}
+                                  href={src.uri}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="block truncate text-[var(--studio-accent)] hover:underline"
+                                >
+                                  {src.title || src.uri}
+                                </a>
+                              ))}
+                            </div>
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1930,17 +2092,39 @@ export function AIStudioSuiteModal({
                             onClick={() => {
                               const blob = base64ToBlob(generatedImage.base64, generatedImage.mimeType);
                               const ext = generatedImage.mimeType.includes('jpeg') ? 'jpg' : 'png';
-                              const file = new File([blob], `vexora-ai-art-${Date.now()}.${ext}`, {
-                                type: generatedImage.mimeType,
-                              });
+                              const file = new File(
+                                [blob],
+                                `vexora-ai-${generatedImage.imageSize.toLowerCase()}-${Date.now()}.${ext}`,
+                                { type: generatedImage.mimeType }
+                              );
                               onApplyBackgroundImage(file);
-                              onNotify('Applied AI artwork to VEXORA Stage and synced palette.');
+                              onNotify(`Applied ${generatedImage.imageSize} AI artwork to VEXORA Stage and synced palette.`);
                               onClose();
                             }}
                             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] hover:bg-[var(--studio-accent-strong)] transition-colors"
                           >
                             <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Apply as Stage Background</span>
+                            <span>Apply to Stage</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="image-animate-video-btn"
+                            onClick={() => {
+                              setVideoMode('animate');
+                              setVideoSourceImage({
+                                base64: generatedImage.base64,
+                                mimeType: generatedImage.mimeType,
+                                dataUrl: generatedImage.dataUrl,
+                                name: `vexora-${generatedImage.imageSize.toLowerCase()}-frame.png`,
+                              });
+                              setVideoAspect(generatedImage.aspectRatio === '9:16' ? '9:16' : '16:9');
+                              setActiveTab('video');
+                              onNotify('Sent 4K artwork to Video Studio for AI animation.');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] transition-colors"
+                          >
+                            <Film className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                            <span>Animate</span>
                           </button>
                           <button
                             type="button"
@@ -1950,37 +2134,38 @@ export function AIStudioSuiteModal({
                                 base64: generatedImage.base64,
                                 mimeType: generatedImage.mimeType,
                                 dataUrl: generatedImage.dataUrl,
-                                name: 'generated-artwork.png',
+                                name: `generated-${generatedImage.imageSize.toLowerCase()}.png`,
                               });
                               onNotify('Loaded generated artwork into Edit mode.');
                             }}
                             className="px-3 py-2 text-xs font-medium rounded-lg bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] transition-colors"
                           >
-                            Edit Further
+                            Edit
                           </button>
                           <a
                             href={generatedImage.dataUrl}
-                            download={`vexora-artwork-${Date.now()}.png`}
+                            download={`vexora-artwork-${generatedImage.imageSize.toLowerCase()}-${Date.now()}.png`}
                             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] transition-colors"
                           >
                             <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>.png</span>
+                            <span>{generatedImage.imageSize} .png</span>
                           </a>
                         </div>
                       </>
                     ) : (
-                      <div className="flex-1 min-h-[260px] flex flex-col items-center justify-center text-center p-6 border border-dashed border-[var(--studio-border)] rounded-lg">
-                        <ImageIcon className="w-7 h-7 text-[var(--studio-ink-muted)] mb-2" aria-hidden="true" />
-                        <p className="text-xs font-medium">Artwork preview appears here</p>
+                      <div className="flex-1 min-h-[280px] flex flex-col items-center justify-center text-center p-6 border border-dashed border-[var(--studio-border)] rounded-lg">
+                        <ImageIcon className="w-7 h-7 text-[var(--studio-accent)] mb-2" aria-hidden="true" />
+                        <p className="text-xs font-semibold">Native 4K Ultra HD Artwork Canvas</p>
                         <p className="text-[11px] text-[var(--studio-ink-muted)] mt-1 max-w-xs">
-                          Create studio backgrounds from text or edit existing photos with Gemini Nano Banana 2.1.
+                          Powered by Gemini Nano Banana 2.1 with 1K / 2K / 4K output, ultrawide panoramic ratios, live web visual grounding, and 1-click Video Studio animation.
                         </p>
                       </div>
                     )}
                   </div>
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Optional Cloud Creation History Sidebar */}

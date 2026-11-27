@@ -10,7 +10,7 @@ export interface VideoFormatSpec {
   id: ExportVideoFormatId;
   label: string;
   shortLabel: string;
-  extension: 'mp4' | 'webm' | 'mov';
+  extension: 'mp4' | 'webm' | 'mov' | 'mkv' | 'ts' | 'gif';
   mimeType: string;
   description: string;
   codecLabel: string;
@@ -75,6 +75,50 @@ export const EXPORT_VIDEO_FORMATS: readonly VideoFormatSpec[] = [
     codecLabel: 'MOV H.264 + PCM',
     supportsWebCodecsCopy: true,
     encodeSpeedFactor: 1.2,
+  },
+  {
+    id: 'mov-prores',
+    label: 'MOV · Apple ProRes 422',
+    shortLabel: 'ProRes 422',
+    extension: 'mov',
+    mimeType: 'video/quicktime',
+    description: '10-bit 4:2:2 intra-frame mezzanine master + 24-bit PCM for Premiere & Resolve.',
+    codecLabel: 'ProRes 422 + PCM',
+    supportsWebCodecsCopy: false,
+    encodeSpeedFactor: 0.9,
+  },
+  {
+    id: 'mkv-hevc',
+    label: 'MKV · Matroska HEVC',
+    shortLabel: 'MKV HEVC',
+    extension: 'mkv',
+    mimeType: 'video/x-matroska',
+    description: 'Archival open Matroska container pairing H.265 video with lossless FLAC audio.',
+    codecLabel: 'MKV H.265 + FLAC',
+    supportsWebCodecsCopy: false,
+    encodeSpeedFactor: 1.0,
+  },
+  {
+    id: 'ts-mpeg',
+    label: 'MPEG-TS · Broadcast',
+    shortLabel: 'MPEG-TS',
+    extension: 'ts',
+    mimeType: 'video/mp2t',
+    description: 'Packetized H.264 transport stream for IPTV, HLS live playout & broadcast decks.',
+    codecLabel: 'TS H.264 + AAC',
+    supportsWebCodecsCopy: false,
+    encodeSpeedFactor: 1.25,
+  },
+  {
+    id: 'gif-hq',
+    label: 'GIF · Adaptive Loop',
+    shortLabel: 'GIF Loop',
+    extension: 'gif',
+    mimeType: 'image/gif',
+    description: '256-color adaptive palette animated GIF with Floyd-Steinberg dithering (silent).',
+    codecLabel: 'GIF Palettegen',
+    supportsWebCodecsCopy: false,
+    encodeSpeedFactor: 0.7,
   },
 ];
 

@@ -3,9 +3,100 @@ import type { AspectRatioId, LyricCue, TimelineMarker, VisualizerConfig } from '
 export type AiCreationKind = 'transcript' | 'music' | 'image' | 'video' | 'live-session';
 export type MusicGenerationMode = 'clip' | 'pro';
 export type VideoAspectRatio = '16:9' | '9:16';
-export type ImageAspectRatio = '16:9' | '9:16' | '1:1' | '4:3' | '3:4';
-export type ImageResolutionOption = '1K' | '2K';
+export type ImageAspectRatio =
+  | '16:9'
+  | '9:16'
+  | '1:1'
+  | '4:3'
+  | '3:4'
+  | '4:1'
+  | '8:1'
+  | '1:4'
+  | '1:8';
+export type ImageResolutionOption = '1K' | '2K' | '4K';
 export type LiveVoiceName = 'Zephyr' | 'Kore' | 'Puck' | 'Charon' | 'Fenrir';
+
+export const IMAGE_ASPECT_RATIO_OPTIONS: ReadonlyArray<{
+  id: ImageAspectRatio;
+  label: string;
+  category: 'standard' | 'panoramic';
+}> = [
+  { id: '16:9', label: '16:9 Widescreen', category: 'standard' },
+  { id: '9:16', label: '9:16 Vertical Reels', category: 'standard' },
+  { id: '1:1', label: '1:1 Album Cover', category: 'standard' },
+  { id: '4:3', label: '4:3 Classic Frame', category: 'standard' },
+  { id: '3:4', label: '3:4 Portrait Poster', category: 'standard' },
+  { id: '4:1', label: '4:1 Ultrawide Banner', category: 'panoramic' },
+  { id: '8:1', label: '8:1 Stage Ribbon', category: 'panoramic' },
+  { id: '1:4', label: '1:4 Tall Strip', category: 'panoramic' },
+  { id: '1:8', label: '1:8 Skyscraper Strip', category: 'panoramic' },
+];
+
+export const IMAGE_RESOLUTION_OPTIONS: ReadonlyArray<{
+  id: ImageResolutionOption;
+  label: string;
+  subtitle: string;
+}> = [
+  { id: '1K', label: '1K Fast', subtitle: 'Quick iteration (~1024px)' },
+  { id: '2K', label: '2K Studio', subtitle: 'Crisp HD master (~2048px)' },
+  { id: '4K', label: '4K Ultra HD', subtitle: 'Print & 4K stage master (~4096px)' },
+];
+
+export interface Image4KStylePreset {
+  id: string;
+  name: string;
+  directive: string;
+}
+
+export const IMAGE_4K_STYLE_PRESETS: readonly Image4KStylePreset[] = [
+  {
+    id: 'none',
+    name: 'Raw Prompt',
+    directive: '',
+  },
+  {
+    id: 'album-4k',
+    name: 'Album 4K',
+    directive:
+      'iconic vinyl album sleeve art direction, razor-sharp micro-detail, dramatic studio rim light, zero text watermark',
+  },
+  {
+    id: 'stage-backdrop',
+    name: 'Stage Light',
+    directive:
+      'wide architectural concert stage backdrop, atmospheric volumetric lighting, deep obsidian negative space for visualizer overlay, ultra-clean 4K render',
+  },
+  {
+    id: 'macro-glass',
+    name: 'Macro Glass',
+    directive:
+      'macro studio photography, caustic refraction through precision optical glass, subtle chromatic dispersion, 100mm macro lens bokeh',
+  },
+  {
+    id: 'vinyl-retro',
+    name: 'Retro Vinyl',
+    directive:
+      'editorial 1980s sleeve design, fine archival grain, rich halftone tonal depth, crisp high-resolution print finish',
+  },
+  {
+    id: 'cinema-anamorphic',
+    name: '35mm Film',
+    directive:
+      'shot on 35mm anamorphic cinema lens, subtle horizontal flare, Kodak Vision3 color science, crisp 4K film scan',
+  },
+  {
+    id: 'minimal-arch',
+    name: 'Minimal Arch',
+    directive:
+      'brutalist gallery lighting, serene geometric shadows, matte stone and brushed aluminum surfaces, museum-grade composition',
+  },
+  {
+    id: 'audio-abstract',
+    name: 'Sonic Fluid',
+    directive:
+      'sculptural liquid ferrofluid and luminous harmonic waves suspended in dark space, physically based lighting, 8K texture clarity',
+  },
+];
 
 export const LIVE_VOICE_OPTIONS: ReadonlyArray<{
   id: LiveVoiceName;
@@ -46,6 +137,17 @@ const ALLOWED_CREATION_KINDS = new Set<AiCreationKind>([
   'image',
   'video',
   'live-session',
+]);
+const ALLOWED_IMAGE_ASPECT_RATIOS = new Set<ImageAspectRatio>([
+  '16:9',
+  '9:16',
+  '1:1',
+  '4:3',
+  '3:4',
+  '4:1',
+  '8:1',
+  '1:4',
+  '1:8',
 ]);
 
 export function isValidFirestoreId(id: string): boolean {
@@ -98,14 +200,60 @@ export function normalizeVideoResolution(raw: unknown): '360p' | '720p' | '1080p
 }
 
 export function normalizeImageAspectRatio(raw: unknown): ImageAspectRatio {
-  if (raw === '16:9' || raw === '9:16' || raw === '1:1' || raw === '4:3' || raw === '3:4') {
-    return raw;
+  if (typeof raw === 'string' && ALLOWED_IMAGE_ASPECT_RATIOS.has(raw as ImageAspectRatio)) {
+    return raw as ImageAspectRatio;
   }
   return '16:9';
 }
 
 export function normalizeImageResolution(raw: unknown): ImageResolutionOption {
-  return raw === '2K' ? '2K' : '1K';
+  if (raw === '4K' || raw === '2K' || raw === '1K') return raw;
+  return '1K';
+}
+
+export function getImageResolutionDimensions(
+  aspectRatio: ImageAspectRatio,
+  imageSize: ImageResolutionOption
+): { width: number; height: number; megapixels: number; label: string } {
+  const [rw, rh] = aspectRatio.split(':').map(Number);
+  const scale = imageSize === '4K' ? 4 : imageSize === '2K' ? 2 : 1;
+  const baseLong = 1024 * scale;
+  let width: number;
+  let height: number;
+  if (rw === rh) {
+    width = baseLong;
+    height = baseLong;
+  } else if (rw > rh) {
+    // 16:9 at 4K aligns closely to 3840x2160 / 4096x2304 target class
+    const targetLong = aspectRatio === '16:9' && imageSize === '4K' ? 3840 : baseLong;
+    width = Math.round(targetLong / 16) * 16;
+    height = Math.max(64, Math.round((width * (rh / rw)) / 16) * 16);
+  } else {
+    const targetLong = aspectRatio === '9:16' && imageSize === '4K' ? 3840 : baseLong;
+    height = Math.round(targetLong / 16) * 16;
+    width = Math.max(64, Math.round((height * (rw / rh)) / 16) * 16);
+  }
+  const megapixels = Number(((width * height) / 1_000_000).toFixed(1));
+  return { width, height, megapixels, label: `${width}×${height}` };
+}
+
+export function buildEnhancedImagePrompt(
+  basePrompt: string,
+  stylePresetId: string,
+  avoidPrompt = ''
+): string {
+  const trimmed = basePrompt.trim();
+  if (!trimmed) return '';
+  const preset = IMAGE_4K_STYLE_PRESETS.find((p) => p.id === stylePresetId);
+  const parts = [trimmed];
+  if (preset && preset.directive) {
+    parts.push(`Style direction: ${preset.directive}`);
+  }
+  const cleanAvoid = avoidPrompt.trim();
+  if (cleanAvoid) {
+    parts.push(`Avoid: ${cleanAvoid}`);
+  }
+  return parts.join('. ').slice(0, BLUEPRINT_LIMITS.promptMaxLength);
 }
 
 export function normalizeLiveVoiceName(raw: unknown): LiveVoiceName {

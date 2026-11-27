@@ -26,6 +26,9 @@ const StudioProToolsModal = lazy(() =>
 const AIStudioSuiteModal = lazy(() =>
   import('./components/AIStudioSuiteModal').then((m) => ({ default: m.AIStudioSuiteModal }))
 );
+const VideoEditorModal = lazy(() =>
+  import('./components/VideoEditorModal').then((m) => ({ default: m.VideoEditorModal }))
+);
 import type {
   AudioMetrics,
   ExportStreamMode,
@@ -97,6 +100,14 @@ import {
   type AudioRhythmProfile,
   type LyricAutoSyncAnalysis,
 } from './utils/lyricAutoSync';
+import {
+  applyLyricRhythmCorrection,
+  computeLyricRhythmCorrection,
+  DEFAULT_RHYTHM_CORRECTION_OPTIONS,
+  detectBeatPeaksFromWaveform,
+  type LyricRhythmCorrectionPlan,
+  type RhythmCorrectionOptions,
+} from './utils/lyricRhythmCorrection';
 import { formatTimecode } from './utils/lyrics';
 import { createPanelContainerVariants } from './utils/motionPresets';
 import {
@@ -174,6 +185,10 @@ import {
   optimizeConfigForLivePreview,
   resolvePreviewFrameIntervalMs,
 } from './utils/gpuResourceOptimizer';
+import {
+  flushAllRenderPerfCaches,
+  sharedStageFramePacer,
+} from './utils/renderPerfCache';
 import {
   autoWrapLyricCues,
   buildCleanMinimalLookPatch,
@@ -308,15 +323,26 @@ export default function App() {
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isProToolsOpen, setIsProToolsOpen] = useState<boolean>(false);
-  const [proToolsTab, setProToolsTab] = useState<StudioProToolsTab>('color');
+  const [proToolsTab, setProToolsTab] = useState<StudioProToolsTab>('mega400');
   const [isAiStudioOpen, setIsAiStudioOpen] = useState<boolean>(false);
   const [aiStudioTab, setAiStudioTab] = useState<AIStudioTab>('music');
+  const [isVideoEditorOpen, setIsVideoEditorOpen] = useState<boolean>(false);
+  const isModalOccludedRef = useRef<boolean>(false);
   const { user: firebaseUser, signInWithGoogle, saveCloudProject } = useFirebase();
   const [history, setHistory] = useState<StudioHistoryState>(() => createStudioHistory());
   const historyRef = useRef<StudioHistoryState>(history);
   historyRef.current = history;
   const lastHistoryPushMsRef = useRef<number>(0);
   const [abSlots, setAbSlots] = useState<ABCompareSlots>(() => createInitialABSlots());
+  const [rhythmCorrectionOptions, setRhythmCorrectionOptions] = useState<RhythmCorrectionOptions>(
+    () => ({ ...DEFAULT_RHYTHM_CORRECTION_OPTIONS })
+  );
+  const [autoRhythmCorrect, setAutoRhythmCorrect] = useState<boolean>(false);
+  const [rhythmCorrectionUndo, setRhythmCorrectionUndo] = useState<{
+    prevCues: LyricCue[];
+    summary: string;
+  } | null>(null);
+  const lastAutoCorrectedSigRef = useRef<string | null>(null);
   const [isCinemaMode, setIsCinemaMode] = useState<boolean>(false);
   const preCinemaPanelsRef = useRef<{ inspector: boolean; lyrics: boolean } | null>(null);
   const [safeAreaMode, setSafeAreaMode] = useState<SafeAreaGuideMode>('off');
@@ -859,10 +885,16 @@ export default function App() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    const frameStartMs = performance.now();
     const activeConfig = configRef.current;
     const gpuProfile: GpuPerformanceProfile = activeConfig.gpuPerformanceProfile ?? 'balanced';
     const gpuSpec = getGpuProfileSpec(gpuProfile);
-    const livePreviewConfig = optimizeConfigForLivePreview(activeConfig, gpuProfile);
+    const adaptiveQualityScale = sharedStageFramePacer.getStats().qualityScale;
+    const livePreviewConfig = optimizeConfigForLivePreview(
+      activeConfig,
+      gpuProfile,
+      adaptiveQualityScale
+    );
 
     const exportDims = getResolutionDimensions(
       activeConfig.aspectRatio,
@@ -1025,8 +1057,20 @@ export default function App() {
       activeTransition,
     });
 
+    sharedStageFramePacer.recordFrame(Math.max(0.5, performance.now() - frameStartMs));
+
     return metrics.estimatedBpm;
   }, []);
+
+  // Suspend redundant background stage redraws whenever a full-screen studio modal covers the canvas
+  useEffect(() => {
+    const occluded = isVideoEditorOpen || isProToolsOpen || isAiStudioOpen || isExportOpen;
+    const wasOccluded = isModalOccludedRef.current;
+    isModalOccludedRef.current = occluded;
+    if (wasOccluded && !occluded) {
+      drawSingleFrame(performance.now());
+    }
+  }, [isVideoEditorOpen, isProToolsOpen, isAiStudioOpen, isExportOpen, drawSingleFrame]);
 
   // Suspend stage OffscreenCanvas worker & release GPU VRAM during active exports;
   // resume and repaint cleanly as soon as export finishes.
@@ -1196,6 +1240,7 @@ export default function App() {
         isPlaying: isPlayingRef.current,
         isDocumentHidden: isDocHiddenRef.current,
         isExporting: isExportingRef.current,
+        isOccludedByModal: isModalOccludedRef.current,
         hasActiveTransition: Boolean(manualTransitionRef.current),
       });
 
@@ -1478,6 +1523,13 @@ export default function App() {
       }
       if (isAiStudioOpen) return;
 
+      if (e.key === 'Escape' && isVideoEditorOpen) {
+        e.preventDefault();
+        setIsVideoEditorOpen(false);
+        return;
+      }
+      if (isVideoEditorOpen) return;
+
       if (e.key === 'Escape' && isProToolsOpen) {
         e.preventDefault();
         setIsProToolsOpen(false);
@@ -1672,6 +1724,7 @@ export default function App() {
     isCommandPaletteOpen,
     isProToolsOpen,
     isAiStudioOpen,
+    isVideoEditorOpen,
     handleTogglePlay,
     handleSeek,
     handleUndo,
@@ -2004,6 +2057,96 @@ export default function App() {
     handleApplyBestFitAutoSync,
   ]);
 
+  // Waveform Beat-Peak Detection & Lyric Rhythm Correction Engine
+  const waveformBeatDetection = useMemo(() => {
+    const pcm = decodedAudio
+      ? resolvedTrim.isTrimmed
+        ? slicePcmForTrimRange(decodedAudio.channelData, decodedAudio.sampleRate, resolvedTrim)
+        : decodedAudio.channelData
+      : null;
+    return detectBeatPeaksFromWaveform({
+      channelData: pcm,
+      sampleRate: decodedAudio?.sampleRate,
+      waveformPeaks: timelinePeaks,
+      duration: resolvedTrim.isTrimmed ? resolvedTrim.trimmedDuration : duration,
+      bpmHint: config.bpmOverride ?? rhythmProfile?.detectedBpm ?? estimatedBpm,
+      startOffsetSec: resolvedTrim.isTrimmed ? resolvedTrim.startSec : 0,
+      envelopeBars: 96,
+    });
+  }, [
+    decodedAudio,
+    timelinePeaks,
+    duration,
+    config.bpmOverride,
+    rhythmProfile?.detectedBpm,
+    estimatedBpm,
+    resolvedTrim.isTrimmed,
+    resolvedTrim.startSec,
+    resolvedTrim.endSec,
+    resolvedTrim.trimmedDuration,
+  ]);
+
+  const rhythmCorrectionPlan = useMemo<LyricRhythmCorrectionPlan | null>(() => {
+    if (!audioBlob) return null;
+    return computeLyricRhythmCorrection({
+      cues,
+      beatPeaks: waveformBeatDetection.beatPeaks,
+      waveformEnvelope: waveformBeatDetection.waveformEnvelope,
+      detectedBpm: waveformBeatDetection.detectedBpm,
+      options: {
+        ...rhythmCorrectionOptions,
+        maxDuration: duration,
+      },
+    });
+  }, [audioBlob, cues, waveformBeatDetection, rhythmCorrectionOptions, duration]);
+
+  const handleChangeRhythmCorrectionOptions = useCallback(
+    (patch: Partial<RhythmCorrectionOptions>) => {
+      setRhythmCorrectionOptions((prev) => ({ ...prev, ...patch }));
+    },
+    []
+  );
+
+  const handleApplyRhythmCorrection = useCallback(() => {
+    if (!rhythmCorrectionPlan || rhythmCorrectionPlan.status === 'unavailable') return;
+    if (rhythmCorrectionPlan.shiftedCueCount === 0) {
+      setRhythmCorrectionUndo({
+        prevCues: cuesRef.current,
+        summary: `All ${rhythmCorrectionPlan.totalCueCount} cues already locked (±${rhythmCorrectionPlan.beforeAvgErrorMs}ms)`,
+      });
+      return;
+    }
+    const prevCues = cuesRef.current;
+    const nextCues = applyLyricRhythmCorrection(rhythmCorrectionPlan);
+    pushHistoryCheckpoint(true);
+    setCues(nextCues);
+    setDismissedAutoSyncSig(null);
+    setRhythmCorrectionUndo({
+      prevCues,
+      summary: `Aligned ${rhythmCorrectionPlan.shiftedCueCount} ${
+        rhythmCorrectionPlan.shiftedCueCount === 1 ? 'cue' : 'cues'
+      } (±${rhythmCorrectionPlan.beforeAvgErrorMs}ms → ±${rhythmCorrectionPlan.afterAvgErrorMs}ms)`,
+    });
+  }, [rhythmCorrectionPlan, pushHistoryCheckpoint]);
+
+  const handleUndoRhythmCorrection = useCallback(() => {
+    if (!rhythmCorrectionUndo?.prevCues) return;
+    pushHistoryCheckpoint(true);
+    setCues(rhythmCorrectionUndo.prevCues);
+    setRhythmCorrectionUndo(null);
+  }, [rhythmCorrectionUndo, pushHistoryCheckpoint]);
+
+  // Automatic beat-peak rhythm correction whenever Auto mode is enabled and cues drift off detected peaks
+  useEffect(() => {
+    if (!autoRhythmCorrect) return;
+    if (!rhythmCorrectionPlan || rhythmCorrectionPlan.status !== 'needs-correction') return;
+    if (rhythmCorrectionPlan.shiftedCueCount === 0) return;
+    const sig = `${rhythmCorrectionPlan.mode}:${cues.map((c) => `${c.id}@${c.startTime}`).join('|')}`;
+    if (lastAutoCorrectedSigRef.current === sig) return;
+    lastAutoCorrectedSigRef.current = sig;
+    handleApplyRhythmCorrection();
+  }, [autoRhythmCorrect, rhythmCorrectionPlan, cues, handleApplyRhythmCorrection]);
+
   const handleResetLyrics = useCallback(() => {
     setTranscriptionError(null);
     setAutoSyncBanner(null);
@@ -2214,6 +2357,31 @@ export default function App() {
 
   const commandItems = useMemo<StudioCommandItem[]>(() => {
     const items: StudioCommandItem[] = [
+      {
+        id: 'pro-mega400-workbench',
+        label: 'Pro Suite: Open 400+ Features & Optimization Engine',
+        category: 'Stage',
+        keywords: '400 features optimize gpu vram cache lut dsp mastering presets',
+        onSelect: () => {
+          setProToolsTab('mega400');
+          setIsProToolsOpen(true);
+        },
+      },
+      {
+        id: 'pro-flush-caches',
+        label: 'Optimize Studio: Flush GPU Textures, Color Cache & FFT Pool',
+        category: 'Stage',
+        keywords: 'flush clear cache vram memory gpu optimize performance',
+        onSelect: () => {
+          stageControllerRef.current?.setSuspendedForExport(true);
+          stageControllerRef.current?.setSuspendedForExport(false);
+          const cleared = flushAllRenderPerfCaches();
+          showTemporaryProjectFeedback(
+            'ok',
+            `Flushed ${cleared.clearedRgb + cleared.clearedRgba} color cache entries & GPU scratch textures`
+          );
+        },
+      },
       {
         id: 'ai-transcribe-mic',
         label: 'AI Studio: Transcribe Microphone Audio (Gemini 3.5 Transcribe)',
@@ -2930,11 +3098,45 @@ export default function App() {
     items.push(
       {
         id: 'pro-open-workbench',
-        label: 'Open Studio Pro Workbench (LUTs, Social, Lyrics, Audio, EDL)',
+        label: 'Open Studio Pro Workbench (Audio Lab, Video Lab, LUTs, Lyrics, EDL)',
         category: 'Navigation',
         shortcut: 'Shift+P',
-        keywords: 'workbench pro tools suite lut social lyrics audio timeline',
-        onSelect: () => openWorkbench('color'),
+        keywords: 'workbench pro tools suite lut social lyrics audio video timeline',
+        onSelect: () => openWorkbench('audio'),
+      },
+      {
+        id: 'pro-open-audio-mastering-lab',
+        label: 'Open Audio Mastering & DSP Lab (32 Presets, 20 Loudness Standards)',
+        category: 'Audio & Beat',
+        keywords: 'audio mastering lufs eq stereo width tape drive de-esser hook silence trim',
+        onSelect: () => openWorkbench('audio'),
+      },
+      {
+        id: 'pro-open-video-encoding-lab',
+        label: 'Open Video & Encoding Lab (28 Cinema Optics, 24 Delivery Specs, Bitrate Solver)',
+        category: 'Export',
+        keywords: 'video encoding lut optics discord bitrate solver smpte timecode shutter blur',
+        onSelect: () => openWorkbench('video'),
+      },
+      {
+        id: 'ai-open-4k-image-lab',
+        label: 'Open 4K AI Image & Stage Artwork Lab (Gemini Nano Banana 2.1)',
+        category: 'AI Studio',
+        keywords: '4k ai image generation cover art backdrop nano banana panoramic',
+        onSelect: () => {
+          setAiStudioTab('image');
+          setIsAiStudioOpen(true);
+        },
+      },
+      {
+        id: 'lyrics-run-rhythm-correction',
+        label: 'Run Lyric Rhythm Correction (Align Cues to Detected Beat Peaks)',
+        category: 'Lyrics',
+        keywords: 'lyric rhythm correction beat peak waveform sync align shift auto',
+        onSelect: () => {
+          setShowLyricsPanel(true);
+          handleApplyRhythmCorrection();
+        },
       },
       {
         id: 'pro-open-lyrics-find-replace',
@@ -3602,6 +3804,7 @@ export default function App() {
     openAiStudioOnTab,
     firebaseUser,
     signInWithGoogle,
+    handleApplyRhythmCorrection,
   ]);
 
   const activeTemplateId = resolveActiveVisualizerTemplate(
@@ -3810,10 +4013,17 @@ export default function App() {
             setIsCommandPaletteOpen(false);
             setIsShortcutsOpen(false);
             setIsAiStudioOpen(false);
-            setProToolsTab('color');
+            setProToolsTab('mega400');
             setIsProToolsOpen(true);
           }}
           onOpenAiStudio={() => openAiStudioOnTab('music')}
+          onOpenVideoEditor={() => {
+            setIsCommandPaletteOpen(false);
+            setIsShortcutsOpen(false);
+            setIsProToolsOpen(false);
+            setIsAiStudioOpen(false);
+            setIsVideoEditorOpen(true);
+          }}
           onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
         />
 
@@ -3843,11 +4053,18 @@ export default function App() {
             onCaptureSnapshot={handleCaptureSnapshot}
             onToggleCinemaMode={handleToggleCinemaMode}
             onOpenAiStudio={() => openAiStudioOnTab('music')}
+            onOpenVideoEditor={() => {
+              setIsCommandPaletteOpen(false);
+              setIsShortcutsOpen(false);
+              setIsProToolsOpen(false);
+              setIsAiStudioOpen(false);
+              setIsVideoEditorOpen(true);
+            }}
             onOpenProTools={() => {
               setIsCommandPaletteOpen(false);
               setIsShortcutsOpen(false);
               setIsAiStudioOpen(false);
-              setProToolsTab('color');
+              setProToolsTab('mega400');
               setIsProToolsOpen(true);
             }}
             onOpenWindowsInstaller={() => {
@@ -3991,6 +4208,7 @@ export default function App() {
               stageMirrorX={stageMirrorX}
               abLoop={abLoop}
               onChangeABLoop={setAbLoop}
+              detectedBeatPeaks={waveformBeatDetection.beatPeaks}
             />
           </div>
 
@@ -4056,6 +4274,18 @@ export default function App() {
                   onUpdateCues={updateCuesWithHistory}
                   onResetLyrics={handleResetLyrics}
                   onSeek={handleSeek}
+                  rhythmCorrectionPlan={rhythmCorrectionPlan}
+                  rhythmCorrectionOptions={rhythmCorrectionOptions}
+                  autoRhythmCorrect={autoRhythmCorrect}
+                  canUndoRhythmCorrection={Boolean(rhythmCorrectionUndo?.prevCues)}
+                  rhythmCorrectionAppliedSummary={rhythmCorrectionUndo?.summary ?? null}
+                  onChangeRhythmCorrectionOptions={handleChangeRhythmCorrectionOptions}
+                  onToggleAutoRhythmCorrect={() => {
+                    lastAutoCorrectedSigRef.current = null;
+                    setAutoRhythmCorrect((v) => !v);
+                  }}
+                  onApplyRhythmCorrection={handleApplyRhythmCorrection}
+                  onUndoRhythmCorrection={handleUndoRhythmCorrection}
                 />
               </motion.div>
             )}
@@ -4112,6 +4342,7 @@ export default function App() {
           }
           onPausePlayback={handlePause}
           onExportingChange={handleExportingChange}
+          onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
         />
 
         <ProjectManagerModal
@@ -4187,6 +4418,20 @@ export default function App() {
                 updateCuesWithHistory(fixOverlappingLyricCues(cues));
                 showTemporaryProjectFeedback('ok', 'Fixed overlapping lyric cues');
               }}
+              onReleaseRendererBuffers={() => {
+                stageControllerRef.current?.setSuspendedForExport(true);
+                stageControllerRef.current?.setSuspendedForExport(false);
+                flushAllRenderPerfCaches();
+              }}
+              onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+            />
+          )}
+          {isVideoEditorOpen && (
+            <VideoEditorModal
+              isOpen={isVideoEditorOpen}
+              onClose={() => setIsVideoEditorOpen(false)}
+              studioAudioBlob={audioBlob}
+              studioTrackTitle={config.trackTitle}
               onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
             />
           )}

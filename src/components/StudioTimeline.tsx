@@ -101,6 +101,7 @@ interface StudioTimelineProps {
   onCloseShortcuts: () => void;
   abLoop?: ABLoopRegion;
   onChangeABLoop?: (next: ABLoopRegion) => void;
+  detectedBeatPeaks?: ReadonlyArray<{ timeSec: number; strength: number; isDownbeat: boolean }>;
 }
 
 type DragSession =
@@ -142,6 +143,7 @@ export function StudioTimeline({
   onCloseShortcuts,
   abLoop = EMPTY_AB_LOOP,
   onChangeABLoop,
+  detectedBeatPeaks = [],
 }: StudioTimelineProps) {
   const lanesRef = useRef<HTMLDivElement>(null);
   const dragSessionRef = useRef<DragSession | null>(null);
@@ -887,6 +889,45 @@ export function StudioTimeline({
                   />
                 );
               })}
+
+              {/* Detected Waveform Beat Peak Markers */}
+              {detectedBeatPeaks.length > 0 && (
+                <div
+                  aria-hidden="true"
+                  data-testid="timeline-beat-peaks-layer"
+                  className="absolute inset-0 pointer-events-none"
+                >
+                  {detectedBeatPeaks.map((peak, idx) => {
+                    if (
+                      peak.timeSec < waveformWindow.startTime ||
+                      peak.timeSec > waveformWindow.endTime
+                    ) {
+                      return null;
+                    }
+                    const pct = getWindowPercentForTime(peak.timeSec, waveformWindow);
+                    return (
+                      <span
+                        key={idx}
+                        className="absolute top-0 bottom-0"
+                        style={{ left: `${pct}%` }}
+                      >
+                        <span
+                          className="block rounded-full -translate-x-1/2"
+                          style={{
+                            width: peak.isDownbeat ? '4px' : '3px',
+                            height: peak.isDownbeat ? '4px' : '3px',
+                            marginTop: '2px',
+                            backgroundColor: peak.isDownbeat
+                              ? 'var(--studio-accent-strong)'
+                              : 'var(--studio-ok)',
+                            opacity: Math.max(0.45, Math.min(0.95, peak.strength)),
+                          }}
+                        />
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Dimmed Trimmed-Out Regions */}
               {clampedTrimStartPct > 0 && (

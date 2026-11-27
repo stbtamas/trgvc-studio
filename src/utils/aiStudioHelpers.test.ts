@@ -61,11 +61,34 @@ describe('aiStudioHelpers', () => {
     assert.equal(normalizeVideoDuration('99s'), '8s');
     assert.equal(normalizeVideoResolution('1080p'), '1080p');
     assert.equal(normalizeVideoResolution('8k'), '720p');
-    assert.equal(normalizeImageAspectRatio('1:1'), '1:1');
+  assert.equal(normalizeImageAspectRatio('1:1'), '1:1');
+    assert.equal(normalizeImageAspectRatio('4:1'), '4:1');
+    assert.equal(normalizeImageAspectRatio('8:1'), '8:1');
+    assert.equal(normalizeImageAspectRatio('1:4'), '1:4');
+    assert.equal(normalizeImageAspectRatio('1:8'), '1:8');
     assert.equal(normalizeImageAspectRatio('bad'), '16:9');
     assert.equal(normalizeImageResolution('2K'), '2K');
+    assert.equal(normalizeImageResolution('4K'), '4K');
+    assert.equal(normalizeImageResolution('bad'), '1K');
     assert.equal(normalizeLiveVoiceName('Kore'), 'Kore');
     assert.equal(normalizeLiveVoiceName('Unknown'), 'Zephyr');
+  });
+
+  it('computes 4K pixel dimensions and enhances prompts with art direction presets', async () => {
+    const { getImageResolutionDimensions, buildEnhancedImagePrompt } = await import('./aiStudioHelpers.ts');
+    const dims4k = getImageResolutionDimensions('16:9', '4K');
+    assert.equal(dims4k.width, 3840);
+    assert.equal(dims4k.height, 2160);
+    assert.equal(dims4k.label, '3840×2160');
+
+    const square4k = getImageResolutionDimensions('1:1', '4K');
+    assert.equal(square4k.width, 4096);
+    assert.equal(square4k.height, 4096);
+
+    const enhanced = buildEnhancedImagePrompt('Neon skyline', 'album-4k', 'text, blur');
+    assert.match(enhanced, /Neon skyline/);
+    assert.match(enhanced, /Style direction:/);
+    assert.match(enhanced, /Avoid: text, blur/);
   });
 
   it('validates AI prompts strictly', () => {

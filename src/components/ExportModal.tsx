@@ -8,12 +8,14 @@ import {
   Eye,
   Film,
   Headphones,
+  KeyRound,
   Loader2,
   Pause,
   Play,
   PlayCircle,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Video,
   Volume2,
   X,
@@ -136,6 +138,28 @@ import type {
   ExportWorkerRequest,
   ExportWorkerResponse,
 } from '../workers/exportRenderWorker';
+import {
+  computeBitrateForTargetFileSizeMb,
+  planHardwareEncodingOptimization,
+  VIDEO_DELIVERY_PROFILES,
+} from '../utils/audioVideoProEngine';
+import {
+  buildKeyframeUpscalePrompt,
+  compositeUpscaledKeyframePlate,
+  DEFAULT_AI_KEYFRAME_UPSCALE_SETTINGS,
+  estimateAiUpscaleOverheadSec,
+  getAiUpscaleModelSpec,
+  getKeyframeCaptureDimensions,
+  selectVisualizerKeyframeTimestamps,
+  type AiKeyframeUpscaleSettings,
+  type AiUpscaleModelId,
+  type UpscaledKeyframePlate,
+} from '../utils/aiKeyframeUpscaler';
+import {
+  ExportAiUpscaleSection,
+  type AiUpscaleKeyframeProgressItem,
+  type AiUpscalePreviewComparison,
+} from './ExportAiUpscaleSection';
 import { ExportDiagnosticPanel } from './ExportDiagnosticPanel';
 import { PreviewExportResultCard } from './PreviewExportResultCard';
 
@@ -157,6 +181,7 @@ interface ExportModalProps {
   onChangeSafeModeMaxRes?: (cap: SafeModeResolutionCap) => void;
   onPausePlayback: () => void;
   onExportingChange?: (isExporting: boolean) => void;
+  onOpenApiKeySettings?: () => void;
 }
 
 export function ExportModal({
@@ -177,6 +202,7 @@ export function ExportModal({
   onChangeSafeModeMaxRes,
   onPausePlayback,
   onExportingChange,
+  onOpenApiKeySettings,
 }: ExportModalProps) {
   const [streamMode, setStreamMode] = useState<ExportStreamMode>(initialStreamMode);
   const [videoFormat, setVideoFormat] = useState<ExportVideoFormatId>('mp4-hevc');
@@ -186,7 +212,9 @@ export function ExportModal({
   const [endSec, setEndSec] = useState(Math.min(15, duration || 15));
   const [previewBufferStartSec, setPreviewBufferStartSec] = useState<number>(0);
   const [activeRunMode, setActiveRunMode] = useState<'full' | 'preview'>('full');
-  const [status, setStatus] = useState<'idle' | 'rendering' | 'encoding' | 'done' | 'error'>('idle');
+  const [status, setStatus] = useState<
+    'idle' | 'upscaling' | 'rendering' | 'encoding' | 'done' | 'error'
+  >('idle');
   const [totalElapsedSec, setTotalElapsedSec] = useState(0);
   const [elapsedRenderSec, setElapsedRenderSec] = useState(0);
   const [elapsedEncodeSec, setElapsedEncodeSec] = useState(0);
@@ -194,6 +222,21 @@ export function ExportModal({
     current: 0,
     total: 0,
   });
+  const [aiUpscaleSettings, setAiUpscaleSettings] = useState<AiKeyframeUpscaleSettings>(
+    DEFAULT_AI_KEYFRAME_UPSCALE_SETTINGS
+  );
+  const [upscaleProgress, setUpscaleProgress] = useState<{ completed: number; total: number }>({
+    completed: 0,
+    total: 0,
+  });
+  const [keyframeProgressItems, setKeyframeProgressItems] = useState<
+    AiUpscaleKeyframeProgressItem[]
+  >([]);
+  const [isPreviewingKeyframe, setIsPreviewingKeyframe] = useState<boolean>(false);
+  const [previewComparison, setPreviewComparison] = useState<AiUpscalePreviewComparison | null>(
+    null
+  );
+  const [previewKeyframeError, setPreviewKeyframeError] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [exportedBytes, setExportedBytes] = useState<number>(0);
   const [exportedSummary, setExportedSummary] = useState<{
@@ -210,6 +253,8 @@ export function ExportModal({
     isPreviewExport?: boolean;
     windowStartSec?: number;
     windowEndSec?: number;
+    aiUpscaledKeyframes?: number;
+    aiUpscaleModel?: string;
   } | null>(null);
   const [activeEncodeCodec, setActiveEncodeCodec] = useState<'hevc' | 'h264'>('hevc');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -238,6 +283,8 @@ export function ExportModal({
     renderFps: null,
   });
   const [isWebCodecsStageActive, setIsWebCodecsStageActive] = useState<boolean>(false);
+  const [showAvOptimizer, setShowAvOptimizer] = useState<boolean>(false);
+  const [exportTargetMb, setExportTargetMb] = useState<number>(10);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const activeStreamSessionIdRef = useRef<string | null>(null);
@@ -323,6 +370,11 @@ export function ExportModal({
       setElapsedRenderSec(0);
       setElapsedEncodeSec(0);
       setFrameProgress({ current: 0, total: 0 });
+      setUpscaleProgress({ completed: 0, total: 0 });
+      setKeyframeProgressItems([]);
+      setIsPreviewingKeyframe(false);
+      setPreviewComparison(null);
+      setPreviewKeyframeError(null);
       setExportedBytes(0);
       setExportedSummary(null);
       setErrorMessage(null);
@@ -417,7 +469,7 @@ export function ExportModal({
     cues,
   });
 
-  const isBusy = status === 'rendering' || status === 'encoding';
+  const isBusy = status === 'upscaling' || status === 'rendering' || status === 'encoding';
   const isPreviewWindowActive = isBusy ? activeRunMode === 'preview' : rangeMode === 'preview';
   const clipStart = isPreviewWindowActive ? previewWindow.startSec : fullClipStart;
   const clipEnd = isPreviewWindowActive ? previewWindow.endSec : fullClipEnd;
@@ -427,20 +479,39 @@ export function ExportModal({
   const isAudioOnly = streamMode === 'audio-only';
   const isVideoOnly = streamMode === 'video-only';
   const hasAudioMastering = !isVideoOnly && hasActiveAudioMasterProcessing(config.audioMaster);
+  const aiUpscaleActive = !isAudioOnly && aiUpscaleSettings.enabled;
+  const aiUpscaleOverheadSec = aiUpscaleActive
+    ? estimateAiUpscaleOverheadSec(aiUpscaleSettings)
+    : 0;
+  const cachedPcmForPlan =
+    filteredPcmCacheRef.current && filteredPcmCacheRef.current.blob === audioBlob
+      ? filteredPcmCacheRef.current
+      : null;
+  const plannedKeyframes = selectVisualizerKeyframeTimestamps({
+    clipStart,
+    clipEnd,
+    count: aiUpscaleSettings.keyframeCount,
+    samples: cachedPcmForPlan?.samples ?? null,
+    sampleRate: cachedPcmForPlan?.sampleRate,
+  });
   const plannedTotalFrames = isAudioOnly ? 0 : Math.max(1, Math.round(clipDuration * exportFps));
   const activeTotalFrames = frameProgress.total > 0 ? frameProgress.total : plannedTotalFrames;
   const maxUploadGb = capabilities?.maxUploadMb
     ? Math.round(capabilities.maxUploadMb / 1024)
     : EXPORT_MAX_UPLOAD_GB;
+  const isCpuOnlyVideoFormat =
+    videoFormat === 'webm-vp9' ||
+    videoFormat === 'mov-prores' ||
+    videoFormat === 'gif-hq';
   const webCodecsCompatibleWithFormat =
     !isAudioOnly &&
-    videoFormat !== 'webm-vp9' &&
+    activeVideoSpec.supportsWebCodecsCopy &&
     Boolean(webCodecsProbe) &&
     (videoFormat === 'mp4-hevc' || webCodecsProbe?.codec === 'h264');
   const resolvedPipelineMode = selectExportGpuPipelineMode({
-    gpuAccelerated: exportGpuAcceleration && videoFormat !== 'webm-vp9',
+    gpuAccelerated: exportGpuAcceleration && !isCpuOnlyVideoFormat,
     hasWebCodecs: webCodecsCompatibleWithFormat,
-    serverBackend: videoFormat === 'webm-vp9' ? null : (capabilities?.activeBackend ?? null),
+    serverBackend: isCpuOnlyVideoFormat ? null : (capabilities?.activeBackend ?? null),
     preference: gpuPipelinePreference,
   });
   const useWebCodecsEstimate = resolvedPipelineMode === 'webcodecs-parallel';
@@ -490,6 +561,7 @@ export function ExportModal({
     audioFormat,
     clipDurationSec: clipDuration,
     hasAudioMastering,
+    aiUpscaleExtraSec: aiUpscaleOverheadSec,
   });
   const liveProgress = computeLiveExportProgress({
     status,
@@ -498,6 +570,8 @@ export function ExportModal({
     elapsedRenderSec,
     elapsedEncodeSec,
     estimate: exportEstimate,
+    upscaleCompleted: upscaleProgress.completed,
+    upscaleTotal: upscaleProgress.total,
   });
   const isPreviewFilename = Boolean(
     exportedSummary?.isPreviewExport || isPreviewWindowActive
@@ -560,7 +634,7 @@ export function ExportModal({
   const stallThresholdSec = resolveRenderStallThresholdSec({
     width: dimensions.width,
     height: dimensions.height,
-    gpuAccelerated: exportGpuAcceleration && videoFormat !== 'webm-vp9',
+    gpuAccelerated: exportGpuAcceleration && !isCpuOnlyVideoFormat,
     workerCount: activeWorkerCount,
   });
 
@@ -656,7 +730,7 @@ export function ExportModal({
   }, [isOpen, isBusy, onClose]);
 
   useEffect(() => {
-    if (!isOpen || !exportGpuAcceleration || isAudioOnly || videoFormat === 'webm-vp9') {
+    if (!isOpen || !exportGpuAcceleration || isAudioOnly || !activeVideoSpec.supportsWebCodecsCopy) {
       setWebCodecsProbe(null);
       return;
     }
@@ -1016,6 +1090,231 @@ export function ExportModal({
     }
   };
 
+  const handleToggleAiUpscale = (enabled: boolean) => {
+    setPreviewKeyframeError(null);
+    setAiUpscaleSettings((prev) => ({ ...prev, enabled }));
+    if (enabled && exportResolution !== '4k') {
+      onChangeResolution('4k');
+    }
+  };
+
+  const loadImageFromDataUrl = (dataUrl: string): Promise<HTMLImageElement> =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Failed to decode upscaled 4K keyframe image.'));
+      img.src = dataUrl;
+    });
+
+  const captureAndUpscaleSingleKeyframe = async (opts: {
+    targetTimeSec: number;
+    samples: Float32Array;
+    sampleRate: number;
+    palette: ReturnType<typeof resolveActivePalette>;
+    signal?: AbortSignal;
+  }): Promise<{
+    beforeDataUrl: string;
+    afterDataUrl: string;
+    imageEl: HTMLImageElement;
+    model: AiUpscaleModelId;
+    imageSize: string;
+    durationMs: number;
+  }> => {
+    const captureDims = getKeyframeCaptureDimensions(aspectRatio);
+    const captureCanvas = document.createElement('canvas');
+    captureCanvas.width = captureDims.width;
+    captureCanvas.height = captureDims.height;
+    const captureCtx = captureCanvas.getContext('2d');
+    if (!captureCtx) {
+      throw new Error('Could not allocate 2D canvas to capture visualizer keyframe.');
+    }
+
+    const warmFps = 24;
+    const beatState = createBeatDetectorState();
+    const peakCaps = new Float32Array(64);
+    const freqBuffer = new Uint8Array(512);
+    const timeBuffer = new Uint8Array(512);
+    let prevMagnitudes: Float32Array | null = null;
+
+    const warmStart = Math.max(0, opts.targetTimeSec - 1.5);
+    const warmSteps = Math.max(1, Math.round((opts.targetTimeSec - warmStart) * warmFps));
+    for (let w = 0; w < warmSteps; w++) {
+      const tSec = warmStart + w / warmFps;
+      prevMagnitudes = computeSpectrumFrameFromPcm(
+        opts.samples,
+        opts.sampleRate,
+        tSec,
+        prevMagnitudes,
+        freqBuffer,
+        timeBuffer
+      );
+      stepBeatDetector(
+        beatState,
+        freqBuffer,
+        tSec * 1000,
+        config.beatSensitivity,
+        config.motionSmoothing,
+        config.bpmOverride,
+        config.beatPhaseOffsetMs,
+        tSec * 1000
+      );
+    }
+
+    prevMagnitudes = computeSpectrumFrameFromPcm(
+      opts.samples,
+      opts.sampleRate,
+      opts.targetTimeSec,
+      prevMagnitudes,
+      freqBuffer,
+      timeBuffer
+    );
+    const metrics = stepBeatDetector(
+      beatState,
+      freqBuffer,
+      opts.targetTimeSec * 1000,
+      config.beatSensitivity,
+      config.motionSmoothing,
+      config.bpmOverride,
+      config.beatPhaseOffsetMs,
+      opts.targetTimeSec * 1000
+    );
+
+    renderVisualizerFrame({
+      ctx: captureCtx,
+      width: captureDims.width,
+      height: captureDims.height,
+      currentTime: opts.targetTimeSec,
+      duration,
+      isPlaying: true,
+      frequencyData: freqBuffer,
+      timeDomainData: timeBuffer,
+      metrics,
+      config: effectiveExportConfig,
+      palette: opts.palette,
+      peakCaps,
+      sampleRate: opts.sampleRate,
+      backgroundImage,
+      cues,
+    });
+
+    const beforeDataUrl = captureCanvas.toDataURL('image/jpeg', 0.9);
+    releaseVisualizerEffectBuffers(peakCaps);
+    releaseCanvasSurface(captureCanvas);
+
+    const commaIdx = beforeDataUrl.indexOf(',');
+    const sourceImageBase64 = commaIdx >= 0 ? beforeDataUrl.slice(commaIdx + 1) : beforeDataUrl;
+
+    const prompt = buildKeyframeUpscalePrompt({
+      templateName: templateMeta.name,
+      paletteName: opts.palette.name,
+      trackTitle,
+      stylePresetId: aiUpscaleSettings.stylePresetId,
+      compositeMode: aiUpscaleSettings.compositeMode,
+      customDirective: aiUpscaleSettings.customDirective,
+      targetWidth: dimensions.width,
+      targetHeight: dimensions.height,
+    });
+
+    const response = await fetch('/api/ai/upscale-keyframe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sourceImageBase64,
+        sourceMimeType: 'image/jpeg',
+        prompt,
+        model: aiUpscaleSettings.model,
+        aspectRatio,
+      }),
+      signal: opts.signal,
+    });
+
+    if (!response.ok) {
+      let errMsg = `AI 4K keyframe upscale failed (${response.status}).`;
+      try {
+        const errPayload = (await response.json()) as { error?: string };
+        if (errPayload.error) errMsg = errPayload.error;
+      } catch {
+        // Keep status fallback
+      }
+      throw new Error(errMsg);
+    }
+
+    const payload = (await response.json()) as {
+      imageBase64: string;
+      mimeType?: string;
+      model: AiUpscaleModelId;
+      imageSize?: string;
+      durationMs?: number;
+    };
+
+    const mime = payload.mimeType || 'image/png';
+    const afterDataUrl = `data:${mime};base64,${payload.imageBase64}`;
+    const imageEl = await loadImageFromDataUrl(afterDataUrl);
+
+    return {
+      beforeDataUrl,
+      afterDataUrl,
+      imageEl,
+      model: payload.model,
+      imageSize: payload.imageSize || '4K',
+      durationMs: payload.durationMs ?? 0,
+    };
+  };
+
+  const handlePreviewSingleKeyframe = async () => {
+    if (!audioBlob || isBusy || isPreviewingKeyframe) return;
+    setIsPreviewingKeyframe(true);
+    setPreviewKeyframeError(null);
+
+    try {
+      const effectsKey = JSON.stringify(config.audioEffects);
+      let cached = filteredPcmCacheRef.current;
+      if (!cached || cached.blob !== audioBlob || cached.effectsKey !== effectsKey) {
+        const rendered = await renderFilteredPcmForExport(audioBlob, config.audioEffects);
+        cached = {
+          blob: audioBlob,
+          effectsKey,
+          samples: rendered.samples,
+          sampleRate: rendered.sampleRate,
+        };
+        filteredPcmCacheRef.current = cached;
+      }
+
+      const peakPlan = selectVisualizerKeyframeTimestamps({
+        clipStart,
+        clipEnd,
+        count: aiUpscaleSettings.keyframeCount,
+        samples: cached.samples,
+        sampleRate: cached.sampleRate,
+      });
+      const targetKf = peakPlan[Math.floor(peakPlan.length / 2)] ?? peakPlan[0];
+      const targetTimeSec = targetKf ? targetKf.timeSec : clipStart + clipDuration * 0.5;
+      const palette = resolveActivePalette(config);
+
+      const result = await captureAndUpscaleSingleKeyframe({
+        targetTimeSec,
+        samples: cached.samples,
+        sampleRate: cached.sampleRate,
+        palette,
+      });
+
+      setPreviewComparison({
+        timeSec: targetTimeSec,
+        beforeDataUrl: result.beforeDataUrl,
+        afterDataUrl: result.afterDataUrl,
+        model: result.model,
+        durationMs: result.durationMs,
+        imageSize: result.imageSize,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to preview AI 4K keyframe upscale.';
+      setPreviewKeyframeError(msg);
+    } finally {
+      setIsPreviewingKeyframe(false);
+    }
+  };
+
   const handleStartExport = async (modeOverride?: 'full' | 'preview') => {
     if (!audioBlob) {
       setStatus('error');
@@ -1169,12 +1468,14 @@ export function ExportModal({
       return;
     }
 
-    setStatus('rendering');
+    setStatus(aiUpscaleSettings.enabled ? 'upscaling' : 'rendering');
 
     try {
       const fps = exportFps;
       const totalFrames = Math.max(1, Math.round(runClipDuration * fps));
       setFrameProgress({ current: 0, total: totalFrames });
+      setUpscaleProgress({ completed: 0, total: 0 });
+      setKeyframeProgressItems([]);
 
       // 1. Decode and apply user's High-Pass / Low-Pass / Gain Audio Effects offline for visualizer analysis
       const { samples, sampleRate } = await renderFilteredPcmForExport(
@@ -1183,9 +1484,132 @@ export function ExportModal({
       );
       if (cancelledRef.current) return;
 
-      const decodedAudioDurationSec = sampleRate > 0 ? samples.length / sampleRate : 0;
+      filteredPcmCacheRef.current = {
+        blob: audioBlob,
+        effectsKey: JSON.stringify(config.audioEffects),
+        samples,
+        sampleRate,
+      };
 
-      // Start frame render timer only after one-time offline audio prep completes
+      const decodedAudioDurationSec = sampleRate > 0 ? samples.length / sampleRate : 0;
+      const palette = resolveActivePalette(config);
+
+      // 1B. Automated 4K AI Keyframe Upscaling Pre-Pass (runs AI Image Lab model on peak keyframes)
+      const upscaledKeyframeAssets: Array<{ timeSec: number; image: HTMLImageElement }> = [];
+      let upscaledModelUsed: string | undefined;
+
+      if (aiUpscaleSettings.enabled && !isAudioOnly) {
+        const keyframesToUpscale = selectVisualizerKeyframeTimestamps({
+          clipStart: runClipStart,
+          clipEnd: runClipEnd,
+          count: aiUpscaleSettings.keyframeCount,
+          samples,
+          sampleRate,
+        });
+        const activeModelSpec = getAiUpscaleModelSpec(aiUpscaleSettings.model);
+        setStatus('upscaling');
+        setUpscaleProgress({ completed: 0, total: keyframesToUpscale.length });
+        setKeyframeProgressItems(
+          keyframesToUpscale.map((kf) => ({
+            index: kf.index,
+            label: kf.label,
+            timeSec: kf.timeSec,
+            status: 'queued',
+          }))
+        );
+
+        pushDiagnostic({
+          level: 'info',
+          phase: 'upscale',
+          frameIndex: 0,
+          totalFrames,
+          frameTimestampSec: runClipStart,
+          audioPlayheadSec: Math.min(runClipStart, decodedAudioDurationSec),
+          workerLabel: activeModelSpec.shortLabel,
+          message: `${runTag}Starting AI 4K post-processing for ${keyframesToUpscale.length} peak visualizer keyframe${keyframesToUpscale.length === 1 ? '' : 's'} using ${aiUpscaleSettings.model}`,
+        });
+
+        const upscaleController = new AbortController();
+        abortControllerRef.current = upscaleController;
+
+        for (let k = 0; k < keyframesToUpscale.length; k++) {
+          if (cancelledRef.current) return;
+          const kf = keyframesToUpscale[k];
+          setKeyframeProgressItems((prev) =>
+            prev.map((item) =>
+              item.index === kf.index ? { ...item, status: 'upscaling', error: undefined } : item
+            )
+          );
+
+          try {
+            const upscaled = await captureAndUpscaleSingleKeyframe({
+              targetTimeSec: kf.timeSec,
+              samples,
+              sampleRate,
+              palette,
+              signal: upscaleController.signal,
+            });
+            if (cancelledRef.current) return;
+
+            upscaledKeyframeAssets.push({ timeSec: kf.timeSec, image: upscaled.imageEl });
+            upscaledModelUsed = upscaled.model;
+
+            setUpscaleProgress({ completed: k + 1, total: keyframesToUpscale.length });
+            setKeyframeProgressItems((prev) =>
+              prev.map((item) =>
+                item.index === kf.index
+                  ? {
+                      ...item,
+                      status: 'done',
+                      thumbnailUrl: upscaled.afterDataUrl,
+                      durationMs: upscaled.durationMs,
+                      imageSize: upscaled.imageSize,
+                    }
+                  : item
+              )
+            );
+            pushDiagnostic({
+              level: 'info',
+              phase: 'upscale',
+              frameIndex: 0,
+              totalFrames,
+              frameTimestampSec: kf.timeSec,
+              audioPlayheadSec: Math.min(kf.timeSec, decodedAudioDurationSec),
+              workerLabel: activeModelSpec.shortLabel,
+              message: `${runTag}Upscaled keyframe #${k + 1}/${keyframesToUpscale.length} (${kf.label} @ ${formatTimecode(kf.timeSec)}) to ${upscaled.imageSize} in ${(upscaled.durationMs / 1000).toFixed(1)}s`,
+            });
+          } catch (kfErr) {
+            if (
+              cancelledRef.current ||
+              (kfErr instanceof DOMException && kfErr.name === 'AbortError')
+            ) {
+              return;
+            }
+            const errMsg =
+              kfErr instanceof Error ? kfErr.message : 'AI 4K keyframe upscaling failed.';
+            setKeyframeProgressItems((prev) =>
+              prev.map((item) =>
+                item.index === kf.index ? { ...item, status: 'error', error: errMsg } : item
+              )
+            );
+            throw new Error(
+              `AI 4K Keyframe #${k + 1} (${kf.label}) failed: ${errMsg}`
+            );
+          }
+        }
+
+        if (cancelledRef.current) return;
+        setStatus('rendering');
+      }
+
+      const upscaledPlatesForMainThread: UpscaledKeyframePlate[] = upscaledKeyframeAssets.map(
+        (kf) => ({
+          timeSec: kf.timeSec,
+          source: kf.image,
+        })
+      );
+
+      // Start frame render timer only after one-time offline audio & AI keyframe prep completes
       renderStartMsRef.current = performance.now();
       lastProgressMsRef.current = renderStartMsRef.current;
 
@@ -1196,10 +1620,8 @@ export function ExportModal({
         totalFrames,
         frameTimestampSec: runClipStart,
         audioPlayheadSec: Math.min(runClipStart, decodedAudioDurationSec),
-        message: `${runTag}Audio PCM ready (${(sampleRate / 1000).toFixed(1)} kHz · ${decodedAudioDurationSec.toFixed(2)}s decoded · ${totalFrames} video frames scheduled)`,
+        message: `${runTag}Audio PCM ready (${(sampleRate / 1000).toFixed(1)} kHz · ${decodedAudioDurationSec.toFixed(2)}s decoded · ${totalFrames} video frames scheduled${upscaledKeyframeAssets.length > 0 ? ` · ${upscaledKeyframeAssets.length} AI 4K plates active` : ''})`,
       });
-
-      const palette = resolveActivePalette(config);
 
       // Warm up beat detector helper (reused if WebCodecs fallback occurs)
       const createInitializedTracker = () => {
@@ -1464,8 +1886,19 @@ export function ExportModal({
                 bgBitmap = await createImageBitmap(backgroundImage);
               }
 
+              const upscaledBitmaps: Array<{ timeSec: number; bitmap: ImageBitmap }> = [];
+              if (upscaledKeyframeAssets.length > 0 && typeof createImageBitmap === 'function') {
+                for (const kfAsset of upscaledKeyframeAssets) {
+                  const bm = await createImageBitmap(kfAsset.image);
+                  upscaledBitmaps.push({ timeSec: kfAsset.timeSec, bitmap: bm });
+                }
+              }
+
               if (cancelledRef.current) {
                 bgBitmap?.close();
+                for (const item of upscaledBitmaps) {
+                  item.bitmap.close();
+                }
                 return;
               }
 
@@ -1634,6 +2067,9 @@ export function ExportModal({
                   cues,
                   probe: probeForWorkers,
                   backgroundBitmap: bgBitmap,
+                  upscaledKeyframes: upscaledBitmaps.length > 0 ? upscaledBitmaps : undefined,
+                  upscaledCompositeMode: aiUpscaleSettings.compositeMode,
+                  upscaledBlendStrength: aiUpscaleSettings.blendStrength,
                   streaming: true,
                   safeMode: safeModeOptions.enabled,
                   ringBufferSize: safeModeOptions.enabled ? workerPlan.ringBufferSize : undefined,
@@ -1643,6 +2079,9 @@ export function ExportModal({
 
                 const transferables: Transferable[] = [pcmSlice.buffer];
                 if (bgBitmap) transferables.push(bgBitmap);
+                for (const item of upscaledBitmaps) {
+                  transferables.push(item.bitmap);
+                }
                 worker.postMessage(payload, transferables);
               });
             })
@@ -1681,7 +2120,7 @@ export function ExportModal({
       };
 
       const activeProbe =
-        exportGpuAcceleration && videoFormat !== 'webm-vp9'
+        exportGpuAcceleration && activeVideoSpec.supportsWebCodecsCopy
           ? webCodecsProbe ??
             (await probeClientWebCodecsEncoder({
               width: dimensions.width,
@@ -1694,12 +2133,13 @@ export function ExportModal({
 
       const probeMatchesFormat =
         Boolean(activeProbe) &&
+        activeVideoSpec.supportsWebCodecsCopy &&
         (videoFormat === 'mp4-hevc' || activeProbe?.codec === 'h264');
 
       const selectedPipeline = selectExportGpuPipelineMode({
-        gpuAccelerated: exportGpuAcceleration && videoFormat !== 'webm-vp9',
+        gpuAccelerated: exportGpuAcceleration && !isCpuOnlyVideoFormat,
         hasWebCodecs: probeMatchesFormat,
-        serverBackend: videoFormat === 'webm-vp9' ? null : (capabilities?.activeBackend ?? null),
+        serverBackend: isCpuOnlyVideoFormat ? null : (capabilities?.activeBackend ?? null),
         preference: gpuPipelinePreference,
       });
 
@@ -1882,6 +2322,19 @@ export function ExportModal({
               backgroundImage,
               cues,
             });
+
+            if (upscaledPlatesForMainThread.length > 0) {
+              compositeUpscaledKeyframePlate({
+                ctx: activeSurface.ctx,
+                width: dimensions.width,
+                height: dimensions.height,
+                keyframes: upscaledPlatesForMainThread,
+                timeSec: tSec,
+                compositeMode: aiUpscaleSettings.compositeMode,
+                blendStrength: aiUpscaleSettings.blendStrength,
+                beatBoost: metrics.beatPulse,
+              });
+            }
 
             renderLyricsOverlay(
               activeSurface.ctx,
@@ -2073,6 +2526,19 @@ export function ExportModal({
                   backgroundImage,
                   cues,
                 });
+
+                if (upscaledPlatesForMainThread.length > 0) {
+                  compositeUpscaledKeyframePlate({
+                    ctx: gpuSurface.ctx,
+                    width: dimensions.width,
+                    height: dimensions.height,
+                    keyframes: upscaledPlatesForMainThread,
+                    timeSec: tSec,
+                    compositeMode: aiUpscaleSettings.compositeMode,
+                    blendStrength: aiUpscaleSettings.blendStrength,
+                    beatBoost: metrics.beatPulse,
+                  });
+                }
 
                 renderLyricsOverlay(
                   gpuSurface.ctx,
@@ -2312,6 +2778,9 @@ export function ExportModal({
         isPreviewExport: isPreviewRun,
         windowStartSec: runClipStart,
         windowEndSec: runClipEnd,
+        aiUpscaledKeyframes:
+          upscaledKeyframeAssets.length > 0 ? upscaledKeyframeAssets.length : undefined,
+        aiUpscaleModel: upscaledModelUsed,
       });
       setDownloadUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -2355,15 +2824,20 @@ export function ExportModal({
     }
   };
 
-  const audioModeText = isVideoOnly
-    ? 'Muted (Video Only)'
-    : videoFormat === 'webm-vp9'
-      ? 'Opus 256 kbps'
-      : videoFormat === 'mov-studio'
-        ? '24-bit Uncompressed PCM'
-        : exportAudioQuality === 'original'
-          ? 'Original Audio (Lossless)'
-          : 'AAC 320 kbps';
+  const audioModeText =
+    isVideoOnly || videoFormat === 'gif-hq'
+      ? 'Muted (Video Only)'
+      : videoFormat === 'webm-vp9'
+        ? 'Opus 256 kbps'
+        : videoFormat === 'mov-studio' || videoFormat === 'mov-prores'
+          ? '24-bit Uncompressed PCM'
+          : videoFormat === 'mkv-hevc'
+            ? 'Lossless FLAC'
+            : videoFormat === 'ts-mpeg'
+              ? 'AAC 256 kbps (MPEG-TS)'
+              : exportAudioQuality === 'original'
+                ? 'Original Audio (Lossless)'
+                : 'AAC 320 kbps';
 
   const outputRuntimeClock = formatElapsedClock(clipDuration);
   const outputRuntimeVerbose = formatMinutesHoursDuration(clipDuration);
@@ -2588,7 +3062,7 @@ export function ExportModal({
                     height: dimensions.height,
                     gpuAccelerated: exportGpuAcceleration,
                     hasWebCodecs:
-                      fmt.id !== 'webm-vp9' &&
+                      fmt.supportsWebCodecsCopy &&
                       Boolean(webCodecsProbe) &&
                       (fmt.id === 'mp4-hevc' || webCodecsProbe?.codec === 'h264'),
                     hasServerGpu: Boolean(capabilities?.gpuAvailable),
@@ -2596,6 +3070,7 @@ export function ExportModal({
                     videoFormat: fmt.id,
                     clipDurationSec: clipDuration,
                     hasAudioMastering,
+                    aiUpscaleExtraSec: aiUpscaleOverheadSec,
                   });
                   return (
                     <button
@@ -2645,6 +3120,15 @@ export function ExportModal({
                         Safe Cap
                       </span>
                     )}
+                    {aiUpscaleSettings.enabled && (
+                      <span
+                        data-testid="export-ai-4k-badge"
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#00d8ff]/15 border border-[#00d8ff]/40 text-[10px] font-sans font-semibold text-[#00d8ff]"
+                      >
+                        <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                        <span>AI 4K</span>
+                      </span>
+                    )}
                     <span>
                       {dimensions.width} × {dimensions.height} ({ratioMeta.label}) · {exportFps} fps
                     </span>
@@ -2683,6 +3167,25 @@ export function ExportModal({
                   {audioModeText}
                 </p>
               </div>
+
+              {/* Automated 4K AI Keyframe Upscaling (AI Image Lab Models) */}
+              <ExportAiUpscaleSection
+                settings={aiUpscaleSettings}
+                onChangeSettings={setAiUpscaleSettings}
+                onToggleEnabled={handleToggleAiUpscale}
+                disabled={isBusy}
+                hasAudio={Boolean(audioBlob)}
+                targetDimensionsLabel={`${dimensions.width}×${dimensions.height}`}
+                safeModeCapped={safeModeDims.wasResolutionCapped}
+                onDisableSafeMode={onChangeSafeMode ? () => onChangeSafeMode(false) : undefined}
+                plannedKeyframes={plannedKeyframes}
+                keyframeProgressItems={keyframeProgressItems}
+                isPreviewingKeyframe={isPreviewingKeyframe}
+                previewComparison={previewComparison}
+                previewError={previewKeyframeError}
+                onPreviewSingleKeyframe={() => void handlePreviewSingleKeyframe()}
+                onOpenApiKeySettings={onOpenApiKeySettings}
+              />
 
               {/* Frame Rate & Embedded Audio Quality */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2767,7 +3270,7 @@ export function ExportModal({
                   >
                     <Cpu
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        exportGpuAcceleration && videoFormat !== 'webm-vp9'
+                        exportGpuAcceleration && !isCpuOnlyVideoFormat
                           ? 'text-[#00d8ff]'
                           : 'text-[#a0a5b4]'
                       }`}
@@ -2782,17 +3285,17 @@ export function ExportModal({
                     role="switch"
                     aria-checked={exportGpuAcceleration}
                     data-testid="export-gpu-toggle"
-                    disabled={isBusy || videoFormat === 'webm-vp9'}
+                    disabled={isBusy || isCpuOnlyVideoFormat}
                     onClick={() => onChangeGpuAcceleration(!exportGpuAcceleration)}
                     className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] disabled:opacity-40 ${
-                      exportGpuAcceleration && videoFormat !== 'webm-vp9'
+                      exportGpuAcceleration && !isCpuOnlyVideoFormat
                         ? 'bg-[#00d8ff]/25 border-[#00d8ff]'
                         : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
                     }`}
                   >
                     <span
                       className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                        exportGpuAcceleration && videoFormat !== 'webm-vp9'
+                        exportGpuAcceleration && !isCpuOnlyVideoFormat
                           ? 'translate-x-4 bg-[#00d8ff]'
                           : 'translate-x-0.5 bg-[#a0a5b4]'
                       }`}
@@ -2805,23 +3308,27 @@ export function ExportModal({
                 >
                   {videoFormat === 'webm-vp9'
                     ? 'WebM VP9 uses multi-threaded CPU libvpx-vp9 encoding with BT.709 color calibration.'
-                    : exportGpuAcceleration
-                      ? `${
-                          clientGpu.isHardwareGpu && clientGpu.adapterName
-                            ? clientGpu.adapterName
-                            : clientGpu.hasOffscreenCanvas
-                              ? 'GPU OffscreenCanvas'
-                              : 'GPU 2D Canvas'
-                        } · ${recommendedWorkers}× Live Streaming GPU Workers · ${
-                          resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe
-                            ? `WebCodecs GPU (${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'}) + Copy Mux`
-                            : capabilities
-                              ? `Live ${capabilities.label}`
-                              : 'Detecting hardware encoder...'
-                        }`
-                      : 'CPU rendering & live-streamed multi-core software encoding.'}
+                    : videoFormat === 'mov-prores'
+                      ? 'Apple ProRes 422 uses 10-bit 4:2:2 studio prores_ks encoding + 24-bit PCM audio.'
+                      : videoFormat === 'gif-hq'
+                        ? 'Animated GIF uses 2-pass adaptive 256-color palettegen with Floyd-Steinberg dithering.'
+                        : exportGpuAcceleration
+                          ? `${
+                              clientGpu.isHardwareGpu && clientGpu.adapterName
+                                ? clientGpu.adapterName
+                                : clientGpu.hasOffscreenCanvas
+                                  ? 'GPU OffscreenCanvas'
+                                  : 'GPU 2D Canvas'
+                            } · ${recommendedWorkers}× Live Streaming GPU Workers · ${
+                              resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe
+                                ? `WebCodecs GPU (${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'}) + Copy Mux`
+                                : capabilities
+                                  ? `Live ${capabilities.label}`
+                                  : 'Detecting hardware encoder...'
+                            }`
+                          : 'CPU rendering & live-streamed multi-core software encoding.'}
                 </p>
-                {exportGpuAcceleration && videoFormat !== 'webm-vp9' && (
+                {exportGpuAcceleration && !isCpuOnlyVideoFormat && (
                   <div className="space-y-1.5 pt-1">
                     <div
                       data-testid="export-gpu-engine-selector"
@@ -3019,6 +3526,109 @@ export function ExportModal({
                     </p>
                   </div>
                 )}
+              </div>
+
+              {/* Pro Audio/Video Delivery & File-Size Optimizer */}
+              <div
+                data-testid="export-av-optimizer-card"
+                className="p-3 rounded-lg border border-[rgba(234,241,255,0.11)] bg-[#07090e] space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-2 text-xs font-medium text-[#f5f5f8]">
+                    <Sliders className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <span>Pro Audio/Video Delivery Optimizer</span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="export-av-optimizer-toggle"
+                    disabled={isBusy}
+                    onClick={() => setShowAvOptimizer((v) => !v)}
+                    className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] text-[#00d8ff] transition-colors"
+                  >
+                    {showAvOptimizer ? 'Hide Tools' : 'Presets & Size Solver'}
+                  </button>
+                </div>
+
+                {showAvOptimizer && (() => {
+                  const clipLenSec = Math.max(1, clipEnd - clipStart);
+                  const sizePlan = computeBitrateForTargetFileSizeMb(exportTargetMb, clipLenSec, 192);
+                  const hwPlan = planHardwareEncodingOptimization({
+                    width: dimensions.width,
+                    height: dimensions.height,
+                    fps: exportFps,
+                    cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8,
+                    hasWebCodecs: Boolean(webCodecsProbe),
+                    hasServerGpu: Boolean(capabilities?.gpuAvailable),
+                    darkBackground: true,
+                  });
+                  const quickIds = ['yt-4k60', 'yt-1080p60', 'tiktok-hd60', 'discord-10mb', 'discord-50mb', 'broadcast-rec709'];
+                  return (
+                    <div data-testid="export-av-optimizer-body" className="space-y-2.5 pt-2 border-t border-[rgba(234,241,255,0.09)]">
+                      <div>
+                        <span className="block text-[10px] font-mono uppercase tracking-wider text-[#8d96aa] mb-1.5">
+                          Quick Delivery Target
+                        </span>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                          {quickIds.map((id) => {
+                            const prof = VIDEO_DELIVERY_PROFILES.find((p) => p.id === id);
+                            if (!prof) return null;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                disabled={isBusy}
+                                data-testid={`export-quick-delivery-${id}`}
+                                onClick={() => {
+                                  onChangeResolution(prof.exportResolution);
+                                  onChangeFps(prof.exportFps);
+                                  if (prof.codec === 'hevc') setVideoFormat('mp4-hevc');
+                                  else if (prof.codec === 'vp9') setVideoFormat('webm-vp9');
+                                  else setVideoFormat('mp4-h264');
+                                  if (prof.maxFileMb) setExportTargetMb(prof.maxFileMb);
+                                }}
+                                className="px-2 py-1.5 rounded bg-[#0c101a] hover:bg-[#141b2c] border border-[rgba(234,241,255,0.1)] hover:border-[#00d8ff]/45 text-left transition-colors"
+                              >
+                                <div className="text-[11px] font-medium text-[#f5f5f8] truncate">{prof.name}</div>
+                                <div className="text-[9px] font-mono text-[#8d96aa] truncate">{prof.exportResolution.toUpperCase()} · {prof.exportFps}fps</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] font-mono uppercase text-[#8d96aa]">
+                            Target File-Size Solver ({Math.round(clipLenSec)}s clip)
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {[10, 16, 50, 100].map((mb) => (
+                              <button
+                                key={mb}
+                                type="button"
+                                onClick={() => setExportTargetMb(mb)}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                                  exportTargetMb === mb
+                                    ? 'bg-[#00d8ff]/20 border-[#00d8ff]/50 text-[#00d8ff]'
+                                    : 'bg-[#111521] border-[rgba(234,241,255,0.1)] text-[#98a1b5]'
+                                }`}
+                              >
+                                {mb}MB
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#cbd3e3]">
+                          <span>Solved Bitrate: <strong className="text-[#00d8ff]">{sizePlan.videoBitrateMbps} Mbps</strong></span>
+                          <span>Rec. Res: <strong className="text-[#f5f5f8]">{sizePlan.recommendedResolution.toUpperCase()}</strong></span>
+                        </div>
+                        <p className="text-[10px] text-[#8d96aa] leading-snug">
+                          Pipeline Advisor: {hwPlan.recommendedWorkers} workers · {hwPlan.ringBufferFrames}-frame buffer (~{hwPlan.estimatedFrameMemoryMb} MB RAM) · Thermal load: {hwPlan.thermalRisk}.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </>
           )}
@@ -3277,22 +3887,30 @@ export function ExportModal({
           {isBusy && (
             <div
               className="space-y-2.5 pt-2.5 border-t border-[rgba(234,241,255,0.09)]"
-              data-testid={status === 'rendering' ? 'rendering-status' : 'encoding-status'}
+              data-testid={
+                status === 'upscaling'
+                  ? 'upscaling-status'
+                  : status === 'rendering'
+                    ? 'rendering-status'
+                    : 'encoding-status'
+              }
             >
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-[#f5f5f8] min-w-0">
-                  {status === 'encoding' && (
+                  {(status === 'upscaling' || status === 'encoding') && (
                     <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin shrink-0" aria-hidden="true" />
                   )}
                   <span className="truncate">
                     {activeRunMode === 'preview' ? '5s Preview · ' : ''}
                     {isAudioOnly
                       ? `Mastering & encoding ${activeAudioSpec.label}...`
-                      : status === 'rendering'
-                        ? `Rendering & Live-Encoding ${exportFps} fps${activeWorkerCount > 1 ? ` · ${activeWorkerCount}× GPU` : ''} (${frameProgress.current} / ${activeTotalFrames})...`
-                        : resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe && exportGpuAcceleration
-                          ? `Muxing GPU .${activeVideoSpec.extension} (${activeEncodeCodec === 'hevc' ? 'H.265' : 'H.264'} · ${exportFps} fps)...`
-                          : `Finalizing ${activeVideoSpec.label} (${exportFps} fps)...`}
+                      : status === 'upscaling'
+                        ? `AI 4K Upscaling Keyframes (${upscaleProgress.completed} / ${Math.max(1, upscaleProgress.total)}) · ${getAiUpscaleModelSpec(aiUpscaleSettings.model).shortLabel}...`
+                        : status === 'rendering'
+                          ? `Rendering & Live-Encoding ${exportFps} fps${activeWorkerCount > 1 ? ` · ${activeWorkerCount}× GPU` : ''} (${frameProgress.current} / ${activeTotalFrames})...`
+                          : resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe && exportGpuAcceleration
+                            ? `Muxing GPU .${activeVideoSpec.extension} (${activeEncodeCodec === 'hevc' ? 'H.265' : 'H.264'} · ${exportFps} fps)...`
+                            : `Finalizing ${activeVideoSpec.label} (${exportFps} fps)...`}
                   </span>
                 </span>
                 <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
@@ -3354,10 +3972,38 @@ export function ExportModal({
           {status === 'error' && errorMessage && (
             <div
               role="alert"
-              className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200 flex items-start gap-2"
+              className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2"
             >
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" aria-hidden="true" />
-              <span>{errorMessage}</span>
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="leading-snug">{errorMessage}</span>
+              </div>
+              {aiUpscaleSettings.enabled && !isAudioOnly && (
+                <div className="flex flex-wrap items-center gap-2 pl-6">
+                  <button
+                    type="button"
+                    data-testid="export-error-disable-ai-upscale-btn"
+                    onClick={() => {
+                      setAiUpscaleSettings((prev) => ({ ...prev, enabled: false }));
+                      setErrorMessage(null);
+                      setStatus('idle');
+                    }}
+                    className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 text-[11px] font-medium transition-colors"
+                  >
+                    Disable AI 4K Upscale &amp; Retry Standard
+                  </button>
+                  {onOpenApiKeySettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenApiKeySettings}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.18)] text-[#f5f5f8] text-[11px] font-medium transition-colors"
+                    >
+                      <KeyRound className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                      <span>Configure API Key</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -3413,8 +4059,11 @@ export function ExportModal({
                             : exportedSummary.audioMode === 'lossless-alac'
                               ? 'Lossless Audio'
                               : 'AAC/Opus Audio'}{' '}
-                      · {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)} · ran{' '}
-                      {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
+                      · {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)}
+                      {exportedSummary.aiUpscaledKeyframes
+                        ? ` · AI 4K (${exportedSummary.aiUpscaledKeyframes} kf${exportedSummary.aiUpscaleModel ? ` · ${exportedSummary.aiUpscaleModel}` : ''})`
+                        : ''}{' '}
+                      · ran {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
                     </>
                   )}
                 </span>

@@ -19,7 +19,7 @@ import {
 interface ExportDiagnosticPanelProps {
   entries: ExportDiagnosticEntry[];
   stallState: PipelineStallState;
-  status: 'idle' | 'rendering' | 'encoding' | 'done' | 'error';
+  status: 'idle' | 'upscaling' | 'rendering' | 'encoding' | 'done' | 'error';
   lastFrameTimestampSec: number | null;
   lastAudioPlayheadSec: number | null;
   lastDriftMs: number | null;

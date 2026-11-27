@@ -83,16 +83,18 @@ export function computeEffectiveCanvasDpr(
 
 /**
  * Returns the minimum frame interval (ms) between live stage renders.
- * Suspends rendering completely (Infinity) when the browser tab is hidden or an export is active.
+ * Suspends rendering completely (Infinity) when the browser tab is hidden,
+ * an export is active, or a full-screen studio modal covers the stage.
  */
 export function resolvePreviewFrameIntervalMs(options: {
   profile: GpuPerformanceProfile;
   isPlaying: boolean;
   isDocumentHidden: boolean;
   isExporting: boolean;
+  isOccludedByModal?: boolean;
   hasActiveTransition?: boolean;
 }): number {
-  if (options.isExporting || options.isDocumentHidden) {
+  if (options.isExporting || options.isDocumentHidden || options.isOccludedByModal) {
     return Number.POSITIVE_INFINITY;
   }
   const spec = getGpuProfileSpec(options.profile);
@@ -102,27 +104,76 @@ export function resolvePreviewFrameIntervalMs(options: {
 }
 
 /**
+ * Recommends the ideal GPU performance profile from live hardware telemetry
+ * (CPU thread count, device memory, and rolling p95 frame time).
+ */
+export function recommendHardwareGpuProfile(options: {
+  hardwareConcurrency: number;
+  deviceMemoryGb?: number | null;
+  p95FrameMs?: number | null;
+  isSoftwareRenderer?: boolean;
+}): {
+  profile: GpuPerformanceProfile;
+  reason: string;
+} {
+  const cores = Math.max(1, Math.round(options.hardwareConcurrency || 4));
+  const memGb =
+    typeof options.deviceMemoryGb === 'number' && Number.isFinite(options.deviceMemoryGb)
+      ? options.deviceMemoryGb
+      : null;
+  const p95 =
+    typeof options.p95FrameMs === 'number' && Number.isFinite(options.p95FrameMs)
+      ? options.p95FrameMs
+      : null;
+
+  if (options.isSoftwareRenderer || cores <= 4 || (memGb !== null && memGb <= 4) || (p95 !== null && p95 > 34)) {
+    return {
+      profile: 'eco',
+      reason: 'Low-VRAM / high frame-time budget detected — Eco cuts live fill-rate by ~75% while preserving full exports.',
+    };
+  }
+  if (cores >= 12 && (memGb === null || memGb >= 16) && (p95 === null || p95 <= 18)) {
+    return {
+      profile: 'performance',
+      reason: 'High-core workstation headroom detected — Full Quality 1080p 60fps live preview enabled.',
+    };
+  }
+  return {
+    profile: 'balanced',
+    reason: 'Balanced 720p live preview (~55% less GPU fill-rate) with full-resolution export pipeline.',
+  };
+}
+
+/**
  * Applies lightweight live-preview GPU optimizations without altering the user's saved export config.
+ * Optionally scales heavy glow/blur passes dynamically when rolling p95 frame time rises.
  */
 export function optimizeConfigForLivePreview(
   config: VisualizerConfig,
-  profile: GpuPerformanceProfile
+  profile: GpuPerformanceProfile,
+  adaptiveQualityScale = 1
 ): VisualizerConfig {
   const spec = getGpuProfileSpec(profile);
-  if (profile === 'performance') {
+  const qScale = Math.max(0.45, Math.min(1, Number.isFinite(adaptiveQualityScale) ? adaptiveQualityScale : 1));
+  if (profile === 'performance' && qScale >= 0.95) {
     return config;
   }
-  if (profile === 'eco') {
+  if (profile === 'eco' || qScale <= 0.6) {
     return applySafeModeToVisualizerConfig(config, {
       enabled: true,
       maxResolution: '720p',
     }).config;
   }
-  // Balanced: modestly tighten heavy shadow blur & bloom intensity in live preview only
+  // Balanced / adaptive throttle: tighten heavy shadow blur & bloom intensity in live preview only
+  const combinedGlowScale = spec.shadowBlurScale * qScale;
   return {
     ...config,
-    outerGlowIntensity: Number((config.outerGlowIntensity * spec.shadowBlurScale).toFixed(2)),
-    glowBloomIntensity: Number((config.glowBloomIntensity * 0.8).toFixed(2)),
+    outerGlowIntensity: Number((config.outerGlowIntensity * combinedGlowScale).toFixed(2)),
+    glowBloomIntensity: Number((config.glowBloomIntensity * 0.8 * qScale).toFixed(2)),
+    motionBlur:
+      qScale < 0.8
+        ? Number((config.motionBlur * qScale).toFixed(2))
+        : config.motionBlur,
   };
 }
 

@@ -382,3 +382,102 @@ export function createBatchedStorageWriter(
     cancel,
   };
 }
+
+// ============================================================================
+// 6. PRECOMPUTED TRIGONOMETRIC LUT (Zero-overhead sin/cos for radial shaders)
+// ============================================================================
+
+const TRIG_LUT_BITS = 12; // 4096 entries (~0.088 deg resolution)
+const TRIG_LUT_SIZE = 1 << TRIG_LUT_BITS;
+const TRIG_LUT_MASK = TRIG_LUT_SIZE - 1;
+const TWO_PI = Math.PI * 2;
+const RAD_TO_LUT = TRIG_LUT_SIZE / TWO_PI;
+
+const sinLut = new Float32Array(TRIG_LUT_SIZE);
+const cosLut = new Float32Array(TRIG_LUT_SIZE);
+
+for (let i = 0; i < TRIG_LUT_SIZE; i++) {
+  const angle = (i / TRIG_LUT_SIZE) * TWO_PI;
+  sinLut[i] = Math.sin(angle);
+  cosLut[i] = Math.cos(angle);
+}
+
+export function fastSin(radians: number): number {
+  const idx = Math.round(radians * RAD_TO_LUT) & TRIG_LUT_MASK;
+  return sinLut[idx];
+}
+
+export function fastCos(radians: number): number {
+  const idx = Math.round(radians * RAD_TO_LUT) & TRIG_LUT_MASK;
+  return cosLut[idx];
+}
+
+export function getTrigLutInfo(): { entries: number; memoryKb: number } {
+  return {
+    entries: TRIG_LUT_SIZE,
+    memoryKb: Number(((sinLut.byteLength + cosLut.byteLength) / 1024).toFixed(1)),
+  };
+}
+
+// ============================================================================
+// 7. SHARED LIVE STAGE FRAME PACER & UNIFIED ENGINE SNAPSHOT / FLUSH
+// ============================================================================
+
+export const sharedStageFramePacer = new AdaptiveFramePacer(90, 60);
+
+export interface StudioPerfSnapshot {
+  colorRgbEntries: number;
+  colorRgbaEntries: number;
+  colorHitRatePct: number;
+  fftPooledBuffers: number;
+  fftBuckets: number;
+  trigLutEntries: number;
+  trigLutKb: number;
+  frameSamples: number;
+  avgFrameMs: number;
+  p95FrameMs: number;
+  estimatedFps: number;
+  adaptiveQualityScale: number;
+}
+
+export function getStudioPerfSnapshot(): StudioPerfSnapshot {
+  const color = getColorParseCacheStats();
+  const totalLookups = color.rgbHits + color.rgbMisses;
+  const hitRate = totalLookups > 0 ? Math.round((color.rgbHits / totalLookups) * 100) : 100;
+  const pool = sharedFftScratchPool.stats();
+  const trig = getTrigLutInfo();
+  const pacer = sharedStageFramePacer.getStats();
+
+  return {
+    colorRgbEntries: color.rgbEntries,
+    colorRgbaEntries: color.rgbaEntries,
+    colorHitRatePct: hitRate,
+    fftPooledBuffers: pool.pooledBuffers,
+    fftBuckets: pool.bucketCount,
+    trigLutEntries: trig.entries,
+    trigLutKb: trig.memoryKb,
+    frameSamples: pacer.samples,
+    avgFrameMs: pacer.avgFrameMs,
+    p95FrameMs: pacer.p95FrameMs,
+    estimatedFps: pacer.estimatedFps,
+    adaptiveQualityScale: pacer.qualityScale,
+  };
+}
+
+export function flushAllRenderPerfCaches(): {
+  clearedRgb: number;
+  clearedRgba: number;
+  clearedFftBuffers: number;
+} {
+  const color = getColorParseCacheStats();
+  const pool = sharedFftScratchPool.stats();
+  clearColorParseCache();
+  sharedFftScratchPool.clear();
+  sharedStageFramePacer.reset();
+  return {
+    clearedRgb: color.rgbEntries,
+    clearedRgba: color.rgbaEntries,
+    clearedFftBuffers: pool.pooledBuffers,
+  };
+}
+

@@ -5,7 +5,7 @@ import type {
 } from '../types';
 import { getAudioFormatSpec, getVideoFormatSpec } from './exportFormats';
 
-export type ExportEtaPhase = 'idle' | 'rendering' | 'encoding' | 'done' | 'error';
+export type ExportEtaPhase = 'idle' | 'upscaling' | 'rendering' | 'encoding' | 'done' | 'error';
 
 export interface ExportTimingEstimateInput {
   totalFrames: number;
@@ -19,12 +19,15 @@ export interface ExportTimingEstimateInput {
   audioFormat?: ExportAudioFormatId;
   clipDurationSec?: number;
   hasAudioMastering?: boolean;
+  aiUpscaleExtraSec?: number;
 }
 
 export interface ExportTimingEstimate {
+  estimatedUpscaleSec?: number;
   estimatedRenderSec: number;
   estimatedEncodeSec: number;
   estimatedTotalSec: number;
+  upscaleWeight?: number;
   renderWeight: number;
   encodeWeight: number;
   pipelineLabel: string;
@@ -37,6 +40,8 @@ export interface LiveExportProgressInput {
   elapsedRenderSec: number;
   elapsedEncodeSec: number;
   estimate: ExportTimingEstimate;
+  upscaleCompleted?: number;
+  upscaleTotal?: number;
 }
 
 export interface LiveExportProgressState {
@@ -113,19 +118,33 @@ export function estimateExportTiming(
   }
 
   const estimatedRenderSec = Math.max(0.4, safeFrames / Math.max(2, renderFpsAtScale));
-  const estimatedTotalSec = Math.max(0.8, estimatedRenderSec + estimatedEncodeSec);
+  const aiUpscaleSec =
+    typeof input.aiUpscaleExtraSec === 'number' &&
+    Number.isFinite(input.aiUpscaleExtraSec) &&
+    input.aiUpscaleExtraSec > 0
+      ? Number(input.aiUpscaleExtraSec.toFixed(2))
+      : 0;
+  const baseVideoTotal = Math.max(0.8, estimatedRenderSec + estimatedEncodeSec);
+  const estimatedTotalSec = Number((baseVideoTotal + aiUpscaleSec).toFixed(2));
 
-  const rawRenderWeight = estimatedRenderSec / estimatedTotalSec;
-  const renderWeight = Math.min(0.92, Math.max(0.35, Number(rawRenderWeight.toFixed(3))));
-  const encodeWeight = Number((1 - renderWeight).toFixed(3));
+  const upscaleWeight =
+    aiUpscaleSec > 0
+      ? Math.min(0.45, Math.max(0.12, Number((aiUpscaleSec / estimatedTotalSec).toFixed(3))))
+      : 0;
+  const remainingWeight = 1 - upscaleWeight;
+  const rawRenderShare = estimatedRenderSec / baseVideoTotal;
+  const clampedRenderShare = Math.min(0.92, Math.max(0.35, rawRenderShare));
+  const renderWeight = Number((clampedRenderShare * remainingWeight).toFixed(3));
+  const encodeWeight = Number((remainingWeight - renderWeight).toFixed(3));
 
   return {
+    ...(aiUpscaleSec > 0 ? { estimatedUpscaleSec: aiUpscaleSec, upscaleWeight } : {}),
     estimatedRenderSec: Number(estimatedRenderSec.toFixed(2)),
     estimatedEncodeSec: Number(estimatedEncodeSec.toFixed(2)),
-    estimatedTotalSec: Number(estimatedTotalSec.toFixed(2)),
+    estimatedTotalSec,
     renderWeight,
     encodeWeight,
-    pipelineLabel,
+    pipelineLabel: aiUpscaleSec > 0 ? `AI 4K Keyframes + ${pipelineLabel}` : pipelineLabel,
   };
 }
 
@@ -207,6 +226,29 @@ export function computeLiveExportProgress(
     };
   }
 
+  const upscaleWeight = estimate.upscaleWeight ?? 0;
+
+  if (status === 'upscaling') {
+    const safeUpTotal = Math.max(1, Math.round(input.upscaleTotal ?? 1));
+    const safeUpDone = Math.min(safeUpTotal, Math.max(0, Math.round(input.upscaleCompleted ?? 0)));
+    const upRatio = safeUpDone / safeUpTotal;
+    const upEst = Math.max(1, estimate.estimatedUpscaleSec ?? safeUpTotal * 8);
+    const remainingSec = Math.max(
+      0,
+      upEst * (1 - upRatio) + estimate.estimatedRenderSec + estimate.estimatedEncodeSec
+    );
+    const activeWeight = upscaleWeight > 0 ? upscaleWeight : 0.25;
+    const progressPct = Math.min(
+      Math.max(1, Math.round(activeWeight * 100)),
+      Math.max(1, Math.round(upRatio * activeWeight * 100))
+    );
+    return {
+      progressPct,
+      remainingSec: Number(remainingSec.toFixed(1)),
+      etaLabel: formatEtaRemaining(remainingSec),
+    };
+  }
+
   if (status === 'rendering') {
     const frameRatio = safeCurrent / safeTotal;
     const priorSecPerFrame = estimate.estimatedRenderSec / safeTotal;
@@ -222,8 +264,11 @@ export function computeLiveExportProgress(
     const remainingRenderSec = Math.max(0, (safeTotal - safeCurrent) * effectiveSecPerFrame);
     const remainingSec = remainingRenderSec + estimate.estimatedEncodeSec;
     const progressPct = Math.min(
-      Math.round(estimate.renderWeight * 100),
-      Math.max(0, Math.round(frameRatio * estimate.renderWeight * 100))
+      Math.round((upscaleWeight + estimate.renderWeight) * 100),
+      Math.max(
+        Math.round(upscaleWeight * 100),
+        Math.round((upscaleWeight + frameRatio * estimate.renderWeight) * 100)
+      )
     );
 
     return {
@@ -244,7 +289,7 @@ export function computeLiveExportProgress(
 
   const progressPct = Math.min(
     99,
-    Math.round((estimate.renderWeight + clampedEncRatio * estimate.encodeWeight) * 100)
+    Math.round((upscaleWeight + estimate.renderWeight + clampedEncRatio * estimate.encodeWeight) * 100)
   );
   const remainingSec = Math.max(0, safeEncDuration - safeElapsedEnc);
 

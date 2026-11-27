@@ -76,3 +76,31 @@ test('computeFadeGainAtTime scales smoothly during fade-in and fade-out windows'
   assert.equal(computeFadeGainAtTime(19, 0, 20, 2, 2), 0.5);
   assert.ok(computeFadeGainAtTime(20, 0, 20, 2, 2) < 0.05);
 });
+
+test('buildFfmpegAudioMasterFilter wires extended Pro Audio DSP controls into FFmpeg chain', () => {
+  const pro = normalizeAudioMaster(DEFAULT_AUDIO_MASTER, {
+    stereoWidthPct: 145,
+    deEsserAmount: 0.5,
+    tapeDrive: 0.4,
+    loudnessTargetLufs: -16,
+    truePeakCeilingDb: -1.5,
+    monoSubHz: 120,
+    noiseGateDb: -48,
+    fadeInSec: 1.0,
+    fadeCurve: 'qsin',
+    channelMode: 'swap',
+    phaseInvert: true,
+    normalizePeak: true,
+  });
+  const filter = buildFfmpegAudioMasterFilter(pro, 40);
+  assert.ok(filter);
+  assert.match(filter, /agate=/);
+  assert.match(filter, /equalizer=f=6800/);
+  assert.match(filter, /asoftclip=/);
+  assert.match(filter, /extrastereo=m=1\.45/);
+  assert.match(filter, /pan=stereo\|c0=c1\|c1=c0/);
+  assert.match(filter, /highpass=f=34/);
+  assert.match(filter, /aeval=-val\(0\)\|-val\(1\)/);
+  assert.match(filter, /loudnorm=I=-16:TP=-1\.5:LRA=11/);
+  assert.match(filter, /afade=t=in:st=0:d=1\.00:curve=qsin/);
+});

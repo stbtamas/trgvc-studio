@@ -20,8 +20,12 @@ import {
   resolveLyriaModel,
   validateAiPrompt,
 } from '../utils/aiStudioHelpers';
+import {
+  normalizeAiUpscaleModel,
+  resolveAiUpscaleImageConfig,
+} from '../utils/aiKeyframeUpscaler';
 
-const MAX_BASE64_MEDIA_CHARS = 24 * 1024 * 1024; // ~18 MB decoded binary max
+const MAX_BASE64_MEDIA_CHARS = 48 * 1024 * 1024; // ~36 MB decoded binary max for 4K images
 const ALLOWED_AUDIO_MIMES = new Set([
   'audio/webm',
   'audio/wav',
@@ -161,37 +165,6 @@ function extractInteractionText(interaction: unknown): string {
     }
   }
   return combined.trim();
-}
-
-function extractInteractionImage(interaction: unknown): { data: string; mimeType: string } | null {
-  const obj = interaction as {
-    output_image?: { data?: string; mime_type?: string } | null;
-    steps?: Array<{
-      type?: string;
-      content?: Array<{ type?: string; data?: string; mime_type?: string }>;
-    }>;
-  };
-  if (obj?.output_image?.data) {
-    return {
-      data: obj.output_image.data,
-      mimeType: obj.output_image.mime_type || 'image/png',
-    };
-  }
-  if (Array.isArray(obj?.steps)) {
-    for (let i = obj.steps.length - 1; i >= 0; i--) {
-      const step = obj.steps[i];
-      if (step.type === 'model_output' && Array.isArray(step.content)) {
-        const img = step.content.find((c) => c.type === 'image' && typeof c.data === 'string');
-        if (img?.data) {
-          return {
-            data: img.data,
-            mimeType: img.mime_type || 'image/png',
-          };
-        }
-      }
-    }
-  }
-  return null;
 }
 
 function extractInteractionVideo(
@@ -339,7 +312,7 @@ export function registerAiStudioRoutes(app: Express, deps: RegisterAiStudioDeps)
     }
   });
 
-  // 3. Create & Edit Images (gemini-nano-banana-2.1 via Interactions API)
+  // 3. Create & Edit Images up to 4K (gemini-nano-banana-2.1 via generateContent)
   app.post('/api/ai/generate-image', async (req: Request, res: Response) => {
     try {
       const promptCheck = validateAiPrompt(req.body?.prompt);
@@ -350,58 +323,190 @@ export function registerAiStudioRoutes(app: Express, deps: RegisterAiStudioDeps)
 
       const aspectRatio = normalizeImageAspectRatio(req.body?.aspectRatio);
       const imageSize = normalizeImageResolution(req.body?.imageSize);
+      const useSearchGrounding = Boolean(req.body?.useSearchGrounding);
       const sourceImageBase64 = sanitizeBase64Payload(req.body?.sourceImageBase64);
       const sourceMimeType = normalizeImageMime(req.body?.sourceMimeType);
 
       const { result } = await runWithKeyCandidates(deps, async (ai) => {
-        const input = sourceImageBase64
-          ? [
-              {
-                type: 'image' as const,
-                data: sourceImageBase64,
-                mime_type: sourceMimeType,
-              },
-              {
-                type: 'text' as const,
-                text: promptCheck.text,
-              },
-            ]
+        const contents = sourceImageBase64
+          ? {
+              parts: [
+                {
+                  inlineData: {
+                    data: sourceImageBase64,
+                    mimeType: sourceMimeType,
+                  },
+                },
+                { text: promptCheck.text },
+              ],
+            }
           : promptCheck.text;
 
-        const interaction = await ai.interactions.create({
-          model: 'gemini-nano-banana-2.1',
-          input,
-          response_modalities: ['image', 'text'],
-          generation_config: {
-            image_config: {
-              aspect_ratio: aspectRatio,
-              image_size: imageSize,
-            },
+        const config: Record<string, unknown> = {
+          imageConfig: {
+            aspectRatio,
+            imageSize,
           },
+        };
+
+        if (useSearchGrounding) {
+          config.tools = [
+            {
+              googleSearch: {
+                searchTypes: {
+                  webSearch: {},
+                  imageSearch: {},
+                },
+              },
+            },
+          ];
+        }
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-nano-banana-2.1',
+          contents,
+          config,
         });
 
-        const img = extractInteractionImage(interaction);
-        if (!img?.data) {
-          const fallbackText = extractInteractionText(interaction);
+        let imageBase64 = '';
+        let mimeType = 'image/png';
+        const textParts: string[] = [];
+
+        const parts = response.candidates?.[0]?.content?.parts;
+        if (Array.isArray(parts)) {
+          for (const part of parts) {
+            if (part.inlineData?.data && !imageBase64) {
+              imageBase64 = part.inlineData.data;
+              mimeType = part.inlineData.mimeType || 'image/png';
+            } else if (typeof part.text === 'string' && part.text.trim()) {
+              textParts.push(part.text.trim());
+            }
+          }
+        }
+
+        if (!imageBase64) {
+          const fallbackText = textParts.join('\n').trim();
           throw new Error(
             fallbackText || 'Image generation completed without returning an image.'
           );
         }
 
+        const rawChunks = (
+          response.candidates?.[0] as {
+            groundingMetadata?: {
+              groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
+            };
+          } | undefined
+        )?.groundingMetadata?.groundingChunks;
+
+        const groundingSources = Array.isArray(rawChunks)
+          ? rawChunks
+              .map((chunk) => ({
+                title: chunk.web?.title || '',
+                uri: chunk.web?.uri || '',
+              }))
+              .filter((item) => item.uri.startsWith('https://') || item.uri.startsWith('http://'))
+              .slice(0, 6)
+          : [];
+
         return {
-          imageBase64: img.data,
-          mimeType: img.mimeType,
-          text: extractInteractionText(interaction),
+          imageBase64,
+          mimeType,
+          text: textParts.join('\n').trim(),
           model: 'gemini-nano-banana-2.1',
           aspectRatio,
           imageSize,
           edited: Boolean(sourceImageBase64),
+          searchGrounded: useSearchGrounding,
+          groundingSources,
         };
       });
 
       res.json(result);
     } catch (err) {
       sendAiRouteError(res, err, 'Image generation');
+    }
+  });
+
+  // 3B. Automated 4K Visualizer Keyframe Upscaling / Post-Processing (AI Image Lab models)
+  app.post('/api/ai/upscale-keyframe', async (req: Request, res: Response) => {
+    try {
+      const sourceImageBase64 = sanitizeBase64Payload(req.body?.sourceImageBase64);
+      if (!sourceImageBase64) {
+        res.status(400).json({ error: 'Valid base64 visualizer keyframe image is required.' });
+        return;
+      }
+
+      const promptCheck = validateAiPrompt(req.body?.prompt);
+      if (!promptCheck.ok) {
+        res.status(400).json({ error: promptCheck.error });
+        return;
+      }
+
+      const model = normalizeAiUpscaleModel(req.body?.model);
+      const rawAspect = req.body?.aspectRatio;
+      const aspectRatio =
+        rawAspect === '9:16' || rawAspect === '1:1' ? rawAspect : '16:9';
+      const sourceMimeType = normalizeImageMime(req.body?.sourceMimeType);
+      const imageConfig = resolveAiUpscaleImageConfig(model, aspectRatio);
+      const startedAt = Date.now();
+
+      const { result } = await runWithKeyCandidates(deps, async (ai) => {
+        const response = await ai.models.generateContent({
+          model,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  data: sourceImageBase64,
+                  mimeType: sourceMimeType,
+                },
+              },
+              { text: promptCheck.text },
+            ],
+          },
+          config: {
+            imageConfig,
+          },
+        });
+
+        let imageBase64 = '';
+        let mimeType = 'image/png';
+        const textParts: string[] = [];
+
+        const parts = response.candidates?.[0]?.content?.parts;
+        if (Array.isArray(parts)) {
+          for (const part of parts) {
+            if (part.inlineData?.data && !imageBase64) {
+              imageBase64 = part.inlineData.data;
+              mimeType = part.inlineData.mimeType || 'image/png';
+            } else if (typeof part.text === 'string' && part.text.trim()) {
+              textParts.push(part.text.trim());
+            }
+          }
+        }
+
+        if (!imageBase64) {
+          const fallbackText = textParts.join('\n').trim();
+          throw new Error(
+            fallbackText || `Model ${model} completed without returning an upscaled keyframe image.`
+          );
+        }
+
+        return {
+          imageBase64,
+          mimeType,
+          model,
+          aspectRatio,
+          imageSize: imageConfig.imageSize ?? '1K',
+          durationMs: Math.max(1, Date.now() - startedAt),
+          text: textParts.join('\n').trim(),
+        };
+      });
+
+      res.json(result);
+    } catch (err) {
+      sendAiRouteError(res, err, 'Keyframe 4K upscale');
     }
   });
 

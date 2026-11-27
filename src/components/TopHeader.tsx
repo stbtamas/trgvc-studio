@@ -86,6 +86,7 @@ interface TopHeaderProps {
   onSelectWorkspaceLayout?: (preset: WorkspaceLayoutPreset) => void;
   onOpenProTools?: () => void;
   onOpenAiStudio?: () => void;
+  onOpenVideoEditor?: () => void;
   onOpenApiKeySettings?: () => void;
 }
 
@@ -126,6 +127,7 @@ export function TopHeader({
   onSelectWorkspaceLayout,
   onOpenProTools,
   onOpenAiStudio,
+  onOpenVideoEditor,
   onOpenApiKeySettings,
 }: TopHeaderProps) {
   const { user, authBusy, cloudProjects, signInWithGoogle, signOutUser } = useFirebase();
@@ -133,7 +135,7 @@ export function TopHeader({
   const menuBarRef = useRef<HTMLDivElement | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'editing' | 'audio' | 'lyrics'>('editing');
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'editing' | 'audio' | 'lyrics' | 'video'>('editing');
 
   useEffect(() => {
     if (!openMenu) return;
@@ -186,7 +188,7 @@ export function TopHeader({
     'absolute left-0 top-full mt-1 w-64 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50';
 
   const workspaceTabs: Array<{
-    id: 'editing' | 'audio' | 'lyrics';
+    id: 'editing' | 'audio' | 'lyrics' | 'video';
     label: string;
     onSelect: () => void;
   }> = [
@@ -217,6 +219,18 @@ export function TopHeader({
         onJumpToSection('section-lyrics', 'lyrics');
       },
     },
+    ...(onOpenVideoEditor
+      ? [
+          {
+            id: 'video' as const,
+            label: 'Video',
+            onSelect: () => {
+              setActiveWorkspaceTab('video');
+              onOpenVideoEditor();
+            },
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -348,6 +362,20 @@ export function TopHeader({
                     <span>Import Background Image...</span>
                   </span>
                 </button>
+                {onOpenVideoEditor && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-file-video-editor"
+                    onClick={() => runMenuAction(onOpenVideoEditor)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Film className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>Video Editor Studio (Multi-Format)...</span>
+                    </span>
+                  </button>
+                )}
                 <div className="my-1 border-t border-[var(--studio-border)]" />
                 {onOpenApiKeySettings && (
                   <button

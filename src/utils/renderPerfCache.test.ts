@@ -97,3 +97,25 @@ test('BatchedStorageWriter coalesces rapid writes and flushes cleanly', () => {
   ]);
   writer.cancel();
 });
+
+test('Trig LUT fastSin/fastCos matches Math.sin/cos closely and flushAllRenderPerfCaches resets stats', async () => {
+  const { fastSin, fastCos, getStudioPerfSnapshot, flushAllRenderPerfCaches, sharedStageFramePacer } =
+    await import('./renderPerfCache');
+
+  for (const angle of [0, Math.PI / 6, Math.PI / 4, Math.PI / 2, Math.PI, -Math.PI / 3, 5.1]) {
+    assert.ok(Math.abs(fastSin(angle) - Math.sin(angle)) < 0.002, `fastSin error at ${angle}`);
+    assert.ok(Math.abs(fastCos(angle) - Math.cos(angle)) < 0.002, `fastCos error at ${angle}`);
+  }
+
+  parseHexRgbCached('#31a8ff');
+  sharedStageFramePacer.recordFrame(15.2);
+  const before = getStudioPerfSnapshot();
+  assert.ok(before.trigLutEntries === 4096);
+  assert.ok(before.frameSamples >= 1);
+
+  const cleared = flushAllRenderPerfCaches();
+  assert.ok(cleared.clearedRgb >= 1);
+  const after = getStudioPerfSnapshot();
+  assert.equal(after.colorRgbEntries, 0);
+  assert.equal(after.frameSamples, 0);
+});

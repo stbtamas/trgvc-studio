@@ -1,5 +1,6 @@
 import {
   Camera,
+  Clapperboard,
   Crosshair,
   Frame,
   Keyboard,
@@ -33,6 +34,7 @@ interface AdobeToolRailProps {
   onCaptureSnapshot: () => void;
   onToggleCinemaMode: () => void;
   onOpenAiStudio: () => void;
+  onOpenVideoEditor: () => void;
   onOpenProTools: () => void;
   onOpenWindowsInstaller: () => void;
   onToggleShortcuts: () => void;
@@ -58,6 +60,7 @@ export function AdobeToolRail({
   onCaptureSnapshot,
   onToggleCinemaMode,
   onOpenAiStudio,
+  onOpenVideoEditor,
   onOpenProTools,
   onOpenWindowsInstaller,
   onToggleShortcuts,
@@ -207,6 +210,17 @@ export function AdobeToolRail({
           className="w-7 h-7 rounded-[3px] inline-flex items-center justify-center text-[var(--studio-accent-strong)] hover:text-white hover:bg-[var(--studio-accent)] border border-[var(--studio-accent)]/35 transition-colors"
         >
           <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="tool-rail-video-editor-btn"
+          onClick={onOpenVideoEditor}
+          title="Multi-Format Video Editor Studio (12 Formats · 200 Tools)"
+          aria-label="Open Multi-Format Video Editor Studio"
+          className={toolBtn(false)}
+        >
+          <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
         <button

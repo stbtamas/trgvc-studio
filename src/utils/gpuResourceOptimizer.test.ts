@@ -127,3 +127,29 @@ test('releaseCanvasSurface zeroes dimensions and computeScratchBufferScale scale
   assert.equal(computeScratchBufferScale(3840, 2160, 'eco'), 0.25);
   assert.equal(computeScratchBufferScale(1920, 1080, 'balanced'), 0.35);
 });
+
+test('resolvePreviewFrameIntervalMs suspends rendering when occluded by a full-screen studio modal', () => {
+  assert.equal(
+    resolvePreviewFrameIntervalMs({
+      profile: 'performance',
+      isPlaying: true,
+      isDocumentHidden: false,
+      isExporting: false,
+      isOccludedByModal: true,
+    }),
+    Number.POSITIVE_INFINITY
+  );
+
+  const adaptive = optimizeConfigForLivePreview(
+    {
+      ...DEFAULT_STUDIO_CONFIG,
+      outerGlowIntensity: 1.0,
+      glowBloomIntensity: 0.8,
+      motionBlur: 0.4,
+    },
+    'balanced',
+    0.75
+  );
+  assert.ok(adaptive.motionBlur < 0.4);
+  assert.ok(adaptive.outerGlowIntensity < 0.65);
+});

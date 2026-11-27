@@ -102,10 +102,31 @@ export function resolveMp4AudioEncodeArgs(
     };
   }
 
-  if (videoFormat === 'mov-studio') {
+  if (videoFormat === 'mov-studio' || videoFormat === 'mov-prores') {
     return {
       args: ['-c:a', 'pcm_s24le'],
       modeLabel: 'lossless-alac',
+    };
+  }
+
+  if (videoFormat === 'mkv-hevc') {
+    return {
+      args: ['-c:a', 'flac'],
+      modeLabel: 'lossless-alac',
+    };
+  }
+
+  if (videoFormat === 'ts-mpeg') {
+    return {
+      args: ['-c:a', 'aac', '-b:a', '256k'],
+      modeLabel: 'aac-320',
+    };
+  }
+
+  if (videoFormat === 'gif-hq') {
+    return {
+      args: ['-an'],
+      modeLabel: 'aac-320',
     };
   }
 
@@ -236,7 +257,41 @@ export function buildVideoCodecArgsForBackend(
     return { preInputArgs: [], outputArgs: out };
   }
 
-  const useH264 = videoFormat === 'mp4-h264' || videoFormat === 'mov-studio';
+  if (videoFormat === 'mov-prores') {
+    const out = [
+      '-c:v',
+      'prores_ks',
+      '-profile:v',
+      '2',
+      '-vendor',
+      'apl0',
+      '-pix_fmt',
+      'yuv422p10le',
+      ...BT709_COLOR_METADATA_ARGS,
+    ];
+    if (scaleFilter) out.push('-vf', scaleFilter);
+    out.push('-r', String(fps));
+    return { preInputArgs: [], outputArgs: out };
+  }
+
+  if (videoFormat === 'gif-hq') {
+    const gifFps = Math.min(24, fps);
+    const gifBase = scaleFilter
+      ? `${scaleFilter},fps=${gifFps}`
+      : `fps=${gifFps}`;
+    const out = [
+      '-vf',
+      `${gifBase},split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=floyd_steinberg`,
+      '-loop',
+      '0',
+    ];
+    return { preInputArgs: [], outputArgs: out };
+  }
+
+  const useH264 =
+    videoFormat === 'mp4-h264' ||
+    videoFormat === 'mov-studio' ||
+    videoFormat === 'ts-mpeg';
 
   switch (backend) {
     case 'nvenc': {
@@ -469,7 +524,8 @@ export function buildHevcFfmpegArgs(options: HevcFfmpegOptions): string[] {
 
   args.push(...videoArgs.outputArgs);
 
-  if (includeAudio) {
+  const effectiveIncludeAudio = includeAudio && videoFormat !== 'gif-hq';
+  if (effectiveIncludeAudio) {
     if (options.audioFilter) {
       args.push('-af', options.audioFilter);
     }
@@ -478,7 +534,14 @@ export function buildHevcFfmpegArgs(options: HevcFfmpegOptions): string[] {
     args.push('-an');
   }
 
-  if (videoFormat !== 'webm-vp9') {
+  if (videoFormat === 'ts-mpeg') {
+    args.push('-f', 'mpegts');
+  } else if (
+    videoFormat === 'mp4-hevc' ||
+    videoFormat === 'mp4-h264' ||
+    videoFormat === 'mov-studio' ||
+    videoFormat === 'mov-prores'
+  ) {
     args.push('-movflags', '+faststart');
   }
   args.push(options.outputPath);
@@ -567,7 +630,7 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
 
   args.push(...videoArgs.outputArgs);
 
-  if (hasAudio) {
+  if (hasAudio && videoFormat !== 'gif-hq') {
     if (options.audioFilter) {
       args.push('-af', options.audioFilter);
     }
@@ -581,7 +644,14 @@ export function buildHevcMjpegFfmpegArgs(options: HevcMjpegFfmpegOptions): strin
     args.push('-an');
   }
 
-  if (videoFormat !== 'webm-vp9') {
+  if (videoFormat === 'ts-mpeg') {
+    args.push('-f', 'mpegts');
+  } else if (
+    videoFormat === 'mp4-hevc' ||
+    videoFormat === 'mp4-h264' ||
+    videoFormat === 'mov-studio' ||
+    videoFormat === 'mov-prores'
+  ) {
     args.push('-movflags', '+faststart');
   }
   args.push(options.outputPath);

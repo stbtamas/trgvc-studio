@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -6,18 +6,26 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  Cpu,
   Download,
   Film,
   HeartPulse,
   Palette,
+  Scissors,
+  Search,
   Share2,
   Sliders,
   Sparkles,
   Type,
   Upload,
+  Video,
   X,
+  Zap,
 } from 'lucide-react';
+import { StudioMega400Panel } from './StudioMega400Panel';
 import type {
+  AudioChannelModeId,
+  AudioFadeCurveId,
   LyricCue,
   PalettePreset,
   TimelineMarker,
@@ -92,6 +100,43 @@ import {
   type NoteDivision,
 } from '../utils/studioProSuite';
 
+import { buildFfmpegAudioMasterFilter, normalizeAudioMaster } from '../utils/audioMaster';
+import {
+  applyProAudioMasteringPreset,
+  applyProVideoOpticsProfile,
+  applyVideoDeliveryProfile,
+  buildAdvancedAudioFfmpegCommand,
+  buildAutoMasterForStandard,
+  buildVideoOptimizationFfmpegFlags,
+  computeBitDepthDynamicRangeDb,
+  computeBitrateForTargetFileSizeMb,
+  computeBpmReverbTable,
+  computeNyquistFrequencyHz,
+  computeSafeZoneOverlayRect,
+  computeShutterAngleBlurIntensity,
+  computeSmpteTimecode,
+  computeTempoStretchRatio,
+  detectSilenceAndTrimPoints,
+  estimateAudioFileSizeMb,
+  estimateSnrAndNoiseFloorDb,
+  evaluateLoudnessCompliance,
+  findPeakEnergyHookWindow,
+  frequencyHzToMusicalNote,
+  LOUDNESS_STANDARDS,
+  planBatchMultiPlatformExport,
+  planHardwareEncodingOptimization,
+  PRO_AUDIO_MASTERING_PRESETS,
+  PRO_VIDEO_OPTICS_PROFILES,
+  VIDEO_DELIVERY_PROFILES,
+  type AudioMasteringCategory,
+  type ChromaSubsamplingId,
+  type VideoColorDepthBits,
+  type VideoColorSpaceId,
+  type VideoDeliveryCategory,
+  type VideoOpticsCategory,
+  type VideoRateControlId,
+} from '../utils/audioVideoProEngine';
+
 function formatTime(sec: number): string {
   const safe = Math.max(0, Math.floor(sec));
   const mins = Math.floor(safe / 60);
@@ -99,7 +144,14 @@ function formatTime(sec: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-export type StudioProToolsTab = 'color' | 'social' | 'lyrics' | 'audio' | 'timeline';
+export type StudioProToolsTab =
+  | 'mega400'
+  | 'color'
+  | 'social'
+  | 'lyrics'
+  | 'audio'
+  | 'video'
+  | 'timeline';
 
 interface StudioProToolsModalProps {
   isOpen: boolean;
@@ -121,6 +173,7 @@ interface StudioProToolsModalProps {
   onSeek: (timeSec: number) => void;
   onTriggerUploadAudio: () => void;
   onAutoFixLyricsOverlaps: () => void;
+  onReleaseRendererBuffers?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -140,7 +193,7 @@ function downloadTextFile(filename: string, content: string, mime = 'text/plain;
 
 export function StudioProToolsModal({
   isOpen,
-  initialTab = 'color',
+  initialTab = 'mega400',
   onClose,
   config,
   activePalette,
@@ -158,6 +211,7 @@ export function StudioProToolsModal({
   onSeek,
   onTriggerUploadAudio,
   onAutoFixLyricsOverlaps,
+  onReleaseRendererBuffers,
   onNotify,
 }: StudioProToolsModalProps) {
   const [activeTab, setActiveTab] = useState<StudioProToolsTab>(initialTab);
@@ -169,6 +223,41 @@ export function StudioProToolsModal({
   const [camelotInput, setCamelotInput] = useState('8A');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const subtitleFileRef = useRef<HTMLInputElement | null>(null);
+
+  // Audio Pro Lab state
+  const [audioCatFilter, setAudioCatFilter] = useState<'all' | AudioMasteringCategory>('all');
+  const [audioSearch, setAudioSearch] = useState('');
+  const [loudnessStdId, setLoudnessStdId] = useState('spotify');
+  const [pitchFreqHz, setPitchFreqHz] = useState(440);
+  const [a4TuningHz, setA4TuningHz] = useState<432 | 440 | 442>(440);
+  const [targetTempoBpm, setTargetTempoBpm] = useState(128);
+  const [audioSampleRate, setAudioSampleRate] = useState<44100 | 48000 | 96000>(48000);
+  const [audioBitDepth, setAudioBitDepth] = useState<16 | 24 | 32>(24);
+  const [audioDither, setAudioDither] = useState<'none' | 'triangular' | 'shibata'>('triangular');
+
+  // Video Pro Lab state
+  const [videoOpticsCat, setVideoOpticsCat] = useState<'all' | VideoOpticsCategory>('all');
+  const [videoOpticsSearch, setVideoOpticsSearch] = useState('');
+  const [videoDeliveryCat, setVideoDeliveryCat] = useState<'all' | VideoDeliveryCategory>('all');
+  const [targetFileMb, setTargetFileMb] = useState(10);
+  const [targetAudioKbps, setTargetAudioKbps] = useState(192);
+  const [videoColorDepth, setVideoColorDepth] = useState<VideoColorDepthBits>(10);
+  const [videoChroma, setVideoChroma] = useState<ChromaSubsamplingId>('4:2:0');
+  const [videoColorSpace, setVideoColorSpace] = useState<VideoColorSpaceId>('bt709');
+  const [videoRateControl, setVideoRateControl] = useState<VideoRateControlId>('crf');
+  const [videoDeband, setVideoDeband] = useState(true);
+  const [videoSharpen, setVideoSharpen] = useState(false);
+  const [videoFastStart, setVideoFastStart] = useState(true);
+  const [videoGopTarget, setVideoGopTarget] = useState<'streaming' | 'nle-edit' | 'low-latency' | 'intra-only'>('streaming');
+  const [dropFrameTc, setDropFrameTc] = useState(false);
+  const [safeZonePlatform, setSafeZonePlatform] = useState<'broadcast-title' | 'broadcast-action' | 'tiktok-ui' | 'reels-ui' | 'shorts-ui'>('tiktok-ui');
+  const [batchProfileIds, setBatchProfileIds] = useState<string[]>(['yt-4k60', 'tiktok-hd60', 'ig-square']);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   const dims = useMemo(
     () => computeAspectDimensions(config.aspectRatio, config.exportResolution),
@@ -262,6 +351,146 @@ export function StudioProToolsModal({
     [dims.width, dims.height, config.exportFps, codec, config.trackTitle]
   );
 
+  // Audio Pro Lab computed values
+  const filteredAudioPresets = useMemo(() => {
+    const q = audioSearch.trim().toLowerCase();
+    return PRO_AUDIO_MASTERING_PRESETS.filter((p) => {
+      if (audioCatFilter !== 'all' && p.category !== audioCatFilter) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [audioCatFilter, audioSearch]);
+
+  const loudnessReport = useMemo(
+    () => evaluateLoudnessCompliance(waveformPeaks, config.audioMaster, loudnessStdId),
+    [waveformPeaks, config.audioMaster, loudnessStdId]
+  );
+
+  const snrAudit = useMemo(() => estimateSnrAndNoiseFloorDb(waveformPeaks), [waveformPeaks]);
+  const reverbTable = useMemo(() => computeBpmReverbTable(effectiveBpm), [effectiveBpm]);
+  const noteCalc = useMemo(
+    () => frequencyHzToMusicalNote(pitchFreqHz, a4TuningHz),
+    [pitchFreqHz, a4TuningHz]
+  );
+  const tempoRatio = useMemo(
+    () => computeTempoStretchRatio(effectiveBpm || 120, targetTempoBpm),
+    [effectiveBpm, targetTempoBpm]
+  );
+  const silenceTrimSuggestion = useMemo(
+    () => detectSilenceAndTrimPoints(waveformPeaks, durationSec || 60),
+    [waveformPeaks, durationSec]
+  );
+  const proAudioFfmpegCmd = useMemo(() => {
+    const chain = buildFfmpegAudioMasterFilter(config.audioMaster, durationSec || 60);
+    return buildAdvancedAudioFfmpegCommand({
+      inputFile: 'input_master.wav',
+      outputFile: `${(config.trackTitle || 'vexora-audio').toLowerCase().replace(/[^a-z0-9]+/g, '-')}_${audioSampleRate / 1000}k_${audioBitDepth}bit.wav`,
+      sampleRateHz: audioSampleRate,
+      bitDepth: audioBitDepth,
+      ditherMethod: audioDither,
+      speedRatio: 1,
+      filterChain: chain,
+      title: config.trackTitle,
+      artist: config.artistName,
+      bpm: effectiveBpm,
+    });
+  }, [config.audioMaster, config.trackTitle, config.artistName, durationSec, audioSampleRate, audioBitDepth, audioDither, effectiveBpm]);
+
+  // Video Pro Lab computed values
+  const filteredVideoOptics = useMemo(() => {
+    const q = videoOpticsSearch.trim().toLowerCase();
+    return PRO_VIDEO_OPTICS_PROFILES.filter((p) => {
+      if (videoOpticsCat !== 'all' && p.category !== videoOpticsCat) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [videoOpticsCat, videoOpticsSearch]);
+
+  const filteredDeliveryProfiles = useMemo(
+    () =>
+      VIDEO_DELIVERY_PROFILES.filter(
+        (p) => videoDeliveryCat === 'all' || p.category === videoDeliveryCat
+      ),
+    [videoDeliveryCat]
+  );
+
+  const targetSizePlan = useMemo(
+    () =>
+      computeBitrateForTargetFileSizeMb(
+        targetFileMb,
+        durationSec > 0 ? durationSec : 60,
+        targetAudioKbps
+      ),
+    [targetFileMb, durationSec, targetAudioKbps]
+  );
+
+  const videoOptFlags = useMemo(
+    () =>
+      buildVideoOptimizationFfmpegFlags({
+        codec,
+        width: dims.width,
+        height: dims.height,
+        fps: config.exportFps,
+        bitrateMbps,
+        rateControl: videoRateControl,
+        colorDepth: videoColorDepth,
+        chroma: videoChroma,
+        colorSpace: videoColorSpace,
+        deband: videoDeband,
+        sharpen: videoSharpen,
+        fastStart: videoFastStart,
+        gopTarget: videoGopTarget,
+      }),
+    [
+      codec,
+      dims.width,
+      dims.height,
+      config.exportFps,
+      bitrateMbps,
+      videoRateControl,
+      videoColorDepth,
+      videoChroma,
+      videoColorSpace,
+      videoDeband,
+      videoSharpen,
+      videoFastStart,
+      videoGopTarget,
+    ]
+  );
+
+  const hwOptPlan = useMemo(
+    () =>
+      planHardwareEncodingOptimization({
+        width: dims.width,
+        height: dims.height,
+        fps: config.exportFps,
+        cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8,
+        hasWebCodecs: typeof window !== 'undefined' && 'VideoEncoder' in window,
+        hasServerGpu: config.exportGpuAcceleration,
+        darkBackground: true,
+        colorDepth: videoColorDepth,
+      }),
+    [dims.width, dims.height, config.exportFps, config.exportGpuAcceleration, videoColorDepth]
+  );
+
+  const safeZoneRect = useMemo(
+    () => computeSafeZoneOverlayRect(dims.width, dims.height, safeZonePlatform),
+    [dims.width, dims.height, safeZonePlatform]
+  );
+
+  const batchPlan = useMemo(
+    () => planBatchMultiPlatformExport(durationSec > 0 ? durationSec : 60, batchProfileIds),
+    [durationSec, batchProfileIds]
+  );
+
   if (!isOpen) return null;
 
   const copyText = async (id: string, text: string, label: string) => {
@@ -281,10 +510,12 @@ export function StudioProToolsModal({
   };
 
   const tabs: ReadonlyArray<{ id: StudioProToolsTab; label: string; icon: typeof Palette }> = [
+    { id: 'mega400', label: '400+ Suite & Optimize', icon: Zap },
+    { id: 'audio', label: 'Audio Mastering Lab', icon: Sliders },
+    { id: 'video', label: 'Video & Encoding Lab', icon: Video },
     { id: 'color', label: 'Color & LUTs', icon: Palette },
     { id: 'social', label: 'Social & Delivery', icon: Share2 },
     { id: 'lyrics', label: 'Lyrics Pro', icon: Type },
-    { id: 'audio', label: 'Audio & Rhythm', icon: Sliders },
     { id: 'timeline', label: 'Timeline & Health', icon: HeartPulse },
   ];
 
@@ -360,6 +591,25 @@ export function StudioProToolsModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto studio-scroll p-5 space-y-4">
+          {/* TAB 0: 400+ STUDIO SUITE & OPTIMIZATION ENGINE */}
+          {activeTab === 'mega400' && (
+            <StudioMega400Panel
+              config={config}
+              activePalette={activePalette}
+              cues={cues}
+              markers={markers}
+              durationSec={durationSec}
+              currentTime={currentTime}
+              effectiveBpm={effectiveBpm}
+              onPatchConfig={onPatchConfig}
+              onUpdateCues={onUpdateCues}
+              onUpdateMarkers={onUpdateMarkers}
+              onSeek={onSeek}
+              onReleaseRendererBuffers={onReleaseRendererBuffers}
+              onNotify={onNotify}
+            />
+          )}
+
           {/* TAB 1: COLOR & LUTs */}
           {activeTab === 'color' && (
             <div className="space-y-4" data-testid="pro-tools-panel-color">
@@ -968,14 +1218,548 @@ export function StudioProToolsModal({
             </div>
           )}
 
-          {/* TAB 4: AUDIO & RHYTHM */}
+          {/* TAB 4: AUDIO MASTERING & DSP LAB */}
           {activeTab === 'audio' && (
             <div className="space-y-4" data-testid="pro-tools-panel-audio">
+              {/* 32 Pro Audio Mastering Presets */}
               <div className={cardClass}>
-                <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-3">
-                  Mastering EQ Signatures
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)]">
+                      Audio Mastering &amp; Genre DSP Library ({PRO_AUDIO_MASTERING_PRESETS.length} Presets)
+                    </h3>
+                    <p className="text-xs text-[var(--studio-ink-muted)] mt-0.5">
+                      One-click multi-stage mastering chains wired directly into live playback &amp; FFmpeg export.
+                    </p>
+                  </div>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                    <input
+                      type="text"
+                      value={audioSearch}
+                      onChange={(e) => setAudioSearch(e.target.value)}
+                      placeholder="Filter mastering presets..."
+                      data-testid="audio-preset-search"
+                      className="pl-7 pr-2.5 py-1 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)] w-48"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mb-3">
+                  {(['all', 'mastering', 'electronic', 'vocal', 'broadcast', 'analog', 'creative'] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setAudioCatFilter(cat)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium capitalize border transition-colors ${
+                        audioCatFilter === cat
+                          ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent)]'
+                          : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] border-[var(--studio-border)] hover:text-[var(--studio-ink)]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-56 overflow-y-auto studio-scroll pr-1">
+                  {filteredAudioPresets.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`apply-audio-master-${preset.id}`}
+                      onClick={() => {
+                        const patch = applyProAudioMasteringPreset(config, preset.id);
+                        if (patch) {
+                          onPatchConfig(patch);
+                          onNotify(`Applied ${preset.name} (${preset.targetLufs} LUFS)`);
+                        }
+                      }}
+                      className="text-left p-2.5 rounded-lg bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/60 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-[var(--studio-ink)] truncate">{preset.name}</span>
+                        <span className="text-[10px] font-mono tabular-nums text-[var(--studio-accent)] shrink-0">
+                          {preset.targetLufs} LU
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--studio-ink-muted)] mt-0.5 line-clamp-2">
+                        {preset.description}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Loudness Compliance (20 Standards) + Extended Pro DSP Chain */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className={cardClass}>
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)]">
+                      Loudness Compliance ({LOUDNESS_STANDARDS.length} Standards)
+                    </h3>
+                    <span
+                      data-testid="loudness-compliance-status"
+                      className={`text-[10px] font-mono uppercase font-semibold ${
+                        loudnessReport.status === 'compliant'
+                          ? 'text-emerald-400'
+                          : loudnessReport.status === 'clip-risk'
+                            ? 'text-red-400'
+                            : 'text-amber-400'
+                      }`}
+                    >
+                      {loudnessReport.status.replace('-', ' ')}
+                    </span>
+                  </div>
+                  <select
+                    data-testid="loudness-standard-select"
+                    value={loudnessStdId}
+                    onChange={(e) => setLoudnessStdId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] mb-3"
+                  >
+                    {LOUDNESS_STANDARDS.map((std) => (
+                      <option key={std.id} value={std.id}>
+                        {std.name} ({std.targetLufs} LUFS / {std.maxTruePeakDb} dBTP)
+                      </option>
+                    ))}
+                  </select>
+                  <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums mb-2.5">
+                    <div>
+                      <div className="text-[10px] uppercase text-[var(--studio-ink-muted)]">Est. LUFS</div>
+                      <div className="font-semibold text-[var(--studio-ink)]">{loudnessReport.estimatedLufs} LU</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase text-[var(--studio-ink-muted)]">True Peak</div>
+                      <div className="font-semibold text-[var(--studio-accent)]">{loudnessReport.estimatedTruePeakDb} dBTP</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase text-[var(--studio-ink-muted)]">Crest / DR</div>
+                      <div className="font-semibold text-[var(--studio-ink)]" title={dynamicStats.classification}>
+                        {dynamicStats.crestFactorDb}dB · DR{snrAudit.drScore}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[var(--studio-ink-muted)] mb-3 leading-snug">
+                    {loudnessReport.advice}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      data-testid="loudness-auto-master-btn"
+                      onClick={() => {
+                        const patch = buildAutoMasterForStandard(config, loudnessStdId);
+                        if (patch) {
+                          onPatchConfig(patch);
+                          onNotify(`Auto-mastered for ${loudnessReport.standard.name} (${loudnessReport.standard.targetLufs} LUFS)`);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] hover:bg-[var(--studio-accent-strong)] transition-colors"
+                    >
+                      Auto-Master to {loudnessReport.standard.targetLufs} LUFS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPatchConfig({
+                          audioMaster: { ...config.audioMaster, bypass: false, volumeDb: autoGainDb },
+                        });
+                        onNotify(`Applied ${autoGainDb >= 0 ? '+' : ''}${autoGainDb} dB auto-gain`);
+                      }}
+                      className={btnClass}
+                    >
+                      Auto-Gain ({autoGainDb >= 0 ? '+' : ''}{autoGainDb} dB)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Extended Pro Audio DSP Chain Controls */}
+                <div className={cardClass}>
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-3">
+                    Advanced FFmpeg DSP Chain Controls
+                  </h3>
+                  <div className="space-y-2.5 text-xs">
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-[var(--studio-ink-muted)]">
+                          <span>Stereo Width</span>
+                          <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                            {config.audioMaster.stereoWidthPct ?? 100}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={200}
+                          step={5}
+                          value={config.audioMaster.stereoWidthPct ?? 100}
+                          onChange={(e) =>
+                            onPatchConfig({
+                              audioMaster: normalizeAudioMaster(config.audioMaster, {
+                                bypass: false,
+                                stereoWidthPct: Number(e.target.value),
+                              }),
+                            })
+                          }
+                          className="w-full accent-[var(--studio-accent)]"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-[var(--studio-ink-muted)]">
+                          <span>Analog Tape Drive</span>
+                          <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                            {Math.round((config.audioMaster.tapeDrive ?? 0) * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={Math.round((config.audioMaster.tapeDrive ?? 0) * 100)}
+                          onChange={(e) =>
+                            onPatchConfig({
+                              audioMaster: normalizeAudioMaster(config.audioMaster, {
+                                bypass: false,
+                                tapeDrive: Number(e.target.value) / 100,
+                              }),
+                            })
+                          }
+                          className="w-full accent-[var(--studio-accent)]"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-[var(--studio-ink-muted)]">
+                          <span>Vocal De-Esser</span>
+                          <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                            {Math.round((config.audioMaster.deEsserAmount ?? 0) * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={Math.round((config.audioMaster.deEsserAmount ?? 0) * 100)}
+                          onChange={(e) =>
+                            onPatchConfig({
+                              audioMaster: normalizeAudioMaster(config.audioMaster, {
+                                bypass: false,
+                                deEsserAmount: Number(e.target.value) / 100,
+                              }),
+                            })
+                          }
+                          className="w-full accent-[var(--studio-accent)]"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-[var(--studio-ink-muted)]">
+                          <span>Sub-Mono Xover</span>
+                          <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                            {config.audioMaster.monoSubHz ? `${config.audioMaster.monoSubHz} Hz` : 'Off'}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={200}
+                          step={10}
+                          value={config.audioMaster.monoSubHz ?? 0}
+                          onChange={(e) =>
+                            onPatchConfig({
+                              audioMaster: normalizeAudioMaster(config.audioMaster, {
+                                bypass: false,
+                                monoSubHz: Number(e.target.value),
+                              }),
+                            })
+                          }
+                          className="w-full accent-[var(--studio-accent)]"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <select
+                        aria-label="Channel Mode"
+                        value={config.audioMaster.channelMode ?? 'stereo'}
+                        onChange={(e) =>
+                          onPatchConfig({
+                            audioMaster: normalizeAudioMaster(config.audioMaster, {
+                              bypass: false,
+                              channelMode: e.target.value as AudioChannelModeId,
+                            }),
+                          })
+                        }
+                        className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[11px]"
+                      >
+                        <option value="stereo">Stereo</option>
+                        <option value="mono">Mono Sum</option>
+                        <option value="swap">Swap L/R</option>
+                        <option value="mid-only">Mid Only</option>
+                        <option value="side-only">Side Only</option>
+                      </select>
+                      <select
+                        aria-label="Fade Curve"
+                        value={config.audioMaster.fadeCurve ?? 'tri'}
+                        onChange={(e) =>
+                          onPatchConfig({
+                            audioMaster: normalizeAudioMaster(config.audioMaster, {
+                              fadeCurve: e.target.value as AudioFadeCurveId,
+                            }),
+                          })
+                        }
+                        className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[11px]"
+                      >
+                        <option value="tri">Fade: Linear</option>
+                        <option value="qsin">Fade: Smooth Sine</option>
+                        <option value="exp">Fade: Exponential</option>
+                        <option value="log">Fade: Logarithmic</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPatchConfig({
+                            audioMaster: normalizeAudioMaster(config.audioMaster, {
+                              bypass: false,
+                              phaseInvert: !config.audioMaster.phaseInvert,
+                            }),
+                          })
+                        }
+                        className={`px-2 py-1 rounded text-[11px] font-medium border ${
+                          config.audioMaster.phaseInvert
+                            ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent)]'
+                            : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] border-[var(--studio-border)]'
+                        }`}
+                      >
+                        Phase {config.audioMaster.phaseInvert ? '180°' : '0°'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Smart Audio Trim, Peak Hook Extractor & Acoustic Calculators */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className={cardClass}>
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-2.5">
+                    Smart Silence Trim &amp; Social Hook Extractor
+                  </h3>
+                  <div className="flex flex-wrap gap-2 mb-3">
+                    <button
+                      type="button"
+                      data-testid="audio-auto-trim-silence-btn"
+                      onClick={() => {
+                        onPatchConfig({
+                          audioTrim: {
+                            startSec: silenceTrimSuggestion.startSec,
+                            endSec: silenceTrimSuggestion.endSec,
+                          },
+                        });
+                        onSeek(silenceTrimSuggestion.startSec);
+                        onNotify(
+                          `Trimmed dead silence (${formatTime(silenceTrimSuggestion.startSec)} – ${formatTime(silenceTrimSuggestion.endSec)})`
+                        );
+                      }}
+                      className={`${btnClass} inline-flex items-center gap-1.5`}
+                    >
+                      <Scissors className="w-3.5 h-3.5 text-[var(--studio-accent)]" />
+                      <span>Auto-Trim Silence</span>
+                    </button>
+                    {([15, 30, 60] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        data-testid={`audio-extract-hook-${sec}s`}
+                        onClick={() => {
+                          const hook = findPeakEnergyHookWindow(
+                            waveformPeaks,
+                            durationSec > 0 ? durationSec : 60,
+                            sec
+                          );
+                          onPatchConfig({ audioTrim: { startSec: hook.startSec, endSec: hook.endSec } });
+                          onSeek(hook.startSec);
+                          onNotify(
+                            `Locked peak ${sec}s hook (${formatTime(hook.startSec)}–${formatTime(hook.endSec)}, energy ${hook.energyScore}%)`
+                          );
+                        }}
+                        className={btnClass}
+                      >
+                        Peak {sec}s Hook
+                      </button>
+                    ))}
+                    {([4, 8, 16] as const).map((bars) => (
+                      <button
+                        key={bars}
+                        type="button"
+                        onClick={() => {
+                          const loop = suggestTrimLoopForBars(
+                            currentTime,
+                            effectiveBpm,
+                            bars,
+                            durationSec > 0 ? durationSec : 30
+                          );
+                          onPatchConfig({ audioTrim: { startSec: loop.startSec, endSec: loop.endSec } });
+                          onNotify(`Trimmed ${bars}-bar loop (${formatTime(loop.startSec)} – ${formatTime(loop.endSec)})`);
+                        }}
+                        className={btnClass}
+                      >
+                        {bars} Bars
+                      </button>
+                    ))}
+                  </div>
+                  <div className="pt-2.5 border-t border-[var(--studio-border)] space-y-2">
+                    <div className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)]">
+                      BPM Reverb &amp; Delay Table ({Math.round(effectiveBpm)} BPM)
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono tabular-nums">
+                      {reverbTable.slice(0, 4).map((rv) => (
+                        <div key={rv.space} className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)]">
+                          <span className="text-[var(--studio-ink-muted)]">{rv.space}:</span>{' '}
+                          <strong className="text-[var(--studio-ink)]">{rv.preDelayMs}ms / {rv.decayMs}ms</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-[var(--studio-ink-secondary)]">
+                      {NOTE_DIVISIONS.map((div) => (
+                        <span key={div}>
+                          {div}: <strong className="text-[var(--studio-ink)]">{computeBpmDelayMs(effectiveBpm, div)}ms</strong>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pitch/Note Calculator, Format Size & Mastering CLI */}
+                <div className={cardClass}>
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-2.5">
+                    Acoustic Lab, Sample-Rate &amp; Mastering CLI
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2 mb-2.5 text-xs">
+                    <div className="p-2 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-1">
+                      <div className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)]">Freq → Pitch Note</div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={20}
+                          max={20000}
+                          value={pitchFreqHz}
+                          onChange={(e) => setPitchFreqHz(Number(e.target.value) || 440)}
+                          aria-label="Frequency in Hz"
+                          className="w-20 px-1.5 py-0.5 rounded bg-[var(--studio-elevated)] border border-[var(--studio-border)] font-mono text-xs"
+                        />
+                        <select
+                          value={a4TuningHz}
+                          onChange={(e) => setA4TuningHz(Number(e.target.value) as 432 | 440 | 442)}
+                          aria-label="A4 Tuning"
+                          className="px-1.5 py-0.5 rounded bg-[var(--studio-elevated)] border border-[var(--studio-border)] font-mono text-[11px]"
+                        >
+                          <option value={440}>A=440</option>
+                          <option value={432}>A=432</option>
+                          <option value={442}>A=442</option>
+                        </select>
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--studio-accent)]">
+                        {noteCalc.note} ({noteCalc.centsOff >= 0 ? '+' : ''}{noteCalc.centsOff}c · MIDI {noteCalc.midi})
+                      </div>
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-1">
+                      <div className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)]">Tempo Stretch &amp; Camelot</div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={50}
+                          max={220}
+                          value={targetTempoBpm}
+                          onChange={(e) => setTargetTempoBpm(Number(e.target.value) || 128)}
+                          aria-label="Target BPM"
+                          className="w-16 px-1.5 py-0.5 rounded bg-[var(--studio-elevated)] border border-[var(--studio-border)] font-mono text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={camelotInput}
+                          onChange={(e) => setCamelotInput(e.target.value.toUpperCase())}
+                          maxLength={3}
+                          aria-label="Camelot Key Code"
+                          className="w-12 px-1.5 py-0.5 rounded bg-[var(--studio-elevated)] border border-[var(--studio-border)] font-mono text-xs text-center"
+                        />
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--studio-ink-secondary)]">
+                        Ratio <strong className="text-[var(--studio-ink)]">{tempoRatio}×</strong>
+                        {harmonicKeys ? ` · ${harmonicKeys.energyBoost}/${harmonicKeys.relativeMode}` : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 mb-2.5 text-[11px]">
+                    <select
+                      aria-label="Sample Rate"
+                      value={audioSampleRate}
+                      onChange={(e) => setAudioSampleRate(Number(e.target.value) as 44100 | 48000 | 96000)}
+                      className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                    >
+                      <option value={44100}>44.1 kHz</option>
+                      <option value={48000}>48 kHz</option>
+                      <option value={96000}>96 kHz Hi-Res</option>
+                    </select>
+                    <select
+                      aria-label="Bit Depth"
+                      value={audioBitDepth}
+                      onChange={(e) => setAudioBitDepth(Number(e.target.value) as 16 | 24 | 32)}
+                      className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                    >
+                      <option value={16}>16-bit (98dB)</option>
+                      <option value={24}>24-bit (146dB)</option>
+                      <option value={32}>32-bit Float</option>
+                    </select>
+                    <select
+                      aria-label="Dither Method"
+                      value={audioDither}
+                      onChange={(e) => setAudioDither(e.target.value as 'none' | 'triangular' | 'shibata')}
+                      className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                    >
+                      <option value="triangular">TPDF Dither</option>
+                      <option value="shibata">Shibata Noise</option>
+                      <option value="none">No Dither</option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] mb-2.5">
+                    <span>
+                      Nyquist {computeNyquistFrequencyHz(audioSampleRate) / 1000} kHz · DR {computeBitDepthDynamicRangeDb(audioBitDepth)} dB
+                    </span>
+                    <span>
+                      WAV {estimateAudioFileSizeMb(durationSec || 60, audioBitDepth === 32 ? 'wav-32f' : audioBitDepth === 24 ? 'wav-24' : 'wav-16', audioSampleRate)} MB · FLAC {estimateAudioFileSizeMb(durationSec || 60, 'flac-24', audioSampleRate)} MB
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => copyText('pro-audio-ffmpeg', proAudioFfmpegCmd, 'Pro Audio FFmpeg Master CLI')}
+                      className={`${btnClass} inline-flex items-center gap-1.5`}
+                    >
+                      {copiedId === 'pro-audio-ffmpeg' ? <ClipboardCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>Copy Mastering FFmpeg CLI</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPatchConfig(buildFadeInOutPatch(config, 1.5, 3.0));
+                        onNotify('Applied 1.5s fade-in / 3.0s fade-out');
+                      }}
+                      className={btnClass}
+                    >
+                      Fade 1.5s / 3s
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Studio EQ & Camera/Sidechain Macros */}
+              <div className={cardClass}>
+                <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-2.5">
+                  Beat-Reactive Sidechain, Camera Rigs &amp; Classic EQ Shortcuts
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {AUDIO_EQ_SIGNATURE_PRESETS.map((eq) => (
                     <button
                       key={eq.id}
@@ -988,169 +1772,448 @@ export function StudioProToolsModal({
                           onNotify(`Applied ${eq.name} EQ curve`);
                         }
                       }}
+                      className={btnClass}
+                    >
+                      {eq.name}
+                    </button>
+                  ))}
+                  {(['off', 'subtle-breath', 'sidechain-pump', 'drop-flash'] as BeatFadePresetId[]).map((bf) => (
+                    <button
+                      key={bf}
+                      type="button"
+                      onClick={() => {
+                        onPatchConfig(buildBeatFadePresetPatch(bf));
+                        onNotify(`Beat-fade preset: ${bf}`);
+                      }}
+                      className={`${btnClass} capitalize`}
+                    >
+                      Kick: {bf.replace('-', ' ')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: VIDEO & ENCODING LAB */}
+          {activeTab === 'video' && (
+            <div className="space-y-4" data-testid="pro-tools-panel-video">
+              {/* 28 Cinema Color Grading & Video Optics Profiles */}
+              <div className={cardClass}>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)]">
+                      Cinema Optics, LUTs &amp; Film Profiles ({PRO_VIDEO_OPTICS_PROFILES.length} Looks)
+                    </h3>
+                    <p className="text-xs text-[var(--studio-ink-muted)] mt-0.5">
+                      Applies calibrated palette, film grain, vignette, bloom, chromatic aberration, and aspect matte in one click.
+                    </p>
+                  </div>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                    <input
+                      type="text"
+                      value={videoOpticsSearch}
+                      onChange={(e) => setVideoOpticsSearch(e.target.value)}
+                      placeholder="Filter video looks..."
+                      data-testid="video-optics-search"
+                      className="pl-7 pr-2.5 py-1 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)] w-44"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mb-3">
+                  {(['all', 'cinema', 'neon', 'analog', 'broadcast', 'minimal'] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setVideoOpticsCat(cat)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium capitalize border transition-colors ${
+                        videoOpticsCat === cat
+                          ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent)]'
+                          : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] border-[var(--studio-border)] hover:text-[var(--studio-ink)]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-52 overflow-y-auto studio-scroll pr-1">
+                  {filteredVideoOptics.map((profile) => (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      data-testid={`apply-video-optics-${profile.id}`}
+                      onClick={() => {
+                        const patch = applyProVideoOpticsProfile(config, profile.id);
+                        if (patch) {
+                          onPatchConfig(patch);
+                          onNotify(`Applied ${profile.name} video grade`);
+                        }
+                      }}
+                      className="text-left p-2.5 rounded-lg bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/60 transition-colors flex flex-col gap-1.5"
+                    >
+                      <div className="flex items-center gap-0.5 h-2 w-full rounded overflow-hidden">
+                        <span className="flex-1 h-full" style={{ backgroundColor: profile.palette.background }} />
+                        <span className="flex-1 h-full" style={{ backgroundColor: profile.palette.surface }} />
+                        <span className="flex-1 h-full" style={{ backgroundColor: profile.palette.primary }} />
+                        <span className="flex-1 h-full" style={{ backgroundColor: profile.palette.secondary }} />
+                      </div>
+                      <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">{profile.name}</div>
+                      <div className="text-[10px] text-[var(--studio-ink-muted)] line-clamp-2">{profile.description}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 24 Delivery Platform Profiles */}
+              <div className={cardClass}>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)]">
+                      Broadcast &amp; Social Delivery Matrix ({VIDEO_DELIVERY_PROFILES.length} Specs)
+                    </h3>
+                    <p className="text-xs text-[var(--studio-ink-muted)] mt-0.5">
+                      Sets aspect ratio, export resolution, FPS, safe lyric placement, and platform LUFS loudness target.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {(['all', 'streaming', 'social', 'messaging', 'broadcast'] as const).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setVideoDeliveryCat(cat)}
+                        className={`px-2 py-0.5 rounded text-[11px] font-medium capitalize border ${
+                          videoDeliveryCat === cat
+                            ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent)]'
+                            : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] border-[var(--studio-border)]'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-48 overflow-y-auto studio-scroll pr-1">
+                  {filteredDeliveryProfiles.map((prof) => (
+                    <button
+                      key={prof.id}
+                      type="button"
+                      data-testid={`apply-delivery-${prof.id}`}
+                      onClick={() => {
+                        const patch = applyVideoDeliveryProfile(config, prof.id);
+                        if (patch) {
+                          onPatchConfig(patch);
+                          onNotify(`Configured stage & export for ${prof.name}`);
+                        }
+                      }}
                       className="text-left p-2.5 rounded-lg bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/60 transition-colors"
                     >
-                      <div className="text-xs font-semibold text-[var(--studio-ink)]">{eq.name}</div>
-                      <div className="text-[11px] text-[var(--studio-ink-muted)] mt-0.5 line-clamp-2">
-                        {eq.description}
+                      <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">{prof.name}</div>
+                      <div className="text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] mt-0.5">
+                        {prof.summary}
                       </div>
                     </button>
                   ))}
                 </div>
               </div>
 
+              {/* Target File-Size Bitrate Solver + Cinema Motion/Timecode */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className={cardClass}>
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-3">
-                    Camera Rigs, Atmosphere &amp; Sidechain Macros
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-2.5">
+                    Target File-Size Bitrate Solver (Discord / WhatsApp / Web)
                   </h3>
-                  <div className="space-y-2.5">
-                    <div>
-                      <div className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)] mb-1.5">Camera Rig</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(['static', 'steadicam', 'handheld', 'club-punch', 'drift-zoom'] as CameraRigId[]).map((rig) => (
-                          <button
-                            key={rig}
-                            type="button"
-                            onClick={() => {
-                              onPatchConfig(buildCameraRigPatch(config, rig));
-                              onNotify(`Camera rig set to ${rig}`);
-                            }}
-                            className={`${btnClass} capitalize`}
-                          >
-                            {rig.replace('-', ' ')}
-                          </button>
-                        ))}
-                      </div>
+                  <div className="flex flex-wrap gap-1.5 mb-2.5">
+                    {[
+                      { label: 'Discord 10 MB', mb: 10 },
+                      { label: 'WhatsApp 16 MB', mb: 16 },
+                      { label: 'Nitro 50 MB', mb: 50 },
+                      { label: 'Shorts 100 MB', mb: 100 },
+                    ].map((q) => (
+                      <button
+                        key={q.mb}
+                        type="button"
+                        data-testid={`target-size-preset-${q.mb}`}
+                        onClick={() => setTargetFileMb(q.mb)}
+                        className={`px-2 py-1 rounded text-[11px] font-mono border ${
+                          targetFileMb === q.mb
+                            ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent)]'
+                            : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] border-[var(--studio-border)]'
+                        }`}
+                      >
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 mb-2.5 text-xs">
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)]">Target Max MB</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={4000}
+                        data-testid="target-file-mb-input"
+                        value={targetFileMb}
+                        onChange={(e) => setTargetFileMb(Math.max(1, Number(e.target.value) || 10))}
+                        className="w-full px-2.5 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)]">Audio Bitrate</span>
+                      <select
+                        value={targetAudioKbps}
+                        onChange={(e) => setTargetAudioKbps(Number(e.target.value))}
+                        className="w-full px-2.5 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                      >
+                        <option value={96}>96 kbps AAC</option>
+                        <option value={128}>128 kbps AAC</option>
+                        <option value={192}>192 kbps AAC</option>
+                        <option value={320}>320 kbps Master</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs font-mono tabular-nums space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--studio-ink-muted)]">Solved Video Bitrate</span>
+                      <strong data-testid="solved-video-bitrate" className="text-[var(--studio-accent)]">
+                        {targetSizePlan.videoBitrateMbps} Mbps
+                      </strong>
                     </div>
-                    <div>
-                      <div className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)] mb-1.5">Atmosphere Mood</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(['clean', 'analog-35mm', 'crt-retro', 'starlight', 'concert-haze'] as AtmosphereMoodId[]).map((mood) => (
-                          <button
-                            key={mood}
-                            type="button"
-                            onClick={() => {
-                              onPatchConfig(buildAtmospherePatch(config, mood));
-                              onNotify(`Atmosphere mood: ${mood}`);
-                            }}
-                            className={`${btnClass} capitalize`}
-                          >
-                            {mood.replace('-', ' ')}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)] mb-1.5">Kick Beat-Fade &amp; Track Fades</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(['off', 'subtle-breath', 'sidechain-pump', 'drop-flash'] as BeatFadePresetId[]).map((bf) => (
-                          <button
-                            key={bf}
-                            type="button"
-                            onClick={() => {
-                              onPatchConfig(buildBeatFadePresetPatch(bf));
-                              onNotify(`Beat-fade preset: ${bf}`);
-                            }}
-                            className={`${btnClass} capitalize`}
-                          >
-                            {bf.replace('-', ' ')}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onPatchConfig(buildFadeInOutPatch(config, 1.5, 3.0));
-                            onNotify('Applied 1.5s fade-in / 3.0s fade-out');
-                          }}
-                          className={btnClass}
-                        >
-                          Fade 1.5s / 3s
-                        </button>
-                      </div>
+                    <div className="text-[11px] font-sans text-[var(--studio-ink-muted)]">
+                      {targetSizePlan.note}
                     </div>
                   </div>
                 </div>
 
+                {/* Cinema Shutter Angle, SMPTE Timecode & Safe Zones */}
                 <div className={cardClass}>
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-3">
-                    Loudness Dynamics, BPM Delays &amp; Camelot Key Wheel
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-2.5">
+                    Shutter Angle Blur, SMPTE Timecode &amp; Safe Zones
                   </h3>
-                  <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums mb-3">
+                  <div className="space-y-2.5">
                     <div>
-                      <div className="text-[10px] uppercase text-[var(--studio-ink-muted)]">Peak</div>
-                      <div className="font-semibold text-[var(--studio-ink)]">{dynamicStats.peakDbfs} dBFS</div>
+                      <div className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)] mb-1">
+                        Cinema Shutter Angle Motion Blur
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[0, 90, 180, 270, 360].map((deg) => (
+                          <button
+                            key={deg}
+                            type="button"
+                            onClick={() => {
+                              const s = computeShutterAngleBlurIntensity(deg);
+                              onPatchConfig({
+                                motionBlurEnabled: s.motionBlurEnabled,
+                                motionBlur: s.motionBlur,
+                              });
+                              onNotify(`Shutter ${deg}° (${s.feel})`);
+                            }}
+                            className={btnClass}
+                          >
+                            {deg === 0 ? 'Off (0°)' : `${deg}°`}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div>
-                      <div className="text-[10px] uppercase text-[var(--studio-ink-muted)]">Crest</div>
-                      <div className="font-semibold text-[var(--studio-accent)]">{dynamicStats.crestFactorDb} dB</div>
+                    <div className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs font-mono tabular-nums">
+                      <div>
+                        <span className="text-[10px] uppercase text-[var(--studio-ink-muted)] block">Live SMPTE TC ({config.exportFps}fps)</span>
+                        <strong className="text-[var(--studio-ink)]">
+                          {computeSmpteTimecode(currentTime, config.exportFps, dropFrameTc)}
+                        </strong>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-sans text-[var(--studio-ink-muted)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={dropFrameTc}
+                          onChange={(e) => setDropFrameTc(e.target.checked)}
+                        />
+                        <span>Drop-Frame</span>
+                      </label>
                     </div>
-                    <div>
-                      <div className="text-[10px] uppercase text-[var(--studio-ink-muted)]">Master</div>
-                      <div className="font-semibold text-[var(--studio-ink)] truncate">{dynamicStats.classification}</div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2 mb-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onPatchConfig({
-                          audioMaster: { ...config.audioMaster, bypass: false, volumeDb: autoGainDb },
-                        });
-                        onNotify(`Applied ${autoGainDb >= 0 ? '+' : ''}${autoGainDb} dB auto-gain compensation`);
-                      }}
-                      className={btnClass}
-                    >
-                      Auto-Gain ({autoGainDb >= 0 ? '+' : ''}{autoGainDb} dB)
-                    </button>
-                    {([4, 8, 16] as const).map((bars) => (
-                      <button
-                        key={bars}
-                        type="button"
-                        onClick={() => {
-                          const loop = suggestTrimLoopForBars(currentTime, effectiveBpm, bars, durationSec > 0 ? durationSec : 30);
-                          onPatchConfig({ audioTrim: { startSec: loop.startSec, endSec: loop.endSec } });
-                          onNotify(`Trimmed ${bars}-bar loop (${formatTime(loop.startSec)} – ${formatTime(loop.endSec)})`);
-                        }}
-                        className={btnClass}
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <select
+                        aria-label="Safe Zone Platform"
+                        value={safeZonePlatform}
+                        onChange={(e) => setSafeZonePlatform(e.target.value as typeof safeZonePlatform)}
+                        className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[11px]"
                       >
-                        Trim {bars} Bars
-                      </button>
-                    ))}
-                  </div>
-                  <div className="pt-2.5 border-t border-[var(--studio-border)]">
-                    <div className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)] mb-1.5">
-                      BPM Delay Reference ({Math.round(effectiveBpm)} BPM)
+                        <option value="tiktok-ui">TikTok UI Safe Zone</option>
+                        <option value="reels-ui">Instagram Reels Safe</option>
+                        <option value="shorts-ui">YouTube Shorts Safe</option>
+                        <option value="broadcast-title">SMPTE Title Safe (80%)</option>
+                        <option value="broadcast-action">SMPTE Action Safe (90%)</option>
+                      </select>
+                      <span className="font-mono text-[11px] tabular-nums text-[var(--studio-ink-muted)]">
+                        {safeZoneRect.safeWidthPx}×{safeZoneRect.safeHeightPx}px clear
+                      </span>
                     </div>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono tabular-nums text-[var(--studio-ink-secondary)]">
-                      {NOTE_DIVISIONS.map((div) => (
-                        <span key={div}>
-                          {div}: <strong className="text-[var(--studio-ink)]">{computeBpmDelayMs(effectiveBpm, div)}ms</strong>
-                        </span>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {(['static', 'steadicam', 'handheld', 'club-punch', 'drift-zoom'] as CameraRigId[]).map((rig) => (
+                        <button
+                          key={rig}
+                          type="button"
+                          onClick={() => {
+                            onPatchConfig(buildCameraRigPatch(config, rig));
+                            onNotify(`Camera rig set to ${rig}`);
+                          }}
+                          className={`${btnClass} capitalize`}
+                        >
+                          Rig: {rig.replace('-', ' ')}
+                        </button>
+                      ))}
+                      {(['clean', 'analog-35mm', 'crt-retro', 'starlight', 'concert-haze'] as AtmosphereMoodId[]).map((mood) => (
+                        <button
+                          key={mood}
+                          type="button"
+                          onClick={() => {
+                            onPatchConfig(buildAtmospherePatch(config, mood));
+                            onNotify(`Atmosphere: ${mood}`);
+                          }}
+                          className={`${btnClass} capitalize`}
+                        >
+                          {mood.replace('-', ' ')}
+                        </button>
                       ))}
                     </div>
                   </div>
-                  <div className="pt-2.5 mt-2.5 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)]">Camelot DJ Key</span>
-                      <input
-                        type="text"
-                        value={camelotInput}
-                        onChange={(e) => setCamelotInput(e.target.value.toUpperCase())}
-                        maxLength={3}
-                        aria-label="Camelot Key Code"
-                        className="w-14 px-2 py-0.5 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono text-xs text-center text-[var(--studio-ink)]"
-                      />
-                    </div>
-                    {harmonicKeys ? (
-                      <span className="font-mono text-[11px] text-[var(--studio-ink-secondary)]">
-                        Boost <strong className="text-emerald-400">{harmonicKeys.energyBoost}</strong> · Drop{' '}
-                        <strong className="text-sky-400">{harmonicKeys.energyDrop}</strong> · Rel{' '}
-                        <strong className="text-amber-400">{harmonicKeys.relativeMode}</strong>
+                </div>
+              </div>
+
+              {/* Video Encoding Optimization Workbench + Hardware/VRAM Advisor & Batch Planner */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className={cardClass}>
+                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] mb-2.5">
+                    Encoding Pipeline &amp; Color-Space Optimizer
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] mb-2.5">
+                    <select
+                      aria-label="Color Bit Depth"
+                      value={videoColorDepth}
+                      onChange={(e) => setVideoColorDepth(Number(e.target.value) as VideoColorDepthBits)}
+                      className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                    >
+                      <option value={8}>8-bit Standard</option>
+                      <option value={10}>10-bit Anti-Banding</option>
+                    </select>
+                    <select
+                      aria-label="Chroma Subsampling"
+                      value={videoChroma}
+                      onChange={(e) => setVideoChroma(e.target.value as ChromaSubsamplingId)}
+                      className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                    >
+                      <option value="4:2:0">Chroma 4:2:0 (Web)</option>
+                      <option value="4:2:2">Chroma 4:2:2 (Edit)</option>
+                      <option value="4:4:4">Chroma 4:4:4 (Master)</option>
+                    </select>
+                    <select
+                      aria-label="Color Space"
+                      value={videoColorSpace}
+                      onChange={(e) => setVideoColorSpace(e.target.value as VideoColorSpaceId)}
+                      className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                    >
+                      <option value="bt709">Rec.709 (SDR)</option>
+                      <option value="bt2020nc">Rec.2020 PQ (HDR10)</option>
+                    </select>
+                    <select
+                      aria-label="Rate Control"
+                      value={videoRateControl}
+                      onChange={(e) => setVideoRateControl(e.target.value as VideoRateControlId)}
+                      className="px-2 py-1 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] font-mono"
+                    >
+                      <option value="crf">CRF Constant Quality</option>
+                      <option value="cbr">CBR Broadcast</option>
+                      <option value="vbr-2pass">VBR 2-Pass Optimal</option>
+                    </select>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--studio-ink-secondary)] mb-2.5">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={videoDeband} onChange={(e) => setVideoDeband(e.target.checked)} />
+                      <span>De-Band</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={videoSharpen} onChange={(e) => setVideoSharpen(e.target.checked)} />
+                      <span>Unsharp</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={videoFastStart} onChange={(e) => setVideoFastStart(e.target.checked)} />
+                      <span>+faststart</span>
+                    </label>
+                    <select
+                      aria-label="GOP Interval Target"
+                      value={videoGopTarget}
+                      onChange={(e) => setVideoGopTarget(e.target.value as typeof videoGopTarget)}
+                      className="px-2 py-0.5 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[11px] font-mono"
+                    >
+                      <option value="streaming">GOP: 2s Web</option>
+                      <option value="nle-edit">GOP: 0.5s Edit</option>
+                      <option value="low-latency">GOP: 1s Low-Lat</option>
+                      <option value="intra-only">GOP: All-Intra</option>
+                    </select>
+                  </div>
+                  <pre className="text-[10px] font-mono text-[var(--studio-ink-secondary)] bg-[var(--studio-panel)] border border-[var(--studio-border)] rounded-lg p-2 overflow-x-auto whitespace-pre-wrap">
+                    {videoOptFlags.cliFlags}
+                  </pre>
+                  <button
+                    type="button"
+                    onClick={() => copyText('video-opt-cli', videoOptFlags.cliFlags, 'Optimized FFmpeg Video Flags')}
+                    className={`${btnClass} inline-flex items-center gap-1.5 mt-2`}
+                  >
+                    {copiedId === 'video-opt-cli' ? <ClipboardCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>Copy Optimized Video Flags</span>
+                  </button>
+                </div>
+
+                {/* Hardware/VRAM Advisor & Batch Multi-Platform Planner */}
+                <div className={cardClass}>
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--studio-ink)] inline-flex items-center gap-1.5">
+                      <Cpu className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>Hardware &amp; Batch Queue Optimizer</span>
+                    </h3>
+                    <span className="font-mono text-[10px] uppercase text-[var(--studio-accent)]">
+                      {hwOptPlan.recommendedWorkers}W · {hwOptPlan.estimatedFrameMemoryMb} MB RAM
+                    </span>
+                  </div>
+                  <ul className="space-y-1 text-[11px] text-[var(--studio-ink-muted)] mb-3">
+                    {hwOptPlan.recommendations.slice(0, 3).map((rec, i) => (
+                      <li key={i} className="leading-snug">• {rec}</li>
+                    ))}
+                  </ul>
+                  <div className="pt-2.5 border-t border-[var(--studio-border)]">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)]">
+                        Batch Multi-Platform Delivery Planner
                       </span>
-                    ) : (
-                      <span className="font-mono text-[11px] text-[var(--studio-ink-muted)]">Use 1A–12B</span>
-                    )}
+                      <span className="font-mono text-[11px] tabular-nums text-[var(--studio-accent)]">
+                        {batchPlan.totalSizeMb} MB · ~{formatTime(batchPlan.totalRenderSec)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['yt-4k60', 'tiktok-hd60', 'ig-reels', 'ig-square', 'discord-10mb', 'spotify-canvas'].map((id) => {
+                        const prof = VIDEO_DELIVERY_PROFILES.find((p) => p.id === id);
+                        if (!prof) return null;
+                        const selected = batchProfileIds.includes(id);
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() =>
+                              setBatchProfileIds((prev) =>
+                                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                              )
+                            }
+                            className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors ${
+                              selected
+                                ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent)]'
+                                : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] border-[var(--studio-border)]'
+                            }`}
+                          >
+                            {prof.name}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </div>

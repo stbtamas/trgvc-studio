@@ -1,0 +1,213 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildChainedAtempoFilters,
+  buildFfmpegVideoFilterChain,
+  buildLiveCanvasFilterString,
+  buildTimelineLayout,
+  buildVideoEditorCliPreview,
+  buildVideoEditorFfmpegArgs,
+  computeClipEffectiveDurationSec,
+  computeSmpteFromSec,
+  computeTimelineTotalDurationSec,
+  createVideoClip,
+  DEFAULT_VIDEO_COLOR_GRADE,
+  DEFAULT_VIDEO_EXPORT_OPTIONS,
+  DEFAULT_VIDEO_TRANSFORM,
+  deleteVideoClip,
+  duplicateVideoClip,
+  estimateTranscodeOutputSizeMb,
+  exportVideoTimelineAsEdl,
+  exportVideoTimelineAsFcpxml,
+  getVideoEditorFormatSpec,
+  PRO_VIDEO_200_FEATURES,
+  reorderVideoClip,
+  resolveActiveClipAtTimelineTime,
+  splitVideoClipAtTimelineTime,
+  VIDEO_COLOR_GRADE_PRESETS,
+  VIDEO_CROP_PRESETS,
+  VIDEO_EDITOR_FORMATS,
+  VIDEO_NLE_TOOLS,
+  VIDEO_SPEED_PRESETS,
+  VIDEO_TITLE_TEMPLATES,
+  VIDEO_TRANSCODE_RECIPES,
+  VIDEO_TRANSITION_PRESETS,
+  VIDEO_VFX_PRESETS,
+} from './videoEditorPro200';
+
+test('PRO_VIDEO_200_FEATURES contains exactly 200 distinct, numbered, categorized features', () => {
+  assert.equal(PRO_VIDEO_200_FEATURES.length, 200);
+  const uniqueIds = new Set(PRO_VIDEO_200_FEATURES.map((f) => f.id));
+  assert.equal(uniqueIds.size, 200);
+  assert.equal(PRO_VIDEO_200_FEATURES[0].number, 1);
+  assert.equal(PRO_VIDEO_200_FEATURES[199].number, 200);
+
+  assert.equal(VIDEO_COLOR_GRADE_PRESETS.length, 40);
+  assert.equal(VIDEO_TRANSITION_PRESETS.length, 24);
+  assert.equal(VIDEO_SPEED_PRESETS.length, 24);
+  assert.equal(VIDEO_CROP_PRESETS.length, 24);
+  assert.equal(VIDEO_VFX_PRESETS.length, 24);
+  assert.equal(VIDEO_TITLE_TEMPLATES.length, 24);
+  assert.equal(VIDEO_TRANSCODE_RECIPES.length, 20);
+  assert.equal(VIDEO_NLE_TOOLS.length, 20);
+  assert.equal(VIDEO_EDITOR_FORMATS.length, 12);
+});
+
+test('NLE clip split, duplicate, reorder, delete, and timeline playhead resolution work deterministically', () => {
+  const c1 = createVideoClip({
+    id: 'clip-1',
+    name: 'Studio Take',
+    sourceKind: 'demo',
+    fileIndex: 0,
+    durationSec: 12,
+  });
+  assert.equal(computeClipEffectiveDurationSec(c1), 12);
+  assert.equal(computeTimelineTotalDurationSec([c1]), 12);
+
+  // Split at 5.0s
+  const splitRes = splitVideoClipAtTimelineTime([c1], 5.0, 'clip-2');
+  assert.equal(splitRes.clips.length, 2);
+  assert.equal(splitRes.createdClipId, 'clip-2');
+  assert.equal(splitRes.clips[0].trimEndSec, 5);
+  assert.equal(splitRes.clips[1].trimStartSec, 5);
+  assert.equal(computeTimelineTotalDurationSec(splitRes.clips), 12);
+
+  // Speed up second clip 2x -> total duration drops from 12s to 8.5s
+  const sped = splitRes.clips.map((c) => (c.id === 'clip-2' ? { ...c, speed: 2 } : c));
+  assert.equal(computeTimelineTotalDurationSec(sped), 8.5);
+  const layout = buildTimelineLayout(sped);
+  assert.equal(layout[1].timelineStartSec, 5);
+  assert.equal(layout[1].timelineEndSec, 8.5);
+
+  // Resolve timeline time 6.0s -> 1s into clip-2 at 2x speed -> sourceTime 7.0s
+  const active = resolveActiveClipAtTimelineTime(sped, 6.0);
+  assert.ok(active);
+  assert.equal(active.slot.clip.id, 'clip-2');
+  assert.equal(active.sourceTimeSec, 7);
+
+  // Duplicate, reorder, and delete
+  const duped = duplicateVideoClip(sped, 'clip-1', 'clip-3');
+  assert.equal(duped.length, 3);
+  const reordered = reorderVideoClip(duped, 'clip-3', 1);
+  assert.equal(reordered[2].id, 'clip-3');
+  const trimmed = deleteVideoClip(reordered, 'clip-3');
+  assert.equal(trimmed.length, 2);
+  // Cannot delete final clip
+  assert.equal(deleteVideoClip([c1], 'clip-1').length, 1);
+});
+
+test('buildVideoEditorFfmpegArgs generates valid FFmpeg arguments across all 12 video formats', () => {
+  const clip = {
+    ...createVideoClip({
+      id: 'c1',
+      name: 'concert.mov',
+      sourceKind: 'upload',
+      fileIndex: 0,
+      durationSec: 20,
+    }),
+    trimStartSec: 2,
+    trimEndSec: 14,
+    speed: 1.5,
+    fadeInSec: 0.5,
+    fadeOutSec: 0.5,
+    vfxId: 'vfx-grain-16mm',
+  };
+
+  for (const fmt of VIDEO_EDITOR_FORMATS) {
+    const args = buildVideoEditorFfmpegArgs({
+      inputPath: '/tmp/in.mov',
+      outputPath: `/tmp/out.${fmt.extension}`,
+      clip,
+      grade: { ...DEFAULT_VIDEO_COLOR_GRADE, contrast: 1.2, saturation: 1.15, vignette: 0.3 },
+      transform: { ...DEFAULT_VIDEO_TRANSFORM, zoomPct: 110, flipHorizontal: true },
+      exportOptions: {
+        ...DEFAULT_VIDEO_EXPORT_OPTIONS,
+        formatId: fmt.id,
+        width: 1920,
+        height: 1080,
+        fps: 30,
+      },
+    });
+    assert.equal(args[0], '-y');
+    assert.ok(args.includes('-vf'), `Missing -vf for ${fmt.id}`);
+    assert.equal(args[args.length - 1], `/tmp/out.${fmt.extension}`);
+    if (fmt.id === 'gif-hq') {
+      const vf = args[args.indexOf('-vf') + 1];
+      assert.match(vf, /palettegen/);
+      assert.ok(args.includes('-an'));
+    }
+    if (fmt.id === 'mov-prores') {
+      assert.ok(args.includes('prores_ks'));
+      assert.ok(args.includes('pcm_s24le'));
+    }
+    if (fmt.id === 'mkv-hevc') {
+      assert.ok(args.includes('libx265'));
+      assert.ok(args.includes('flac'));
+    }
+    if (fmt.id === 'ts-mpeg') {
+      assert.ok(args.includes('mpegts'));
+    }
+    if (fmt.id === 'avi-mjpeg') {
+      assert.ok(args.includes('mjpeg'));
+    }
+    if (fmt.id === 'webp-anim') {
+      assert.ok(args.includes('libwebp'));
+    }
+  }
+  assert.equal(getVideoEditorFormatSpec('unknown').id, 'mp4-h264');
+});
+
+test('chained atempo, live CSS filter, SMPTE timecode, EDL, FCPXML, and CLI preview work cleanly', () => {
+  assert.deepEqual(buildChainedAtempoFilters(0.25), ['atempo=0.5', 'atempo=0.500']);
+  assert.deepEqual(buildChainedAtempoFilters(4.0), ['atempo=2.0', 'atempo=2.000']);
+  assert.deepEqual(buildChainedAtempoFilters(1.0), []);
+
+  const css = buildLiveCanvasFilterString(
+    { ...DEFAULT_VIDEO_COLOR_GRADE, contrast: 1.25, grayscale: true, blurPx: 2 },
+    'vfx-vhs-scanlines'
+  );
+  assert.match(css, /contrast\(1\.25\)/);
+  assert.match(css, /grayscale\(1\)/);
+  assert.match(css, /blur\(2\.0px\)/);
+
+  const vf = buildFfmpegVideoFilterChain({
+    grade: { ...DEFAULT_VIDEO_COLOR_GRADE, invert: true, sharpen: 0.5 },
+    transform: { ...DEFAULT_VIDEO_TRANSFORM, rotateDeg: 90 },
+    width: 1280,
+    height: 720,
+    fps: 60,
+    deinterlace: true,
+    denoise: true,
+  });
+  assert.match(vf, /yadif=0:-1:0/);
+  assert.match(vf, /hqdn3d=3:2:4:3/);
+  assert.match(vf, /transpose=1/);
+  assert.match(vf, /negate/);
+  assert.match(vf, /fps=60/);
+
+  assert.equal(computeSmpteFromSec(65.5, 30), '00:01:05:15');
+  assert.ok(estimateTranscodeOutputSizeMb(10, 16, true) > 20);
+
+  const clip = createVideoClip({
+    id: 'c1',
+    name: 'Intro Scene',
+    sourceKind: 'demo',
+    fileIndex: 0,
+    durationSec: 10,
+  });
+  const edl = exportVideoTimelineAsEdl([clip], 'My Cut', 30);
+  assert.match(edl, /TITLE: MY CUT/);
+  assert.match(edl, /FROM CLIP NAME: Intro Scene/);
+
+  const xml = exportVideoTimelineAsFcpxml([clip], 'My Cut', 1920, 1080, 30);
+  assert.match(xml, /<fcpxml version="1\.9">/);
+  assert.match(xml, /Intro Scene/);
+
+  const cli = buildVideoEditorCliPreview({
+    clip,
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    exportOptions: DEFAULT_VIDEO_EXPORT_OPTIONS,
+  });
+  assert.match(cli, /^ffmpeg -y/);
+});

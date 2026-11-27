@@ -141,6 +141,7 @@ interface StagePreviewProps {
   stageMirrorX?: boolean;
   abLoop?: ABLoopRegion;
   onChangeABLoop?: (next: ABLoopRegion) => void;
+  detectedBeatPeaks?: ReadonlyArray<{ timeSec: number; strength: number; isDownbeat: boolean }>;
 }
 
 export function StagePreview({
@@ -211,6 +212,7 @@ export function StagePreview({
   stageMirrorX = false,
   abLoop,
   onChangeABLoop,
+  detectedBeatPeaks,
 }: StagePreviewProps) {
   const stageBoxRef = useRef<HTMLDivElement>(null);
   const dragOriginRef = useRef<{
@@ -894,6 +896,7 @@ export function StagePreview({
         onCloseShortcuts={onCloseShortcuts}
         abLoop={abLoop}
         onChangeABLoop={onChangeABLoop}
+        detectedBeatPeaks={detectedBeatPeaks}
       />
     </section>
   );

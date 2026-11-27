@@ -1,6 +1,13 @@
 export type ExportDiagnosticLevel = 'info' | 'warn' | 'stall' | 'error' | 'success';
 
-export type ExportDiagnosticPhase = 'prep' | 'render' | 'encode' | 'fallback' | 'done' | 'error';
+export type ExportDiagnosticPhase =
+  | 'prep'
+  | 'upscale'
+  | 'render'
+  | 'encode'
+  | 'fallback'
+  | 'done'
+  | 'error';
 
 export interface ExportDiagnosticEntry {
   id: number;
@@ -90,7 +97,7 @@ export function resolveRenderStallThresholdSec(options: {
  * Evaluates whether the active render pipeline has stalled without emitting new frames.
  */
 export function evaluateRenderPipelineStall(input: {
-  status: 'idle' | 'rendering' | 'encoding' | 'done' | 'error';
+  status: 'idle' | 'upscaling' | 'rendering' | 'encoding' | 'done' | 'error';
   nowMs: number;
   renderStartMs: number;
   lastProgressMs: number;

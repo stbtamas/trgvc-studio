@@ -78,7 +78,12 @@ import {
   stripBracketedAnnotations,
 } from '../utils/studioToolkit2026';
 import { createSectionEntryVariants, STUDIO_EASE } from '../utils/motionPresets';
+import type {
+  LyricRhythmCorrectionPlan,
+  RhythmCorrectionOptions,
+} from '../utils/lyricRhythmCorrection';
 import { LyricFlowTrack } from './LyricFlowTrack';
+import { LyricRhythmCorrectionCard } from './LyricRhythmCorrectionCard';
 
 interface LyricsPanelProps {
   cues: LyricCue[];
@@ -119,6 +124,15 @@ interface LyricsPanelProps {
   onUpdateCues: (cues: LyricCue[]) => void;
   onResetLyrics?: () => void;
   onSeek: (time: number) => void;
+  rhythmCorrectionPlan?: LyricRhythmCorrectionPlan | null;
+  rhythmCorrectionOptions?: RhythmCorrectionOptions;
+  autoRhythmCorrect?: boolean;
+  canUndoRhythmCorrection?: boolean;
+  rhythmCorrectionAppliedSummary?: string | null;
+  onChangeRhythmCorrectionOptions?: (patch: Partial<RhythmCorrectionOptions>) => void;
+  onToggleAutoRhythmCorrect?: () => void;
+  onApplyRhythmCorrection?: () => void;
+  onUndoRhythmCorrection?: () => void;
 }
 
 export function LyricsPanel({
@@ -160,6 +174,15 @@ export function LyricsPanel({
   onUpdateCues,
   onResetLyrics,
   onSeek,
+  rhythmCorrectionPlan = null,
+  rhythmCorrectionOptions,
+  autoRhythmCorrect = false,
+  canUndoRhythmCorrection = false,
+  rhythmCorrectionAppliedSummary = null,
+  onChangeRhythmCorrectionOptions,
+  onToggleAutoRhythmCorrect,
+  onApplyRhythmCorrection,
+  onUndoRhythmCorrection,
 }: LyricsPanelProps) {
   const [showImportBox, setShowImportBox] = useState(false);
   const [showProTools, setShowProTools] = useState(false);
@@ -1103,6 +1126,28 @@ export function LyricsPanel({
               )}
             </div>
           )}
+
+          {hasAudio &&
+            rhythmCorrectionOptions &&
+            onChangeRhythmCorrectionOptions &&
+            onToggleAutoRhythmCorrect &&
+            onApplyRhythmCorrection &&
+            onUndoRhythmCorrection && (
+              <LyricRhythmCorrectionCard
+                plan={rhythmCorrectionPlan}
+                options={rhythmCorrectionOptions}
+                autoCorrectEnabled={autoRhythmCorrect}
+                duration={duration}
+                currentTime={currentTime}
+                canUndo={canUndoRhythmCorrection}
+                lastAppliedSummary={rhythmCorrectionAppliedSummary}
+                onChangeOptions={onChangeRhythmCorrectionOptions}
+                onToggleAutoCorrect={onToggleAutoRhythmCorrect}
+                onApplyCorrection={onApplyRhythmCorrection}
+                onUndoCorrection={onUndoRhythmCorrection}
+                onSeek={onSeek}
+              />
+            )}
 
           {hasAudio && cues.length > 0 && (
             <div

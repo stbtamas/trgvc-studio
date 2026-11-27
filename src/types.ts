@@ -64,7 +64,15 @@ export type ExportAudioQuality = 'original' | 'aac-320';
 
 export type ExportStreamMode = 'both' | 'video-only' | 'audio-only';
 
-export type ExportVideoFormatId = 'mp4-hevc' | 'mp4-h264' | 'webm-vp9' | 'mov-studio';
+export type ExportVideoFormatId =
+  | 'mp4-hevc'
+  | 'mp4-h264'
+  | 'webm-vp9'
+  | 'mov-studio'
+  | 'mov-prores'
+  | 'mkv-hevc'
+  | 'ts-mpeg'
+  | 'gif-hq';
 
 export type ExportAudioFormatId = 'wav' | 'flac' | 'mp3-320' | 'm4a-aac' | 'ogg';
 
@@ -140,6 +148,10 @@ export interface AudioEffectsConfig {
 
 export type AudioCompressorPreset = 'off' | 'gentle' | 'broadcast' | 'club';
 
+export type AudioFadeCurveId = 'tri' | 'qsin' | 'exp' | 'log';
+
+export type AudioChannelModeId = 'stereo' | 'mono' | 'swap' | 'mid-only' | 'side-only';
+
 export interface AudioMasterConfig {
   volumeDb: number; // -24 to +12 dB
   bassDb: number; // -12 to +12 dB (120 Hz low shelf)
@@ -151,6 +163,17 @@ export interface AudioMasterConfig {
   fadeInSec: number; // 0 to 10s
   fadeOutSec: number; // 0 to 10s
   bypass: boolean;
+  // Extended Pro Audio DSP fields (all optional & backward-compatible)
+  stereoWidthPct?: number; // 0 (mono) to 200 (wide), default 100
+  deEsserAmount?: number; // 0 to 1, default 0
+  tapeDrive?: number; // 0 to 1 analog saturation / soft-clip, default 0
+  loudnessTargetLufs?: number; // -24 to -6 LUFS when normalizePeak is active, default -14
+  truePeakCeilingDb?: number; // -3.0 to -0.1 dBTP, default -1.0
+  monoSubHz?: number; // 0 (off) or 60..200 Hz sub-bass mono crossover
+  noiseGateDb?: number; // 0 (off) or -80..-20 dBFS gate threshold
+  fadeCurve?: AudioFadeCurveId; // FFmpeg afade curve shape, default 'tri'
+  channelMode?: AudioChannelModeId; // stereo, mono, swap, mid-only, side-only
+  phaseInvert?: boolean; // 180-degree polarity flip
 }
 
 export type BeatFadeMode = 'volume-duck' | 'visual-opacity' | 'both';

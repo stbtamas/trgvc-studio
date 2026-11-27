@@ -143,6 +143,9 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
       ? Math.round(options.videoBitrateBps)
       : resolveCbrTargetBitrateBps(width, height);
 
+  // For GIF loops, encode intermediate MKV segments cleanly with H.264 and apply 2-pass palettegen on final concat.
+  const segmentFormat: ExportVideoFormatId = videoFormat === 'gif-hq' ? 'mp4-h264' : videoFormat;
+
   const codecArgs = buildVideoCodecArgsForBackend(
     options.gpuBackend,
     width,
@@ -153,7 +156,7 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
     {
       skipScale: true,
       nvencPreset: options.nvencPreset ?? 'p4',
-      videoFormat,
+      videoFormat: segmentFormat,
       fromMjpeg: true,
       videoBitrateBps: targetBitrateBps,
     }
@@ -258,19 +261,33 @@ export function buildStreamConcatMuxFfmpegArgs(options: StreamConcatMuxOptions):
     args.push('-i', options.audioPath);
   }
 
+  const effectiveIncludeAudio = includeAudio && videoFormat !== 'gif-hq';
+
   args.push('-map', '0:v:0');
-  if (includeAudio) {
+  if (effectiveIncludeAudio) {
     args.push('-map', '1:a:0?');
   } else {
     args.push('-an');
   }
 
-  args.push('-c:v', 'copy');
-  if (videoFormat === 'mp4-hevc') {
-    args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
+  if (videoFormat === 'gif-hq') {
+    args.push(
+      '-vf',
+      'fps=20,split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=floyd_steinberg',
+      '-loop',
+      '0'
+    );
+  } else {
+    args.push('-c:v', 'copy');
+    if (videoFormat === 'mp4-hevc') {
+      args.push('-tag:v', HEVC_EXPORT_SPEC.codecTag);
+    }
+    if (videoFormat === 'ts-mpeg') {
+      args.push('-bsf:v', 'h264_mp4toannexb');
+    }
   }
 
-  if (includeAudio) {
+  if (effectiveIncludeAudio) {
     if (audioFilter) {
       args.push('-af', audioFilter);
     }
@@ -283,7 +300,9 @@ export function buildStreamConcatMuxFfmpegArgs(options: StreamConcatMuxOptions):
     args.push('-shortest');
   }
 
-  if (formatSpec.extension === 'mp4' || formatSpec.extension === 'mov') {
+  if (videoFormat === 'ts-mpeg') {
+    args.push('-f', 'mpegts');
+  } else if (formatSpec.extension === 'mp4' || formatSpec.extension === 'mov') {
     args.push('-movflags', '+faststart');
   }
 

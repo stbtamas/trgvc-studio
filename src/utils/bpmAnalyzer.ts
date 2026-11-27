@@ -568,6 +568,111 @@ export function extractWaveformPeaksFromPcm(
   return peaks.map((p) => Math.max(0.08, Math.min(1, p / maxPeak)));
 }
 
+/**
+ * Pure zero-dependency RIFF/WAVE PCM decoder (8/16/24-bit integer & 32-bit float).
+ * Allows instant, deterministic PCM waveform analysis even before a browser AudioContext
+ * has resumed or in headless environments.
+ */
+export function decodePcmWavBuffer(
+  arrayBuffer: ArrayBuffer
+): { channelData: Float32Array; sampleRate: number; duration: number } | null {
+  if (!arrayBuffer || arrayBuffer.byteLength < 44) return null;
+  const view = new DataView(arrayBuffer);
+
+  // Check "RIFF" and "WAVE" magic markers
+  if (
+    view.getUint32(0, false) !== 0x52494646 ||
+    view.getUint32(8, false) !== 0x57415645
+  ) {
+    return null;
+  }
+
+  let offset = 12;
+  let audioFormat = 0;
+  let numChannels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  while (offset + 8 <= arrayBuffer.byteLength) {
+    const chunkId = view.getUint32(offset, false);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const bodyStart = offset + 8;
+
+    if (chunkId === 0x666d7420 && bodyStart + 16 <= arrayBuffer.byteLength) {
+      audioFormat = view.getUint16(bodyStart, true);
+      numChannels = view.getUint16(bodyStart + 2, true);
+      sampleRate = view.getUint32(bodyStart + 4, true);
+      bitsPerSample = view.getUint16(bodyStart + 14, true);
+    } else if (chunkId === 0x64617461) {
+      dataOffset = bodyStart;
+      dataSize = Math.min(chunkSize, arrayBuffer.byteLength - bodyStart);
+      break;
+    }
+
+    const paddedSize = chunkSize + (chunkSize & 1);
+    offset = bodyStart + paddedSize;
+    if (paddedSize <= 0) break;
+  }
+
+  if (
+    dataOffset < 0 ||
+    dataSize <= 0 ||
+    sampleRate <= 0 ||
+    numChannels <= 0 ||
+    (audioFormat !== 1 && audioFormat !== 3)
+  ) {
+    return null;
+  }
+
+  const bytesPerSample = bitsPerSample / 8;
+  if (
+    (audioFormat === 1 && bytesPerSample !== 1 && bytesPerSample !== 2 && bytesPerSample !== 3) ||
+    (audioFormat === 3 && bytesPerSample !== 4)
+  ) {
+    return null;
+  }
+
+  const frameStride = bytesPerSample * numChannels;
+  const totalFrames = Math.floor(dataSize / frameStride);
+  if (totalFrames <= 0) return null;
+
+  const mono = new Float32Array(totalFrames);
+  const invChannels = 1 / numChannels;
+
+  for (let frame = 0; frame < totalFrames; frame++) {
+    let sum = 0;
+    const frameByte = dataOffset + frame * frameStride;
+    for (let ch = 0; ch < numChannels; ch++) {
+      const samplePos = frameByte + ch * bytesPerSample;
+      let sample = 0;
+      if (audioFormat === 3 && bytesPerSample === 4) {
+        sample = view.getFloat32(samplePos, true);
+      } else if (bytesPerSample === 2) {
+        sample = view.getInt16(samplePos, true) / 32768;
+      } else if (bytesPerSample === 1) {
+        sample = (view.getUint8(samplePos) - 128) / 128;
+      } else if (bytesPerSample === 3) {
+        const b0 = view.getUint8(samplePos);
+        const b1 = view.getUint8(samplePos + 1);
+        const b2 = view.getUint8(samplePos + 2);
+        let val = b0 | (b1 << 8) | (b2 << 16);
+        if (val & 0x800000) val |= ~0xffffff;
+        sample = val / 8388608;
+      }
+      sum += sample;
+    }
+    mono[frame] = Math.max(-1, Math.min(1, sum * invChannels));
+  }
+
+  return {
+    channelData: mono,
+    sampleRate,
+    duration: totalFrames / sampleRate,
+  };
+}
+
 export interface DecodedAudioData {
   channelData: Float32Array;
   sampleRate: number;
@@ -575,11 +680,19 @@ export interface DecodedAudioData {
 }
 
 /**
- * Decodes an uploaded audio Blob into mono PCM samples so trimming can re-analyze
- * any slice instantaneously without re-decoding.
+ * Decodes an uploaded audio Blob into mono PCM samples so trimming and beat-peak
+ * analysis can inspect any slice instantaneously without re-decoding.
  */
 export async function decodeAudioForStudio(blob: Blob): Promise<DecodedAudioData | null> {
   try {
+    const arrayBuffer = await blob.arrayBuffer();
+
+    // Instant zero-dependency fast-path for standard PCM RIFF/WAVE files (works before AudioContext gesture)
+    const fastWav = decodePcmWavBuffer(arrayBuffer);
+    if (fastWav && fastWav.channelData.length > 0 && fastWav.sampleRate > 0) {
+      return fastWav;
+    }
+
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -587,7 +700,6 @@ export async function decodeAudioForStudio(blob: Blob): Promise<DecodedAudioData
 
     const ctx = new AudioCtx();
     try {
-      const arrayBuffer = await blob.arrayBuffer();
       const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
       const channelCopy = new Float32Array(audioBuffer.getChannelData(0));
       return {

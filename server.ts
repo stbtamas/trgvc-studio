@@ -88,6 +88,7 @@ import {
   attachLiveVoiceWebSocketBridge,
   registerAiStudioRoutes,
 } from './src/server/aiStudioRoutes';
+import { registerVideoEditorRoutes } from './src/server/videoEditorRoutes';
 
 const RESOLVED_SCRIPT_DIR =
   typeof __dirname !== 'undefined'
@@ -1472,8 +1473,12 @@ app.post(
     );
 
     const caps = await getExportCapabilities();
+    const isCpuOnlyFormat =
+      videoFormatSpec.id === 'webm-vp9' ||
+      videoFormatSpec.id === 'mov-prores' ||
+      videoFormatSpec.id === 'gif-hq';
     const preferredBackend: GpuEncoderBackend =
-      videoFormatSpec.id === 'webm-vp9'
+      isCpuOnlyFormat
         ? 'cpu'
         : gpuRequested && caps.gpuAvailable
           ? caps.activeBackend
@@ -1879,18 +1884,28 @@ app.post(
         ? bitstreamCodec
         : videoFormatSpec.id === 'webm-vp9'
           ? 'vp9'
-          : videoFormatSpec.id === 'mp4-h264' || videoFormatSpec.id === 'mov-studio'
-            ? 'h264'
-            : 'hevc';
+          : videoFormatSpec.id === 'mov-prores'
+            ? 'prores'
+            : videoFormatSpec.id === 'gif-hq'
+              ? 'gif'
+              : videoFormatSpec.id === 'mp4-h264' ||
+                  videoFormatSpec.id === 'mov-studio' ||
+                  videoFormatSpec.id === 'ts-mpeg'
+                ? 'h264'
+                : 'hevc';
       const videoEncoderHeader = isWebCodecsGpu
         ? `webcodecs-${bitstreamCodec}-gpu`
         : videoFormatSpec.id === 'webm-vp9'
           ? 'libvpx-vp9'
-          : videoCodecHeader === 'h264'
-            ? usedBackend === 'cpu'
-              ? 'libx264'
-              : `h264_${usedBackend}`
-            : getEncoderNameForBackend(usedBackend);
+          : videoFormatSpec.id === 'mov-prores'
+            ? 'prores_ks'
+            : videoFormatSpec.id === 'gif-hq'
+              ? 'gif-palettegen'
+              : videoCodecHeader === 'h264'
+                ? usedBackend === 'cpu'
+                  ? 'libx264'
+                  : `h264_${usedBackend}`
+                : getEncoderNameForBackend(usedBackend);
 
       res.setHeader('Content-Type', videoFormatSpec.mimeType);
       res.setHeader('Content-Disposition', `attachment; filename="${downloadFilename}"`);
@@ -2355,8 +2370,12 @@ app.post('/api/export/stream/start', exportUpload.single('audio'), async (req, r
   try {
     await fs.promises.mkdir(tempDir, { recursive: true });
     const caps = await getExportCapabilities();
+    const isCpuOnlyStreamFormat =
+      videoFormatSpec.id === 'webm-vp9' ||
+      videoFormatSpec.id === 'mov-prores' ||
+      videoFormatSpec.id === 'gif-hq';
     const preferredBackend: GpuEncoderBackend =
-      videoFormatSpec.id === 'webm-vp9'
+      isCpuOnlyStreamFormat
         ? 'cpu'
         : gpuRequested && caps.gpuAvailable
           ? caps.activeBackend
@@ -2448,8 +2467,10 @@ app.post('/api/export/stream/start', exportUpload.single('audio'), async (req, r
       formatId: string
     ): string => {
       if (formatId === 'webm-vp9') return 'libvpx-vp9';
+      if (formatId === 'mov-prores') return 'prores_ks';
+      if (formatId === 'gif-hq') return 'gif-palettegen';
       const hevcName = getEncoderNameForBackend(backend);
-      if (formatId === 'mp4-h264' || formatId === 'mov-studio') {
+      if (formatId === 'mp4-h264' || formatId === 'mov-studio' || formatId === 'ts-mpeg') {
         return hevcName.replace(/^hevc_/, 'h264_').replace(/^libx265$/, 'libx264');
       }
       return hevcName;
@@ -2888,9 +2909,15 @@ app.post('/api/export/stream/:sessionId/finish', async (req, res) => {
         ? session.bitstreamCodec
         : session.videoFormatSpec.id === 'webm-vp9'
           ? 'vp9'
-          : session.videoFormatSpec.id === 'mp4-h264' || session.videoFormatSpec.id === 'mov-studio'
-            ? 'h264'
-            : 'hevc';
+          : session.videoFormatSpec.id === 'mov-prores'
+            ? 'prores'
+            : session.videoFormatSpec.id === 'gif-hq'
+              ? 'gif'
+              : session.videoFormatSpec.id === 'mp4-h264' ||
+                  session.videoFormatSpec.id === 'mov-studio' ||
+                  session.videoFormatSpec.id === 'ts-mpeg'
+                ? 'h264'
+                : 'hevc';
 
     const finalEncoder =
       session.inputKind === 'bitstream'
@@ -2899,15 +2926,24 @@ app.post('/api/export/stream/:sessionId/finish', async (req, res) => {
           : 'webcodecs-hevc'
         : session.videoFormatSpec.id === 'webm-vp9'
           ? 'libvpx-vp9'
-          : session.videoFormatSpec.id === 'mp4-h264' || session.videoFormatSpec.id === 'mov-studio'
-            ? getEncoderNameForBackend(session.usedBackend)
-                .replace(/^hevc_/, 'h264_')
-                .replace(/^libx265$/, 'libx264')
-            : getEncoderNameForBackend(session.usedBackend);
+          : session.videoFormatSpec.id === 'mov-prores'
+            ? 'prores_ks'
+            : session.videoFormatSpec.id === 'gif-hq'
+              ? 'gif-palettegen'
+              : session.videoFormatSpec.id === 'mp4-h264' ||
+                  session.videoFormatSpec.id === 'mov-studio' ||
+                  session.videoFormatSpec.id === 'ts-mpeg'
+                ? getEncoderNameForBackend(session.usedBackend)
+                    .replace(/^hevc_/, 'h264_')
+                    .replace(/^libx265$/, 'libx264')
+                : getEncoderNameForBackend(session.usedBackend);
 
     const finalGpuUsed =
       session.inputKind === 'bitstream' ||
-      (session.videoFormatSpec.id !== 'webm-vp9' && session.usedBackend !== 'cpu');
+      (session.videoFormatSpec.id !== 'webm-vp9' &&
+        session.videoFormatSpec.id !== 'mov-prores' &&
+        session.videoFormatSpec.id !== 'gif-hq' &&
+        session.usedBackend !== 'cpu');
 
     res.setHeader('Content-Type', session.videoFormatSpec.mimeType);
     res.setHeader('Content-Length', String(stat.size));
@@ -3081,6 +3117,13 @@ app.post('/api/export/audio', exportUpload.single('audio'), async (req, res) => 
 registerAiStudioRoutes(app, {
   resolveKeyCandidates: resolveActiveGeminiKeyCandidates,
   createGeminiClient: createGeminiClientForKey,
+});
+
+// Register VEXORA Video Editor multi-format endpoints (Probe, Proxy, 12-Format FFmpeg Render)
+registerVideoEditorRoutes(app, {
+  ffmpegBin: FFMPEG_BIN,
+  ffprobeBin: FFPROBE_BIN,
+  upload: exportUpload,
 });
 
 // Multer & payload upload size error handler

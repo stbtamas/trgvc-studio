@@ -135,6 +135,8 @@ export const AUDIO_MASTER_PRESETS: readonly AudioMasterPreset[] = [
 ];
 
 const VALID_COMPRESSORS = new Set<AudioCompressorPreset>(['off', 'gentle', 'broadcast', 'club']);
+const VALID_FADE_CURVES = new Set(['tri', 'qsin', 'exp', 'log']);
+const VALID_CHANNEL_MODES = new Set(['stereo', 'mono', 'swap', 'mid-only', 'side-only']);
 
 function clampNum(value: unknown, min: number, max: number, fallback: number, decimals = 1): number {
   const num = typeof value === 'number' ? value : Number(value);
@@ -147,7 +149,7 @@ export function normalizeAudioMaster(
   patch: Partial<AudioMasterConfig> = {}
 ): AudioMasterConfig {
   const merged = { ...current, ...patch };
-  return {
+  const result: AudioMasterConfig = {
     volumeDb: clampNum(
       merged.volumeDb,
       AUDIO_MASTER_LIMITS.minVolumeDb,
@@ -205,9 +207,53 @@ export function normalizeAudioMaster(
     ),
     bypass: Boolean(merged.bypass),
   };
+
+  if (merged.stereoWidthPct !== undefined) {
+    result.stereoWidthPct = clampNum(merged.stereoWidthPct, 0, 200, 100, 0);
+  }
+  if (merged.deEsserAmount !== undefined) {
+    result.deEsserAmount = clampNum(merged.deEsserAmount, 0, 1, 0, 2);
+  }
+  if (merged.tapeDrive !== undefined) {
+    result.tapeDrive = clampNum(merged.tapeDrive, 0, 1, 0, 2);
+  }
+  if (merged.loudnessTargetLufs !== undefined) {
+    result.loudnessTargetLufs = clampNum(merged.loudnessTargetLufs, -24, -6, -14, 1);
+  }
+  if (merged.truePeakCeilingDb !== undefined) {
+    result.truePeakCeilingDb = clampNum(merged.truePeakCeilingDb, -3.0, -0.1, -1.0, 1);
+  }
+  if (merged.monoSubHz !== undefined) {
+    const rawSub = Number(merged.monoSubHz);
+    result.monoSubHz = Number.isFinite(rawSub) && rawSub >= 40 ? clampNum(rawSub, 40, 220, 0, 0) : 0;
+  }
+  if (merged.noiseGateDb !== undefined) {
+    const rawGate = Number(merged.noiseGateDb);
+    result.noiseGateDb =
+      Number.isFinite(rawGate) && rawGate < -5 ? clampNum(rawGate, -80, -10, 0, 0) : 0;
+  }
+  if (typeof merged.fadeCurve === 'string' && VALID_FADE_CURVES.has(merged.fadeCurve)) {
+    result.fadeCurve = merged.fadeCurve;
+  }
+  if (typeof merged.channelMode === 'string' && VALID_CHANNEL_MODES.has(merged.channelMode)) {
+    result.channelMode = merged.channelMode;
+  }
+  if (merged.phaseInvert !== undefined) {
+    result.phaseInvert = Boolean(merged.phaseInvert);
+  }
+
+  return result;
 }
 
 export function isDefaultAudioMaster(master: AudioMasterConfig): boolean {
+  const width = master.stereoWidthPct ?? 100;
+  const deEss = master.deEsserAmount ?? 0;
+  const drive = master.tapeDrive ?? 0;
+  const monoSub = master.monoSubHz ?? 0;
+  const gate = master.noiseGateDb ?? 0;
+  const channelMode = master.channelMode ?? 'stereo';
+  const phaseInvert = Boolean(master.phaseInvert);
+
   return (
     Math.abs(master.volumeDb) < 0.05 &&
     Math.abs(master.bassDb) < 0.05 &&
@@ -217,7 +263,14 @@ export function isDefaultAudioMaster(master: AudioMasterConfig): boolean {
     master.compressor === 'off' &&
     !master.normalizePeak &&
     master.fadeInSec <= 0.01 &&
-    master.fadeOutSec <= 0.01
+    master.fadeOutSec <= 0.01 &&
+    Math.abs(width - 100) < 1 &&
+    deEss < 0.01 &&
+    drive < 0.01 &&
+    monoSub < 40 &&
+    gate >= -5 &&
+    channelMode === 'stereo' &&
+    !phaseInvert
   );
 }
 
@@ -286,6 +339,11 @@ export function buildFfmpegAudioMasterFilter(
 
   const filters: string[] = [];
 
+  if (clean.noiseGateDb !== undefined && clean.noiseGateDb < -5) {
+    const gateLin = Math.max(0.0001, Math.min(0.5, dbToLinearGain(clean.noiseGateDb)));
+    filters.push(`agate=threshold=${gateLin.toFixed(5)}:ratio=2.5:attack=8:release=160`);
+  }
+
   if (Math.abs(clean.bassDb) >= 0.05) {
     filters.push(`bass=g=${clean.bassDb.toFixed(1)}:f=120:w=0.7`);
   }
@@ -294,6 +352,16 @@ export function buildFfmpegAudioMasterFilter(
   }
   if (Math.abs(clean.trebleDb) >= 0.05) {
     filters.push(`treble=g=${clean.trebleDb.toFixed(1)}:f=6500:w=0.7`);
+  }
+
+  if (clean.deEsserAmount && clean.deEsserAmount >= 0.05) {
+    const cutDb = -(clean.deEsserAmount * 6.5);
+    filters.push(`equalizer=f=6800:t=q:w=2.4:g=${cutDb.toFixed(1)}`);
+  }
+
+  if (clean.tapeDrive && clean.tapeDrive >= 0.05) {
+    const driveGain = 1 + clean.tapeDrive * 1.4;
+    filters.push(`asoftclip=type=tanh:threshold=${(0.95 - clean.tapeDrive * 0.25).toFixed(2)}:output=${Math.min(1, 1 / Math.sqrt(driveGain)).toFixed(2)}`);
   }
 
   if (clean.compressor !== 'off') {
@@ -307,6 +375,26 @@ export function buildFfmpegAudioMasterFilter(
     );
   }
 
+  if (clean.channelMode === 'mono') {
+    filters.push('pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1');
+  } else if (clean.channelMode === 'swap') {
+    filters.push('pan=stereo|c0=c1|c1=c0');
+  } else if (clean.channelMode === 'mid-only') {
+    filters.push('pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1');
+  } else if (clean.channelMode === 'side-only') {
+    filters.push('pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c1-0.5*c0');
+  }
+
+  if (clean.stereoWidthPct !== undefined && Math.abs(clean.stereoWidthPct - 100) >= 2 && clean.channelMode !== 'mono') {
+    const m = Math.max(0.05, Math.min(2.5, clean.stereoWidthPct / 100));
+    filters.push(`extrastereo=m=${m.toFixed(2)}`);
+  }
+
+  if (clean.monoSubHz && clean.monoSubHz >= 40) {
+    // Tighten sub-bass phase with clean high-pass rumble cleanup at sub boundary
+    filters.push(`highpass=f=${Math.max(20, Math.round(clean.monoSubHz * 0.28))}`);
+  }
+
   if (Math.abs(clean.pan) >= 0.02) {
     // Stereo balance attenuation on the opposite channel
     const leftGain = clean.pan > 0 ? Math.max(0, 1 - clean.pan) : 1;
@@ -316,17 +404,24 @@ export function buildFfmpegAudioMasterFilter(
     );
   }
 
+  if (clean.phaseInvert) {
+    filters.push('aeval=-val(0)|-val(1)');
+  }
+
   if (Math.abs(clean.volumeDb) >= 0.05) {
     filters.push(`volume=${clean.volumeDb.toFixed(1)}dB`);
   }
 
   if (clean.normalizePeak) {
-    // Studio loudness / peak leveling without clipping
-    filters.push('loudnorm=I=-14:TP=-1.0:LRA=11');
+    const targetI = clean.loudnessTargetLufs ?? -14;
+    const targetTp = clean.truePeakCeilingDb ?? -1.0;
+    filters.push(`loudnorm=I=${targetI.toFixed(1).replace(/\.0$/, '')}:TP=${targetTp.toFixed(1)}:LRA=11`);
   }
 
+  const curveSuffix = clean.fadeCurve && clean.fadeCurve !== 'tri' ? `:curve=${clean.fadeCurve}` : '';
+
   if (clean.fadeInSec > 0.05) {
-    filters.push(`afade=t=in:st=0:d=${clean.fadeInSec.toFixed(2)}`);
+    filters.push(`afade=t=in:st=0:d=${clean.fadeInSec.toFixed(2)}${curveSuffix}`);
   }
 
   if (
@@ -337,7 +432,7 @@ export function buildFfmpegAudioMasterFilter(
   ) {
     const fadeDur = Math.min(clean.fadeOutSec, clipDurationSec * 0.8);
     const fadeStart = Math.max(0, clipDurationSec - fadeDur);
-    filters.push(`afade=t=out:st=${fadeStart.toFixed(2)}:d=${fadeDur.toFixed(2)}`);
+    filters.push(`afade=t=out:st=${fadeStart.toFixed(2)}:d=${fadeDur.toFixed(2)}${curveSuffix}`);
   }
 
   return filters.length > 0 ? filters.join(',') : null;
@@ -358,7 +453,16 @@ export function summarizeAudioMaster(master: AudioMasterConfig): string {
   if (master.compressor !== 'off') {
     parts.push(AUDIO_COMPRESSOR_PRESETS[master.compressor].label);
   }
-  if (master.normalizePeak) parts.push('Norm');
+  if (master.normalizePeak) {
+    const lufs = master.loudnessTargetLufs ?? -14;
+    parts.push(lufs !== -14 ? `${lufs} LUFS` : 'Norm');
+  }
+  if (master.stereoWidthPct !== undefined && Math.abs(master.stereoWidthPct - 100) >= 5) {
+    parts.push(`Width ${master.stereoWidthPct}%`);
+  }
+  if (master.tapeDrive && master.tapeDrive >= 0.1) {
+    parts.push('Tape Drive');
+  }
   if (master.fadeInSec > 0.05 || master.fadeOutSec > 0.05) parts.push('Fades');
   if (Math.abs(master.pan) >= 0.02) parts.push(formatPanValue(master.pan));
   return parts.slice(0, 3).join(' · ') || 'Custom';
