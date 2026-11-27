@@ -5,6 +5,7 @@ import {
   type VexoraDesktopInfo,
   type VexoraDesktopWindowState,
 } from '../utils/desktopBridge';
+import { TrgvcBrandMark } from './TrgvcBrandMark';
 
 interface DesktopTitleBarProps {
   projectTitle?: string;
@@ -13,9 +14,7 @@ interface DesktopTitleBarProps {
 
 /**
  * Native Windows desktop title bar strip rendered ONLY inside the installed
- * VEXORA Studio by TRGVC.exe Electron desktop app. Styled to match Adobe
- * Creative Cloud × Windows 11 DWM caption chrome, reserving the right 142px
- * for Windows' native titleBarOverlay Minimize / Maximize / Close buttons.
+ * Electron desktop app. Reserves the right 142px for Windows native caption buttons.
  */
 export function DesktopTitleBar({ projectTitle, onOpenApiKeySettings }: DesktopTitleBarProps) {
   const bridge = getVexoraDesktopBridge();
@@ -62,15 +61,7 @@ export function DesktopTitleBar({ projectTitle, onOpenApiKeySettings }: DesktopT
       }`}
     >
       <div className="flex items-center gap-2 min-w-0">
-        <span
-          aria-hidden="true"
-          className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-[3px] bg-[#001e36] border border-[#31a8ff]/80 text-[#31a8ff] font-display text-[9.5px] font-extrabold leading-none shrink-0"
-        >
-          Vx
-        </span>
-        <span className="text-[11px] font-semibold tracking-normal text-[var(--studio-ink)] truncate">
-          VEXORA Studio by TRGVC
-        </span>
+        <TrgvcBrandMark size="xs" showWordmark />
         {projectTitle && (
           <>
             <span className="text-[var(--studio-ink-muted)] text-[11px]">—</span>

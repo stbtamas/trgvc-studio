@@ -48,6 +48,7 @@ export type AIStudioTab = 'transcribe' | 'music' | 'live' | 'video' | 'image';
 
 interface AIStudioSuiteModalProps {
   isOpen: boolean;
+  mode?: 'modal' | 'docked';
   initialTab?: AIStudioTab;
   onClose: () => void;
   currentTime: number;
@@ -55,6 +56,8 @@ interface AIStudioSuiteModalProps {
   onLoadGeneratedMusicToStage: (blob: Blob, title: string, lyricsText?: string) => void;
   onApplyBackgroundImage: (file: File) => void;
   onCaptureStageDataUrl: () => string | null;
+  onSendImageToPictureStudio?: (dataUrl: string, name: string) => void;
+  externalEditImage?: { id: string; dataUrl: string; name: string } | null;
   onNotify: (message: string) => void;
   onOpenApiKeySettings?: () => void;
 }
@@ -123,6 +126,7 @@ function formatTimer(sec: number): string {
 
 export function AIStudioSuiteModal({
   isOpen,
+  mode = 'modal',
   initialTab = 'music',
   onClose,
   currentTime,
@@ -130,12 +134,16 @@ export function AIStudioSuiteModal({
   onLoadGeneratedMusicToStage,
   onApplyBackgroundImage,
   onCaptureStageDataUrl,
+  onSendImageToPictureStudio,
+  externalEditImage,
   onNotify,
   onOpenApiKeySettings,
 }: AIStudioSuiteModalProps) {
+  const isDocked = mode === 'docked';
   const { user, aiCreations, logAiCreation, deleteAiCreation } = useFirebase();
   const [activeTab, setActiveTab] = useState<AIStudioTab>(initialTab);
   const [showHistory, setShowHistory] = useState(false);
+  const lastExternalImgIdRef = useRef<string | null>(null);
 
   // --- Tab 1: Audio Transcription (gemini-3.5-transcribe) ---
   const [isRecordingMic, setIsRecordingMic] = useState(false);
@@ -246,6 +254,23 @@ export function AIStudioSuiteModal({
       setActiveTab(initialTab);
     }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    if (!externalEditImage || externalEditImage.id === lastExternalImgIdRef.current) return;
+    lastExternalImgIdRef.current = externalEditImage.id;
+    const commaIdx = externalEditImage.dataUrl.indexOf(',');
+    const base64 = commaIdx > 0 ? externalEditImage.dataUrl.slice(commaIdx + 1) : '';
+    if (base64) {
+      setActiveTab('image');
+      setImageMode('edit');
+      setImageSource({
+        base64,
+        mimeType: 'image/png',
+        dataUrl: externalEditImage.dataUrl,
+        name: externalEditImage.name,
+      });
+    }
+  }, [externalEditImage]);
 
   // Elapsed timer for long-running music / video generation
   useEffect(() => {
@@ -816,23 +841,33 @@ export function AIStudioSuiteModal({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role={isDocked ? 'region' : 'dialog'}
+      aria-modal={isDocked ? undefined : 'true'}
       aria-labelledby="ai-studio-suite-title"
       data-testid="ai-studio-modal"
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
+      className={
+        isDocked
+          ? 'flex-1 flex min-w-0 min-h-0 overflow-hidden'
+          : 'fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5'
+      }
     >
-      <div className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden text-[var(--studio-ink)]">
+      <div
+        className={
+          isDocked
+            ? 'w-full h-full flex-1 min-w-0 min-h-0 flex flex-col bg-[var(--studio-panel)] overflow-hidden text-[var(--studio-ink)]'
+            : 'w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden text-[var(--studio-ink)]'
+        }
+      >
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)]/80 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 py-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Wand2 className="w-4 h-4 text-[var(--studio-accent)] shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2 id="ai-studio-suite-title" className="text-sm font-semibold truncate">
-                VEXORA AI Creative Studio
+            <Wand2 className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+            <div className="flex items-baseline gap-2 min-w-0">
+              <h2 id="ai-studio-suite-title" className="text-[12.5px] font-semibold truncate">
+                TRGVC AI Creative Lab
               </h2>
-              <p className="text-[11px] text-[var(--studio-ink-muted)] truncate">
-                Transcribe audio, compose Lyria tracks, talk live, animate video, and design stage artwork
+              <p className="hidden md:inline text-[11px] text-[var(--studio-ink-muted)] truncate">
+                Lyria 3 Music · 4K Image Lab · Omni Video · Mic Transcribe · Live Voice
               </p>
             </div>
           </div>
@@ -843,7 +878,7 @@ export function AIStudioSuiteModal({
                 type="button"
                 data-testid="ai-studio-api-key-btn"
                 onClick={onOpenApiKeySettings}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-accent)] transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-[4px] border bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-accent)] transition-colors"
                 title="Configure Gemini API Key"
               >
                 <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
@@ -855,7 +890,7 @@ export function AIStudioSuiteModal({
                 type="button"
                 data-testid="ai-history-toggle-btn"
                 onClick={() => setShowHistory((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-[4px] border transition-colors ${
                   showHistory
                     ? 'bg-[var(--studio-accent)]/15 text-[var(--studio-accent)] border-[var(--studio-accent)]/40'
                     : 'bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] border-[var(--studio-border)] hover:text-[var(--studio-ink)]'
@@ -865,15 +900,17 @@ export function AIStudioSuiteModal({
                 <span>Cloud History ({aiCreations.length})</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close AI Creative Studio"
-              data-testid="ai-studio-close-btn"
-              className="p-1.5 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] rounded-lg hover:bg-[var(--studio-elevated)] transition-colors"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
+            {!isDocked && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close AI Creative Studio"
+                data-testid="ai-studio-close-btn"
+                className="p-1.5 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] rounded-[4px] hover:bg-[var(--studio-elevated)] transition-colors"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -2094,11 +2131,11 @@ export function AIStudioSuiteModal({
                               const ext = generatedImage.mimeType.includes('jpeg') ? 'jpg' : 'png';
                               const file = new File(
                                 [blob],
-                                `vexora-ai-${generatedImage.imageSize.toLowerCase()}-${Date.now()}.${ext}`,
+                                `trgvc-ai-${generatedImage.imageSize.toLowerCase()}-${Date.now()}.${ext}`,
                                 { type: generatedImage.mimeType }
                               );
                               onApplyBackgroundImage(file);
-                              onNotify(`Applied ${generatedImage.imageSize} AI artwork to VEXORA Stage and synced palette.`);
+                              onNotify(`Applied ${generatedImage.imageSize} AI artwork to Audio Stage.`);
                               onClose();
                             }}
                             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] hover:bg-[var(--studio-accent-strong)] transition-colors"
@@ -2106,6 +2143,21 @@ export function AIStudioSuiteModal({
                             <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Apply to Stage</span>
                           </button>
+                          {onSendImageToPictureStudio && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSendImageToPictureStudio(
+                                  generatedImage.dataUrl,
+                                  `TRGVC_AI_${generatedImage.imageSize}.png`
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] transition-colors"
+                            >
+                              <ImageIcon className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                              <span>Picture Darkroom</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             data-testid="image-animate-video-btn"

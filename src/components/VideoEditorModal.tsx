@@ -8,26 +8,23 @@ import {
   Film,
   FlipHorizontal2,
   FlipVertical2,
+  FolderOpen,
   Frame,
   Layers,
   Loader2,
-  MoveLeft,
-  MoveRight,
-  Music2,
   Pause,
   Pin,
   Play,
   Plus,
+  Repeat,
   Rewind,
   RotateCcw,
   RotateCw,
-  Scissors,
   Search,
   SkipBack,
   SkipForward,
   Sliders,
   Sparkles,
-  Trash2,
   Type,
   Upload,
   Volume2,
@@ -42,7 +39,6 @@ import {
   buildVideoEditorCliPreview,
   computeClipEffectiveDurationSec,
   computeSmpteFromSec,
-  computeTimelineTotalDurationSec,
   createVideoClip,
   DEFAULT_VIDEO_COLOR_GRADE,
   DEFAULT_VIDEO_EXPORT_OPTIONS,
@@ -84,10 +80,35 @@ import {
   type VideoPreviewPerfConfig,
   type VideoUltra500Category,
 } from '../utils/videoEditorUltra500';
+import {
+  executeVideoMaster500Feature,
+  filterVideoMaster500Features,
+  VIDEO_MASTER_500_CATEGORIES,
+  VIDEO_MASTER_500_FEATURES,
+  type VideoMaster500Category,
+} from '../utils/videoEditorMaster500';
+import {
+  computeOverlayRect,
+  computeSequenceTotalDurationSec,
+  DEFAULT_TIMELINE_TRACKS,
+  reorderClipById,
+  resolveActiveOverlayAtTime,
+  trimClipEdge,
+  type BrollOverlayClip,
+  type BrollOverlayLayout,
+  type TimelineInOutRange,
+  type TimelineMarker,
+  type TimelineToolMode,
+  type TimelineTrackId,
+  type TimelineTrackState,
+} from '../utils/videoTimelinePro';
+import { VideoTimelinePro } from './VideoTimelinePro';
+import { VideoMediaBin, type MediaBinAssetItem } from './VideoMediaBin';
 
 export interface VideoEditorModalProps {
   isOpen: boolean;
   onClose: () => void;
+  mode?: 'modal' | 'docked';
   studioAudioBlob?: Blob | null;
   studioTrackTitle?: string;
   onNotify?: (message: string) => void;
@@ -422,10 +443,12 @@ const FEATURE_GROUP_FILTERS: ReadonlyArray<{ id: 'all' | ProVideoFeatureGroup; l
 export function VideoEditorModal({
   isOpen,
   onClose,
+  mode = 'modal',
   studioAudioBlob = null,
-  studioTrackTitle = 'VEXORA Studio Track',
+  studioTrackTitle = 'TRGVC Studio Track',
   onNotify,
 }: VideoEditorModalProps) {
+  const isDocked = mode === 'docked';
   const [activeTab, setActiveTab] = useState<InspectorTabId>('edit');
   const [assets, setAssets] = useState<UploadedVideoAsset[]>([]);
   const [clips, setClips] = useState<VideoClipItem[]>(() => [
@@ -458,7 +481,18 @@ export function VideoEditorModal({
   const [featureSearch, setFeatureSearch] = useState<string>('');
   const [featureGroupFilter, setFeatureGroupFilter] = useState<'all' | ProVideoFeatureGroup>('all');
   const [lastAppliedFeatureId, setLastAppliedFeatureId] = useState<string | null>(null);
-  const [toolsCatalogMode, setToolsCatalogMode] = useState<'ultra500' | 'classic200'>('ultra500');
+  const [toolsCatalogMode, setToolsCatalogMode] = useState<'master500' | 'ultra500' | 'classic200'>(
+    'master500'
+  );
+  const [master500Category, setMaster500Category] = useState<VideoMaster500Category | 'all'>('all');
+  const [master500Search, setMaster500Search] = useState<string>('');
+  const [lastAppliedMaster500Id, setLastAppliedMaster500Id] = useState<string | null>(null);
+  const [pinnedMaster500Ids, setPinnedMaster500Ids] = useState<string[]>([
+    've1200-multiclip-editing-2',
+    've1200-broll-pip-layers-1',
+    've1200-markers-chapters-32',
+    've1200-workflow-automation-1',
+  ]);
   const [ultra500Category, setUltra500Category] = useState<VideoUltra500Category | 'all'>('all');
   const [ultra500Search, setUltra500Search] = useState<string>('');
   const [lastAppliedUltra500Id, setLastAppliedUltra500Id] = useState<string | null>(null);
@@ -471,6 +505,28 @@ export function VideoEditorModal({
   const [perfConfig, setPerfConfig] = useState<VideoPreviewPerfConfig>(() => ({
     ...DEFAULT_VIDEO_PREVIEW_PERF,
   }));
+
+  // Pro Multi-Track Timeline & Media Bin State
+  const [showMediaBin, setShowMediaBin] = useState<boolean>(true);
+  const [selectedClipIds, setSelectedClipIds] = useState<string[]>(['clip-demo-1']);
+  const [brollClips, setBrollClips] = useState<BrollOverlayClip[]>([]);
+  const [markers, setMarkers] = useState<TimelineMarker[]>([
+    { id: 'mk-init-1', timeSec: 0, label: 'Intro', color: '#38bdf8' },
+  ]);
+  const [inOut, setInOut] = useState<TimelineInOutRange>({ inSec: null, outSec: null });
+  const [timelineZoomPct, setTimelineZoomPct] = useState<number>(100);
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
+  const [toolMode, setToolMode] = useState<TimelineToolMode>('select');
+  const [tracks, setTracks] = useState<TimelineTrackState[]>(() =>
+    DEFAULT_TIMELINE_TRACKS.map((t) => ({ ...t }))
+  );
+  const [historyPast, setHistoryPast] = useState<
+    Array<{ clips: VideoClipItem[]; brollClips: BrollOverlayClip[]; markers: TimelineMarker[] }>
+  >([]);
+  const [historyFuture, setHistoryFuture] = useState<
+    Array<{ clips: VideoClipItem[]; brollClips: BrollOverlayClip[]; markers: TimelineMarker[] }>
+  >([]);
+
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -492,6 +548,60 @@ export function VideoEditorModal({
     [onNotify]
   );
 
+  const pushTimelineHistory = useCallback(() => {
+    setHistoryPast((prev) => [
+      ...prev.slice(-24),
+      {
+        clips: clips.map((c) => ({ ...c })),
+        brollClips: brollClips.map((b) => ({ ...b })),
+        markers: markers.map((m) => ({ ...m })),
+      },
+    ]);
+    setHistoryFuture([]);
+  }, [brollClips, clips, markers]);
+
+  const handleUndoTimeline = useCallback(() => {
+    setHistoryPast((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setHistoryFuture((fut) => [
+        {
+          clips: clips.map((c) => ({ ...c })),
+          brollClips: brollClips.map((b) => ({ ...b })),
+          markers: markers.map((m) => ({ ...m })),
+        },
+        ...fut.slice(0, 24),
+      ]);
+      setClips(last.clips);
+      setBrollClips(last.brollClips);
+      setMarkers(last.markers);
+      if (last.clips[0]) setSelectedClipId(last.clips[0].id);
+      showNotice('Undid last timeline change');
+      return prev.slice(0, -1);
+    });
+  }, [brollClips, clips, markers, showNotice]);
+
+  const handleRedoTimeline = useCallback(() => {
+    setHistoryFuture((prev) => {
+      if (prev.length === 0) return prev;
+      const [next, ...rest] = prev;
+      setHistoryPast((past) => [
+        ...past.slice(-24),
+        {
+          clips: clips.map((c) => ({ ...c })),
+          brollClips: brollClips.map((b) => ({ ...b })),
+          markers: markers.map((m) => ({ ...m })),
+        },
+      ]);
+      setClips(next.clips);
+      setBrollClips(next.brollClips);
+      setMarkers(next.markers);
+      if (next.clips[0]) setSelectedClipId(next.clips[0].id);
+      showNotice('Redid timeline change');
+      return rest;
+    });
+  }, [brollClips, clips, markers, showNotice]);
+
   useEffect(() => {
     if (!statusMessage) return;
     const timer = window.setTimeout(() => setStatusMessage(null), 4000);
@@ -508,7 +618,10 @@ export function VideoEditorModal({
   }, [assets]);
 
   const timelineSlots = useMemo(() => buildTimelineLayout(clips), [clips]);
-  const totalDurationSec = useMemo(() => computeTimelineTotalDurationSec(clips), [clips]);
+  const totalDurationSec = useMemo(
+    () => computeSequenceTotalDurationSec(clips, brollClips),
+    [clips, brollClips]
+  );
   const selectedClip = useMemo(
     () => clips.find((c) => c.id === selectedClipId) ?? clips[0] ?? null,
     [clips, selectedClipId]
@@ -516,6 +629,22 @@ export function VideoEditorModal({
   const activeFormatSpec = useMemo(
     () => getVideoEditorFormatSpec(exportOptions.formatId),
     [exportOptions.formatId]
+  );
+
+  const mediaBinItems = useMemo<MediaBinAssetItem[]>(
+    () =>
+      assets.map((a, idx) => ({
+        id: `up-asset-${idx}`,
+        name: a.name,
+        sourceKind: 'upload',
+        fileIndex: idx,
+        durationSec: a.durationSec,
+        width: a.width,
+        height: a.height,
+        codecLabel: a.codecLabel.toUpperCase(),
+        previewUrl: a.previewUrl,
+      })),
+    [assets]
   );
 
   const filteredFeatures = useMemo(() => {
@@ -537,6 +666,98 @@ export function VideoEditorModal({
     [ultra500Category, ultra500Search]
   );
 
+  const filteredMaster500Features = useMemo(
+    () => filterVideoMaster500Features(master500Category, master500Search),
+    [master500Category, master500Search]
+  );
+
+  const handleApplyMaster500Feature = useCallback(
+    (featureId: string) => {
+      const result = executeVideoMaster500Feature(featureId, {
+        clips,
+        selectedClipId: selectedClip?.id ?? selectedClipId,
+        selectedClipIds,
+        playheadSec,
+        brollClips,
+        markers,
+        inOut,
+        timelineZoomPct,
+        snapEnabled,
+        toolMode,
+        tracks,
+        grade,
+        transform,
+        titleOverlay,
+        exportOptions,
+        perfConfig,
+      });
+      if (!result.applied) {
+        showNotice(result.summary);
+        return;
+      }
+      if (result.nextClips || result.nextBrollClips || result.nextMarkers) {
+        pushTimelineHistory();
+      }
+      if (result.nextClips) setClips(result.nextClips);
+      if (result.nextSelectedClipId) {
+        setSelectedClipId(result.nextSelectedClipId);
+        setSelectedClipIds([result.nextSelectedClipId]);
+      }
+      if (result.nextSelectedClipIds) setSelectedClipIds(result.nextSelectedClipIds);
+      if (typeof result.nextPlayheadSec === 'number') setPlayheadSec(result.nextPlayheadSec);
+      if (result.nextBrollClips) setBrollClips(result.nextBrollClips);
+      if (result.nextMarkers) setMarkers(result.nextMarkers);
+      if (result.nextInOut) setInOut(result.nextInOut);
+      if (typeof result.nextTimelineZoomPct === 'number') {
+        setTimelineZoomPct(result.nextTimelineZoomPct);
+      }
+      if (typeof result.nextSnapEnabled === 'boolean') setSnapEnabled(result.nextSnapEnabled);
+      if (result.nextToolMode) setToolMode(result.nextToolMode);
+      if (result.nextTracks) setTracks(result.nextTracks);
+      if (result.nextGrade) setGrade(result.nextGrade);
+      if (result.nextTransform) setTransform(result.nextTransform);
+      if (result.nextTitleOverlay) setTitleOverlay(result.nextTitleOverlay);
+      if (result.nextExportOptions) setExportOptions(result.nextExportOptions);
+      if (result.nextPerfConfig) setPerfConfig(result.nextPerfConfig);
+      if (result.downloadFile) {
+        downloadTextArtifact(
+          result.downloadFile.content,
+          result.downloadFile.filename,
+          result.downloadFile.mime
+        );
+      }
+      setLastAppliedMaster500Id(featureId);
+      showNotice(result.summary);
+    },
+    [
+      brollClips,
+      clips,
+      exportOptions,
+      grade,
+      inOut,
+      markers,
+      perfConfig,
+      playheadSec,
+      pushTimelineHistory,
+      selectedClip?.id,
+      selectedClipId,
+      selectedClipIds,
+      showNotice,
+      snapEnabled,
+      timelineZoomPct,
+      titleOverlay,
+      toolMode,
+      tracks,
+      transform,
+    ]
+  );
+
+  const togglePinMaster500 = useCallback((featureId: string) => {
+    setPinnedMaster500Ids((prev) =>
+      prev.includes(featureId) ? prev.filter((id) => id !== featureId) : [featureId, ...prev]
+    );
+  }, []);
+
   const handleApplyUltra500Feature = useCallback(
     (featureId: string) => {
       const result = executeVideoUltra500Feature(featureId, {
@@ -553,7 +774,10 @@ export function VideoEditorModal({
         showNotice(result.summary);
         return;
       }
-      if (result.nextClips) setClips(result.nextClips);
+      if (result.nextClips) {
+        pushTimelineHistory();
+        setClips(result.nextClips);
+      }
       if (result.nextSelectedClipId) setSelectedClipId(result.nextSelectedClipId);
       if (typeof result.nextPlayheadSec === 'number') setPlayheadSec(result.nextPlayheadSec);
       if (result.nextGrade) setGrade(result.nextGrade);
@@ -562,15 +786,11 @@ export function VideoEditorModal({
       if (result.nextExportOptions) setExportOptions(result.nextExportOptions);
       if (result.nextPerfConfig) setPerfConfig(result.nextPerfConfig);
       if (result.downloadFile) {
-        const blob = new Blob([result.downloadFile.content], { type: result.downloadFile.mime });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = result.downloadFile.filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        downloadTextArtifact(
+          result.downloadFile.content,
+          result.downloadFile.filename,
+          result.downloadFile.mime
+        );
       }
       setLastAppliedUltra500Id(featureId);
       showNotice(result.summary);
@@ -581,6 +801,7 @@ export function VideoEditorModal({
       grade,
       perfConfig,
       playheadSec,
+      pushTimelineHistory,
       selectedClip?.id,
       selectedClipId,
       showNotice,
@@ -594,6 +815,48 @@ export function VideoEditorModal({
       prev.includes(featureId) ? prev.filter((id) => id !== featureId) : [featureId, ...prev]
     );
   }, []);
+
+  // Keyboard shortcuts for comfortable NLE editing while modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedoTimeline();
+        else handleUndoTimeline();
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+      } else if (e.key.toLowerCase() === 'v') {
+        setToolMode('select');
+      } else if (e.key.toLowerCase() === 'c') {
+        setToolMode('razor');
+      } else if (e.key.toLowerCase() === 'm') {
+        pushTimelineHistory();
+        setMarkers((prev) => [
+          ...prev,
+          {
+            id: `mk-${Date.now()}`,
+            timeSec: Number(playheadRef.current.toFixed(2)),
+            label: `Marker ${prev.length + 1}`,
+            color: '#f59e0b',
+          },
+        ]);
+        showNotice(`Added marker at ${playheadRef.current.toFixed(2)}s`);
+      } else if (e.key.toLowerCase() === 'i') {
+        setInOut((prev) => ({ ...prev, inSec: Number(playheadRef.current.toFixed(2)) }));
+      } else if (e.key.toLowerCase() === 'o') {
+        setInOut((prev) => ({ ...prev, outSec: Number(playheadRef.current.toFixed(2)) }));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleRedoTimeline, handleUndoTimeline, isOpen, pushTimelineHistory, showNotice]);
 
   const estimatedSizeMb = useMemo(
     () =>
@@ -638,13 +901,18 @@ export function VideoEditorModal({
         lastTs = now;
         lastCommitTs = now;
         setPlayheadSec((prev) => {
+          const loopStart = inOut.inSec !== null ? inOut.inSec : 0;
+          const loopEnd =
+            inOut.outSec !== null && inOut.outSec > loopStart + 0.1
+              ? Math.min(totalDurationSec, inOut.outSec)
+              : totalDurationSec;
           const next = prev + dt;
-          if (next >= totalDurationSec) {
+          if (next >= loopEnd) {
             if (!perfConfig.autoLoopPreview) {
               setIsPlaying(false);
-              return totalDurationSec;
+              return loopEnd;
             }
-            return 0;
+            return loopStart;
           }
           return Number(next.toFixed(3));
         });
@@ -653,7 +921,15 @@ export function VideoEditorModal({
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [isOpen, isPlaying, totalDurationSec, perfConfig.previewFpsCap, perfConfig.autoLoopPreview]);
+  }, [
+    isOpen,
+    isPlaying,
+    totalDurationSec,
+    inOut.inSec,
+    inOut.outSec,
+    perfConfig.previewFpsCap,
+    perfConfig.autoLoopPreview,
+  ]);
 
   // Program Monitor live compositor rendering (with proxy resolution scaling & filter bypass)
   useEffect(() => {
@@ -730,33 +1006,73 @@ export function VideoEditorModal({
       );
       ctx.translate(-(transform.panX / 100) * w * 0.5, -(transform.panY / 100) * h * 0.5);
 
-      if (asset && vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
-        const srcAspect = vid.videoWidth / vid.videoHeight;
-        const dstAspect = w / h;
-        let drawW = w;
-        let drawH = h;
-        if (transform.fitMode === 'contain') {
-          if (srcAspect > dstAspect) {
-            drawH = w / srcAspect;
+      const v1Visible = tracks.find((t) => t.id === 'v1')?.visible ?? true;
+      const v2Visible = tracks.find((t) => t.id === 'v2')?.visible ?? true;
+      const t1Visible = tracks.find((t) => t.id === 't1')?.visible ?? true;
+
+      if (v1Visible) {
+        if (asset && vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+          const srcAspect = vid.videoWidth / vid.videoHeight;
+          const dstAspect = w / h;
+          let drawW = w;
+          let drawH = h;
+          if (transform.fitMode === 'contain') {
+            if (srcAspect > dstAspect) {
+              drawH = w / srcAspect;
+            } else {
+              drawW = h * srcAspect;
+            }
           } else {
-            drawW = h * srcAspect;
+            if (srcAspect > dstAspect) {
+              drawW = h * srcAspect;
+            } else {
+              drawH = w / srcAspect;
+            }
           }
+          ctx.drawImage(vid, -drawW / 2, -drawH / 2, drawW, drawH);
         } else {
-          if (srcAspect > dstAspect) {
-            drawW = h * srcAspect;
-          } else {
-            drawH = w / srcAspect;
-          }
+          ctx.translate(-w * 0.5, -h * 0.5);
+          drawProceduralDemoFrame(ctx, w, h, sourceTime, active?.slot.index ?? 0);
         }
-        ctx.drawImage(vid, -drawW / 2, -drawH / 2, drawW, drawH);
-      } else {
-        ctx.translate(-w * 0.5, -h * 0.5);
-        drawProceduralDemoFrame(ctx, w, h, sourceTime, active?.slot.index ?? 0);
       }
       ctx.restore();
 
       ctx.save();
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.setTransform(backingW / w, 0, 0, backingH / h, 0, 0);
+
+      // Track V2 B-Roll / Picture-in-Picture / Split-Screen live compositor
+      if (v2Visible && brollClips.length > 0) {
+        const activeOv = resolveActiveOverlayAtTime(brollClips, playheadSec);
+        if (activeOv) {
+          const rect = computeOverlayRect(
+            activeOv.clip.layout,
+            w,
+            h,
+            activeOv.clip.scalePct
+          );
+          ctx.save();
+          ctx.globalAlpha = Math.max(0.1, Math.min(1, activeOv.clip.opacityPct / 100));
+          ctx.beginPath();
+          ctx.rect(rect.x, rect.y, rect.w, rect.h);
+          ctx.clip();
+          ctx.translate(rect.x, rect.y);
+          drawProceduralDemoFrame(ctx, rect.w, rect.h, activeOv.localTimeSec + 3.2, 3);
+          ctx.restore();
+
+          if (activeOv.clip.layout !== 'full-blend') {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(168, 85, 247, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+            ctx.fillRect(rect.x + 6, rect.y + 6, Math.min(rect.w - 12, 132), 18);
+            ctx.fillStyle = '#e9d5ff';
+            ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+            ctx.fillText(`V2 · ${activeOv.clip.name.slice(0, 18)}`, rect.x + 11, rect.y + 18);
+            ctx.restore();
+          }
+        }
+      }
 
       // VFX & Vignette overlay (unfiltered, optional bypass for performance)
       if (!perfConfig.bypassVfxPreview) {
@@ -781,8 +1097,8 @@ export function VideoEditorModal({
 
       const hideHudForPlayback = isPlaying && perfConfig.skipOverlaysDuringPlay;
 
-      // Title / Lower-third overlay
-      if (!hideHudForPlayback) {
+      // Title / Lower-third overlay (Track T1)
+      if (!hideHudForPlayback && t1Visible) {
         drawTitleOverlay(ctx, w, h, titleOverlay);
       }
 
@@ -819,6 +1135,8 @@ export function VideoEditorModal({
     isOpen,
     isPlaying,
     clips,
+    brollClips,
+    tracks,
     assets,
     playheadSec,
     grade,
@@ -925,18 +1243,68 @@ export function VideoEditorModal({
     }
   };
 
+  const handleImportMultipleVideoFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    pushTimelineHistory();
+    for (const file of files) {
+      await handleImportVideoFile(file);
+    }
+    if (files.length > 1) {
+      showNotice(`Imported ${files.length} videos into Media Bin & Track V1`);
+    }
+  };
+
+  const handleAppendMediaBinToV1 = (item: MediaBinAssetItem) => {
+    pushTimelineHistory();
+    const id = `clip-bin-${clipCounterRef.current++}`;
+    const nextClip = createVideoClip({
+      id,
+      name: item.name,
+      sourceKind: item.sourceKind,
+      fileIndex: item.fileIndex,
+      durationSec: item.durationSec,
+      colorIndex: clips.length,
+    });
+    setClips((prev) => [...prev, nextClip]);
+    setSelectedClipId(id);
+    setSelectedClipIds([id]);
+    showNotice(`Added "${item.name}" to Main Video Track V1`);
+  };
+
+  const handleAddMediaBinToV2 = (item: MediaBinAssetItem) => {
+    pushTimelineHistory();
+    const id = `broll-${Date.now()}-${brollClips.length}`;
+    const newOverlay: BrollOverlayClip = {
+      id,
+      name: item.name,
+      sourceKind: item.sourceKind,
+      fileIndex: item.fileIndex,
+      startSec: Number(playheadSec.toFixed(2)),
+      durationSec: Math.min(8, Math.max(2, item.durationSec)),
+      layout: 'pip-br',
+      opacityPct: 96,
+      scalePct: 34,
+      colorTag: '#a855f7',
+    };
+    setBrollClips((prev) => [...prev, newOverlay]);
+    showNotice(`Added "${item.name}" as Picture-in-Picture on Track V2`);
+  };
+
   const handleAddDemoClip = () => {
+    pushTimelineHistory();
     const id = `clip-demo-${clipCounterRef.current++}`;
     const nextClip = createVideoClip({
       id,
       name: `Studio Reel #${clipCounterRef.current - 1}`,
       sourceKind: 'demo',
       fileIndex: 0,
-      durationSec: 10,
+      durationSec: 8,
       colorIndex: clips.length,
     });
     setClips((prev) => [...prev, nextClip]);
     setSelectedClipId(id);
+    setSelectedClipIds([id]);
     showNotice(`Added ${nextClip.name} to timeline`);
   };
 
@@ -1329,48 +1697,76 @@ export function VideoEditorModal({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role={isDocked ? 'region' : 'dialog'}
+      aria-modal={isDocked ? undefined : 'true'}
       aria-labelledby="video-editor-modal-title"
       data-testid="video-editor-modal"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2.5 md:p-4"
+      className={
+        isDocked
+          ? 'flex-1 flex min-w-0 min-h-0 overflow-hidden'
+          : 'fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2.5 md:p-4'
+      }
     >
-      {/* Hidden multi-format file picker & video decoder */}
+      {/* Hidden multi-format, multi-file video picker & video decoder */}
       <input
         ref={fileInputRef}
         type="file"
+        multiple
         accept={`${ACCEPTED_VIDEO_INPUT_EXTENSIONS.join(',')},video/*`}
         className="sr-only"
-        aria-label="Import video file"
+        aria-label="Import one or more video files"
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void handleImportVideoFile(f);
+          if (e.target.files && e.target.files.length > 0) {
+            void handleImportMultipleVideoFiles(e.target.files);
+          }
           e.currentTarget.value = '';
         }}
       />
       <video ref={videoElRef} muted playsInline preload="auto" className="hidden" />
 
-      <div className="w-full max-w-[1360px] h-[91vh] max-h-[860px] rounded-[6px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl flex flex-col overflow-hidden text-[var(--studio-ink)]">
-        {/* Top Adobe Premiere Style Header Bar */}
-        <header className="h-11 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
+      <div
+        className={
+          isDocked
+            ? 'w-full h-full flex-1 min-w-0 min-h-0 bg-[var(--studio-panel)] flex flex-col overflow-hidden text-[var(--studio-ink)]'
+            : 'w-full max-w-[1410px] h-[93vh] max-h-[880px] rounded-[6px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl flex flex-col overflow-hidden text-[var(--studio-ink)]'
+        }
+      >
+        {/* Top Clean Studio Header Bar */}
+        <header className="h-9 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-6 h-6 rounded-[4px] bg-[#14263b] border border-[#31a8ff]/70 text-[#31a8ff] shrink-0">
-              <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="inline-flex items-center justify-center w-5 h-5 rounded-[4px] bg-[#14263b] border border-[#31a8ff]/70 text-[#31a8ff] shrink-0">
+              <Clapperboard className="w-3 h-3" aria-hidden="true" />
             </span>
-            <div className="min-w-0">
+            <div className="flex items-baseline gap-2 min-w-0">
               <h2
                 id="video-editor-modal-title"
-                className="text-[12.5px] font-semibold tracking-tight text-[var(--studio-ink)] truncate leading-none"
+                className="text-[12px] font-semibold tracking-tight text-[var(--studio-ink)] truncate leading-none"
               >
-                VEXORA Video Editor Studio
+                TRGVC Video NLE
               </h2>
-              <p className="text-[10px] text-[var(--studio-ink-muted)] font-mono mt-0.5 truncate">
-                Multi-Format NLE · 12 Containers · 700 Video Tools &amp; Optimizations
+              <p className="hidden md:inline text-[10px] text-[var(--studio-ink-muted)] font-mono truncate">
+                Multi-Track Sequence · 12 Formats · 1,200 Tools
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="video-editor-bin-toggle"
+              aria-pressed={showMediaBin}
+              onClick={() => setShowMediaBin((v) => !v)}
+              title="Toggle Multi-Video Media Bin panel"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[4px] border transition-colors whitespace-nowrap ${
+                showMediaBin
+                  ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
+                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>Media Bin</span>
+            </button>
+
             <button
               type="button"
               data-testid="video-editor-import-btn"
@@ -1383,7 +1779,7 @@ export function VideoEditorModal({
               ) : (
                 <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
               )}
-              <span>{isImporting ? 'Importing...' : 'Import Video'}</span>
+              <span>{isImporting ? 'Importing...' : 'Import Videos'}</span>
             </button>
 
             <button
@@ -1458,21 +1854,35 @@ export function VideoEditorModal({
               <span>Export {activeFormatSpec.extension.toUpperCase()}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Video Editor Studio"
-              data-testid="video-editor-close-btn"
-              className="p-1.5 rounded-[4px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            {!isDocked && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close Video Editor Studio"
+                data-testid="video-editor-close-btn"
+                className="p-1.5 rounded-[4px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </header>
 
-        {/* Main Studio Body */}
+        {/* Main 3-Pane Studio Body: Media Bin + Program Monitor & Pro Timeline + Right Inspector */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Left/Center: Program Monitor + Transport + Multi-Clip NLE Timeline */}
+          {showMediaBin && (
+            <VideoMediaBin
+              assets={mediaBinItems}
+              isImporting={isImporting}
+              onTriggerImport={() => fileInputRef.current?.click()}
+              onDropFiles={(files) => void handleImportMultipleVideoFiles(files)}
+              onAppendToV1={handleAppendMediaBinToV1}
+              onAddToV2Overlay={handleAddMediaBinToV2}
+              onLoadStarterMultiClip={() => handleApplyMaster500Feature('ve1200-multiclip-editing-2')}
+            />
+          )}
+
+          {/* Center: Program Monitor + Clean Playback Transport + Pro Multi-Track NLE Timeline */}
           <div className="flex-1 flex flex-col min-w-0 border-r border-[var(--studio-border)] bg-[var(--studio-bg)]">
             {/* Program Monitor Sub-Bar */}
             <div className="h-8 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] flex items-center justify-between gap-2 text-[10.5px] shrink-0">
@@ -1543,12 +1953,12 @@ export function VideoEditorModal({
               )}
             </div>
 
-            {/* Transport & Quick Razor/Clip Toolbar */}
-            <div className="h-10 px-3 border-t border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1">
+            {/* Clean Focused Playback Transport Bar */}
+            <div className="h-9 px-3 border-t border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setPlayheadSec(0)}
+                  onClick={() => setPlayheadSec(inOut.inSec ?? 0)}
                   aria-label="Jump to start"
                   title="Jump to Start"
                   className="p-1.5 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
@@ -1560,7 +1970,7 @@ export function VideoEditorModal({
                   data-testid="video-editor-play-btn"
                   onClick={() => setIsPlaying((p) => !p)}
                   aria-label={isPlaying ? 'Pause video preview' : 'Play video preview'}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold whitespace-nowrap"
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{isPlaying ? 'Pause' : 'Play'}</span>
@@ -1568,7 +1978,9 @@ export function VideoEditorModal({
                 <button
                   type="button"
                   onClick={() =>
-                    setPlayheadSec((p) => Math.min(totalDurationSec, Number((p + 1 / exportOptions.fps).toFixed(3))))
+                    setPlayheadSec((p) =>
+                      Math.min(totalDurationSec, Number((p + 1 / exportOptions.fps).toFixed(3)))
+                    )
                   }
                   aria-label="Step forward one frame"
                   title="Step +1 Frame"
@@ -1579,43 +1991,39 @@ export function VideoEditorModal({
 
                 <span
                   data-testid="video-editor-timecode"
-                  className="ml-2 font-mono tabular-nums text-[11.5px] text-[var(--studio-accent-strong)]"
+                  className="ml-2 font-mono tabular-nums text-[12px] font-semibold text-[var(--studio-accent-strong)]"
                 >
                   {computeSmpteFromSec(playheadSec, exportOptions.fps)}
-                  <span className="text-[var(--studio-ink-muted)]">
+                  <span className="text-[var(--studio-ink-muted)] font-normal">
                     {' '}
                     / {computeSmpteFromSec(totalDurationSec, exportOptions.fps)}
                   </span>
                 </span>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 text-[10.5px]">
                 <button
                   type="button"
-                  data-testid="video-editor-split-btn"
-                  onClick={() => runNleAction('nle-split-playhead')}
-                  title="Razor Split Clip at Playhead"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)]"
+                  aria-pressed={perfConfig.autoLoopPreview}
+                  onClick={() =>
+                    setPerfConfig((p) => ({ ...p, autoLoopPreview: !p.autoLoopPreview }))
+                  }
+                  title="Toggle continuous loop playback"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border whitespace-nowrap ${
+                    perfConfig.autoLoopPreview
+                      ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
+                      : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
+                  }`}
                 >
-                  <Scissors className="w-3 h-3 text-[var(--studio-accent-strong)]" />
-                  <span>Split</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="video-editor-duplicate-btn"
-                  onClick={() => runNleAction('nle-duplicate-clip')}
-                  title="Duplicate Selected Clip"
-                  aria-label="Duplicate Selected Clip"
-                  className="p-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]"
-                >
-                  <Copy className="w-3 h-3" />
+                  <Repeat className="w-3 h-3" />
+                  <span>Loop</span>
                 </button>
                 <button
                   type="button"
                   aria-pressed={Boolean(selectedClip?.reversed)}
                   onClick={() => runNleAction('nle-reverse-clip')}
-                  title="Reverse Clip Direction"
-                  aria-label="Reverse Clip Direction"
+                  title="Reverse Selected Clip"
+                  aria-label="Reverse Selected Clip"
                   className={`p-1.5 rounded-[3px] border ${
                     selectedClip?.reversed
                       ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
@@ -1623,24 +2031,6 @@ export function VideoEditorModal({
                   }`}
                 >
                   <Rewind className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => runNleAction('nle-move-left')}
-                  title="Move Clip Earlier"
-                  aria-label="Move Clip Earlier"
-                  className="p-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]"
-                >
-                  <MoveLeft className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => runNleAction('nle-move-right')}
-                  title="Move Clip Later"
-                  aria-label="Move Clip Later"
-                  className="p-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]"
-                >
-                  <MoveRight className="w-3 h-3" />
                 </button>
                 <button
                   type="button"
@@ -1659,143 +2049,198 @@ export function VideoEditorModal({
                     <Volume2 className="w-3 h-3" />
                   )}
                 </button>
-                <button
-                  type="button"
-                  disabled={clips.length <= 1}
-                  onClick={() => {
-                    if (!selectedClip || clips.length <= 1) return;
-                    const next = deleteVideoClip(clips, selectedClip.id);
-                    setClips(next);
-                    setSelectedClipId(next[0]?.id ?? '');
-                    showNotice(`Removed "${selectedClip.name}"`);
-                  }}
-                  title="Delete Selected Clip"
-                  aria-label="Delete Selected Clip"
-                  className="p-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-red-500/20 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-red-300 disabled:opacity-35"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
               </div>
             </div>
 
-            {/* Multi-Clip NLE Timeline */}
-            <div
-              data-testid="video-editor-timeline"
-              className="h-[172px] shrink-0 bg-[var(--studio-panel)] p-2.5 flex flex-col gap-2 select-none"
-            >
-              {/* Scrubbable Time Ruler */}
-              <div className="flex items-center gap-2">
-                <span className="w-14 text-[10px] font-mono uppercase text-[var(--studio-ink-muted)] shrink-0">
-                  Playhead
-                </span>
-                <div className="flex-1 flex items-center gap-2">
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(0.5, totalDurationSec)}
-                    step={0.05}
-                    value={Math.min(playheadSec, totalDurationSec)}
-                    aria-label="Timeline playhead position"
-                    data-testid="video-editor-scrubber"
-                    onChange={(e) => setPlayheadSec(Number(e.target.value))}
-                    className="w-full accent-[#31a8ff] h-1.5 cursor-pointer"
-                  />
-                  <span className="text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] whitespace-nowrap shrink-0">
-                    {clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {totalDurationSec.toFixed(1)}s
-                  </span>
-                </div>
-              </div>
-
-              {/* Track V1: Video Sequence Clips */}
-              <div className="flex items-stretch gap-2 flex-1 min-h-0">
-                <div className="w-14 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] flex flex-col items-center justify-center text-[10px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                  <Film className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] mb-0.5" />
-                  <span>V1</span>
-                </div>
-                <div className="flex-1 flex items-stretch gap-1 overflow-x-auto bg-[var(--studio-bg)] border border-[var(--studio-border)] rounded-[4px] p-1 relative">
-                  {timelineSlots.map((slot) => {
-                    const active = slot.clip.id === selectedClip?.id;
-                    const pct = Math.max(
-                      12,
-                      Math.round((slot.effectiveDurationSec / Math.max(0.5, totalDurationSec)) * 100)
-                    );
-                    return (
-                      <button
-                        key={slot.clip.id}
-                        type="button"
-                        data-testid={`video-clip-${slot.clip.id}`}
-                        aria-pressed={active}
-                        style={{ flex: `${pct} 1 110px`, borderLeftColor: slot.clip.colorTag }}
-                        onClick={() => {
-                          setSelectedClipId(slot.clip.id);
-                          setPlayheadSec(slot.timelineStartSec);
-                        }}
-                        className={`h-full min-w-[110px] rounded-[3px] border-l-[3px] border px-2 py-1 text-left flex flex-col justify-between transition-colors overflow-hidden ${
-                          active
-                            ? 'bg-[#15283d] border-[#31a8ff] text-white'
-                            : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:border-[var(--studio-border-strong)]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-[11px] font-semibold truncate">{slot.clip.name}</span>
-                          <span className="text-[9.5px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
-                            {slot.effectiveDurationSec.toFixed(1)}s
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-[9.5px] font-mono text-[var(--studio-ink-muted)] truncate">
-                          <span>{slot.clip.speed}×</span>
-                          {slot.clip.reversed && <span className="text-amber-300">REV</span>}
-                          {slot.clip.vfxId !== 'vfx-none' && (
-                            <span className="text-[#31a8ff]">VFX</span>
-                          )}
-                          {slot.clip.transitionInId !== 'tr-cut' && (
-                            <span className="text-emerald-300">FX</span>
-                          )}
-                          {slot.clip.muted && <span className="text-red-300">MUTE</span>}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Track A1: Audio Sync Strip */}
-              <div className="flex items-center gap-2 h-8 shrink-0">
-                <div className="w-14 h-full rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] flex items-center justify-center gap-1 text-[10px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                  <Music2 className="w-3 h-3 text-emerald-400" />
-                  <span>A1</span>
-                </div>
-                <div className="flex-1 h-full rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] px-2.5 flex items-center justify-between gap-2 text-[10.5px]">
-                  <span className="truncate text-[var(--studio-ink-secondary)] font-mono">
-                    {exportOptions.replaceWithStudioAudio
-                      ? `Synced VEXORA Master Audio: ${studioTrackTitle}`
-                      : selectedClip?.muted
-                        ? 'Clip Audio Muted'
-                        : `Source Video Audio · ${selectedClip?.volumePct ?? 100}% Gain`}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={!studioAudioBlob}
-                    onClick={() => runNleAction('nle-sync-studio-audio')}
-                    className={`px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                      exportOptions.replaceWithStudioAudio
-                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                        : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
-                    }`}
-                  >
-                    {exportOptions.replaceWithStudioAudio
-                      ? 'Using Studio Track'
-                      : studioAudioBlob
-                        ? 'Swap to Studio Track'
-                        : 'No Studio Track Loaded'}
-                  </button>
-                </div>
-              </div>
-            </div>
+            {/* Pro Multi-Track NLE Timeline (V2 Overlay, V1 Main Video, T1 Titles, A1 Waveform) */}
+            <VideoTimelinePro
+              clips={clips}
+              timelineSlots={timelineSlots}
+              totalDurationSec={totalDurationSec}
+              playheadSec={playheadSec}
+              selectedClipId={selectedClip?.id ?? selectedClipId}
+              selectedClipIds={selectedClipIds}
+              brollClips={brollClips}
+              markers={markers}
+              inOut={inOut}
+              zoomPct={timelineZoomPct}
+              snapEnabled={snapEnabled}
+              toolMode={toolMode}
+              tracks={tracks}
+              titleOverlay={titleOverlay}
+              canUndo={historyPast.length > 0}
+              canRedo={historyFuture.length > 0}
+              replaceWithStudioAudio={exportOptions.replaceWithStudioAudio}
+              studioTrackTitle={studioTrackTitle}
+              hasStudioAudio={Boolean(studioAudioBlob)}
+              onSeek={(sec) => setPlayheadSec(sec)}
+              onSelectClip={(clipId, shiftKey) => {
+                setSelectedClipId(clipId);
+                if (shiftKey) {
+                  setSelectedClipIds((prev) =>
+                    prev.includes(clipId)
+                      ? prev.length > 1
+                        ? prev.filter((id) => id !== clipId)
+                        : prev
+                      : [...prev, clipId]
+                  );
+                } else {
+                  setSelectedClipIds([clipId]);
+                }
+              }}
+              onSplitAtTime={(sec) => {
+                pushTimelineHistory();
+                const res = splitVideoClipAtTimelineTime(
+                  clips,
+                  sec,
+                  `clip-split-${clipCounterRef.current++}`
+                );
+                if (!res.createdClipId) {
+                  showNotice('Click further inside a clip (at least 0.25s from edges) to split.');
+                  return;
+                }
+                setClips(res.clips);
+                setSelectedClipId(res.createdClipId);
+                setSelectedClipIds([res.createdClipId]);
+                showNotice(`Split clip cleanly at ${sec.toFixed(2)}s`);
+              }}
+              onTrimClipEdge={(clipId, edge, deltaSec) => {
+                setClips((prev) => trimClipEdge(prev, clipId, edge, deltaSec));
+              }}
+              onReorderClips={(sourceId, targetId) => {
+                pushTimelineHistory();
+                setClips((prev) => reorderClipById(prev, sourceId, targetId));
+                showNotice('Reordered timeline clips');
+              }}
+              onDuplicateClip={() => {
+                pushTimelineHistory();
+                runNleAction('nle-duplicate-clip');
+              }}
+              onDeleteSelectedClip={() => {
+                if (!selectedClip || clips.length <= 1) return;
+                pushTimelineHistory();
+                const next = deleteVideoClip(clips, selectedClip.id);
+                setClips(next);
+                const nextSel = next[0]?.id ?? '';
+                setSelectedClipId(nextSel);
+                setSelectedClipIds(nextSel ? [nextSel] : []);
+                showNotice(`Removed "${selectedClip.name}"`);
+              }}
+              onMoveSelectedClip={(dir) => {
+                pushTimelineHistory();
+                runNleAction(dir === 'left' ? 'nle-move-left' : 'nle-move-right');
+              }}
+              onSetToolMode={(mode) => {
+                setToolMode(mode);
+                showNotice(
+                  mode === 'razor'
+                    ? 'Razor tool active — click anywhere on a V1 clip to split'
+                    : 'Select tool active — drag clips to reorder or pull edges to trim'
+                );
+              }}
+              onToggleSnap={() => setSnapEnabled((s) => !s)}
+              onZoomChange={(z) => setTimelineZoomPct(z)}
+              onAddMarkerAtPlayhead={() => {
+                pushTimelineHistory();
+                const mk: TimelineMarker = {
+                  id: `mk-${Date.now()}`,
+                  timeSec: Number(playheadSec.toFixed(2)),
+                  label: `Marker ${markers.length + 1}`,
+                  color: '#f59e0b',
+                };
+                setMarkers((prev) => [...prev, mk].sort((a, b) => a.timeSec - b.timeSec));
+                showNotice(`Added "${mk.label}" at ${mk.timeSec.toFixed(2)}s`);
+              }}
+              onRemoveMarker={(id) => {
+                pushTimelineHistory();
+                setMarkers((prev) => prev.filter((m) => m.id !== id));
+              }}
+              onSetInPoint={() => {
+                setInOut((prev) => ({ ...prev, inSec: Number(playheadSec.toFixed(2)) }));
+                showNotice(`Marked In point at ${playheadSec.toFixed(2)}s`);
+              }}
+              onSetOutPoint={() => {
+                setInOut((prev) => ({ ...prev, outSec: Number(playheadSec.toFixed(2)) }));
+                showNotice(`Marked Out point at ${playheadSec.toFixed(2)}s`);
+              }}
+              onClearInOut={() => {
+                setInOut({ inSec: null, outSec: null });
+                showNotice('Cleared In/Out loop range');
+              }}
+              onToggleTrack={(trackId: TimelineTrackId, prop) => {
+                setTracks((prev) =>
+                  prev.map((tr) => (tr.id === trackId ? { ...tr, [prop]: !tr[prop] } : tr))
+                );
+              }}
+              onAddQuickBroll={() => {
+                pushTimelineHistory();
+                const ov: BrollOverlayClip = {
+                  id: `broll-${Date.now()}`,
+                  name: `B-Roll Overlay ${brollClips.length + 1}`,
+                  sourceKind: 'demo',
+                  fileIndex: 0,
+                  startSec: Number(playheadSec.toFixed(2)),
+                  durationSec: 5,
+                  layout: 'pip-br',
+                  opacityPct: 96,
+                  scalePct: 34,
+                  colorTag: '#a855f7',
+                };
+                setBrollClips((prev) => [...prev, ov]);
+                showNotice(`Added Picture-in-Picture B-Roll on Track V2`);
+              }}
+              onCycleBrollLayout={(brollId) => {
+                const cycle: BrollOverlayLayout[] = [
+                  'pip-br',
+                  'pip-tr',
+                  'pip-bl',
+                  'pip-tl',
+                  'split-right',
+                  'split-left',
+                  'full-blend',
+                ];
+                setBrollClips((prev) =>
+                  prev.map((ov) => {
+                    if (ov.id !== brollId) return ov;
+                    const nextLayout = cycle[(cycle.indexOf(ov.layout) + 1) % cycle.length];
+                    return {
+                      ...ov,
+                      layout: nextLayout,
+                      opacityPct: nextLayout === 'full-blend' ? 55 : 96,
+                    };
+                  })
+                );
+                showNotice('Cycled V2 overlay layout (PiP / Split-Screen / Blend)');
+              }}
+              onRemoveBroll={(brollId) => {
+                pushTimelineHistory();
+                setBrollClips((prev) => prev.filter((ov) => ov.id !== brollId));
+                showNotice('Removed V2 B-Roll overlay');
+              }}
+              onOpenTitlesTab={() => setActiveTab('titles')}
+              onToggleStudioAudio={() => runNleAction('nle-sync-studio-audio')}
+              onUndo={handleUndoTimeline}
+              onRedo={handleRedoTimeline}
+              onBatchTransitionSelected={(trId) => {
+                pushTimelineHistory();
+                setClips((prev) =>
+                  prev.map((c) => (selectedClipIds.includes(c.id) ? { ...c, transitionInId: trId } : c))
+                );
+                showNotice(`Applied cross dissolve to ${selectedClipIds.length} selected clips`);
+              }}
+              onBatchMuteSelected={() => {
+                pushTimelineHistory();
+                setClips((prev) =>
+                  prev.map((c) => (selectedClipIds.includes(c.id) ? { ...c, muted: !c.muted } : c))
+                );
+                showNotice(`Toggled mute on ${selectedClipIds.length} selected clips`);
+              }}
+              onClearMultiSelection={() => setSelectedClipIds(selectedClip ? [selectedClip.id] : [])}
+            />
           </div>
 
-          {/* Right Adobe Inspector Panel (5 Focused Tabs) */}
-          <aside className="w-[416px] shrink-0 flex flex-col min-h-0 bg-[var(--studio-panel)]">
+          {/* Right Inspector Panel (5 Clear Studio Tabs) */}
+          <aside className="w-[392px] shrink-0 flex flex-col min-h-0 bg-[var(--studio-panel)]">
             <nav
               aria-label="Video editor inspector tabs"
               className="grid grid-cols-5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] shrink-0"
@@ -1805,7 +2250,7 @@ export function VideoEditorModal({
                   { id: 'edit', label: 'Edit', icon: Sliders, testId: 'video-editor-edit-tab' },
                   { id: 'color', label: 'Color', icon: Wand2, testId: 'video-editor-color-tab' },
                   { id: 'titles', label: 'Titles', icon: Type, testId: 'video-editor-titles-tab' },
-                  { id: 'tools200', label: '700 Tools', icon: Sparkles, testId: 'video-editor-200-tab' },
+                  { id: 'tools200', label: '1200 Tools', icon: Sparkles, testId: 'video-editor-200-tab' },
                   { id: 'export', label: 'Export', icon: Download, testId: 'video-editor-export-tab' },
                 ] as const
               ).map((tab) => {
@@ -2467,38 +2912,190 @@ export function VideoEditorModal({
                 </>
               )}
 
-              {/* TAB 4: 700 VIDEO PRO TOOLS & OPTIMIZATIONS (+500 NEW + CLASSIC 200) */}
+              {/* TAB 4: 1,200 VIDEO PRO TOOLS (+500 PRO NLE +500 ULTRA +200 CLASSIC) */}
               {activeTab === 'tools200' && (
                 <div className="space-y-2.5" data-testid="video-500-panel">
-                  {/* Suite Switcher: +500 New & Opt vs Classic 200 */}
-                  <div className="grid grid-cols-2 gap-1 p-1 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  {/* Clean 3-Suite Segmented Switcher */}
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                    <button
+                      type="button"
+                      data-testid="video-tools-mode-master500"
+                      onClick={() => setToolsCatalogMode('master500')}
+                      className={`py-1.5 px-1.5 rounded-[3px] text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                        toolsCatalogMode === 'master500'
+                          ? 'bg-[var(--studio-accent)] text-white'
+                          : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                      }`}
+                    >
+                      Pro NLE (500)
+                    </button>
                     <button
                       type="button"
                       data-testid="video-tools-mode-ultra500"
                       onClick={() => setToolsCatalogMode('ultra500')}
-                      className={`py-1.5 px-2 rounded-[3px] text-[11px] font-semibold transition-colors ${
+                      className={`py-1.5 px-1.5 rounded-[3px] text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
                         toolsCatalogMode === 'ultra500'
                           ? 'bg-[var(--studio-accent)] text-white'
                           : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                       }`}
                     >
-                      +500 New &amp; Opt ({VIDEO_ULTRA_500_FEATURES.length})
+                      Ultra Opt (500)
                     </button>
                     <button
                       type="button"
                       data-testid="video-tools-mode-classic200"
                       onClick={() => setToolsCatalogMode('classic200')}
-                      className={`py-1.5 px-2 rounded-[3px] text-[11px] font-semibold transition-colors ${
+                      className={`py-1.5 px-1.5 rounded-[3px] text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
                         toolsCatalogMode === 'classic200'
                           ? 'bg-[var(--studio-accent)] text-white'
                           : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                       }`}
                     >
-                      Classic Suite ({PRO_VIDEO_200_FEATURES.length})
+                      Classic (200)
                     </button>
                   </div>
 
-                  {toolsCatalogMode === 'ultra500' ? (
+                  {toolsCatalogMode === 'master500' ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="search"
+                            value={master500Search}
+                            data-testid="video-1200-search"
+                            aria-label="Search 500 Pro NLE video tools (#701 to #1200)"
+                            placeholder="Search Pro NLE tools (B-Roll, markers, TikTok, ducking...)"
+                            onChange={(e) => setMaster500Search(e.target.value)}
+                            className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
+                          />
+                        </div>
+                        <span
+                          data-testid="video-1200-count"
+                          className="text-[11px] font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0"
+                        >
+                          {filteredMaster500Features.length} / {VIDEO_MASTER_500_FEATURES.length}
+                        </span>
+                      </div>
+
+                      {/* 10 Category Filter Buttons */}
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setMaster500Category('all')}
+                          className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                            master500Category === 'all'
+                              ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
+                              : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                          }`}
+                        >
+                          All (500)
+                        </button>
+                        {VIDEO_MASTER_500_CATEGORIES.map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            data-testid={`video-1200-cat-${cat.id}`}
+                            onClick={() => setMaster500Category(cat.id)}
+                            className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                              master500Category === cat.id
+                                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
+                                : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                            }`}
+                          >
+                            {cat.shortLabel} (50)
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Pinned Quick Actions */}
+                      {pinnedMaster500Ids.length > 0 &&
+                        !master500Search &&
+                        master500Category === 'all' && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[10px] text-[var(--studio-ink-muted)] shrink-0">
+                              Quick:
+                            </span>
+                            {pinnedMaster500Ids.map((pid) => {
+                              const feat = VIDEO_MASTER_500_FEATURES.find((f) => f.id === pid);
+                              if (!feat) return null;
+                              const shortTitle =
+                                feat.name.length > 22 ? `${feat.badge} · ${feat.name.split(':')[0]}` : feat.name;
+                              return (
+                                <button
+                                  key={pid}
+                                  type="button"
+                                  title={feat.name}
+                                  onClick={() => handleApplyMaster500Feature(pid)}
+                                  className="px-2 py-0.5 text-[10px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-white border border-[var(--studio-border)] whitespace-nowrap transition-colors"
+                                >
+                                  {shortTitle}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                      {/* Scrollable 500 Pro NLE Tools (#701–#1200) */}
+                      <div
+                        data-testid="video-1200-list"
+                        className="space-y-1 max-h-[520px] overflow-y-auto pr-0.5"
+                      >
+                        {filteredMaster500Features.map((item) => {
+                          const applied = lastAppliedMaster500Id === item.id;
+                          const isPinned = pinnedMaster500Ids.includes(item.id);
+                          return (
+                            <div
+                              key={item.id}
+                              data-testid={`video-1200-item-${item.localIndex}`}
+                              className={`w-full px-2.5 py-2 rounded-[4px] border flex items-center justify-between gap-2 transition-colors ${
+                                applied
+                                  ? 'bg-[#15283d] border-[#31a8ff] text-white'
+                                  : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[11.5px] font-semibold truncate">
+                                  {item.name}
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[10px] text-[var(--studio-ink-muted)] mt-0.5 truncate">
+                                  <span className="font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0">
+                                    #{item.number}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono text-emerald-300/90 shrink-0">
+                                    {item.badge}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="truncate">{item.description}</span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  aria-label={`Pin ${item.name}`}
+                                  onClick={() => togglePinMaster500(item.id)}
+                                  className={`p-1 rounded hover:bg-[var(--studio-hover)] ${
+                                    isPinned ? 'text-amber-400' : 'text-[var(--studio-ink-muted)]'
+                                  }`}
+                                >
+                                  <Pin className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`video-1200-apply-${item.localIndex}`}
+                                  onClick={() => handleApplyMaster500Feature(item.id)}
+                                  className="px-2.5 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
+                                >
+                                  {applied ? 'Applied' : 'Apply'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : toolsCatalogMode === 'ultra500' ? (
                     <>
                       <div className="flex items-center justify-between gap-2">
                         <div className="relative flex-1">
@@ -2507,8 +3104,8 @@ export function VideoEditorModal({
                             type="search"
                             value={ultra500Search}
                             data-testid="video-500-search"
-                            aria-label="Search 500 additional video editing features and optimizations"
-                            placeholder="Search 500 new video tools (proxy, ramp, LUT, 4K...)"
+                            aria-label="Search 500 Ultra video editing features and optimizations"
+                            placeholder="Search 500 Ultra tools (proxy, ramp, LUT, 4K...)"
                             onChange={(e) => setUltra500Search(e.target.value)}
                             className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
                           />
@@ -2521,7 +3118,7 @@ export function VideoEditorModal({
                         </span>
                       </div>
 
-                      {/* 10 Category Filter Chips (50 each) */}
+                      {/* 10 Category Filter Buttons (50 each) */}
                       <div className="flex flex-wrap gap-1">
                         <button
                           type="button"
@@ -2554,8 +3151,8 @@ export function VideoEditorModal({
                       {/* Pinned Quick Actions */}
                       {pinnedUltra500Ids.length > 0 && !ultra500Search && ultra500Category === 'all' && (
                         <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                          <span className="text-[9.5px] font-mono uppercase text-[var(--studio-ink-muted)] shrink-0">
-                            Pinned:
+                          <span className="text-[10px] text-[var(--studio-ink-muted)] shrink-0">
+                            Quick:
                           </span>
                           {pinnedUltra500Ids.map((pid) => {
                             const feat = VIDEO_ULTRA_500_FEATURES.find((f) => f.id === pid);
@@ -2565,9 +3162,9 @@ export function VideoEditorModal({
                                 key={pid}
                                 type="button"
                                 onClick={() => handleApplyUltra500Feature(pid)}
-                                className="px-2 py-0.5 text-[10px] rounded bg-[var(--studio-accent)]/15 hover:bg-[var(--studio-accent)]/30 text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/35 whitespace-nowrap shrink-0"
+                                className="px-2 py-0.5 text-[10px] rounded bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-white border border-[var(--studio-border)] whitespace-nowrap shrink-0 transition-colors"
                               >
-                                #{feat.number} {feat.name}
+                                {feat.name}
                               </button>
                             );
                           })}
@@ -2577,7 +3174,7 @@ export function VideoEditorModal({
                       {/* Scrollable 500-Feature Interactive List */}
                       <div
                         data-testid="video-500-list"
-                        className="space-y-1 max-h-[480px] overflow-y-auto pr-0.5"
+                        className="space-y-1 max-h-[520px] overflow-y-auto pr-0.5"
                       >
                         {filteredUltra500Features.map((item) => {
                           const applied = lastAppliedUltra500Id === item.id;
@@ -2593,20 +3190,20 @@ export function VideoEditorModal({
                               }`}
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-mono text-[10px] text-[var(--studio-accent-strong)] shrink-0">
+                                <div className="text-[11.5px] font-semibold truncate">
+                                  {item.name}
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[10px] text-[var(--studio-ink-muted)] mt-0.5 truncate">
+                                  <span className="font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0">
                                     #{item.number}
                                   </span>
-                                  <span className="text-[11.5px] font-semibold truncate">
-                                    {item.name}
-                                  </span>
-                                  <span className="px-1 py-0.2 text-[9px] font-mono rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] text-emerald-300 shrink-0">
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono text-emerald-300/90 shrink-0">
                                     {item.badge}
                                   </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="truncate">{item.description}</span>
                                 </div>
-                                <p className="text-[10.5px] text-[var(--studio-ink-muted)] leading-snug mt-0.5 truncate">
-                                  {item.description}
-                                </p>
                               </div>
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
@@ -2623,7 +3220,7 @@ export function VideoEditorModal({
                                   type="button"
                                   data-testid={`video-500-apply-${item.localIndex}`}
                                   onClick={() => handleApplyUltra500Feature(item.id)}
-                                  className="px-2 py-1 text-[10px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white"
+                                  className="px-2.5 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
                                 >
                                   {applied ? 'Applied' : 'Apply'}
                                 </button>

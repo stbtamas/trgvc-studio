@@ -33,38 +33,38 @@
 
 @layer base {
   :root {
-    --font-display: 'Segoe UI Variable Display', 'Segoe UI', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-display: 'Plus Jakarta Sans', 'Segoe UI Variable Display', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: 'DM Sans', 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* Adobe Spectrum Dark (Premiere Pro / After Effects) x Windows 11 Workstation */
-    --studio-palette-bg: #181818;
-    --studio-palette-surface: #1f1f1f;
-    --studio-palette-well: #111111;
-    --studio-palette-primary: #2680eb;
+    /* DaVinci Resolve 19 x Adobe Premiere Pro Neutral Graphite Workstation */
+    --studio-palette-bg: #15171c;
+    --studio-palette-surface: #1b1e24;
+    --studio-palette-well: #0e1014;
+    --studio-palette-primary: #2d8cff;
     --studio-palette-secondary: #6ea8fe;
 
-    --studio-frame: #0f0f0f;
-    --studio-bg: #181818;
-    --studio-panel: #1f1f1f;
-    --studio-panel-header: #252525;
-    --studio-elevated: #2a2a2a;
-    --studio-hover: #343434;
+    --studio-frame: #0c0d10;
+    --studio-bg: #14161b;
+    --studio-panel: #1b1e24;
+    --studio-panel-header: #21252d;
+    --studio-elevated: #282d37;
+    --studio-hover: #323846;
     --studio-border: rgba(255, 255, 255, 0.085);
     --studio-border-strong: rgba(255, 255, 255, 0.16);
-    --studio-ink: #ebebeb;
-    --studio-ink-secondary: #c2c2c2;
-    --studio-ink-muted: #8a8a8a;
+    --studio-ink: #f0f2f5;
+    --studio-ink-secondary: #c4cad4;
+    --studio-ink-muted: #8891a0;
     --studio-accent: #2680eb;
-    --studio-accent-strong: #378ef0;
+    --studio-accent-strong: #4397ff;
     --studio-accent-ink: #ffffff;
     --studio-ok: #34d399;
     --studio-warn: #fbbf24;
     --studio-danger: #f87171;
-    --studio-stage-well: #121212;
-    --studio-wave-bar: rgba(235, 235, 235, 0.32);
-    --studio-wave-bar-dim: rgba(235, 235, 235, 0.11);
-    --studio-wave-bar-active: #378ef0;
+    --studio-stage-well: #0f1115;
+    --studio-wave-bar: rgba(240, 242, 245, 0.32);
+    --studio-wave-bar-dim: rgba(240, 242, 245, 0.11);
+    --studio-wave-bar-active: #4397ff;
 
     color-scheme: dark;
     transition:
@@ -264,7 +264,7 @@
 :root:not(.studio-light) .bg-\[\#080b12\],
 :root:not(.studio-light) .bg-\[\#090b10\],
 :root:not(.studio-light) .bg-\[\#0b0d13\] {
-  background-color: #181818 !important;
+  background-color: #14161b !important;
 }
 
 :root:not(.studio-light) .bg-\[\#090c12\],
@@ -279,7 +279,7 @@
 :root:not(.studio-light) .bg-\[\#10131b\],
 :root:not(.studio-light) .bg-\[\#10141e\],
 :root:not(.studio-light) .bg-\[\#101521\]\/70 {
-  background-color: #1f1f1f !important;
+  background-color: #1b1e24 !important;
 }
 
 :root:not(.studio-light) .bg-\[\#121722\],
@@ -302,7 +302,7 @@
 :root:not(.studio-light) .bg-\[\#1c2537\],
 :root:not(.studio-light) .bg-\[\#20283a\],
 :root:not(.studio-light) .bg-\[\#222a3d\] {
-  background-color: #2a2a2a !important;
+  background-color: #282d37 !important;
 }
 
 :root:not(.studio-light) .bg-\[\#07141d\],
