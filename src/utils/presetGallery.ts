@@ -9,6 +9,7 @@ import { normalizeWaveformStyle } from './waveformStyle';
 
 export type StudioPresetCategory = 'Cinematic' | 'Minimal' | 'High Energy';
 export type PresetGalleryCategory = StudioPresetCategory | 'Custom';
+export type PresetLookCategory = 'Cinema' | 'Modern' | 'Retro';
 
 export const STUDIO_PRESET_CATEGORIES: readonly StudioPresetCategory[] = [
   'Cinematic',
@@ -16,11 +17,18 @@ export const STUDIO_PRESET_CATEGORIES: readonly StudioPresetCategory[] = [
   'High Energy',
 ] as const;
 
+export const PRESET_LOOK_CATEGORIES: readonly PresetLookCategory[] = [
+  'Cinema',
+  'Modern',
+  'Retro',
+] as const;
+
 export interface PresetGalleryEntry {
   id: string;
   name: string;
   description: string;
   category: PresetGalleryCategory;
+  lookCategory?: PresetLookCategory;
   isBuiltIn: boolean;
   updatedAt: number;
   config: VisualizerConfig;
@@ -29,6 +37,7 @@ export interface PresetGalleryEntry {
 export interface BuiltInStudioPresetEntry extends PresetGalleryEntry {
   isBuiltIn: true;
   category: StudioPresetCategory;
+  lookCategory: PresetLookCategory;
 }
 
 export interface PresetConfigSummary {
@@ -56,6 +65,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Anamorphic Cinema',
     description: 'Plasma Core in velvet gold with 2.35:1 theatrical letterbox, optical vignette, and 35mm grain.',
     category: 'Cinematic',
+    lookCategory: 'Cinema',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -87,6 +97,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Synthwave Sunset',
     description: 'Retro Horizon Grid bathed in Solar Flare amber with broadcast scanlines and beat camera zoom.',
     category: 'Cinematic',
+    lookCategory: 'Retro',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -117,6 +128,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Aurora Film Score',
     description: 'Flowing Silk Aurora ribbons in Aurora Jade with theatrical 1.85:1 matte and gentle drift zoom.',
     category: 'Cinematic',
+    lookCategory: 'Cinema',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -148,6 +160,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Starlight Odyssey',
     description: 'Deep-space Starfield Ring in Copper Cinema with wide 2.35:1 framing and optical vignette.',
     category: 'Cinematic',
+    lookCategory: 'Cinema',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -181,6 +194,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Nocturne Halo',
     description: 'Balanced radial studio glow with crisp karaoke captions and full-range response.',
     category: 'Minimal',
+    lookCategory: 'Modern',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -213,6 +227,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Editorial Vinyl',
     description: 'Monochrome turntable silhouette with vocal-focused EQ and airy editorial captions.',
     category: 'Minimal',
+    lookCategory: 'Retro',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -245,6 +260,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Sacred Meditation',
     description: 'Open-core Sacred Geometry in Emerald Matrix with gentle ambient starlight and smooth dissolve.',
     category: 'Minimal',
+    lookCategory: 'Cinema',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -275,6 +291,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Horizon Minimalist',
     description: 'Clean Waveform Horizon in Graphite Cyan with whisper-quiet motion smoothing and typewriter captions.',
     category: 'Minimal',
+    lookCategory: 'Modern',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -293,6 +310,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Orbital Ambient',
     description: 'Delicate Orbit Particles in Rose Quartz for acoustic, ambient, and lo-fi lyric sessions.',
     category: 'Minimal',
+    lookCategory: 'Modern',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -313,6 +331,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Neon Bass Club',
     description: 'High-impact spectrum columns, bass-boosted filter chain, strobe pulse, and bold lyrics.',
     category: 'High Energy',
+    lookCategory: 'Modern',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -345,6 +364,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Cyber Depth Tunnel',
     description: 'Perspective tunnel rings driven by punchy mids with glowing neon-outline typography.',
     category: 'High Energy',
+    lookCategory: 'Retro',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -377,6 +397,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Tokyo Neon Rush',
     description: 'Harmonic Helix in Tokyo Crimson with Quad Mirror symmetry and kick-driven camera shake.',
     category: 'High Energy',
+    lookCategory: 'Retro',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -407,6 +428,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Prism Festival Stage',
     description: 'Sharp Prism Crest geometry in Deep Abyss with kick camera punch and electric neon outlines.',
     category: 'High Energy',
+    lookCategory: 'Modern',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -440,6 +462,7 @@ export const BUILTIN_STUDIO_PRESETS: readonly BuiltInStudioPresetEntry[] = [
     name: 'Mirror Matrix Rave',
     description: 'Kinetic Mirror Matrix in Amber Oxide with high-gain club punch and chromatic aberration.',
     category: 'High Energy',
+    lookCategory: 'Modern',
     isBuiltIn: true,
     updatedAt: 0,
     config: makeStudioPresetConfig({
@@ -489,6 +512,28 @@ export function groupStudioPresetsByCategory(
   };
   for (const preset of presets) {
     grouped[preset.category].push(preset);
+  }
+  return grouped;
+}
+
+export function filterStudioPresetsByLookCategory<T extends PresetGalleryEntry>(
+  presets: readonly T[],
+  lookCategory: 'all' | PresetLookCategory
+): T[] {
+  if (lookCategory === 'all') return [...presets];
+  return presets.filter((preset) => preset.lookCategory === lookCategory);
+}
+
+export function groupStudioPresetsByLookCategory(
+  presets: readonly BuiltInStudioPresetEntry[] = BUILTIN_STUDIO_PRESETS
+): Record<PresetLookCategory, BuiltInStudioPresetEntry[]> {
+  const grouped: Record<PresetLookCategory, BuiltInStudioPresetEntry[]> = {
+    Cinema: [],
+    Modern: [],
+    Retro: [],
+  };
+  for (const preset of presets) {
+    grouped[preset.lookCategory].push(preset);
   }
   return grouped;
 }

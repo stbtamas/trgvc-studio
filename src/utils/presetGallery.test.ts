@@ -6,7 +6,10 @@ import {
   BUILTIN_STUDIO_PRESETS,
   doesConfigMatchPreset,
   filterStudioPresetsByCategory,
+  filterStudioPresetsByLookCategory,
   groupStudioPresetsByCategory,
+  groupStudioPresetsByLookCategory,
+  PRESET_LOOK_CATEGORIES,
   STUDIO_PRESET_CATEGORIES,
   summarizePresetConfig,
 } from './presetGallery';
@@ -128,4 +131,32 @@ test('summarizePresetConfig formats visualizer, lyric weight, and audio effects 
   assert.equal(summary.fontWeightLabel, 'ExtraBold');
   assert.match(summary.audioEffectsLabel, /20 Hz–900 Hz/);
   assert.match(summary.audioEffectsLabel, /1\.45×/);
+});
+
+test('BUILTIN_STUDIO_PRESETS maps every studio look cleanly into Cinema, Modern, and Retro categories', () => {
+  assert.deepEqual(PRESET_LOOK_CATEGORIES, ['Cinema', 'Modern', 'Retro']);
+  const grouped = groupStudioPresetsByLookCategory(BUILTIN_STUDIO_PRESETS);
+  assert.ok(grouped.Cinema.length >= 3);
+  assert.ok(grouped.Modern.length >= 4);
+  assert.ok(grouped.Retro.length >= 3);
+  assert.equal(
+    grouped.Cinema.length + grouped.Modern.length + grouped.Retro.length,
+    BUILTIN_STUDIO_PRESETS.length
+  );
+  assert.equal(
+    filterStudioPresetsByLookCategory(BUILTIN_STUDIO_PRESETS, 'Cinema').length,
+    grouped.Cinema.length
+  );
+  assert.equal(
+    filterStudioPresetsByLookCategory(BUILTIN_STUDIO_PRESETS, 'Modern').length,
+    grouped.Modern.length
+  );
+  assert.equal(
+    filterStudioPresetsByLookCategory(BUILTIN_STUDIO_PRESETS, 'Retro').length,
+    grouped.Retro.length
+  );
+  assert.equal(
+    filterStudioPresetsByLookCategory(BUILTIN_STUDIO_PRESETS, 'all').length,
+    BUILTIN_STUDIO_PRESETS.length
+  );
 });

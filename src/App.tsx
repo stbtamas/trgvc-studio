@@ -17,6 +17,7 @@ import { DesktopStatusBar } from './components/DesktopStatusBar';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { ApiKeySettingsModal } from './components/ApiKeySettingsModal';
 import { UpdateCenterModal } from './components/UpdateCenterModal';
+import { HardwareOptimizerModal } from './components/HardwareOptimizerModal';
 import { BatchExportFloatingIndicator } from './components/BatchExportFloatingIndicator';
 import { useBatchExportQueue } from './hooks/useBatchExportQueue';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
@@ -24,6 +25,15 @@ import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext
 import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
 import { getVexoraDesktopBridge } from './utils/desktopBridge';
 import { prepareSafeExportGpuMemory } from './utils/safeExportGc';
+import {
+  applyHardwareOptimizationToConfig,
+  detectClientHardwareSnapshot,
+  evaluateSystemHardwareOptimization,
+  fetchHostHardwareSnapshot,
+  hasManualGpuProfileOverride,
+  setManualGpuProfileOverride,
+  type SystemHardwareReport,
+} from './utils/systemHardwareOptimizer';
 
 const StudioProToolsModal = lazy(() =>
   import('./components/StudioProToolsModal').then((m) => ({ default: m.StudioProToolsModal }))
@@ -343,6 +353,12 @@ export default function App() {
   const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+  const [isHardwareOptimizerOpen, setIsHardwareOptimizerOpen] = useState<boolean>(false);
+  const [hardwareReport, setHardwareReport] = useState<SystemHardwareReport | null>(null);
+  const [isHardwareScanning, setIsHardwareScanning] = useState<boolean>(false);
+  const [isHardwareAutoTuned, setIsHardwareAutoTuned] = useState<boolean>(
+    () => !hasManualGpuProfileOverride()
+  );
   const [isProToolsOpen, setIsProToolsOpen] = useState<boolean>(false);
   const [proToolsTab, setProToolsTab] = useState<StudioProToolsTab>('mega400');
   const [isAiStudioOpen, setIsAiStudioOpen] = useState<boolean>(false);
@@ -622,6 +638,53 @@ export default function App() {
     flushProjectRecoveryCheckpoint,
   ]);
 
+  // Startup PC/System hardware resource check & automatic performance tuning
+  const runHardwareResourceOptimization = useCallback(
+    async (options?: { forceApply?: boolean; refreshServer?: boolean; showToast?: boolean }) => {
+      const forceApply = Boolean(options?.forceApply);
+      const refreshServer = Boolean(options?.refreshServer);
+      const showToast = Boolean(options?.showToast);
+      if (forceApply) {
+        setManualGpuProfileOverride(false);
+      }
+      const shouldApplyPatch = forceApply || !hasManualGpuProfileOverride();
+      setIsHardwareScanning(true);
+      try {
+        const clientSnap = detectClientHardwareSnapshot();
+        // Immediate client-side pass so first frames are already optimized before network resolves
+        const initialReport = evaluateSystemHardwareOptimization(clientSnap, null);
+        setHardwareReport(initialReport);
+        if (shouldApplyPatch) {
+          setIsHardwareAutoTuned(true);
+          setConfig((prev) => applyHardwareOptimizationToConfig(prev, initialReport));
+        }
+
+        const hostSnap = await fetchHostHardwareSnapshot(refreshServer);
+        const fullReport = evaluateSystemHardwareOptimization(clientSnap, hostSnap);
+        setHardwareReport(fullReport);
+        if (shouldApplyPatch) {
+          setIsHardwareAutoTuned(true);
+          setConfig((prev) => applyHardwareOptimizationToConfig(prev, fullReport));
+        }
+        if (showToast) {
+          setProjectSyncFeedback({ kind: 'ok', message: fullReport.summary });
+          window.setTimeout(() => {
+            setProjectSyncFeedback((curr) =>
+              curr?.message === fullReport.summary ? null : curr
+            );
+          }, 4200);
+        }
+      } finally {
+        setIsHardwareScanning(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    void runHardwareResourceOptimization({ forceApply: false, refreshServer: false, showToast: false });
+  }, [runHardwareResourceOptimization]);
+
   const loadBlobIntoStudio = useCallback(
     async (
       blob: Blob,
@@ -744,13 +807,7 @@ export default function App() {
         savedSnapshot &&
         shouldRestoreRecoverySnapshot(savedSnapshot, interruptedExport, urlFlags.recoveredFromCrash)
       ) {
-        const nextConfig = crashedDuringExport
-          ? {
-              ...savedSnapshot.config,
-              exportSafeMode: true,
-              exportSafeModeMaxRes: savedSnapshot.config.exportSafeModeMaxRes ?? '1080p',
-            }
-          : savedSnapshot.config;
+        const nextConfig = savedSnapshot.config;
 
         setConfig(nextConfig);
         if (savedSnapshot.activeProjectName) {
@@ -820,8 +877,8 @@ export default function App() {
 
         if (crashedDuringExport) {
           setRecoveryBanner({
-            message: `Recovered "${nextConfig.trackTitle || savedSnapshot.fileName}" after an interrupted export. Safe Low-VRAM Export Mode has been enabled automatically to prevent GPU crashes.`,
-            safeExportEnabled: true,
+            message: `Recovered "${nextConfig.trackTitle || savedSnapshot.fileName}" after an interrupted export. Automatic RAM & GPU Memory Guard is active at full quality.`,
+            safeExportEnabled: false,
           });
         }
 
@@ -830,15 +887,10 @@ export default function App() {
       }
 
       if (crashedDuringExport) {
-        setConfig((prev) => ({
-          ...prev,
-          exportSafeMode: true,
-          exportSafeModeMaxRes: prev.exportSafeModeMaxRes ?? '1080p',
-        }));
         setRecoveryBanner({
           message:
-            'Recovered studio after a graphics/export interruption. Safe Low-VRAM Export Mode has been enabled automatically.',
-          safeExportEnabled: true,
+            'Recovered studio after a graphics/export interruption. Automatic RAM & GPU Memory Guard protects full-quality exports (try Low-RAM pacing if needed).',
+          safeExportEnabled: false,
         });
       }
 
@@ -2866,38 +2918,24 @@ export default function App() {
         onSelect: () => handleJumpToSection('section-lyrics', 'lyrics'),
       },
       {
-        id: 'gpu-safe-mode-toggle',
-        label: config.exportSafeMode
-          ? 'Disable Safe Mode Export'
-          : 'Enable Safe Mode Export (Low-VRAM Stability)',
+        id: 'system-hardware-rescan-optimize',
+        label: 'System: Scan PC Hardware & Auto-Optimize Performance',
         category: 'GPU & Safe',
-        keywords: 'safe mode export stability cap resolution disable bloom blur low end vram crash',
-        isActive: Boolean(config.exportSafeMode),
+        keywords: 'hardware cpu ram gpu pc optimize startup performance scan benchmark',
         onSelect: () => {
-          updateConfigWithHistory({ exportSafeMode: !config.exportSafeMode }, true);
-          showTemporaryProjectFeedback(
-            'ok',
-            !config.exportSafeMode ? 'Safe Mode Export enabled' : 'Safe Mode Export disabled'
-          );
+          void runHardwareResourceOptimization({
+            forceApply: true,
+            refreshServer: true,
+            showToast: true,
+          });
         },
       },
       {
-        id: 'gpu-safe-mode-1080p',
-        label: 'Safe Mode Cap: 1080p Full HD (Disable Heavy Shaders)',
+        id: 'system-hardware-open-monitor',
+        label: 'System: Open PC Hardware & Performance Optimizer',
         category: 'GPU & Safe',
-        keywords: 'safe mode 1080p fhd cap resolution',
-        isActive: Boolean(config.exportSafeMode) && (config.exportSafeModeMaxRes ?? '1080p') === '1080p',
-        onSelect: () =>
-          updateConfigWithHistory({ exportSafeMode: true, exportSafeModeMaxRes: '1080p' }, true),
-      },
-      {
-        id: 'gpu-safe-mode-720p',
-        label: 'Safe Mode Cap: 720p Ultra-Safe (Low-VRAM / Laptop)',
-        category: 'GPU & Safe',
-        keywords: 'safe mode 720p hd cap resolution laptop low end',
-        isActive: Boolean(config.exportSafeMode) && config.exportSafeModeMaxRes === '720p',
-        onSelect: () =>
-          updateConfigWithHistory({ exportSafeMode: true, exportSafeModeMaxRes: '720p' }, true),
+        keywords: 'hardware specs cpu ram gpu monitor optimizer profile',
+        onSelect: () => setIsHardwareOptimizerOpen(true),
       },
       {
         id: 'gpu-profile-full',
@@ -2905,7 +2943,11 @@ export default function App() {
         category: 'GPU & Safe',
         keywords: 'gpu performance full quality preview 60fps',
         isActive: (config.gpuPerformanceProfile ?? 'balanced') === 'performance',
-        onSelect: () => updateConfigWithHistory({ gpuPerformanceProfile: 'performance' }, true),
+        onSelect: () => {
+          setManualGpuProfileOverride(true);
+          setIsHardwareAutoTuned(false);
+          updateConfigWithHistory({ gpuPerformanceProfile: 'performance' }, true);
+        },
       },
       {
         id: 'gpu-profile-balanced',
@@ -2913,7 +2955,11 @@ export default function App() {
         category: 'GPU & Safe',
         keywords: 'gpu balanced optimize resource usage vram',
         isActive: (config.gpuPerformanceProfile ?? 'balanced') === 'balanced',
-        onSelect: () => updateConfigWithHistory({ gpuPerformanceProfile: 'balanced' }, true),
+        onSelect: () => {
+          setManualGpuProfileOverride(true);
+          setIsHardwareAutoTuned(false);
+          updateConfigWithHistory({ gpuPerformanceProfile: 'balanced' }, true);
+        },
       },
       {
         id: 'gpu-profile-eco',
@@ -2921,7 +2967,11 @@ export default function App() {
         category: 'GPU & Safe',
         keywords: 'gpu eco low vram battery saver power optimize',
         isActive: config.gpuPerformanceProfile === 'eco',
-        onSelect: () => updateConfigWithHistory({ gpuPerformanceProfile: 'eco' }, true),
+        onSelect: () => {
+          setManualGpuProfileOverride(true);
+          setIsHardwareAutoTuned(false);
+          updateConfigWithHistory({ gpuPerformanceProfile: 'eco' }, true);
+        },
       },
       {
         id: 'gpu-clean-minimal-look',
@@ -3380,8 +3430,8 @@ export default function App() {
         id: `preset-${preset.id}`,
         label: `Preset: ${preset.name}`,
         category: 'Preset',
-        subCategory: preset.category,
-        keywords: `${preset.category} ${preset.description} ${preset.config.template} ${preset.config.paletteId}`,
+        subCategory: preset.lookCategory,
+        keywords: `${preset.lookCategory} ${preset.category} ${preset.description} ${preset.config.template} ${preset.config.paletteId}`,
         isActive: doesConfigMatchPreset(config, preset.config),
         onSelect: () =>
           updateConfigWithHistory((prev) => applyPresetToConfig(prev, preset.config), true),
@@ -4325,14 +4375,10 @@ export default function App() {
           onToggleStudioTheme={() => setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           gpuProfile={config.gpuPerformanceProfile ?? 'balanced'}
           onChangeGpuProfile={(gpuPerformanceProfile) => {
+            setManualGpuProfileOverride(true);
+            setIsHardwareAutoTuned(false);
             setConfig((prev) => ({ ...prev, gpuPerformanceProfile }));
             showTemporaryProjectFeedback('ok', `GPU Preview Profile: ${getGpuProfileSpec(gpuPerformanceProfile).label}`);
-          }}
-          exportSafeMode={Boolean(config.exportSafeMode)}
-          onToggleExportSafeMode={() => {
-            const next = !config.exportSafeMode;
-            setConfig((prev) => ({ ...prev, exportSafeMode: next }));
-            showTemporaryProjectFeedback('ok', next ? 'Safe Mode Export enabled' : 'Safe Mode Export disabled');
           }}
           onSelectWorkspaceLayout={(preset: WorkspaceLayoutPreset) => {
             const next = resolveWorkspaceLayoutPanels(preset);
@@ -4827,6 +4873,9 @@ export default function App() {
           keyLabel={detectedKey ? `${detectedKey.tonic} ${detectedKey.mode}` : null}
           cuesCount={cues.length}
           gpuProfile={config.gpuPerformanceProfile ?? 'balanced'}
+          hardwareSummary={hardwareReport?.summary ?? null}
+          isHardwareAutoTuned={isHardwareAutoTuned}
+          onOpenHardwareOptimizer={() => setIsHardwareOptimizerOpen(true)}
           onOpenWindowsInstaller={() => {
             setIsShortcutsOpen(false);
             setIsExportOpen(false);
@@ -4857,12 +4906,6 @@ export default function App() {
           }
           onChangeGpuAcceleration={(exportGpuAcceleration) =>
             setConfig((prev) => ({ ...prev, exportGpuAcceleration }))
-          }
-          onChangeSafeMode={(exportSafeMode) =>
-            setConfig((prev) => ({ ...prev, exportSafeMode }))
-          }
-          onChangeSafeModeMaxRes={(exportSafeModeMaxRes) =>
-            setConfig((prev) => ({ ...prev, exportSafeModeMaxRes }))
           }
           onPausePlayback={handlePause}
           onExportingChange={handleExportingChange}
@@ -4944,6 +4987,31 @@ export default function App() {
           isOpen={isCommandPaletteOpen}
           onClose={() => setIsCommandPaletteOpen(false)}
           items={commandItems}
+        />
+
+        <HardwareOptimizerModal
+          isOpen={isHardwareOptimizerOpen}
+          onClose={() => setIsHardwareOptimizerOpen(false)}
+          report={hardwareReport}
+          isScanning={isHardwareScanning}
+          activeGpuProfile={config.gpuPerformanceProfile ?? 'balanced'}
+          isAutoManaged={isHardwareAutoTuned}
+          onRescanAndOptimize={() => {
+            void runHardwareResourceOptimization({
+              forceApply: true,
+              refreshServer: true,
+              showToast: true,
+            });
+          }}
+          onSelectManualProfile={(gpuPerformanceProfile) => {
+            setManualGpuProfileOverride(true);
+            setIsHardwareAutoTuned(false);
+            setConfig((prev) => ({ ...prev, gpuPerformanceProfile }));
+            showTemporaryProjectFeedback(
+              'ok',
+              `GPU Preview Profile: ${getGpuProfileSpec(gpuPerformanceProfile).label}`
+            );
+          }}
         />
 
         <Suspense fallback={null}>

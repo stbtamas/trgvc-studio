@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Command, Search, Star, X } from 'lucide-react';
+import { Check, Command, Disc3, Film, Search, Sparkles, Star, X } from 'lucide-react';
 import {
-  STUDIO_PRESET_CATEGORIES,
-  type StudioPresetCategory,
+  PRESET_LOOK_CATEGORIES,
+  type PresetLookCategory,
 } from '../utils/presetGallery';
 import {
   loadPinnedCommandIds,
@@ -61,26 +61,26 @@ export function CommandPaletteModal({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<'all' | StudioCommandItem['category']>('all');
-  const [activePresetCategory, setActivePresetCategory] = useState<'all' | StudioPresetCategory>('all');
+  const [activePresetLook, setActivePresetLook] = useState<'all' | PresetLookCategory>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => loadPinnedCommandIds());
   const [recentIds, setRecentIds] = useState<string[]>(() => loadRecentCommandIds());
 
-  const presetCategoryCounts = useMemo(() => {
-    const counts: Record<'all' | StudioPresetCategory, number> = {
+  const presetLookCounts = useMemo(() => {
+    const counts: Record<'all' | PresetLookCategory, number> = {
       all: 0,
-      Cinematic: 0,
-      Minimal: 0,
-      'High Energy': 0,
+      Cinema: 0,
+      Modern: 0,
+      Retro: 0,
     };
     for (const item of items) {
       if (item.category !== 'Preset') continue;
       counts.all += 1;
       if (
         item.subCategory &&
-        (STUDIO_PRESET_CATEGORIES as readonly string[]).includes(item.subCategory)
+        (PRESET_LOOK_CATEGORIES as readonly string[]).includes(item.subCategory)
       ) {
-        counts[item.subCategory as StudioPresetCategory] += 1;
+        counts[item.subCategory as PresetLookCategory] += 1;
       }
     }
     return counts;
@@ -89,15 +89,15 @@ export function CommandPaletteModal({
   const filtered = useMemo(() => {
     const matches = filterStudioCommands(items, query, {
       category: activeCategory,
-      subCategory: activeCategory === 'Preset' ? activePresetCategory : 'all',
+      subCategory: activeCategory === 'Preset' ? activePresetLook : 'all',
     });
     const baseSorted = [...matches].sort((a, b) => {
       const catA = CATEGORY_ORDER.indexOf(a.category);
       const catB = CATEGORY_ORDER.indexOf(b.category);
       if (catA !== catB) return catA - catB;
       if (a.category === 'Preset' && b.category === 'Preset') {
-        const subA = STUDIO_PRESET_CATEGORIES.indexOf(a.subCategory as StudioPresetCategory);
-        const subB = STUDIO_PRESET_CATEGORIES.indexOf(b.subCategory as StudioPresetCategory);
+        const subA = PRESET_LOOK_CATEGORIES.indexOf(a.subCategory as PresetLookCategory);
+        const subB = PRESET_LOOK_CATEGORIES.indexOf(b.subCategory as PresetLookCategory);
         const normA = subA === -1 ? 999 : subA;
         const normB = subB === -1 ? 999 : subB;
         if (normA !== normB) return normA - normB;
@@ -108,13 +108,13 @@ export function CommandPaletteModal({
       return baseSorted;
     }
     return prioritizeCommandsByPinsAndRecents(baseSorted, pinnedIds, recentIds);
-  }, [items, query, activeCategory, activePresetCategory, pinnedIds, recentIds]);
+  }, [items, query, activeCategory, activePresetLook, pinnedIds, recentIds]);
 
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
       setActiveCategory('all');
-      setActivePresetCategory('all');
+      setActivePresetLook('all');
       setSelectedIndex(0);
       return;
     }
@@ -188,7 +188,7 @@ export function CommandPaletteModal({
               }
             }}
             data-testid="command-palette-input"
-            placeholder="Search presets (Cinematic, Minimal, High Energy), templates, palettes, or tools..."
+            placeholder="Search presets (Cinema, Modern, Retro), templates, palettes, or tools..."
             className="flex-1 bg-transparent text-sm text-[var(--studio-ink)] placeholder-[var(--studio-ink-muted)] focus:outline-none"
           />
           <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] font-mono text-[10px] text-[var(--studio-ink-muted)]">
@@ -222,7 +222,7 @@ export function CommandPaletteModal({
                 onClick={() => {
                   setActiveCategory(tab.id);
                   if (tab.id !== 'Preset') {
-                    setActivePresetCategory('all');
+                    setActivePresetLook('all');
                   }
                   setSelectedIndex(0);
                 }}
@@ -238,40 +238,49 @@ export function CommandPaletteModal({
           })}
         </div>
 
-        {/* Preset style sub-category filter bar when browsing Presets */}
-        {activeCategory === 'Preset' && presetCategoryCounts.all > 0 && (
+        {/* Categorized Preset Look filter tabs (Cinema · Modern · Retro) */}
+        {activeCategory === 'Preset' && presetLookCounts.all > 0 && (
           <div
             role="tablist"
-            aria-label="Filter preset categories"
+            aria-label="Filter preset studio looks"
             data-testid="command-preset-subfilter-bar"
-            className="px-3 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)]/45 flex items-center gap-1 overflow-x-auto studio-scroll"
+            className="px-3 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-bg)]/55 flex items-center gap-1.5 overflow-x-auto studio-scroll"
           >
             <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--studio-ink-muted)] px-1.5 shrink-0">
-              Style
+              Studio Look
             </span>
-            {(['all', ...STUDIO_PRESET_CATEGORIES] as const).map((presetCat) => {
-              const active = activePresetCategory === presetCat;
-              const label = presetCat === 'all' ? 'All Presets' : presetCat;
-              const count = presetCategoryCounts[presetCat];
+            {(['all', ...PRESET_LOOK_CATEGORIES] as const).map((lookCat) => {
+              const active = activePresetLook === lookCat;
+              const label = lookCat === 'all' ? 'All Presets' : lookCat;
+              const count = presetLookCounts[lookCat];
+              const LookIcon =
+                lookCat === 'Cinema'
+                  ? Film
+                  : lookCat === 'Modern'
+                    ? Sparkles
+                    : lookCat === 'Retro'
+                      ? Disc3
+                      : null;
               return (
                 <button
-                  key={presetCat}
+                  key={lookCat}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  data-testid={`command-preset-cat-${presetCat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                  data-testid={`command-preset-cat-${lookCat.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                   onClick={() => {
-                    setActivePresetCategory(presetCat);
+                    setActivePresetLook(lookCat);
                     setSelectedIndex(0);
                   }}
-                  className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-accent)] border border-[var(--studio-border-strong)]'
-                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-transparent'
+                      ? 'bg-[var(--studio-accent)]/16 text-[var(--studio-accent)] border border-[var(--studio-accent)]/45'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]/60 border border-transparent'
                   }`}
                 >
-                  {label}{' '}
-                  <span className="font-mono text-[10px] opacity-70 tabular-nums">{count}</span>
+                  {LookIcon && <LookIcon className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                  <span>{label}</span>
+                  <span className="font-mono text-[10px] opacity-75 tabular-nums">{count}</span>
                 </button>
               );
             })}

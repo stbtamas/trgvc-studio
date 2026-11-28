@@ -2059,17 +2059,11 @@ export function buildProjectHealthChecklist(params: {
     actionId: params.markers.length === 0 ? 'add-structure-markers' : undefined,
   });
 
-  const heavy4k = params.exportResolution === '4k' && !params.exportSafeMode;
   checks.push({
     id: 'health-export',
     label: 'Render Stability Profile',
-    status: heavy4k ? 'warn' : 'pass',
-    detail: params.exportSafeMode
-      ? 'Safe Mode active — bounded canvas & shaders disabled for maximum stability'
-      : heavy4k
-      ? '4K render selected — consider Safe Mode on integrated GPUs'
-      : `${params.exportResolution.toUpperCase()} export profile ready`,
-    actionId: heavy4k ? 'enable-safe-mode' : undefined,
+    status: 'pass',
+    detail: `${params.exportResolution.toUpperCase()} full-quality streaming with automatic RAM & GPU memory guard`,
   });
 
   return checks;

@@ -308,9 +308,9 @@ export function StudioProToolsModal({
         markers,
         activePalette,
         exportResolution: config.exportResolution,
-        exportSafeMode: Boolean(config.exportSafeMode),
+        exportSafeMode: false,
       }),
-    [hasAudio, durationSec, cues, markers, activePalette, config.exportResolution, config.exportSafeMode]
+    [hasAudio, durationSec, cues, markers, activePalette, config.exportResolution]
   );
 
   const bitrateMbps = useMemo(
@@ -329,9 +329,9 @@ export function StudioProToolsModal({
         config.exportFps,
         durationSec || 60,
         config.gpuPerformanceProfile ?? 'balanced',
-        Boolean(config.exportSafeMode)
+        false
       ),
-    [dims.width, dims.height, config.exportFps, durationSec, config.gpuPerformanceProfile, config.exportSafeMode]
+    [dims.width, dims.height, config.exportFps, durationSec, config.gpuPerformanceProfile]
   );
   const exactFrames = useMemo(
     () => computeFrameCountExact(durationSec || 60, config.exportFps),
@@ -2293,9 +2293,6 @@ export function StudioProToolsModal({
                               );
                               onUpdateMarkers(next);
                               onNotify(`Generated ${next.length} structure markers`);
-                            } else if (check.actionId === 'enable-safe-mode') {
-                              onPatchConfig({ exportSafeMode: true });
-                              onNotify('Enabled Safe Mode export protection');
                             }
                           }}
                           className={`${btnClass} shrink-0`}

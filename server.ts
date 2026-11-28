@@ -1260,6 +1260,48 @@ app.get('/api/export/capabilities', async (req, res) => {
   res.json(caps);
 });
 
+app.get('/api/system/hardware', async (req, res) => {
+  try {
+    const forceRefresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
+    const [caps, statFsResult] = await Promise.all([
+      getExportCapabilities(forceRefresh),
+      typeof fs.promises.statfs === 'function'
+        ? fs.promises.statfs(os.tmpdir()).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+    const cpus = os.cpus() || [];
+    const cpuCores = Math.max(1, cpus.length || 1);
+    const rawModel = cpus[0]?.model ? String(cpus[0].model).replace(/\s+/g, ' ').trim() : '';
+    const isUnknownModel = !rawModel || /^unknown$/i.test(rawModel);
+    const cpuModel = isUnknownModel
+      ? `${cpuCores}-Core ${os.arch()} Processor`
+      : rawModel.slice(0, 80);
+    const totalRamGb = Number((os.totalmem() / 1024 ** 3).toFixed(1));
+    const freeRamGb = Number((os.freemem() / 1024 ** 3).toFixed(1));
+    const freeTempDiskGb =
+      statFsResult && typeof statFsResult.bavail === 'number' && typeof statFsResult.bsize === 'number'
+        ? Number(((statFsResult.bavail * statFsResult.bsize) / 1024 ** 3).toFixed(1))
+        : null;
+
+    res.json({
+      cpuCores,
+      cpuModel,
+      totalRamGb,
+      freeRamGb,
+      freeTempDiskGb,
+      gpuAvailable: Boolean(caps.gpuAvailable),
+      gpuBackend: caps.activeBackend,
+      gpuLabel: caps.label,
+      platform: os.platform(),
+      arch: os.arch(),
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to probe system hardware resources.',
+    });
+  }
+});
+
 async function collectWindowsKitEntries(
   rootDir: string,
   currentDir: string,
@@ -3437,11 +3479,16 @@ registerAiStudioRoutes(app, {
   createGeminiClient: createGeminiClientForKey,
 });
 
-// Register VEXORA Video Editor multi-format endpoints (Probe, Proxy, 12-Format FFmpeg Render)
+// Register VEXORA Video Editor multi-format endpoints (Capabilities, 1TB Chunked Ingest, Zero-Copy Desktop, Range Streaming, GPU H.264 Proxy, 12-Format FFmpeg Render)
 registerVideoEditorRoutes(app, {
   ffmpegBin: FFMPEG_BIN,
   ffprobeBin: FFPROBE_BIN,
   upload: exportUpload,
+  canUseLocalPath: canEditLocalGeminiKey,
+  getGpuBackend: async () => {
+    const caps = await getExportCapabilities();
+    return caps.activeBackend;
+  },
 });
 
 // Register VEXORA Album & Multi-File Batch endpoints (Multi-Probe, Mastering, Metadata & Simultaneous Export)

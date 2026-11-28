@@ -56,6 +56,11 @@ import {
   filterAvUltra500Features,
   type AvUltra500Category,
 } from '../utils/avUltra500';
+import {
+  formatMediaFileSize,
+  PRODUCTION_MAX_MULTI_FILES,
+  SMALL_DIRECT_PROBE_MAX_BYTES,
+} from '../utils/mediaIngestEngine';
 
 type InspectorTab = 'edit' | 'metadata' | 'tools500' | 'export';
 
@@ -187,7 +192,7 @@ export function AlbumBatchStudioModal({
 
   const handleImportFiles = useCallback(
     async (fileList: FileList | File[]) => {
-      const files = Array.from(fileList).slice(0, 40);
+      const files = Array.from(fileList).slice(0, PRODUCTION_MAX_MULTI_FILES);
       if (!files.length) return;
 
       const replaceDemos = items.length > 0 && items.every((i) => i.isDemo);
@@ -215,13 +220,32 @@ export function AlbumBatchStudioModal({
         }));
       }
 
-      showToast(`Imported ${files.length} media file${files.length > 1 ? 's' : ''} into Album Studio`);
+      const totalBytes = files.reduce((sum, f) => sum + (f.size || 0), 0);
+      showToast(
+        `Imported ${files.length} media file${files.length > 1 ? 's' : ''} (${formatMediaFileSize(totalBytes)}) into Album Studio`
+      );
 
-      // Probe real durations, resolutions, and embedded tags via FFprobe backend
+      // Probe only lightweight files (<= 24 MB total per probe batch) on the server so
+      // 200 MB - 80 GB raw video masters NEVER fail with HTTP 413 / upload timeout.
+      const lightweightEntries = files
+        .map((file, idx) => ({ file, itemId: created[idx]?.id }))
+        .filter((entry) => entry.file.size <= SMALL_DIRECT_PROBE_MAX_BYTES && entry.itemId);
+
+      if (lightweightEntries.length === 0) return;
+
       setIsProbing(true);
       try {
         const form = new FormData();
-        files.forEach((f) => form.append('files', f, f.name));
+        let batchBytes = 0;
+        const sentIds: string[] = [];
+        for (const entry of lightweightEntries) {
+          if (batchBytes + entry.file.size > SMALL_DIRECT_PROBE_MAX_BYTES && sentIds.length > 0) {
+            break;
+          }
+          form.append('files', entry.file, entry.file.name);
+          sentIds.push(entry.itemId as string);
+          batchBytes += entry.file.size;
+        }
         const resp = await fetch('/api/album-batch/probe', { method: 'POST', body: form });
         if (resp.ok) {
           const data = (await resp.json()) as {
@@ -238,7 +262,7 @@ export function AlbumBatchStudioModal({
           if (probed.length) {
             setItems((prev) =>
               prev.map((item) => {
-                const idx = created.findIndex((c) => c.id === item.id);
+                const idx = sentIds.indexOf(item.id);
                 if (idx < 0 || !probed[idx]) return item;
                 const p = probed[idx];
                 const dur = p.durationSec > 0.2 ? p.durationSec : item.durationSec;

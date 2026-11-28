@@ -795,6 +795,46 @@ function registerIpcHandlers() {
     return { canceled: false, filePath: result.filePath, bytesWritten: buffer.length };
   });
 
+  ipcMain.handle('vexora:open-media-files', async (event) => {
+    assertTrustedSender(event);
+    const result = await dialog.showOpenDialog(mainWindow || undefined, {
+      title: 'Import Production Video / RAW Media Files (Zero-Copy)',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        {
+          name: 'All Supported Video & RAW Formats',
+          extensions: [
+            'mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'ts', 'mts', 'm2ts',
+            'mxf', 'braw', 'r3d', 'dng', 'raw', 'y4m', 'hevc', 'h265', 'h264',
+            'av1', 'prores', 'dnxhr', 'dnxhd', 'mpg', 'mpeg', 'vob', '3gp',
+            'flv', 'ogv', 'wmv', 'gif',
+          ],
+        },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+    });
+
+    if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+      return { canceled: true, files: [] };
+    }
+
+    const picked = [];
+    for (const fp of result.filePaths.slice(0, 200)) {
+      try {
+        const stat = await fs.promises.stat(fp);
+        if (!stat.isFile()) continue;
+        picked.push({
+          name: path.basename(fp),
+          path: fp,
+          sizeBytes: stat.size,
+        });
+      } catch {
+        // Skip unreadable entries
+      }
+    }
+    return { canceled: false, files: picked };
+  });
+
   ipcMain.handle('vexora:open-external', async (event, url) => {
     assertTrustedSender(event);
     if (!isSafeExternalUrl(url)) {

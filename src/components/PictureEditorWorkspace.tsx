@@ -87,6 +87,14 @@ import {
   type AiUpscaleTargetSize,
 } from './PictureResizeUpscalePanel';
 import { PictureLayersPanel } from './PictureLayersPanel';
+import { PictureTextOptionsBar } from './PictureTextOptionsBar';
+import {
+  applyTextStylePreset,
+  computeMagneticSnapPosition,
+  hitTestTextLayerAccurate,
+  nudgeTextLayerPosition,
+  type TextStylePresetId,
+} from '../utils/pictureTextOverlay';
 
 export interface PictureEditorWorkspaceProps {
   onApplyToAudioStage?: (file: File) => void;
@@ -384,7 +392,8 @@ function buildRenderedPhotoCanvas(
   mode: 'after' | 'before',
   maxEdgePx?: number,
   selectedLayerRef?: { kind: 'text' | 'shape'; id: string } | null,
-  showSelectionBounds = false
+  showSelectionBounds = false,
+  hiddenTextLayerId: string | null = null
 ): HTMLCanvasElement {
   const s =
     mode === 'before'
@@ -614,7 +623,7 @@ function buildRenderedPhotoCanvas(
 
   // Step 6: Photoshop Multi-Layer Typography
   for (const layer of asset.textLayers) {
-    if (!layer.visible || !layer.text.trim()) continue;
+    if (!layer.visible || !layer.text.trim() || layer.id === hiddenTextLayerId) continue;
     const cx = layer.xNorm * outW;
     const cy = layer.yNorm * outH;
     const fontPx = Math.max(12, Math.round(layer.fontSizePx * (outH / 1080)));
@@ -932,6 +941,12 @@ export function PictureEditorWorkspace({
     kind: 'text' | 'shape';
     id: string;
   } | null>(null);
+  const [editingTextLayerId, setEditingTextLayerId] = useState<string | null>(null);
+  const [activeSnapGuides, setActiveSnapGuides] = useState<{ x: number | null; y: number | null }>({
+    x: null,
+    y: null,
+  });
+  const inlineTextInputRef = useRef<HTMLTextAreaElement | null>(null);
   const draggingLayerRef = useRef<{
     kind: 'text' | 'shape';
     id: string;
@@ -1157,14 +1172,14 @@ export function PictureEditorWorkspace({
     [activePhoto, applyHistorySnapshot]
   );
 
-  // Add Text Layer
+  // Add Text Layer (opens inline on-canvas editor immediately)
   const handleAddTextLayer = useCallback(
     (xNorm = 0.5, yNorm = 0.5) => {
       if (!activePhoto) return;
       const layer = createDefaultTextLayer(activePhoto.textLayers.length + 1, 'STUDIO TITLE');
       layer.xNorm = xNorm;
       layer.yNorm = yNorm;
-      layer.color = brushColor === '#000000' ? '#ffffff' : '#ffffff';
+      layer.color = '#ffffff';
       mutateActivePhoto(
         (p) => ({
           ...p,
@@ -1173,12 +1188,65 @@ export function PictureEditorWorkspace({
         'Add Text Layer'
       );
       setSelectedLayerRef({ kind: 'text', id: layer.id });
+      setEditingTextLayerId(layer.id);
       setInspectorTab('layers');
-      setActiveTool('move');
-      onNotify?.('Added editable Text Layer — drag on canvas or customize in Layers panel');
+      setActiveTool('text');
+      onNotify?.('Type directly on the canvas — drag to reposition or double-click any text to edit');
     },
-    [activePhoto, brushColor, mutateActivePhoto, onNotify]
+    [activePhoto, mutateActivePhoto, onNotify]
   );
+
+  const handleUpdateTextLayer = useCallback(
+    (id: string, patch: Partial<PhotoTextLayer>, commit = false) => {
+      mutateActivePhoto(
+        (p) => ({
+          ...p,
+          textLayers: p.textLayers.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        }),
+        commit ? 'Style Text Overlay' : undefined
+      );
+    },
+    [mutateActivePhoto]
+  );
+
+  const handleApplyTextStylePreset = useCallback(
+    (id: string, presetId: TextStylePresetId) => {
+      mutateActivePhoto(
+        (p) => ({
+          ...p,
+          textLayers: p.textLayers.map((t) =>
+            t.id === id ? applyTextStylePreset(t, presetId) : t
+          ),
+        }),
+        `Text Style (${presetId})`
+      );
+    },
+    [mutateActivePhoto]
+  );
+
+  const handleCommitInlineText = useCallback(() => {
+    setEditingTextLayerId((currentId) => {
+      if (!currentId) return null;
+      return null;
+    });
+  }, []);
+
+  const activeSelectedTextLayer = useMemo(() => {
+    if (!activePhoto || selectedLayerRef?.kind !== 'text') return null;
+    return activePhoto.textLayers.find((t) => t.id === selectedLayerRef.id) ?? null;
+  }, [activePhoto, selectedLayerRef]);
+
+  const editingTextLayer = useMemo(() => {
+    if (!activePhoto || !editingTextLayerId) return null;
+    return activePhoto.textLayers.find((t) => t.id === editingTextLayerId) ?? null;
+  }, [activePhoto, editingTextLayerId]);
+
+  useEffect(() => {
+    if (editingTextLayerId && inlineTextInputRef.current) {
+      inlineTextInputRef.current.focus();
+      inlineTextInputRef.current.select();
+    }
+  }, [editingTextLayerId]);
 
   // Add Shape Layer
   const handleAddShapeLayer = useCallback(
@@ -1211,6 +1279,7 @@ export function PictureEditorWorkspace({
         return { ...p, shapeLayers: p.shapeLayers.filter((l) => l.id !== id) };
       }, `Delete ${kind} Layer`);
       setSelectedLayerRef((cur) => (cur?.id === id ? null : cur));
+      setEditingTextLayerId((cur) => (cur === id ? null : cur));
     },
     [mutateActivePhoto]
   );
@@ -1247,6 +1316,31 @@ export function PictureEditorWorkspace({
         return;
       }
 
+      if (
+        selectedLayerRef?.kind === 'text' &&
+        (e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown')
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 0.025 : 0.005;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        mutateActivePhoto(
+          (p) => ({
+            ...p,
+            textLayers: p.textLayers.map((t) =>
+              t.id === selectedLayerRef.id
+                ? { ...t, ...nudgeTextLayerPosition(t.xNorm, t.yNorm, dx, dy) }
+                : t
+            ),
+          }),
+          'Nudge Text Position'
+        );
+        return;
+      }
+
       const keyMap: Record<string, PhotoshopToolId> = {
         v: 'move',
         c: 'crop',
@@ -1267,7 +1361,7 @@ export function PictureEditorWorkspace({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [exportModalOpen, handleDeleteLayer, handleRedo, handleUndo, selectedLayerRef]);
+  }, [exportModalOpen, handleDeleteLayer, handleRedo, handleUndo, mutateActivePhoto, selectedLayerRef]);
 
   // Render preview canvas & live RGB histogram
   useEffect(() => {
@@ -1280,7 +1374,8 @@ export function PictureEditorWorkspace({
       'after',
       previewMaxEdge,
       selectedLayerRef,
-      activeTool === 'move' || activeTool === 'text' || activeTool === 'shape'
+      activeTool === 'move' || activeTool === 'text' || activeTool === 'shape',
+      editingTextLayerId
     );
     canvas.width = afterCanvas.width;
     canvas.height = afterCanvas.height;
@@ -1333,12 +1428,44 @@ export function PictureEditorWorkspace({
       ctx.restore();
     }
 
+    if (activeSnapGuides.x !== null || activeSnapGuides.y !== null) {
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      if (activeSnapGuides.x !== null) {
+        const sx = Math.round(canvas.width * activeSnapGuides.x);
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, canvas.height);
+        ctx.stroke();
+      }
+      if (activeSnapGuides.y !== null) {
+        const sy = Math.round(canvas.height * activeSnapGuides.y);
+        ctx.beginPath();
+        ctx.moveTo(0, sy);
+        ctx.lineTo(canvas.width, sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     const afterCtx = afterCanvas.getContext('2d', { willReadFrequently: true });
     if (afterCtx) {
       const data = afterCtx.getImageData(0, 0, afterCanvas.width, afterCanvas.height);
       setHistogram(computeImageHistogram(data.data, 56));
     }
-  }, [activePhoto, activeTool, selectedLayerRef, splitCompare, splitPosNorm, holdOriginal, showGridOverlay]);
+  }, [
+    activePhoto,
+    activeTool,
+    selectedLayerRef,
+    editingTextLayerId,
+    activeSnapGuides,
+    splitCompare,
+    splitPosNorm,
+    holdOriginal,
+    showGridOverlay,
+  ]);
 
   const handleImportFiles = useCallback(
     async (files: FileList | File[]) => {
@@ -1614,12 +1741,10 @@ export function PictureEditorWorkspace({
     xNorm: number,
     yNorm: number
   ): { kind: 'text' | 'shape'; id: string; centerX: number; centerY: number } | null => {
+    const aspectRatio = asset.width / Math.max(1, asset.height);
     for (let i = asset.textLayers.length - 1; i >= 0; i -= 1) {
       const t = asset.textLayers[i];
-      if (!t.visible || t.locked) continue;
-      const halfW = Math.max(0.08, Math.min(0.4, (t.text.length * t.fontSizePx * 0.00055)));
-      const halfH = Math.max(0.05, (t.fontSizePx / 1080) * 0.9);
-      if (Math.abs(xNorm - t.xNorm) <= halfW && Math.abs(yNorm - t.yNorm) <= halfH) {
+      if (hitTestTextLayerAccurate(t, xNorm, yNorm, aspectRatio)) {
         return { kind: 'text', id: t.id, centerX: t.xNorm, centerY: t.yNorm };
       }
     }
@@ -1652,6 +1777,9 @@ export function PictureEditorWorkspace({
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = displayCanvasRef.current;
     if (!canvas || !activePhoto) return;
+    if (editingTextLayerId) {
+      setEditingTextLayerId(null);
+    }
     const rect = canvas.getBoundingClientRect();
     const xNorm = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
     const yNorm = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
@@ -1805,8 +1933,10 @@ export function PictureEditorWorkspace({
     if (draggingLayerRef.current) {
       const drag = draggingLayerRef.current;
       drag.moved = true;
-      const nx = Math.max(0.02, Math.min(0.98, xNorm - drag.offsetX));
-      const ny = Math.max(0.02, Math.min(0.98, yNorm - drag.offsetY));
+      const rawX = Math.max(0.02, Math.min(0.98, xNorm - drag.offsetX));
+      const rawY = Math.max(0.02, Math.min(0.98, yNorm - drag.offsetY));
+      const snapped = computeMagneticSnapPosition(rawX, rawY, { enabled: !e.shiftKey });
+      setActiveSnapGuides({ x: snapped.guideX, y: snapped.guideY });
       setPhotos((prev) =>
         prev.map((p) => {
           if (p.id !== activePhoto.id) return p;
@@ -1814,14 +1944,14 @@ export function PictureEditorWorkspace({
             return {
               ...p,
               textLayers: p.textLayers.map((t) =>
-                t.id === drag.id ? { ...t, xNorm: nx, yNorm: ny } : t
+                t.id === drag.id ? { ...t, xNorm: snapped.xNorm, yNorm: snapped.yNorm } : t
               ),
             };
           }
           return {
             ...p,
             shapeLayers: p.shapeLayers.map((sh) =>
-              sh.id === drag.id ? { ...sh, xNorm: nx, yNorm: ny } : sh
+              sh.id === drag.id ? { ...sh, xNorm: snapped.xNorm, yNorm: snapped.yNorm } : sh
             ),
           };
         })
@@ -1849,8 +1979,23 @@ export function PictureEditorWorkspace({
     if (sample) setLoupeReadout(sample);
   };
 
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = displayCanvasRef.current;
+    if (!canvas || !activePhoto) return;
+    const rect = canvas.getBoundingClientRect();
+    const xNorm = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const yNorm = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+    const hit = hitTestLayerAt(activePhoto, xNorm, yNorm);
+    if (hit?.kind === 'text') {
+      setSelectedLayerRef({ kind: 'text', id: hit.id });
+      setEditingTextLayerId(hit.id);
+      setActiveTool('text');
+    }
+  };
+
   const handleCanvasPointerUp = () => {
     setIsDraggingSplit(false);
+    setActiveSnapGuides({ x: null, y: null });
     if (draggingLayerRef.current?.moved && activePhoto) {
       const label =
         draggingLayerRef.current.kind === 'text' ? 'Move Text Layer' : 'Move Shape Layer';
@@ -2697,6 +2842,21 @@ export function PictureEditorWorkspace({
           </div>
         </div>
 
+        {/* Contextual Text Overlay Formatting & Positioning Bar */}
+        {(activeTool === 'text' || selectedLayerRef?.kind === 'text') && (
+          <PictureTextOptionsBar
+            activeTextLayer={activeSelectedTextLayer}
+            onAddNewText={() => handleAddTextLayer(0.5, 0.5)}
+            onUpdateTextLayer={handleUpdateTextLayer}
+            onApplyStylePreset={handleApplyTextStylePreset}
+            onStartInlineEdit={(id) => {
+              setSelectedLayerRef({ kind: 'text', id });
+              setEditingTextLayerId(id);
+            }}
+            onDeleteTextLayer={(id) => handleDeleteLayer('text', id)}
+          />
+        )}
+
         {/* Canvas Viewport (with Photoshop Transparency Checkerboard) */}
         <div className="flex-1 min-h-0 overflow-auto studio-scroll flex items-center justify-center p-4 relative bg-[#0c0d11]">
           {activePhoto ? (
@@ -2717,9 +2877,10 @@ export function PictureEditorWorkspace({
                 onPointerMove={handleCanvasPointerMove}
                 onPointerUp={handleCanvasPointerUp}
                 onPointerCancel={handleCanvasPointerUp}
+                onDoubleClick={handleCanvasDoubleClick}
                 style={
                   zoomPct === 'fit'
-                    ? { maxWidth: '100%', maxHeight: 'calc(100vh - 220px)', width: 'auto', height: 'auto' }
+                    ? { maxWidth: '100%', maxHeight: 'calc(100vh - 256px)', width: 'auto', height: 'auto' }
                     : {
                         width: `${Math.round((activePhoto.width * zoomPct) / 100)}px`,
                         height: 'auto',
@@ -2727,6 +2888,80 @@ export function PictureEditorWorkspace({
                 }
                 className={`block select-none touch-none ${canvasCursorClass}`}
               />
+
+              {/* Direct On-Canvas WYSIWYG Inline Text Editor */}
+              {editingTextLayer && (() => {
+                const canvasRect = displayCanvasRef.current?.getBoundingClientRect();
+                const displayH = canvasRect?.height || 520;
+                const scaledFontPx = Math.max(
+                  14,
+                  Math.min(120, Math.round(editingTextLayer.fontSizePx * (displayH / 1080)))
+                );
+                const translateX =
+                  editingTextLayer.align === 'left'
+                    ? '0%'
+                    : editingTextLayer.align === 'right'
+                      ? '-100%'
+                      : '-50%';
+                const lineCount = Math.max(1, editingTextLayer.text.split('\n').length);
+
+                return (
+                  <div
+                    style={{
+                      left: `${editingTextLayer.xNorm * 100}%`,
+                      top: `${editingTextLayer.yNorm * 100}%`,
+                      transform: `translate(${translateX}, -50%) rotate(${editingTextLayer.rotationDeg}deg)`,
+                    }}
+                    className="absolute z-20 flex flex-col items-center gap-1"
+                  >
+                    <textarea
+                      ref={inlineTextInputRef}
+                      data-testid="canvas-inline-text-editor"
+                      aria-label="Edit text overlay directly on canvas"
+                      rows={lineCount}
+                      value={editingTextLayer.text}
+                      onChange={(e) =>
+                        handleUpdateTextLayer(editingTextLayer.id, { text: e.target.value }, false)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+                          e.preventDefault();
+                          handleCommitInlineText();
+                        }
+                      }}
+                      onBlur={(e) => {
+                        // Keep open if clicking the Done button directly below
+                        const next = e.relatedTarget as HTMLElement | null;
+                        if (next?.dataset?.inlineTextKeep === 'true') return;
+                        handleCommitInlineText();
+                      }}
+                      style={{
+                        fontFamily: editingTextLayer.fontFamily,
+                        fontSize: `${scaledFontPx}px`,
+                        fontWeight: editingTextLayer.fontWeight,
+                        fontStyle: editingTextLayer.italic ? 'italic' : 'normal',
+                        color: editingTextLayer.color,
+                        textAlign: editingTextLayer.align,
+                        letterSpacing: `${editingTextLayer.letterSpacing * (displayH / 1080)}px`,
+                        lineHeight: 1.18,
+                      }}
+                      className="min-w-[160px] max-w-[78vw] px-3 py-1 rounded-[4px] border border-dashed border-[#38bdf8] bg-black/55 backdrop-blur-xs outline-none resize-none shadow-lg"
+                    />
+                    <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] bg-[#090d16]/90 border border-[#38bdf8]/45 text-[10px] text-[#cbd5e1] shadow-md">
+                      <span>Shift+Enter for new line · Esc to finish</span>
+                      <button
+                        type="button"
+                        data-inline-text-keep="true"
+                        data-testid="canvas-inline-text-done-btn"
+                        onClick={handleCommitInlineText}
+                        className="px-1.5 py-0.5 rounded-[2px] bg-[#00d8ff] text-[#07141d] font-semibold hover:brightness-110"
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           ) : (
             <div className="text-[12px] text-[var(--studio-ink-muted)]">

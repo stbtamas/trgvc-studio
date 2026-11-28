@@ -30,7 +30,6 @@ import {
   RotateCcw,
   Save,
   Search,
-  ShieldCheck,
   Sliders,
   Sparkles,
   Sun,
@@ -89,8 +88,6 @@ interface TopHeaderProps {
   onToggleStudioTheme?: () => void;
   gpuProfile?: GpuPerformanceProfile;
   onChangeGpuProfile?: (profile: GpuPerformanceProfile) => void;
-  exportSafeMode?: boolean;
-  onToggleExportSafeMode?: () => void;
   onSelectWorkspaceLayout?: (preset: WorkspaceLayoutPreset) => void;
   onOpenProTools?: () => void;
   onOpenAiStudio?: () => void;
@@ -136,8 +133,6 @@ export function TopHeader({
   onToggleStudioTheme,
   gpuProfile = 'balanced',
   onChangeGpuProfile,
-  exportSafeMode = false,
-  onToggleExportSafeMode,
   onSelectWorkspaceLayout,
   onOpenProTools,
   onOpenAlbumBatch,
@@ -831,28 +826,6 @@ export function TopHeader({
                     <span>Export Audio Master Only...</span>
                   </span>
                 </button>
-                {onToggleExportSafeMode && (
-                  <>
-                    <div className="my-1 border-t border-[var(--studio-border)]" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => runMenuAction(onToggleExportSafeMode)}
-                      className={menuItemClass}
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <ShieldCheck
-                          className={`w-3.5 h-3.5 ${
-                            exportSafeMode ? 'text-emerald-400' : 'text-[var(--studio-ink-muted)]'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span>Safe Mode Export</span>
-                      </span>
-                      {exportSafeMode && <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />}
-                    </button>
-                  </>
-                )}
                 <div className="my-1 border-t border-[var(--studio-border)]" />
                 <button
                   type="button"
@@ -1174,7 +1147,7 @@ export function TopHeader({
           className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none rounded-[4px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
         >
           <Film className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Export{exportSafeMode ? ' · Safe' : ''}</span>
+          <span>Export</span>
         </button>
       </div>
     </header>

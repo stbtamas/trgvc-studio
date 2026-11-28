@@ -15,9 +15,9 @@ export interface ExportCapabilities {
 
 export const EXPORT_FPS_OPTIONS: readonly ExportFps[] = [30, 60] as const;
 
-export const EXPORT_MAX_UPLOAD_GB = 100;
-export const EXPORT_MAX_UPLOAD_MB = EXPORT_MAX_UPLOAD_GB * 1024; // 102,400 MB (100 GB)
-export const EXPORT_MAX_UPLOAD_BYTES = EXPORT_MAX_UPLOAD_MB * 1024 * 1024; // 107,374,182,400 bytes
+export const EXPORT_MAX_UPLOAD_GB = 1024;
+export const EXPORT_MAX_UPLOAD_MB = EXPORT_MAX_UPLOAD_GB * 1024; // 1,048,576 MB (1 TB)
+export const EXPORT_MAX_UPLOAD_BYTES = EXPORT_MAX_UPLOAD_MB * 1024 * 1024; // 1 TB bytes
 
 export const DEFAULT_EXPORT_FPS: ExportFps = 30;
 export const DEFAULT_EXPORT_AUDIO_QUALITY: ExportAudioQuality = 'original';

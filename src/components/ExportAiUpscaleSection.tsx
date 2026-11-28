@@ -49,8 +49,6 @@ interface ExportAiUpscaleSectionProps {
   disabled: boolean;
   hasAudio: boolean;
   targetDimensionsLabel: string;
-  safeModeCapped: boolean;
-  onDisableSafeMode?: () => void;
   plannedKeyframes: VisualizerKeyframePlanItem[];
   keyframeProgressItems: AiUpscaleKeyframeProgressItem[];
   isPreviewingKeyframe: boolean;
@@ -76,8 +74,6 @@ export function ExportAiUpscaleSection({
   disabled,
   hasAudio,
   targetDimensionsLabel,
-  safeModeCapped,
-  onDisableSafeMode,
   plannedKeyframes,
   keyframeProgressItems,
   isPreviewingKeyframe,
@@ -171,29 +167,6 @@ export function ExportAiUpscaleSection({
           data-testid="export-ai-4k-upscale-config"
           className="space-y-3 pt-2 border-t border-[#00d8ff]/20"
         >
-          {/* Safe Mode Conflict Warning */}
-          {safeModeCapped && (
-            <div
-              data-testid="export-ai-upscale-safemode-warn"
-              className="px-2.5 py-2 rounded-md bg-amber-500/10 border border-amber-400/35 flex items-center justify-between gap-2 text-[11px] text-amber-200"
-            >
-              <span className="leading-snug">
-                Safe Mode is capping output to {targetDimensionsLabel}. Disable Safe Mode to encode
-                at full 4K UHD.
-              </span>
-              {onDisableSafeMode && (
-                <button
-                  type="button"
-                  disabled={disabled}
-                  data-testid="export-ai-upscale-disable-safemode-btn"
-                  onClick={onDisableSafeMode}
-                  className="px-2 py-1 rounded bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-100 text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors"
-                >
-                  Unlock 4K
-                </button>
-              )}
-            </div>
-          )}
 
           {/* 1. AI Image Lab Model Selector */}
           <div className="space-y-1.5">

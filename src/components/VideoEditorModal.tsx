@@ -103,7 +103,22 @@ import {
   type TimelineTrackState,
 } from '../utils/videoTimelinePro';
 import { VideoTimelinePro } from './VideoTimelinePro';
-import { VideoMediaBin, type MediaBinAssetItem } from './VideoMediaBin';
+import {
+  VideoMediaBin,
+  type MediaBinAssetItem,
+  type MediaBinImportProgress,
+} from './VideoMediaBin';
+import { getVexoraDesktopBridge } from '../utils/desktopBridge';
+import {
+  CHUNKED_INGEST_CHUNK_BYTES,
+  formatMediaFileSize,
+  HEADER_INSPECT_SLICE_BYTES,
+  inspectVideoHeaderBytes,
+  planMediaIngestStrategy,
+  PRODUCTION_MAX_FILE_SIZE_BYTES,
+  PRODUCTION_MAX_FILE_SIZE_GB,
+  PRODUCTION_MAX_MULTI_FILES,
+} from '../utils/mediaIngestEngine';
 
 export interface VideoEditorModalProps {
   isOpen: boolean;
@@ -117,14 +132,111 @@ export interface VideoEditorModalProps {
 type InspectorTabId = 'edit' | 'color' | 'titles' | 'tools200' | 'export';
 
 interface UploadedVideoAsset {
-  file: File;
+  file: File | null;
   previewUrl: string;
   name: string;
+  sizeBytes: number;
   durationSec: number;
   width: number;
   height: number;
   fps: number;
   codecLabel: string;
+  serverMediaId?: string | null;
+  localFilePath?: string | null;
+  ingestMode: 'direct' | 'proxy' | 'desktop-zero-copy' | 'metadata-only';
+  isProxyActive?: boolean;
+}
+
+interface VideoEditorCapabilities {
+  maxFileSizeGb: number;
+  maxBatchFiles: number;
+  chunkSizeBytes: number;
+  freeTempDiskBytes: number | null;
+  supportsLocalZeroCopy: boolean;
+}
+
+async function inspectLocalFileHeader(file: File) {
+  const size = file.size || 0;
+  const headEnd = Math.min(size, HEADER_INSPECT_SLICE_BYTES);
+  const headBuf = new Uint8Array(await file.slice(0, headEnd).arrayBuffer());
+  let sample = headBuf;
+  // Many MP4/MOV/HEVC files place the moov atom (with hvc1/hev1/avc1 codec tags) at the tail!
+  if (size > HEADER_INSPECT_SLICE_BYTES) {
+    const tailStart = Math.max(headEnd, size - HEADER_INSPECT_SLICE_BYTES);
+    const tailBuf = new Uint8Array(await file.slice(tailStart, size).arrayBuffer());
+    const combined = new Uint8Array(headBuf.length + tailBuf.length);
+    combined.set(headBuf, 0);
+    combined.set(tailBuf, headBuf.length);
+    sample = combined;
+  }
+  return inspectVideoHeaderBytes(sample, file.name);
+}
+
+/**
+ * Tests whether this browser can actually decode video frames (videoWidth > 0)
+ * from a local zero-copy Blob URL without uploading a single byte.
+ * Catches Chromium's classic HEVC/H.265 audio-only black-screen failure (videoWidth === 0).
+ */
+function probeBrowserLocalVideoDecode(
+  blobUrl: string,
+  timeoutMs = 3500
+): Promise<{ canDecodeVideo: boolean; durationSec: number; width: number; height: number }> {
+  return new Promise((resolve) => {
+    const el = document.createElement('video');
+    el.muted = true;
+    el.playsInline = true;
+    el.preload = 'auto';
+    let settled = false;
+
+    const finish = (res: {
+      canDecodeVideo: boolean;
+      durationSec: number;
+      width: number;
+      height: number;
+    }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      el.onloadeddata = null;
+      el.onloadedmetadata = null;
+      el.onerror = null;
+      try {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+      } catch {
+        // ignore cleanup errors
+      }
+      resolve(res);
+    };
+
+    const timer = window.setTimeout(() => {
+      const ok = el.videoWidth > 0 && el.videoHeight > 0 && el.readyState >= 2;
+      finish({
+        canDecodeVideo: ok,
+        durationSec: Number.isFinite(el.duration) && el.duration > 0.2 ? el.duration : 0,
+        width: el.videoWidth || 0,
+        height: el.videoHeight || 0,
+      });
+    }, timeoutMs);
+
+    el.onloadeddata = () => {
+      const ok = el.videoWidth > 0 && el.videoHeight > 0;
+      finish({
+        canDecodeVideo: ok,
+        durationSec: Number.isFinite(el.duration) && el.duration > 0.2 ? el.duration : 0,
+        width: el.videoWidth || 0,
+        height: el.videoHeight || 0,
+      });
+    };
+
+    el.onerror = () => {
+      finish({ canDecodeVideo: false, durationSec: 0, width: 0, height: 0 });
+    };
+
+    el.src = blobUrl;
+    el.load();
+  });
 }
 
 function resolveMonitorCanvasSize(aspect: VideoTransformSettings['targetAspect']): {
@@ -451,6 +563,18 @@ export function VideoEditorModal({
   const isDocked = mode === 'docked';
   const [activeTab, setActiveTab] = useState<InspectorTabId>('edit');
   const [assets, setAssets] = useState<UploadedVideoAsset[]>([]);
+  const assetsRef = useRef<UploadedVideoAsset[]>([]);
+  assetsRef.current = assets;
+  const [importProgress, setImportProgress] = useState<MediaBinImportProgress | null>(null);
+  const [videoFrameTick, setVideoFrameTick] = useState<number>(0);
+  const proxyAutoRecoveringRef = useRef<Set<number>>(new Set());
+  const [serverCapabilities, setServerCapabilities] = useState<VideoEditorCapabilities>({
+    maxFileSizeGb: PRODUCTION_MAX_FILE_SIZE_GB,
+    maxBatchFiles: PRODUCTION_MAX_MULTI_FILES,
+    chunkSizeBytes: CHUNKED_INGEST_CHUNK_BYTES,
+    freeTempDiskBytes: null,
+    supportsLocalZeroCopy: false,
+  });
   const [clips, setClips] = useState<VideoClipItem[]>(() => [
     createVideoClip({
       id: 'clip-demo-1',
@@ -642,10 +766,36 @@ export function VideoEditorModal({
         width: a.width,
         height: a.height,
         codecLabel: a.codecLabel.toUpperCase(),
+        sizeBytes: a.sizeBytes,
+        ingestMode: a.ingestMode,
         previewUrl: a.previewUrl,
       })),
     [assets]
   );
+
+  // Fetch server production capabilities (1 TB max file size, free temp disk, GPU proxy backend)
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void fetch('/api/video-editor/capabilities')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data === 'object') {
+          setServerCapabilities({
+            maxFileSizeGb: Number(data.maxFileSizeGb) || PRODUCTION_MAX_FILE_SIZE_GB,
+            maxBatchFiles: Number(data.maxBatchFiles) || PRODUCTION_MAX_MULTI_FILES,
+            chunkSizeBytes: Number(data.chunkSizeBytes) || CHUNKED_INGEST_CHUNK_BYTES,
+            freeTempDiskBytes:
+              typeof data.freeTempDiskBytes === 'number' ? data.freeTempDiskBytes : null,
+            supportsLocalZeroCopy: Boolean(data.supportsLocalZeroCopy),
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   const filteredFeatures = useMemo(() => {
     const q = featureSearch.trim().toLowerCase();
@@ -952,24 +1102,41 @@ export function VideoEditorModal({
     const activeClip = active?.slot.clip ?? clips[0];
     const sourceTime = active?.sourceTimeSec ?? 0;
 
-    // Sync hidden <video> element with adaptive seek tolerance & hardware fastSeek
+    // Sync hidden <video> element smoothly:
+    // - While playing: actually play() the video element instead of thrashing currentTime 60x/sec!
+    // - Only seek when paused/scrubbing, switching clips, or when drift exceeds 0.45s.
     const asset =
       activeClip && activeClip.sourceKind === 'upload'
         ? assets[activeClip.fileIndex] ?? null
         : null;
     const vid = videoElRef.current;
-    if (asset && vid) {
+    if (asset && vid && asset.previewUrl) {
       if (lastLoadedUrlRef.current !== asset.previewUrl) {
         lastLoadedUrlRef.current = asset.previewUrl;
         vid.src = asset.previewUrl;
         vid.load();
       }
-      if (
-        Math.abs((vid.currentTime || 0) - sourceTime) > perfConfig.seekThresholdSec &&
-        vid.readyState >= 2
-      ) {
+
+      const desiredRate = Math.max(0.25, Math.min(4, activeClip?.speed || 1));
+      if (Math.abs((vid.playbackRate || 1) - desiredRate) > 0.02) {
         try {
-          if (perfConfig.fastSeekEnabled && typeof vid.fastSeek === 'function') {
+          vid.playbackRate = desiredRate;
+        } catch {
+          // ignore unsupported rate
+        }
+      }
+      const shouldMute = Boolean(activeClip?.muted || activeClip?.volumePct === 0);
+      vid.muted = shouldMute;
+      if (!shouldMute && activeClip) {
+        vid.volume = Math.max(0, Math.min(1, activeClip.volumePct / 100));
+      }
+
+      const driftSec = Math.abs((vid.currentTime || 0) - sourceTime);
+      const allowedDrift = isPlaying ? Math.max(0.45, perfConfig.seekThresholdSec * 3) : Math.max(0.06, perfConfig.seekThresholdSec);
+
+      if (driftSec > allowedDrift && vid.readyState >= 1 && !vid.seeking) {
+        try {
+          if (!isPlaying && perfConfig.fastSeekEnabled && typeof vid.fastSeek === 'function') {
             vid.fastSeek(sourceTime);
           } else {
             vid.currentTime = sourceTime;
@@ -978,6 +1145,20 @@ export function VideoEditorModal({
           // ignore seek errors before metadata
         }
       }
+
+      if (isPlaying) {
+        if (vid.paused && vid.readyState >= 2) {
+          void vid.play().catch(() => {
+            // Autoplay policy fallback: mute and play video frames cleanly
+            vid.muted = true;
+            void vid.play().catch(() => undefined);
+          });
+        }
+      } else if (!vid.paused) {
+        vid.pause();
+      }
+    } else if (vid && !vid.paused) {
+      vid.pause();
     }
 
     const drawFrame = () => {
@@ -1144,73 +1325,413 @@ export function VideoEditorModal({
     titleOverlay,
     exportOptions.fps,
     perfConfig,
+    videoFrameTick,
   ]);
 
-  // Import video of ANY supported format (probes via FFprobe, auto-generates proxy for MKV/AVI/TS/ProRes)
-  const handleImportVideoFile = async (file: File) => {
+  // Streams a video file in 8 MB chunks directly to disk (bypasses 32 MB proxy limits & supports 200 MB - 1 TB)
+  // and builds a universal 8-bit H.264/AAC Range-streamed edit proxy for 2K/4K HEVC/H.265, 10-bit, ProRes & RAW.
+  const uploadFileInChunksAndBuildProxy = async (
+    file: File,
+    fileIdx: number,
+    totalFiles: number,
+    forceProxy = true
+  ): Promise<{
+    mediaId: string;
+    probe: {
+      durationSec: number;
+      width: number;
+      height: number;
+      fps: number;
+      videoCodec: string | null;
+      formatName: string;
+    };
+    proxyReady: boolean;
+    proxyUrl: string | null;
+    streamUrl: string;
+  }> => {
+    const chunkBytes = serverCapabilities.chunkSizeBytes || CHUNKED_INGEST_CHUNK_BYTES;
+    const totalChunks = Math.max(1, Math.ceil(file.size / chunkBytes));
+
+    setImportProgress({
+      fileName: file.name,
+      currentFile: fileIdx + 1,
+      totalFiles,
+      percent: 4,
+      stage: `Initializing ${formatMediaFileSize(file.size)} stream...`,
+    });
+
+    const initResp = await fetch('/api/video-editor/media/init', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: file.name,
+        sizeBytes: file.size,
+        mimeType: file.type,
+      }),
+    });
+    if (!initResp.ok) {
+      const errData = (await initResp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || `Chunked upload init failed (HTTP ${initResp.status})`);
+    }
+    const { mediaId } = (await initResp.json()) as { mediaId: string };
+
+    for (let c = 0; c < totalChunks; c++) {
+      const start = c * chunkBytes;
+      const end = Math.min(file.size, start + chunkBytes);
+      const sliceBlob = file.slice(start, end);
+
+      let uploaded = false;
+      let lastErr = '';
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const chunkResp = await fetch(`/api/video-editor/media/${mediaId}/chunk`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Chunk-Offset': String(start),
+            'X-Chunk-Index': String(c),
+          },
+          body: sliceBlob,
+        });
+        if (chunkResp.ok) {
+          uploaded = true;
+          break;
+        }
+        const errPayload = (await chunkResp.json().catch(() => ({}))) as { error?: string };
+        lastErr = errPayload.error || `HTTP ${chunkResp.status}`;
+      }
+      if (!uploaded) {
+        throw new Error(`Chunk ${c + 1}/${totalChunks} upload failed: ${lastErr}`);
+      }
+
+      const pct = Math.min(82, Math.round(((c + 1) / totalChunks) * 80) + 2);
+      setImportProgress({
+        fileName: file.name,
+        currentFile: fileIdx + 1,
+        totalFiles,
+        percent: pct,
+        stage: `Streaming chunk ${c + 1}/${totalChunks} (${formatMediaFileSize(end)} / ${formatMediaFileSize(file.size)})`,
+      });
+    }
+
+    setImportProgress({
+      fileName: file.name,
+      currentFile: fileIdx + 1,
+      totalFiles,
+      percent: 88,
+      stage: 'Building smooth H.264/AAC edit proxy for 2K/HEVC/RAW playback...',
+    });
+
+    const completeResp = await fetch(`/api/video-editor/media/${mediaId}/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ forceProxy }),
+    });
+    if (!completeResp.ok) {
+      const errPayload = (await completeResp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errPayload.error || `Proxy generation failed (HTTP ${completeResp.status})`);
+    }
+    const result = (await completeResp.json()) as {
+      mediaId: string;
+      probe: {
+        durationSec: number;
+        width: number;
+        height: number;
+        fps: number;
+        videoCodec: string | null;
+        formatName: string;
+      };
+      proxyReady: boolean;
+      proxyUrl: string | null;
+      streamUrl: string;
+    };
+
+    setImportProgress({
+      fileName: file.name,
+      currentFile: fileIdx + 1,
+      totalFiles,
+      percent: 100,
+      stage: result.proxyReady ? 'H.264 edit proxy ready!' : 'Media stream ready!',
+    });
+
+    return result;
+  };
+
+  // Register a native Desktop local disk path (ZERO-COPY for 70-80 GB - 1 TB raw camera masters!)
+  const handleImportDesktopLocalPath = async (
+    picked: { name: string; path: string; sizeBytes: number },
+    fileIdx: number,
+    totalFiles: number
+  ) => {
+    setImportProgress({
+      fileName: picked.name,
+      currentFile: fileIdx + 1,
+      totalFiles,
+      percent: 25,
+      stage: `Zero-copy registering ${formatMediaFileSize(picked.sizeBytes)} from local disk...`,
+    });
+    const resp = await fetch('/api/video-editor/media/register-local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filePath: picked.path }),
+    });
+    if (!resp.ok) {
+      const errData = (await resp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || `Zero-copy local import failed (HTTP ${resp.status})`);
+    }
+    const data = (await resp.json()) as {
+      mediaId: string;
+      sizeBytes: number;
+      probe: {
+        durationSec: number;
+        width: number;
+        height: number;
+        fps: number;
+        videoCodec: string | null;
+        formatName: string;
+      };
+      proxyReady: boolean;
+      proxyUrl: string | null;
+      streamUrl: string;
+    };
+
+    const nextAssetIndex = assetsRef.current.length;
+    const durationSec = Math.max(0.5, Number(data.probe?.durationSec) || 12);
+    const width = Number(data.probe?.width) || 1920;
+    const height = Number(data.probe?.height) || 1080;
+    const fps = Number(data.probe?.fps) || 30;
+    const codecLabel = data.probe?.videoCodec || data.probe?.formatName || 'video';
+    const previewUrl = data.proxyReady && data.proxyUrl ? data.proxyUrl : data.streamUrl;
+
+    const newAsset: UploadedVideoAsset = {
+      file: null,
+      previewUrl,
+      name: picked.name,
+      sizeBytes: data.sizeBytes || picked.sizeBytes,
+      durationSec,
+      width,
+      height,
+      fps,
+      codecLabel,
+      serverMediaId: data.mediaId,
+      localFilePath: picked.path,
+      ingestMode: data.proxyReady ? 'proxy' : 'desktop-zero-copy',
+      isProxyActive: data.proxyReady,
+    };
+
+    assetsRef.current = [...assetsRef.current, newAsset];
+    setAssets(assetsRef.current);
+
+    const newClipId = `clip-up-${clipCounterRef.current++}`;
+    const newClip = createVideoClip({
+      id: newClipId,
+      name: picked.name,
+      sourceKind: 'upload',
+      fileIndex: nextAssetIndex,
+      durationSec,
+      colorIndex: nextAssetIndex + 1,
+    });
+
+    setClips((prev) => {
+      if (prev.length === 1 && prev[0].sourceKind === 'demo') {
+        return [newClip];
+      }
+      return [...prev, newClip];
+    });
+    setSelectedClipId(newClipId);
+    setPlayheadSec(0);
+    setVideoFrameTick((t) => t + 1);
+    showNotice(
+      `Zero-Copy Imported ${picked.name} (${formatMediaFileSize(newAsset.sizeBytes)} · ${width}×${height} · ${codecLabel.toUpperCase()}${data.proxyReady ? ' → H.264 Proxy' : ''})`
+    );
+  };
+
+  // Manual or automatic H.264 proxy build for an already-imported asset (e.g., if browser decode fails on HEVC)
+  const handleBuildProxyForAssetIndex = async (assetIndex: number) => {
+    const target = assetsRef.current[assetIndex];
+    if (!target || target.isProxyActive || proxyAutoRecoveringRef.current.has(assetIndex)) return;
+    proxyAutoRecoveringRef.current.add(assetIndex);
     setIsImporting(true);
-    setStatusMessage(`Inspecting ${file.name}...`);
     try {
-      const probeFd = new FormData();
-      probeFd.append('video', file);
-      const probeResp = await fetch('/api/video-editor/probe', {
-        method: 'POST',
-        body: probeFd,
+      let proxyUrl: string | null = null;
+      let serverMediaId = target.serverMediaId ?? null;
+      let probeMeta: {
+        durationSec?: number;
+        width?: number;
+        height?: number;
+        fps?: number;
+        videoCodec?: string | null;
+      } = {};
+
+      if (target.localFilePath && serverCapabilities.supportsLocalZeroCopy) {
+        const resp = await fetch('/api/video-editor/media/register-local', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filePath: target.localFilePath, forceProxy: true }),
+        });
+        if (!resp.ok) {
+          const err = (await resp.json().catch(() => ({}))) as { error?: string };
+          throw new Error(err.error || 'Local proxy build failed.');
+        }
+        const data = (await resp.json()) as {
+          mediaId: string;
+          proxyReady: boolean;
+          proxyUrl: string | null;
+          probe?: typeof probeMeta;
+        };
+        serverMediaId = data.mediaId;
+        proxyUrl = data.proxyReady ? data.proxyUrl : null;
+        probeMeta = data.probe ?? {};
+      } else if (target.file) {
+        const res = await uploadFileInChunksAndBuildProxy(target.file, 0, 1, true);
+        serverMediaId = res.mediaId;
+        proxyUrl = res.proxyReady ? res.proxyUrl : res.streamUrl;
+        probeMeta = res.probe;
+      }
+
+      if (proxyUrl) {
+        const updated = assetsRef.current.map((a, idx) =>
+          idx === assetIndex
+            ? {
+                ...a,
+                previewUrl: proxyUrl as string,
+                serverMediaId,
+                durationSec: Math.max(0.5, Number(probeMeta.durationSec) || a.durationSec),
+                width: Number(probeMeta.width) || a.width,
+                height: Number(probeMeta.height) || a.height,
+                fps: Number(probeMeta.fps) || a.fps,
+                codecLabel: probeMeta.videoCodec || a.codecLabel,
+                ingestMode: 'proxy' as const,
+                isProxyActive: true,
+              }
+            : a
+        );
+        assetsRef.current = updated;
+        setAssets(updated);
+        if (probeMeta.durationSec && probeMeta.durationSec > 0.5) {
+          const dur = Number(probeMeta.durationSec);
+          setClips((prev) =>
+            prev.map((c) =>
+              c.sourceKind === 'upload' && c.fileIndex === assetIndex
+                ? { ...c, sourceDurationSec: dur, trimEndSec: Math.min(dur, Math.max(c.trimEndSec, dur)) }
+                : c
+            )
+          );
+        }
+        lastLoadedUrlRef.current = '';
+        setVideoFrameTick((t) => t + 1);
+        showNotice(`Smooth H.264 edit proxy ready for ${target.name} — press Play to preview.`);
+      }
+    } catch (err) {
+      showNotice(
+        err instanceof Error
+          ? `Proxy build failed for ${target.name}: ${err.message}`
+          : `Could not build proxy for ${target.name}.`
+      );
+    } finally {
+      proxyAutoRecoveringRef.current.delete(assetIndex);
+      setIsImporting(false);
+      setImportProgress(null);
+    }
+  };
+
+  // Production Multi-Format Video Import (200 MB 2K HEVC/H.265 up to 70-80 GB+ / 1 TB RAW)
+  const handleImportVideoFile = async (file: File, fileIdx = 0, totalFiles = 1) => {
+    if (file.size > PRODUCTION_MAX_FILE_SIZE_BYTES) {
+      showNotice(
+        `${file.name} (${formatMediaFileSize(file.size)}) exceeds the ${PRODUCTION_MAX_FILE_SIZE_GB} GB (1 TB) limit.`
+      );
+      return;
+    }
+
+    setStatusMessage(`Inspecting ${file.name} (${formatMediaFileSize(file.size)})...`);
+    setImportProgress({
+      fileName: file.name,
+      currentFile: fileIdx + 1,
+      totalFiles,
+      percent: 10,
+      stage: `Inspecting container & codec header (${formatMediaFileSize(file.size)})...`,
+    });
+
+    try {
+      // 1. Check if Electron Desktop can resolve a zero-copy disk path for dropped File
+      const bridge = getVexoraDesktopBridge();
+      const localPath = bridge?.getPathForFile?.(file) || '';
+      if (localPath && serverCapabilities.supportsLocalZeroCopy) {
+        await handleImportDesktopLocalPath(
+          { name: file.name, path: localPath, sizeBytes: file.size },
+          fileIdx,
+          totalFiles
+        );
+        return;
+      }
+
+      // 2. Zero-RAM client header inspection (reads <= 4 MB even for an 80 GB raw file!)
+      const headerInfo = await inspectLocalFileHeader(file);
+
+      // 3. Fast zero-copy local browser <video> decode check (catches HEVC black screen / videoWidth === 0!)
+      let previewUrl = URL.createObjectURL(file);
+      const localProbe = await probeBrowserLocalVideoDecode(previewUrl, 3200);
+
+      // 4. Select optimal production ingest plan (direct / chunked H.264 proxy / large-file safe import)
+      const plan = planMediaIngestStrategy({
+        fileSizeBytes: file.size,
+        headerInfo,
+        browserCanDecodeVideo: localProbe.canDecodeVideo,
+        isNativeDesktop: Boolean(bridge?.isNativeDesktop),
+        hasLocalPath: Boolean(localPath),
+        serverFreeDiskBytes: serverCapabilities.freeTempDiskBytes,
+        chunkBytes: serverCapabilities.chunkSizeBytes,
       });
 
-      let durationSec = 12;
-      let width = 1920;
-      let height = 1080;
+      let durationSec = localProbe.durationSec > 0.2 ? localProbe.durationSec : 12;
+      let width = localProbe.width > 0 ? localProbe.width : 1920;
+      let height = localProbe.height > 0 ? localProbe.height : 1080;
       let fps = 30;
-      let playableInBrowser = true;
-      let codecLabel = 'video';
+      let codecLabel = headerInfo.codecDisplayLabel;
+      let serverMediaId: string | null = null;
+      let ingestMode: UploadedVideoAsset['ingestMode'] = 'direct';
+      let isProxyActive = false;
 
-      if (probeResp.ok) {
-        const info = (await probeResp.json()) as {
-          durationSec?: number;
-          width?: number;
-          height?: number;
-          fps?: number;
-          videoCodec?: string | null;
-          playableInBrowser?: boolean;
-          formatName?: string;
-        };
-        durationSec = Math.max(0.5, Number(info.durationSec) || 12);
-        width = Number(info.width) || 1920;
-        height = Number(info.height) || 1080;
-        fps = Number(info.fps) || 30;
-        playableInBrowser = Boolean(info.playableInBrowser);
-        codecLabel = info.videoCodec || info.formatName || 'video';
-      }
-
-      let previewUrl = URL.createObjectURL(file);
-      if (!playableInBrowser) {
-        setStatusMessage(`Building smooth preview proxy for ${file.name} (${codecLabel})...`);
-        const proxyFd = new FormData();
-        proxyFd.append('video', file);
-        const proxyResp = await fetch('/api/video-editor/proxy', {
-          method: 'POST',
-          body: proxyFd,
-        });
-        if (proxyResp.ok) {
-          const proxyBlob = await proxyResp.blob();
+      if (plan.strategy === 'chunked-proxy') {
+        setStatusMessage(
+          `Transcoding ${file.name} (${headerInfo.codecDisplayLabel}) into smooth H.264 edit proxy...`
+        );
+        const streamed = await uploadFileInChunksAndBuildProxy(file, fileIdx, totalFiles, true);
+        serverMediaId = streamed.mediaId;
+        durationSec = Math.max(0.5, Number(streamed.probe.durationSec) || durationSec);
+        width = Number(streamed.probe.width) || width;
+        height = Number(streamed.probe.height) || height;
+        fps = Number(streamed.probe.fps) || 30;
+        codecLabel = streamed.probe.videoCodec || headerInfo.codecDisplayLabel;
+        if (streamed.proxyReady && streamed.proxyUrl) {
           URL.revokeObjectURL(previewUrl);
-          previewUrl = URL.createObjectURL(proxyBlob);
+          previewUrl = streamed.proxyUrl;
+          ingestMode = 'proxy';
+          isProxyActive = true;
         }
+      } else if (plan.strategy === 'local-metadata-only') {
+        ingestMode = 'metadata-only';
       }
 
-      const nextAssetIndex = assets.length;
+      const nextAssetIndex = assetsRef.current.length;
       const newAsset: UploadedVideoAsset = {
         file,
         previewUrl,
         name: file.name,
+        sizeBytes: file.size,
         durationSec,
         width,
         height,
         fps,
         codecLabel,
+        serverMediaId,
+        localFilePath: localPath || null,
+        ingestMode,
+        isProxyActive,
       };
-      setAssets((prev) => [...prev, newAsset]);
+
+      assetsRef.current = [...assetsRef.current, newAsset];
+      setAssets(assetsRef.current);
 
       const newClipId = `clip-up-${clipCounterRef.current++}`;
       const newClip = createVideoClip({
@@ -1223,7 +1744,6 @@ export function VideoEditorModal({
       });
 
       setClips((prev) => {
-        // Replace initial single demo clip when user imports their first real video
         if (prev.length === 1 && prev[0].sourceKind === 'demo') {
           return [newClip];
         }
@@ -1231,28 +1751,66 @@ export function VideoEditorModal({
       });
       setSelectedClipId(newClipId);
       setPlayheadSec(0);
-      showNotice(
-        `Imported ${file.name} (${width}×${height} · ${durationSec.toFixed(1)}s · ${codecLabel.toUpperCase()})`
-      );
+      setVideoFrameTick((t) => t + 1);
+
+      if (ingestMode === 'metadata-only') {
+        showNotice(plan.reason);
+      } else {
+        showNotice(
+          `Imported ${file.name} (${formatMediaFileSize(file.size)} · ${width}×${height} · ${codecLabel.toUpperCase()}${isProxyActive ? ' → H.264 Proxy' : ''})`
+        );
+      }
     } catch (err) {
       showNotice(
-        err instanceof Error ? `Import failed: ${err.message}` : 'Could not import video file.'
+        err instanceof Error ? `Import failed (${file.name}): ${err.message}` : `Could not import ${file.name}.`
       );
-    } finally {
-      setIsImporting(false);
     }
   };
 
   const handleImportMultipleVideoFiles = async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
+    const files = Array.from(fileList).slice(0, PRODUCTION_MAX_MULTI_FILES);
     if (files.length === 0) return;
     pushTimelineHistory();
-    for (const file of files) {
-      await handleImportVideoFile(file);
+    setIsImporting(true);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        await handleImportVideoFile(files[i], i, files.length);
+      }
+      if (files.length > 1) {
+        showNotice(`Imported ${files.length} videos into Media Bin & Track V1`);
+      }
+    } finally {
+      setIsImporting(false);
+      setImportProgress(null);
     }
-    if (files.length > 1) {
-      showNotice(`Imported ${files.length} videos into Media Bin & Track V1`);
+  };
+
+  // Trigger native Desktop zero-copy multi-file dialog when running in Electron, or standard web picker
+  const handleTriggerVideoImport = async () => {
+    const bridge = getVexoraDesktopBridge();
+    if (bridge?.openMediaFilesDialog && serverCapabilities.supportsLocalZeroCopy) {
+      try {
+        const picked = await bridge.openMediaFilesDialog();
+        if (picked.canceled || !picked.files.length) return;
+        pushTimelineHistory();
+        setIsImporting(true);
+        try {
+          for (let i = 0; i < picked.files.length; i++) {
+            await handleImportDesktopLocalPath(picked.files[i], i, picked.files.length);
+          }
+          if (picked.files.length > 1) {
+            showNotice(`Zero-Copy imported ${picked.files.length} production files into Media Bin`);
+          }
+        } finally {
+          setIsImporting(false);
+          setImportProgress(null);
+        }
+        return;
+      } catch {
+        // Fall through to standard file input
+      }
     }
+    fileInputRef.current?.click();
   };
 
   const handleAppendMediaBinToV1 = (item: MediaBinAssetItem) => {
@@ -1618,9 +2176,16 @@ export function VideoEditorModal({
       const fd = new FormData();
       let exportClips = clips;
 
+      const mediaIds: Array<string | null> = [];
       if (assets.length > 0) {
         for (const asset of assets) {
-          fd.append('video', asset.file, asset.name);
+          if (asset.serverMediaId) {
+            // Reuse already-staged or zero-copy local 70-80 GB master without re-uploading!
+            mediaIds.push(asset.serverMediaId);
+          } else if (asset.file) {
+            mediaIds.push(null);
+            fd.append('video', asset.file, asset.name);
+          }
         }
       } else {
         setExportProgressLabel('Capturing Studio Demo Reel frames...');
@@ -1641,6 +2206,7 @@ export function VideoEditorModal({
 
       const manifest = {
         clips: exportClips,
+        mediaIds,
         grade,
         transform,
         exportOptions,
@@ -1722,7 +2288,35 @@ export function VideoEditorModal({
           e.currentTarget.value = '';
         }}
       />
-      <video ref={videoElRef} muted playsInline preload="auto" className="hidden" />
+      <video
+        ref={videoElRef}
+        muted
+        playsInline
+        preload="auto"
+        className="hidden"
+        onLoadedMetadata={() => setVideoFrameTick((t) => t + 1)}
+        onLoadedData={(e) => {
+          const el = e.currentTarget;
+          setVideoFrameTick((t) => t + 1);
+          // Catch Chromium HEVC audio-only decode (videoWidth === 0) and auto-build H.264 proxy
+          if (el.videoWidth === 0 || el.videoHeight === 0) {
+            const active = resolveActiveClipAtTimelineTime(clips, playheadSec);
+            const activeClip = active?.slot.clip ?? clips[0];
+            if (activeClip?.sourceKind === 'upload') {
+              void handleBuildProxyForAssetIndex(activeClip.fileIndex);
+            }
+          }
+        }}
+        onCanPlay={() => setVideoFrameTick((t) => t + 1)}
+        onSeeked={() => setVideoFrameTick((t) => t + 1)}
+        onError={() => {
+          const active = resolveActiveClipAtTimelineTime(clips, playheadSec);
+          const activeClip = active?.slot.clip ?? clips[0];
+          if (activeClip?.sourceKind === 'upload') {
+            void handleBuildProxyForAssetIndex(activeClip.fileIndex);
+          }
+        }}
+      />
 
       <div
         className={
@@ -1772,7 +2366,7 @@ export function VideoEditorModal({
               type="button"
               data-testid="video-editor-import-btn"
               disabled={isImporting}
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => void handleTriggerVideoImport()}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               {isImporting ? (
@@ -1875,10 +2469,12 @@ export function VideoEditorModal({
             <VideoMediaBin
               assets={mediaBinItems}
               isImporting={isImporting}
-              onTriggerImport={() => fileInputRef.current?.click()}
+              importProgress={importProgress}
+              onTriggerImport={() => void handleTriggerVideoImport()}
               onDropFiles={(files) => void handleImportMultipleVideoFiles(files)}
               onAppendToV1={handleAppendMediaBinToV1}
               onAddToV2Overlay={handleAddMediaBinToV2}
+              onBuildProxy={(asset) => void handleBuildProxyForAssetIndex(asset.fileIndex)}
               onLoadStarterMultiClip={() => handleApplyMaster500Feature('ve1200-multiclip-editing-2')}
             />
           )}

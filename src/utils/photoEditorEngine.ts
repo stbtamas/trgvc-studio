@@ -1906,6 +1906,10 @@ export const PHOTOSHOP_FONT_FAMILIES: ReadonlyArray<{ id: string; label: string 
   { id: 'Georgia, "Times New Roman", serif', label: 'Georgia Editorial' },
   { id: '"JetBrains Mono", Consolas, monospace', label: 'JetBrains Mono' },
   { id: '"Trebuchet MS", Helvetica, sans-serif', label: 'Trebuchet Modern' },
+  { id: '"Playfair Display", Georgia, serif', label: 'Playfair Serif' },
+  { id: '"Arial Narrow", "Oswald", sans-serif', label: 'Condensed Display' },
+  { id: 'Verdana, Geneva, sans-serif', label: 'Verdana Wide' },
+  { id: '"Brush Script MT", "Segoe Script", cursive', label: 'Studio Script' },
 ];
 
 export const PHOTOSHOP_BLEND_MODES: ReadonlyArray<{ id: PhotoBlendMode; label: string }> = [

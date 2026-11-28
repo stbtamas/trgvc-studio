@@ -40,6 +40,12 @@ export interface VexoraDesktopUpdateProgress {
   message: string;
 }
 
+export interface VexoraDesktopPickedMediaFile {
+  name: string;
+  path: string;
+  sizeBytes: number;
+}
+
 export interface VexoraDesktopBridge {
   readonly isNativeDesktop: boolean;
   readonly platform: string;
@@ -53,6 +59,11 @@ export interface VexoraDesktopBridge {
     dataBase64: string;
     filters?: VexoraDesktopSaveFilter[];
   }) => Promise<VexoraDesktopSaveResult>;
+  openMediaFilesDialog?: () => Promise<{
+    canceled: boolean;
+    files: VexoraDesktopPickedMediaFile[];
+  }>;
+  getPathForFile?: (file: File) => string;
   openExternal: (url: string) => Promise<{ ok: boolean }>;
   openAppFolder: (folderKey: 'install' | 'logs') => Promise<{ ok: boolean; path?: string }>;
   openApiKeyManager: () => Promise<{ launched: boolean }>;

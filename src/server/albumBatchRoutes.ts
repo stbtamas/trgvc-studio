@@ -32,7 +32,7 @@ export interface AlbumBatchRouteDeps {
   upload: multer.Multer;
 }
 
-const MAX_BATCH_FILES = 40;
+const MAX_BATCH_FILES = 200;
 const ALLOWED_AUDIO_FORMATS = new Set(['flac', 'wav', 'mp3-320', 'm4a-aac', 'ogg']);
 const ALLOWED_VIDEO_FORMATS = new Set([
   'mp4-h264',

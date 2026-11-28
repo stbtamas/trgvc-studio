@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('vexoraDesktop', Object.freeze({
   isNativeDesktop: true,
@@ -13,6 +13,19 @@ contextBridge.exposeInMainWorld('vexoraDesktop', Object.freeze({
   getDesktopInfo: () => ipcRenderer.invoke('vexora:get-desktop-info'),
 
   saveFileDialog: (payload) => ipcRenderer.invoke('vexora:save-file', payload),
+
+  openMediaFilesDialog: () => ipcRenderer.invoke('vexora:open-media-files'),
+
+  getPathForFile: (file) => {
+    try {
+      if (webUtils && typeof webUtils.getPathForFile === 'function' && file) {
+        return webUtils.getPathForFile(file) || '';
+      }
+    } catch {
+      // Fallback for non-File objects
+    }
+    return '';
+  },
 
   openExternal: (url) => ipcRenderer.invoke('vexora:open-external', url),
 

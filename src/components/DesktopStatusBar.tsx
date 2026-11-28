@@ -14,6 +14,9 @@ interface DesktopStatusBarProps {
   keyLabel: string | null;
   cuesCount: number;
   gpuProfile: GpuPerformanceProfile;
+  hardwareSummary?: string | null;
+  isHardwareAutoTuned?: boolean;
+  onOpenHardwareOptimizer?: () => void;
   onOpenWindowsInstaller: () => void;
 }
 
@@ -31,6 +34,9 @@ export function DesktopStatusBar({
   keyLabel,
   cuesCount,
   gpuProfile,
+  hardwareSummary,
+  isHardwareAutoTuned = false,
+  onOpenHardwareOptimizer,
   onOpenWindowsInstaller,
 }: DesktopStatusBarProps) {
   const gpuSpec = getGpuProfileSpec(gpuProfile);
@@ -109,12 +115,22 @@ export function DesktopStatusBar({
         })}
       </nav>
 
-      {/* Right: GPU Profile + Native Windows Installer */}
+      {/* Right: PC Hardware Optimizer + Native Windows Installer */}
       <div className="hidden sm:flex items-center justify-end gap-3 shrink-0 font-mono tabular-nums text-[10.5px] flex-1">
-        <span className="hidden lg:inline-flex items-center gap-1 text-[var(--studio-ink-muted)]">
+        <button
+          type="button"
+          onClick={onOpenHardwareOptimizer}
+          data-testid="status-bar-hardware-btn"
+          aria-label="Open PC Hardware & Performance Optimizer"
+          title={hardwareSummary || `Performance Profile: ${gpuSpec.label} (Click to scan PC hardware & optimize)`}
+          className="hidden lg:inline-flex items-center gap-1.5 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+        >
           <Cpu className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-          <span>{gpuSpec.shortLabel}</span>
-        </span>
+          <span>
+            {gpuSpec.shortLabel}
+            {isHardwareAutoTuned ? ' · Auto' : ''}
+          </span>
+        </button>
         <button
           type="button"
           onClick={onOpenWindowsInstaller}

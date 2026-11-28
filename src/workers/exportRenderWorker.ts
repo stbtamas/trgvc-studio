@@ -27,10 +27,11 @@ export interface ExportWorkerRequest {
   type?: 'start';
   mode: 'webcodecs' | 'mjpeg';
   streaming?: boolean;
-  safeMode?: boolean;
   ringBufferSize?: number;
   mjpegQuality?: number;
   chunkFrameCount?: number;
+  maxInFlightChunks?: number;
+  yieldPauseMs?: number;
   segmentIndex: number;
   startFrame: number;
   endFrame: number;
@@ -177,10 +178,11 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   const {
     mode,
     streaming = false,
-    safeMode = false,
     ringBufferSize: requestedRingSize,
     mjpegQuality: requestedMjpegQuality,
     chunkFrameCount: requestedChunkFrames,
+    maxInFlightChunks: requestedMaxInFlight,
+    yieldPauseMs: requestedYieldPauseMs,
     segmentIndex,
     startFrame,
     endFrame,
@@ -211,9 +213,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   const peakCaps = new Float32Array(64);
   let activeRing: Array<{ surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D }> = [];
 
-  // Allow 1 chunk uploading to server NVENC while worker renders the next chunk on GPU:
-  // zero idle stalls + strictly bounded RAM (< 20 MB per worker even for 4K 60fps).
-  const MAX_IN_FLIGHT_CHUNKS = 1;
+  // Lossless RAM guard backpressure: bound unacknowledged chunks in flight (0 = strict sequential ACK, 1 = 1 upload overlapping render)
+  const MAX_IN_FLIGHT_CHUNKS = Math.max(0, Math.min(1, requestedMaxInFlight ?? 1));
+  const interChunkYieldMs = Math.max(0, Math.min(60, requestedYieldPauseMs ?? 0));
   const effectiveChunkFrames = Math.max(
     4,
     requestedChunkFrames ?? getStreamChunkFrameCount(width, height, mode)
@@ -242,8 +244,12 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       buffer,
     };
     self.postMessage(msg, [buffer]);
-    // Brief event-loop yield lets Chromium GC reclaim JPEG/ArrayBuffer memory between bursts
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (MAX_IN_FLIGHT_CHUNKS === 0) {
+      // Strict sequential ACK mode: wait until main thread finishes uploading and frees chunk memory
+      await waitForInFlightBelow(0);
+    }
+    // Event-loop yield lets Chromium GC reclaim JPEG/ArrayBuffer memory between bursts
+    await new Promise<void>((resolve) => setTimeout(resolve, interChunkYieldMs));
   };
 
   try {
@@ -290,9 +296,10 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         throw new Error('Missing WebCodecs probe configuration for GPU worker.');
       }
 
-      const ringSize = safeMode
-        ? Math.max(1, requestedRingSize ?? 1)
-        : requestedRingSize ?? getExportRingBufferSize(width, height, 'webcodecs');
+      const ringSize = Math.max(
+        1,
+        requestedRingSize ?? getExportRingBufferSize(width, height, 'webcodecs')
+      );
       const ring = createOffscreenRingBuffer(width, height, ringSize);
       activeRing = ring;
 
@@ -455,9 +462,10 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     }
 
     // Parallel MJPEG mode: GPU OffscreenCanvas streaming bounded chunks straight to live Server NVENC
-    const poolSize = safeMode
-      ? Math.max(1, requestedRingSize ?? 1)
-      : requestedRingSize ?? getExportRingBufferSize(width, height, 'mjpeg');
+    const poolSize = Math.max(
+      1,
+      requestedRingSize ?? getExportRingBufferSize(width, height, 'mjpeg')
+    );
     const jpegQuality = requestedMjpegQuality ?? getExportMjpegQuality(width, height);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
     activeRing = ring;

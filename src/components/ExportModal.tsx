@@ -29,7 +29,6 @@ import type {
   ExportStreamMode,
   ExportVideoFormatId,
   LyricCue,
-  SafeModeResolutionCap,
   VisualizerConfig,
 } from '../types';
 import { resolveActivePalette } from '../utils/albumArtPalette';
@@ -82,10 +81,6 @@ import {
   type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
 import {
-  getRecommendedStreamingWorkerCount,
-  getStreamChunkFrameCount,
-} from '../utils/streamingExport';
-import {
   EXPORT_FPS_OPTIONS,
   EXPORT_MAX_UPLOAD_GB,
   formatExportFileSize,
@@ -97,17 +92,14 @@ import {
   renderFilteredPcmForExport,
 } from '../utils/offlineAudioSpectrum';
 import {
-  applySafeModeToVisualizerConfig,
-  getSafeModeWorkerPlan,
-  resolveSafeModeDimensions,
-  SAFE_MODE_CAP_OPTIONS,
-  summarizeSafeModeSavings,
-  type SafeModeExportOptions,
-} from '../utils/safeModeExport';
+  computeLosslessExportBudget,
+  detectSystemMemoryTelemetry,
+  paceExportMemoryBetweenChunks,
+  type ExportResourcePacingMode,
+} from '../utils/exportResourceGuard';
 import {
   estimateExportVramMb,
   releaseCanvasSurface,
-  shouldRecommendSafeMode,
 } from '../utils/gpuResourceOptimizer';
 import {
   clearExportInProgress,
@@ -186,8 +178,6 @@ interface ExportModalProps {
   onChangeFps: (fps: ExportFps) => void;
   onChangeAudioQuality: (quality: ExportAudioQuality) => void;
   onChangeGpuAcceleration: (enabled: boolean) => void;
-  onChangeSafeMode?: (enabled: boolean) => void;
-  onChangeSafeModeMaxRes?: (cap: SafeModeResolutionCap) => void;
   onPausePlayback: () => void;
   onExportingChange?: (isExporting: boolean) => void;
   onOpenApiKeySettings?: () => void;
@@ -208,8 +198,6 @@ export function ExportModal({
   onChangeFps,
   onChangeAudioQuality,
   onChangeGpuAcceleration,
-  onChangeSafeMode,
-  onChangeSafeModeMaxRes,
   onPausePlayback,
   onExportingChange,
   onOpenApiKeySettings,
@@ -250,6 +238,7 @@ export function ExportModal({
   const [previewKeyframeError, setPreviewKeyframeError] = useState<string | null>(null);
   const [lastGcReport, setLastGcReport] = useState<SafeExportGcReport | null>(null);
   const [isPurgingGpuCache, setIsPurgingGpuCache] = useState<boolean>(false);
+  const [resourcePacingMode, setResourcePacingMode] = useState<ExportResourcePacingMode>('auto');
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [exportedBytes, setExportedBytes] = useState<number>(0);
   const [exportedSummary, setExportedSummary] = useState<{
@@ -447,17 +436,12 @@ export function ExportModal({
     exportGpuAcceleration,
     trackTitle,
   } = config;
-  const safeModeOptions: SafeModeExportOptions = {
-    enabled: Boolean(config.exportSafeMode),
-    maxResolution: config.exportSafeModeMaxRes ?? '1080p',
-  };
   const ratioMeta = ASPECT_RATIOS.find((r) => r.id === aspectRatio) ?? ASPECT_RATIOS[0];
   const templateMeta =
     VISUALIZER_TEMPLATES.find((t) => t.id === config.template) ?? VISUALIZER_TEMPLATES[0];
-  const safeModeDims = resolveSafeModeDimensions(aspectRatio, exportResolution, safeModeOptions);
-  const dimensions = safeModeDims.dimensions;
-  const safeModeSanitized = applySafeModeToVisualizerConfig(config, safeModeOptions);
-  const effectiveExportConfig = safeModeSanitized.config;
+  // Always honor 100% of the user's exact requested resolution, format, FPS, and visual effects.
+  const dimensions = getResolutionDimensions(aspectRatio, exportResolution);
+  const effectiveExportConfig = config;
   const fastPreviewDims = getFastPreviewDimensions(aspectRatio);
   const minBound = resolvedTrim.startSec;
   const maxBound = resolvedTrim.endSec;
@@ -528,40 +512,30 @@ export function ExportModal({
     preference: gpuPipelinePreference,
   });
   const useWebCodecsEstimate = resolvedPipelineMode === 'webcodecs-parallel';
-  const rawRecommendedWorkers = getRecommendedStreamingWorkerCount(
-    typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
-    dimensions.width,
-    dimensions.height,
-    useWebCodecsEstimate ? 'webcodecs' : 'mjpeg'
-  );
-  const safeWorkerPlan = getSafeModeWorkerPlan(rawRecommendedWorkers, exportFps, safeModeOptions);
-  const recommendedWorkers = safeModeOptions.enabled
-    ? safeWorkerPlan.maxWorkers
-    : rawRecommendedWorkers;
+  const memoryTelemetry = detectSystemMemoryTelemetry();
+  const resourceBudget = computeLosslessExportBudget({
+    width: dimensions.width,
+    height: dimensions.height,
+    fps: exportFps,
+    workerMode: useWebCodecsEstimate ? 'webcodecs' : 'mjpeg',
+    pacingMode: resourcePacingMode,
+    deviceMemoryGb: memoryTelemetry.deviceMemoryGb,
+    cpuCores: memoryTelemetry.cpuCores,
+    usedHeapMb: memoryTelemetry.usedHeapMb,
+    heapLimitMb: memoryTelemetry.heapLimitMb,
+    isHardwareGpu: clientGpu.isHardwareGpu,
+  });
+  const recommendedWorkers = resourceBudget.maxWorkers;
   const estimatedVramMb = estimateExportVramMb({
     width: dimensions.width,
     height: dimensions.height,
     workerCount: exportGpuAcceleration ? recommendedWorkers : 1,
-    ringBufferSize: safeModeOptions.enabled
-      ? safeWorkerPlan.ringBufferSize
-      : getExportRingBufferSize(dimensions.width, dimensions.height, useWebCodecsEstimate ? 'webcodecs' : 'mjpeg'),
+    ringBufferSize: resourceBudget.ringBufferSize,
     glowBloomEnabled: effectiveExportConfig.glowBloomEnabled,
     motionBlurEnabled: effectiveExportConfig.motionBlurEnabled,
     chromaticAberrationEnabled: effectiveExportConfig.chromaticAberrationEnabled,
-    safeMode: safeModeOptions.enabled,
+    safeMode: false,
   });
-  const safeModeRecommendation = shouldRecommendSafeMode({
-    width: dimensions.width,
-    height: dimensions.height,
-    fps: exportFps,
-    isHardwareGpu: clientGpu.isHardwareGpu,
-    hardwareConcurrency:
-      typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
-        ? navigator.hardwareConcurrency
-        : 4,
-    estimatedVramMb,
-  });
-  const safeModeSavings = summarizeSafeModeSavings(config, safeModeOptions, rawRecommendedWorkers);
   const exportEstimate = estimateExportTiming({
     totalFrames: activeTotalFrames,
     width: dimensions.width,
@@ -1862,18 +1836,22 @@ export function ExportModal({
           throw new Error('Parallel GPU Web Workers are unavailable in this browser.');
         }
 
-        const rawWorkerCount = getRecommendedStreamingWorkerCount(
-          typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
-          dimensions.width,
-          dimensions.height,
-          workerMode
-        );
-        const workerPlan = getSafeModeWorkerPlan(rawWorkerCount, fps, safeModeOptions);
-        const workerCount = safeModeOptions.enabled ? workerPlan.maxWorkers : rawWorkerCount;
+        const liveTelemetry = detectSystemMemoryTelemetry();
+        const workerBudget = computeLosslessExportBudget({
+          width: dimensions.width,
+          height: dimensions.height,
+          fps,
+          workerMode,
+          pacingMode: resourcePacingMode,
+          deviceMemoryGb: liveTelemetry.deviceMemoryGb,
+          cpuCores: liveTelemetry.cpuCores,
+          usedHeapMb: liveTelemetry.usedHeapMb,
+          heapLimitMb: liveTelemetry.heapLimitMb,
+          isHardwareGpu: clientGpu.isHardwareGpu,
+        });
+        const workerCount = workerBudget.maxWorkers;
         const segments = planParallelGpuExportSegments(totalFrames, fps, workerCount);
-        const chunkFrameCount = safeModeOptions.enabled
-          ? workerPlan.chunkFrameCount
-          : getStreamChunkFrameCount(dimensions.width, dimensions.height, workerMode);
+        const chunkFrameCount = workerBudget.chunkFrameCount;
         const progressBySegment = new Array<number>(segments.length).fill(0);
         let resolvedCodec: 'hevc' | 'h264' = probeForWorkers?.codec ?? 'hevc';
         let totalStreamedBytes = 0;
@@ -2032,6 +2010,11 @@ export function ExportModal({
                           signal: streamAbortController.signal,
                         });
                         lastWorkerActivityMs = Date.now();
+                        // Adaptive inter-chunk RAM guard: yield & allow GC to reclaim uploaded chunk memory under pressure
+                        await paceExportMemoryBetweenChunks({
+                          pacingMode: resourcePacingMode,
+                          baseYieldPauseMs: workerBudget.yieldPauseMs,
+                        });
                         if (!settled) {
                           const ack: ExportWorkerChunkAck = {
                             type: 'chunk-ack',
@@ -2149,10 +2132,10 @@ export function ExportModal({
                   upscaledCompositeMode: aiUpscaleSettings.compositeMode,
                   upscaledBlendStrength: aiUpscaleSettings.blendStrength,
                   streaming: true,
-                  safeMode: safeModeOptions.enabled,
-                  ringBufferSize: safeModeOptions.enabled ? workerPlan.ringBufferSize : undefined,
-                  mjpegQuality: safeModeOptions.enabled ? workerPlan.mjpegQuality : undefined,
+                  ringBufferSize: workerBudget.ringBufferSize,
                   chunkFrameCount,
+                  maxInFlightChunks: workerBudget.maxInFlightChunks,
+                  yieldPauseMs: workerBudget.yieldPauseMs,
                 };
 
                 const transferables: Transferable[] = [pcmSlice.buffer];
@@ -2263,18 +2246,23 @@ export function ExportModal({
         setFrameProgress({ current: 0, total: totalFrames });
         setElapsedRenderSec(0);
 
-        // 2C. Main-Thread Live-Streaming Renderer (bounded RAM + live NVENC/FFmpeg encode)
-        const poolSize = safeModeOptions.enabled
-          ? 1
-          : exportGpuAcceleration
-            ? getExportRingBufferSize(dimensions.width, dimensions.height, 'mjpeg')
-            : 2;
-        const chunkFrameCount = safeModeOptions.enabled
-          ? safeWorkerPlan.chunkFrameCount
-          : getStreamChunkFrameCount(dimensions.width, dimensions.height, 'mjpeg');
-        const fallbackJpegQuality = safeModeOptions.enabled
-          ? safeWorkerPlan.mjpegQuality
-          : getExportMjpegQuality(dimensions.width, dimensions.height);
+        // 2C. Main-Thread Live-Streaming Renderer (bounded RAM + full requested quality)
+        const fallbackTelemetry = detectSystemMemoryTelemetry();
+        const fallbackBudget = computeLosslessExportBudget({
+          width: dimensions.width,
+          height: dimensions.height,
+          fps,
+          workerMode: 'mjpeg',
+          pacingMode: resourcePacingMode,
+          deviceMemoryGb: fallbackTelemetry.deviceMemoryGb,
+          cpuCores: fallbackTelemetry.cpuCores,
+          usedHeapMb: fallbackTelemetry.usedHeapMb,
+          heapLimitMb: fallbackTelemetry.heapLimitMb,
+          isHardwareGpu: clientGpu.isHardwareGpu,
+        });
+        const poolSize = fallbackBudget.ringBufferSize;
+        const chunkFrameCount = fallbackBudget.chunkFrameCount;
+        const fallbackJpegQuality = getExportMjpegQuality(dimensions.width, dimensions.height);
 
         const fallbackAbort = new AbortController();
         abortControllerRef.current = fallbackAbort;
@@ -2334,7 +2322,15 @@ export function ExportModal({
             chunkSeq: seq,
             buffer: merged.buffer,
             signal: fallbackAbort.signal,
+          }).then(async () => {
+            await paceExportMemoryBetweenChunks({
+              pacingMode: resourcePacingMode,
+              baseYieldPauseMs: fallbackBudget.yieldPauseMs,
+            });
           });
+          if (fallbackBudget.maxInFlightChunks === 0) {
+            await inFlightUpload;
+          }
         };
 
         pushDiagnostic({
@@ -2931,403 +2927,664 @@ export function ExportModal({
       aria-modal="true"
       aria-labelledby="export-modal-title"
       data-testid="export-modal"
-      className="fixed inset-0 z-50 bg-[#020408]/85 backdrop-blur-md flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#020408]/88 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4"
     >
-      <div className="w-full max-w-2xl max-h-[92vh] flex flex-col rounded-xl bg-[#10131b] border border-[rgba(234,241,255,0.14)] shadow-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
+      <div
+        data-testid="export-modal-shell"
+        className="w-[96vw] max-w-[1320px] max-h-[94vh] flex flex-col rounded-xl bg-[#0e1118] border border-[rgba(234,241,255,0.14)] shadow-2xl overflow-hidden"
+      >
+        {/* TOP HEADER BAR: Title + Integrated Export Content Mode Switch + Close */}
+        <div className="px-4 py-2.5 border-b border-[rgba(234,241,255,0.1)] bg-[#090b10] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             {isAudioOnly ? (
-              <Headphones className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
+              <Headphones className="w-4 h-4 text-[#00d8ff] shrink-0" aria-hidden="true" />
             ) : (
-              <Film className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
+              <Film className="w-4 h-4 text-[#00d8ff] shrink-0" aria-hidden="true" />
             )}
-            <div>
-              <h2 id="export-modal-title" className="text-sm font-semibold text-[#f5f5f8]">
-                Export Media Studio
-              </h2>
-              <p className="text-[11px] text-[#8d96aa]">
-                Export synchronized video + audio, silent video only, or mastered audio stems
-              </p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 id="export-modal-title" className="text-[13.5px] font-semibold text-[#f5f5f8] tracking-tight">
+                  Export Media Studio
+                </h2>
+                <span className="hidden xl:inline text-[11px] text-[#7e879c]">
+                  · Wide Render &amp; Delivery Console
+                </span>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              cancelActiveExport();
-              onClose();
-            }}
-            aria-label="Close export modal"
-            className="p-1 text-[#a0a5b4] hover:text-[#f5f5f8] rounded-md hover:bg-white/8 transition-colors"
+
+          {/* Integrated Export Stream Mode Switcher */}
+          <div
+            role="group"
+            aria-label="Export Content"
+            className="grid grid-cols-3 gap-1 bg-[#05070b] p-0.5 rounded-lg border border-[rgba(234,241,255,0.11)]"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+            {(
+              [
+                { id: 'both', label: 'Video + Audio', icon: Film },
+                { id: 'video-only', label: 'Video Only', icon: Video },
+                { id: 'audio-only', label: 'Audio Only', icon: Headphones },
+              ] as const
+            ).map((mode) => {
+              const Icon = mode.icon;
+              const active = streamMode === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  disabled={isBusy}
+                  data-testid={`export-mode-${mode.id}`}
+                  aria-pressed={active}
+                  onClick={() => setStreamMode(mode.id)}
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[#172030] text-[#f5f5f8] border border-[#00d8ff]/55'
+                      : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00d8ff]' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{mode.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {hasAudioMastering && (
+              <div
+                data-testid="export-mastering-notice"
+                title={`Pro Audio Editor mastering: ${summarizeAudioMaster(config.audioMaster)}`}
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#00d8ff]/8 border border-[#00d8ff]/30 text-[11px] text-[#d6dce8] max-w-[240px]"
+              >
+                <Sliders className="w-3 h-3 text-[#00d8ff] shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  Master: <strong className="text-[#f5f5f8] font-medium">{summarizeAudioMaster(config.audioMaster)}</strong>
+                </span>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                cancelActiveExport();
+                onClose();
+              }}
+              aria-label="Close export modal"
+              className="p-1.5 text-[#a0a5b4] hover:text-[#f5f5f8] rounded-md hover:bg-white/8 transition-colors"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        <div className="p-5 space-y-4 overflow-y-auto studio-scroll">
-          {/* 1. Export Stream Mode: Video + Audio | Video Only | Audio Only */}
-          <div className="space-y-1.5">
-            <span className="block text-xs font-semibold text-[#f5f5f8]">Export Content</span>
-            <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
-              {(
-                [
-                  { id: 'both', label: 'Video + Audio', icon: Film },
-                  { id: 'video-only', label: 'Video Only', icon: Video },
-                  { id: 'audio-only', label: 'Audio Only', icon: Headphones },
-                ] as const
-              ).map((mode) => {
-                const Icon = mode.icon;
-                const active = streamMode === mode.id;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    disabled={isBusy}
-                    data-testid={`export-mode-${mode.id}`}
-                    aria-pressed={active}
-                    onClick={() => setStreamMode(mode.id)}
-                    className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/55'
-                        : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00d8ff]' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span>{mode.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2. Output Duration & Estimated Export Time Summary */}
-          <div
-            data-testid="export-timing-summary"
-            className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.12)]"
-          >
-            <div className="space-y-0.5">
-              <span className="block text-[10px] font-mono uppercase tracking-wider text-[#8d96aa]">
-                Output Length
-              </span>
-              <span
-                data-testid="export-output-length"
-                className="block text-sm font-mono tabular-nums font-semibold text-[#f5f5f8]"
-              >
-                {outputRuntimeClock}
-              </span>
-              <span className="block text-[11px] text-[#8d96aa]">
-                {outputRuntimeVerbose}
-              </span>
-            </div>
-
-            <div className="space-y-0.5 sm:border-l sm:border-[rgba(234,241,255,0.09)] sm:pl-3">
-              <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-[#00d8ff]">
-                <Clock className="w-3 h-3" aria-hidden="true" />
-                <span>Est. Export Time</span>
-              </span>
-              <span
-                data-testid="export-estimated-duration"
-                className="block text-sm font-mono tabular-nums font-semibold text-[#00d8ff]"
-              >
-                {estimatedRunVerbose}
-              </span>
-              <span className="block text-[11px] text-[#8d96aa] truncate" title={exportEstimate.pipelineLabel}>
-                {exportEstimate.pipelineLabel}
-              </span>
-            </div>
-
-            <div className="space-y-0.5 sm:border-l sm:border-[rgba(234,241,255,0.09)] sm:pl-3">
-              <span className="block text-[10px] font-mono uppercase tracking-wider text-[#8d96aa]">
-                Format &amp; Limit
-              </span>
-              <span className="block text-sm font-mono tabular-nums font-semibold text-[#f5f5f8] truncate">
-                {isAudioOnly ? activeAudioSpec.shortLabel : activeVideoSpec.shortLabel}
-              </span>
-              <span
-                data-testid="export-max-limit"
-                className="block text-[11px] font-mono tabular-nums text-[#8d96aa] truncate"
-              >
-                {isAudioOnly
-                  ? `Max ${maxUploadGb} GB · ${activeAudioSpec.qualityLabel}`
-                  : `${targetBitrateLabel} · Max ${maxUploadGb} GB`}
-              </span>
-            </div>
-          </div>
-
-          {/* Active Pro Audio Mastering Notice */}
-          {hasAudioMastering && (
-            <div
-              data-testid="export-mastering-notice"
-              className="px-3 py-2 rounded-lg bg-[#00d8ff]/8 border border-[#00d8ff]/30 flex items-center justify-between gap-2 text-xs"
-            >
-              <span className="inline-flex items-center gap-2 text-[#d6dce8] min-w-0">
-                <Sliders className="w-3.5 h-3.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  Pro Audio Editor mastering will be applied:{' '}
-                  <strong className="text-[#f5f5f8] font-medium">
-                    {summarizeAudioMaster(config.audioMaster)}
-                  </strong>
-                </span>
-              </span>
-            </div>
-          )}
-
-          {/* 3. Format Selector (Video Formats or Audio Formats) with Per-Format Time Estimates */}
-          {isAudioOnly ? (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#f5f5f8]">Audio Export Format</span>
-                <span className="text-[11px] text-[#8d96aa]">
-                  Estimated encode time shown per format
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {EXPORT_AUDIO_FORMATS.map((fmt) => {
-                  const active = audioFormat === fmt.id;
-                  const fmtEst = estimateExportTiming({
-                    totalFrames: 0,
-                    width: dimensions.width,
-                    height: dimensions.height,
-                    gpuAccelerated: exportGpuAcceleration,
-                    streamMode: 'audio-only',
-                    audioFormat: fmt.id,
-                    clipDurationSec: clipDuration,
-                    hasAudioMastering,
-                  });
-                  return (
-                    <button
-                      key={fmt.id}
-                      type="button"
-                      disabled={isBusy}
-                      data-testid={`export-audio-format-${fmt.id}`}
-                      aria-pressed={active}
-                      onClick={() => setAudioFormat(fmt.id)}
-                      className={`p-2.5 rounded-lg border text-left transition-colors ${
-                        active
-                          ? 'bg-[#151c2b] border-[#00d8ff] text-[#f5f5f8]'
-                          : 'bg-[#07090e] border-[rgba(234,241,255,0.11)] text-[#a0a5b4] hover:border-[rgba(234,241,255,0.24)] hover:text-[#f5f5f8]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#f5f5f8]">{fmt.label}</span>
-                        <span className="text-[10px] font-mono tabular-nums text-[#00d8ff] shrink-0">
-                          {formatEtaDuration(fmtEst.estimatedTotalSec)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#8d96aa] mt-0.5 leading-snug">
-                        {fmt.description}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#f5f5f8]">Video Format &amp; Codec</span>
-                <span className="text-[11px] text-[#8d96aa]">
-                  Estimated render + encode time per format
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {EXPORT_VIDEO_FORMATS.map((fmt) => {
-                  const active = videoFormat === fmt.id;
-                  const fmtEst = estimateExportTiming({
-                    totalFrames: plannedTotalFrames,
-                    width: dimensions.width,
-                    height: dimensions.height,
-                    gpuAccelerated: exportGpuAcceleration,
-                    hasWebCodecs:
-                      fmt.supportsWebCodecsCopy &&
-                      Boolean(webCodecsProbe) &&
-                      (fmt.id === 'mp4-hevc' || webCodecsProbe?.codec === 'h264'),
-                    hasServerGpu: Boolean(capabilities?.gpuAvailable),
-                    streamMode,
-                    videoFormat: fmt.id,
-                    clipDurationSec: clipDuration,
-                    hasAudioMastering,
-                    aiUpscaleExtraSec: aiUpscaleOverheadSec,
-                  });
-                  return (
-                    <button
-                      key={fmt.id}
-                      type="button"
-                      disabled={isBusy}
-                      data-testid={`export-video-format-${fmt.id}`}
-                      aria-pressed={active}
-                      onClick={() => setVideoFormat(fmt.id)}
-                      className={`p-2.5 rounded-lg border text-left transition-colors ${
-                        active
-                          ? 'bg-[#151c2b] border-[#00d8ff] text-[#f5f5f8]'
-                          : 'bg-[#07090e] border-[rgba(234,241,255,0.11)] text-[#a0a5b4] hover:border-[rgba(234,241,255,0.24)] hover:text-[#f5f5f8]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#f5f5f8]">{fmt.label}</span>
-                        <span className="text-[10px] font-mono tabular-nums text-[#00d8ff] shrink-0">
-                          {formatMinutesHoursDuration(fmtEst.estimatedTotalSec)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#8d96aa] mt-0.5 leading-snug">
-                        {fmt.description}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Video-Only Settings (Resolution, FPS, Audio Track Quality, GPU Acceleration) */}
-          {!isAudioOnly && (
-            <>
-              {/* Resolution */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-3 text-xs text-[#a0a5b4]">
-                  <span className="font-medium text-[#f5f5f8] whitespace-nowrap">
-                    Export Resolution
+        {/* WIDE 3-COLUMN STUDIO BODY (All essential controls + live telemetry visible simultaneously) */}
+        <div
+          data-testid="export-wide-grid"
+          className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden studio-scroll grid grid-cols-1 lg:grid-cols-12"
+        >
+          {/* COLUMN 1: FORMAT, RESOLUTION, FPS & CLIP RANGE */}
+          <div className="lg:col-span-4 p-4 space-y-3 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
+            {/* Format Selector */}
+            {isAudioOnly ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                    Audio Export Format
                   </span>
-                  <span
-                    data-testid="export-modal-resolution"
-                    className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[#f5f5f8] text-right whitespace-nowrap"
-                  >
-                    {safeModeDims.wasResolutionCapped && (
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-sans font-semibold text-emerald-300">
-                        Safe Cap
-                      </span>
-                    )}
-                    {aiUpscaleSettings.enabled && (
-                      <span
-                        data-testid="export-ai-4k-badge"
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#00d8ff]/15 border border-[#00d8ff]/40 text-[10px] font-sans font-semibold text-[#00d8ff]"
-                      >
-                        <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
-                        <span>AI 4K</span>
-                      </span>
-                    )}
-                    <span>
-                      {dimensions.width} × {dimensions.height} ({ratioMeta.label}) · {exportFps} fps
-                    </span>
-                  </span>
+                  <span className="text-[10.5px] text-[#7c8599]">Est. encode time</span>
                 </div>
-                <div className="grid grid-cols-4 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
-                  {EXPORT_RESOLUTIONS.map((res) => {
-                    const active = exportResolution === res.id;
-                    const tierDims = getResolutionDimensions(aspectRatio, res.id);
+                <div className="grid grid-cols-2 gap-1.5">
+                  {EXPORT_AUDIO_FORMATS.map((fmt) => {
+                    const active = audioFormat === fmt.id;
+                    const fmtEst = estimateExportTiming({
+                      totalFrames: 0,
+                      width: dimensions.width,
+                      height: dimensions.height,
+                      gpuAccelerated: exportGpuAcceleration,
+                      streamMode: 'audio-only',
+                      audioFormat: fmt.id,
+                      clipDurationSec: clipDuration,
+                      hasAudioMastering,
+                    });
                     return (
                       <button
-                        key={res.id}
+                        key={fmt.id}
                         type="button"
                         disabled={isBusy}
-                        data-testid={`export-res-${res.id}`}
-                        title={`${res.label} (${res.qualityTag}) · ${tierDims.width} × ${tierDims.height}`}
+                        data-testid={`export-audio-format-${fmt.id}`}
                         aria-pressed={active}
-                        onClick={() => onChangeResolution(res.id)}
-                        className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        onClick={() => setAudioFormat(fmt.id)}
+                        className={`p-2 rounded-md border text-left transition-colors ${
                           active
-                            ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                            : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                            ? 'bg-[#141c2b] border-[#00d8ff] text-[#f5f5f8]'
+                            : 'bg-[#07090e] border-[rgba(234,241,255,0.1)] text-[#a0a5b4] hover:border-[rgba(234,241,255,0.22)] hover:text-[#f5f5f8]'
                         }`}
                       >
-                        {res.label}
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[11.5px] font-semibold text-[#f5f5f8] truncate">{fmt.label}</span>
+                          <span className="text-[10px] font-mono tabular-nums text-[#00d8ff] shrink-0">
+                            {formatEtaDuration(fmtEst.estimatedTotalSec)}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-[#8d96aa] mt-0.5 line-clamp-1" title={fmt.description}>
+                          {fmt.description}
+                        </p>
                       </button>
                     );
                   })}
                 </div>
-                <p
-                  data-testid="export-target-bitrate"
-                  className="text-[11px] font-mono tabular-nums text-[#a0a5b4]"
-                >
-                  {dimensions.label} ({dimensions.qualityTag}) · {targetBitrateLabel} ·{' '}
-                  {dimensions.totalPixels.toLocaleString()} px ({dimensions.megapixelsLabel}) ·{' '}
-                  {audioModeText}
-                </p>
               </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                    Video Format &amp; Codec
+                  </span>
+                  <span className="text-[10.5px] text-[#7c8599]">Est. render time</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {EXPORT_VIDEO_FORMATS.map((fmt) => {
+                    const active = videoFormat === fmt.id;
+                    const fmtEst = estimateExportTiming({
+                      totalFrames: plannedTotalFrames,
+                      width: dimensions.width,
+                      height: dimensions.height,
+                      gpuAccelerated: exportGpuAcceleration,
+                      hasWebCodecs:
+                        fmt.supportsWebCodecsCopy &&
+                        Boolean(webCodecsProbe) &&
+                        (fmt.id === 'mp4-hevc' || webCodecsProbe?.codec === 'h264'),
+                      hasServerGpu: Boolean(capabilities?.gpuAvailable),
+                      streamMode,
+                      videoFormat: fmt.id,
+                      clipDurationSec: clipDuration,
+                      hasAudioMastering,
+                      aiUpscaleExtraSec: aiUpscaleOverheadSec,
+                    });
+                    return (
+                      <button
+                        key={fmt.id}
+                        type="button"
+                        disabled={isBusy}
+                        data-testid={`export-video-format-${fmt.id}`}
+                        aria-pressed={active}
+                        onClick={() => setVideoFormat(fmt.id)}
+                        className={`p-2 rounded-md border text-left transition-colors ${
+                          active
+                            ? 'bg-[#141c2b] border-[#00d8ff] text-[#f5f5f8]'
+                            : 'bg-[#07090e] border-[rgba(234,241,255,0.1)] text-[#a0a5b4] hover:border-[rgba(234,241,255,0.22)] hover:text-[#f5f5f8]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[11.5px] font-semibold text-[#f5f5f8] truncate">{fmt.label}</span>
+                          <span className="text-[10px] font-mono tabular-nums text-[#00d8ff] shrink-0">
+                            {formatMinutesHoursDuration(fmtEst.estimatedTotalSec)}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-[#8d96aa] mt-0.5 line-clamp-1" title={fmt.description}>
+                          {fmt.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-              {/* Automated 4K AI Keyframe Upscaling (AI Image Lab Models) */}
-              <ExportAiUpscaleSection
-                settings={aiUpscaleSettings}
-                onChangeSettings={setAiUpscaleSettings}
-                onToggleEnabled={handleToggleAiUpscale}
-                disabled={isBusy}
-                hasAudio={Boolean(audioBlob)}
-                targetDimensionsLabel={`${dimensions.width}×${dimensions.height}`}
-                safeModeCapped={safeModeDims.wasResolutionCapped}
-                onDisableSafeMode={onChangeSafeMode ? () => onChangeSafeMode(false) : undefined}
-                plannedKeyframes={plannedKeyframes}
-                keyframeProgressItems={keyframeProgressItems}
-                isPreviewingKeyframe={isPreviewingKeyframe}
-                previewComparison={previewComparison}
-                previewError={previewKeyframeError}
-                onPreviewSingleKeyframe={() => void handlePreviewSingleKeyframe()}
-                onOpenApiKeySettings={onOpenApiKeySettings}
-              />
-
-              {/* Frame Rate & Embedded Audio Quality */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-[#f5f5f8]">Frame Rate</span>
-                  <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
-                    {EXPORT_FPS_OPTIONS.map((fpsOption) => {
-                      const active = exportFps === fpsOption;
+            {/* Resolution + Frame Rate + Embedded Audio (Video Modes) */}
+            {!isAudioOnly && (
+              <>
+                <div className="space-y-1.5 pt-2.5 border-t border-[rgba(234,241,255,0.08)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                      Resolution
+                    </span>
+                    <span
+                      data-testid="export-modal-resolution"
+                      className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[11px] text-[#f5f5f8] whitespace-nowrap"
+                    >
+                      {aiUpscaleSettings.enabled && (
+                        <span
+                          data-testid="export-ai-4k-badge"
+                          className="inline-flex items-center gap-0.5 text-[10px] font-sans font-semibold text-[#00d8ff]"
+                        >
+                          <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                          <span>AI 4K ·</span>
+                        </span>
+                      )}
+                      <span>
+                        {dimensions.width}×{dimensions.height} ({ratioMeta.label})
+                      </span>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 bg-[#07090e] p-1 rounded-md border border-[rgba(234,241,255,0.1)]">
+                    {EXPORT_RESOLUTIONS.map((res) => {
+                      const active = exportResolution === res.id;
+                      const tierDims = getResolutionDimensions(aspectRatio, res.id);
                       return (
                         <button
-                          key={fpsOption}
+                          key={res.id}
                           type="button"
                           disabled={isBusy}
-                          data-testid={`export-fps-${fpsOption}`}
+                          data-testid={`export-res-${res.id}`}
+                          title={`${res.label} (${res.qualityTag}) · ${tierDims.width} × ${tierDims.height}`}
                           aria-pressed={active}
-                          onClick={() => onChangeFps(fpsOption)}
-                          className={`py-1.5 px-2 rounded-md text-xs font-mono tabular-nums font-medium transition-colors whitespace-nowrap shrink-0 ${
+                          onClick={() => onChangeResolution(res.id)}
+                          className={`py-1 px-1.5 rounded text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                             active
-                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
                               : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                           }`}
                         >
-                          {fpsOption} FPS
+                          {res.label}
                         </button>
                       );
                     })}
                   </div>
+                  <p
+                    data-testid="export-target-bitrate"
+                    className="text-[10.5px] font-mono tabular-nums text-[#8d96aa] truncate"
+                    title={`${dimensions.label} (${dimensions.qualityTag}) · ${targetBitrateLabel} · ${dimensions.totalPixels.toLocaleString()} px (${dimensions.megapixelsLabel}) · ${audioModeText}`}
+                  >
+                    {dimensions.qualityTag} · {targetBitrateLabel} · {dimensions.megapixelsLabel} · {audioModeText}
+                  </p>
                 </div>
 
-                {!isVideoOnly && (videoFormat === 'mp4-hevc' || videoFormat === 'mp4-h264') && (
-                  <div className="space-y-1.5">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
-                      <Volume2 className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                      <span>Embedded Audio</span>
+                {/* Frame Rate & Embedded Audio Side-by-Side */}
+                <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-[rgba(234,241,255,0.08)]">
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                      Frame Rate
                     </span>
-                    <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
+                    <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
+                      {EXPORT_FPS_OPTIONS.map((fpsOption) => {
+                        const active = exportFps === fpsOption;
+                        return (
+                          <button
+                            key={fpsOption}
+                            type="button"
+                            disabled={isBusy}
+                            data-testid={`export-fps-${fpsOption}`}
+                            aria-pressed={active}
+                            onClick={() => onChangeFps(fpsOption)}
+                            className={`py-1 px-1.5 rounded text-[11px] font-mono tabular-nums font-medium transition-colors whitespace-nowrap ${
+                              active
+                                ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
+                                : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                            }`}
+                          >
+                            {fpsOption} FPS
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {!isVideoOnly && (videoFormat === 'mp4-hevc' || videoFormat === 'mp4-h264') && (
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                        <Volume2 className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                        <span>Audio Track</span>
+                      </span>
+                      <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
+                        {(
+                          [
+                            {
+                              id: 'original',
+                              label: 'Original',
+                              title: 'Preserve original audio quality (stream copy or lossless ALAC)',
+                            },
+                            {
+                              id: 'aac-320',
+                              label: 'AAC 320k',
+                              title: 'High-bitrate AAC 320 kbps for social/mobile compatibility',
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const active = exportAudioQuality === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={isBusy}
+                              data-testid={`export-audio-${opt.id}`}
+                              title={opt.title}
+                              aria-pressed={active}
+                              onClick={() => onChangeAudioQuality(opt.id)}
+                              className={`py-1 px-1.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
+                                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
+            {/* Clip Range */}
+            <div className="space-y-1.5 pt-2.5 border-t border-[rgba(234,241,255,0.08)]">
+              <span className="block text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                Clip Range
+              </span>
+              <div className="grid grid-cols-3 gap-1 bg-[#07090e] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  data-testid="export-range-full"
+                  aria-pressed={rangeMode === 'full'}
+                  onClick={() => setRangeMode('full')}
+                  className={`py-1.5 px-1.5 text-[11px] font-medium rounded transition-colors truncate ${
+                    rangeMode === 'full'
+                      ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
+                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                  }`}
+                >
+                  {resolvedTrim.isTrimmed
+                    ? `Trim (${formatTimecode(resolvedTrim.trimmedDuration)})`
+                    : `Full (${formatTimecode(duration)})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  data-testid="export-range-custom"
+                  aria-pressed={rangeMode === 'custom'}
+                  onClick={() => setRangeMode('custom')}
+                  className={`py-1.5 px-1.5 text-[11px] font-medium rounded transition-colors truncate ${
+                    rangeMode === 'custom'
+                      ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
+                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                  }`}
+                >
+                  Custom
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  data-testid="export-range-preview"
+                  aria-pressed={rangeMode === 'preview'}
+                  onClick={() => setRangeMode('preview')}
+                  className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 text-[11px] font-medium rounded transition-colors truncate ${
+                    rangeMode === 'preview'
+                      ? 'bg-[#00d8ff]/15 text-[#00d8ff] border border-[#00d8ff]/60'
+                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                  }`}
+                >
+                  <PlayCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">5s Test</span>
+                </button>
+              </div>
+
+              {rangeMode === 'custom' && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label htmlFor="export-start" className="block text-[10.5px] text-[#a0a5b4] mb-0.5">
+                      Start (sec)
+                    </label>
+                    <input
+                      id="export-start"
+                      type="number"
+                      min={minBound}
+                      max={Math.max(minBound, maxBound - 1)}
+                      step={0.5}
+                      disabled={isBusy}
+                      value={startSec}
+                      onChange={(e) => setStartSec(Number(e.target.value))}
+                      className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="export-end" className="block text-[10.5px] text-[#a0a5b4] mb-0.5">
+                      End (sec)
+                    </label>
+                    <input
+                      id="export-end"
+                      type="number"
+                      min={Math.min(maxBound, minBound + 1)}
+                      max={maxBound}
+                      step={0.5}
+                      disabled={isBusy}
+                      value={endSec}
+                      onChange={(e) => setEndSec(Number(e.target.value))}
+                      className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {rangeMode === 'preview' && (
+                <div
+                  data-testid="export-preview-buffer-controls"
+                  className="rounded-md bg-[#07090e] border border-[#00d8ff]/35 p-2.5 space-y-2 mt-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] text-[#c5cde0]">
+                      {previewWindow.durationSec.toFixed(0)}s sync verification buffer
+                    </span>
+                    {firstLyricAnchor && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        data-testid="export-preview-lyric-anchor-btn"
+                        onClick={() => setPreviewBufferStartSec(firstLyricAnchor.startSec)}
+                        className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#141a26] hover:bg-[#1c2537] border border-[#00d8ff]/40 text-[#00d8ff] transition-colors whitespace-nowrap shrink-0"
+                      >
+                        1st Lyric ({formatTimecode(firstLyricAnchor.startSec)})
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 items-end">
+                    <div>
+                      <label htmlFor="export-preview-start" className="block text-[10px] text-[#a0a5b4] mb-0.5">
+                        Start (sec)
+                      </label>
+                      <input
+                        id="export-preview-start"
+                        data-testid="export-preview-start-input"
+                        type="number"
+                        min={previewBoundMin}
+                        max={Math.max(previewBoundMin, Number((previewBoundMax - previewWindow.durationSec).toFixed(2)))}
+                        step={0.5}
+                        disabled={isBusy}
+                        value={previewWindow.startSec}
+                        onChange={(e) => setPreviewBufferStartSec(Number(e.target.value))}
+                        className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0b0e16] border border-[rgba(234,241,255,0.14)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                      />
+                    </div>
+                    <div className="px-2 py-1 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] text-[11px] font-mono tabular-nums text-center">
+                      <span data-testid="export-preview-window-readout" className="text-[#00d8ff] font-semibold">
+                        {formatTimecode(previewWindow.startSec)}–{formatTimecode(previewWindow.endSec)}
+                      </span>
+                    </div>
+                  </div>
+                  {previewWindow.anchoredLyricText && (
+                    <p data-testid="export-preview-lyric-snippet" className="text-[10.5px] text-[#9be8ff] truncate">
+                      Lyric: &ldquo;{previewWindow.anchoredLyricText}&rdquo;
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* COLUMN 2: HARDWARE ENGINE, SAFE MODE, AI UPSCALE & DELIVERY OPTIMIZER */}
+          <div className="lg:col-span-4 p-4 space-y-3 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
+            {!isAudioOnly ? (
+              <>
+                {/* GPU Acceleration */}
+                <div className="p-2.5 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="export-gpu-switch"
+                      className="inline-flex items-center gap-2 text-xs font-medium text-[#f5f5f8] cursor-pointer select-none"
+                    >
+                      <Cpu
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          exportGpuAcceleration && !isCpuOnlyVideoFormat
+                            ? 'text-[#00d8ff]'
+                            : 'text-[#a0a5b4]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>GPU Acceleration</span>
+                    </label>
+                    <button
+                      id="export-gpu-switch"
+                      type="button"
+                      role="switch"
+                      aria-checked={exportGpuAcceleration}
+                      data-testid="export-gpu-toggle"
+                      disabled={isBusy || isCpuOnlyVideoFormat}
+                      onClick={() => onChangeGpuAcceleration(!exportGpuAcceleration)}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] disabled:opacity-40 ${
+                        exportGpuAcceleration && !isCpuOnlyVideoFormat
+                          ? 'bg-[#00d8ff]/25 border-[#00d8ff]'
+                          : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                          exportGpuAcceleration && !isCpuOnlyVideoFormat
+                            ? 'translate-x-4 bg-[#00d8ff]'
+                            : 'translate-x-0.5 bg-[#a0a5b4]'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                  <p data-testid="export-gpu-status" className="text-[10.5px] text-[#9aa3b5] leading-snug">
+                    {videoFormat === 'webm-vp9'
+                      ? 'WebM VP9 uses multi-threaded CPU libvpx-vp9 encoding with BT.709 color calibration.'
+                      : videoFormat === 'mov-prores'
+                        ? 'Apple ProRes 422 uses 10-bit 4:2:2 studio prores_ks encoding + 24-bit PCM audio.'
+                        : videoFormat === 'gif-hq'
+                          ? 'Animated GIF uses 2-pass adaptive 256-color palettegen with Floyd-Steinberg dithering.'
+                          : exportGpuAcceleration
+                            ? `${
+                                clientGpu.isHardwareGpu && clientGpu.adapterName
+                                  ? clientGpu.adapterName
+                                  : clientGpu.hasOffscreenCanvas
+                                    ? 'GPU OffscreenCanvas'
+                                    : 'GPU 2D Canvas'
+                              } · ${recommendedWorkers}× GPU Workers · ${
+                                resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe
+                                  ? `WebCodecs (${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'})`
+                                  : capabilities
+                                    ? capabilities.label
+                                    : 'Detecting encoder...'
+                              }`
+                            : 'CPU rendering & live-streamed multi-core software encoding.'}
+                  </p>
+                  {exportGpuAcceleration && !isCpuOnlyVideoFormat && (
+                    <div className="space-y-1 pt-1">
+                      <div
+                        data-testid="export-gpu-engine-selector"
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span className="text-[10px] text-[#8d96aa] shrink-0">Engine (~{estimatedVramMb} MB VRAM)</span>
+                        <div className="grid grid-cols-3 gap-0.5 bg-[#0b0e16] p-0.5 rounded border border-[rgba(234,241,255,0.09)]">
+                          {(
+                            [
+                              { id: 'auto', label: 'Auto', available: true, title: 'Automatically pick the fastest available GPU pipeline' },
+                              {
+                                id: 'webcodecs',
+                                label: 'WebCodecs',
+                                available: Boolean(webCodecsProbe),
+                                title: webCodecsProbe
+                                  ? `Direct browser hardware ${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'} VideoEncoder`
+                                  : `Hardware WebCodecs unavailable at ${dimensions.width}×${dimensions.height} — falls back to Server GPU`,
+                              },
+                              {
+                                id: 'server-nvenc',
+                                label: 'Server GPU',
+                                available: Boolean(capabilities?.gpuAvailable),
+                                title: capabilities?.gpuAvailable
+                                  ? `Parallel GPU OffscreenCanvas workers feeding ${capabilities.label}`
+                                  : 'Uses parallel GPU canvas + multi-core server encode',
+                              },
+                            ] as const
+                          ).map((opt) => {
+                            const active = gpuPipelinePreference === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                disabled={isBusy}
+                                data-testid={`export-gpu-engine-${opt.id}`}
+                                aria-pressed={active}
+                                title={opt.title}
+                                onClick={() => setGpuPipelinePreference(opt.id)}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                                  active
+                                    ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
+                                    : opt.available
+                                      ? 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                                      : 'text-[#6a7284] hover:text-[#a0a5b4] border border-transparent'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Automatic RAM & GPU Memory Guard (Full Requested Quality Preserved) */}
+                <div
+                  data-testid="export-memory-guard-card"
+                  className="p-2.5 rounded-md border border-emerald-400/25 bg-emerald-500/[0.05] space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8] select-none">
+                      <ShieldCheck
+                        className="w-3.5 h-3.5 shrink-0 text-emerald-400"
+                        aria-hidden="true"
+                      />
+                      <span>RAM &amp; GPU Memory Guard</span>
+                    </div>
+
+                    <div
+                      className="grid grid-cols-2 gap-0.5 bg-[#0b0e16] p-0.5 rounded border border-[rgba(234,241,255,0.12)]"
+                      role="group"
+                      aria-label="Export resource pacing"
+                    >
                       {(
                         [
                           {
-                            id: 'original',
-                            label: 'Original',
-                            title: 'Preserve original audio quality (stream copy or lossless ALAC)',
+                            id: 'auto',
+                            label: 'Auto',
+                            title: 'Adaptive multi-worker bounded streaming based on detected RAM & GPU',
                           },
                           {
-                            id: 'aac-320',
-                            label: 'AAC 320k',
-                            title: 'High-bitrate AAC 320 kbps for social/mobile compatibility',
+                            id: 'low-ram',
+                            label: 'Low-RAM',
+                            title: '1 sequential worker with smallest bursts & GC pauses — preserves 100% requested format & resolution',
                           },
                         ] as const
                       ).map((opt) => {
-                        const active = exportAudioQuality === opt.id;
+                        const active = resourcePacingMode === opt.id;
                         return (
                           <button
                             key={opt.id}
                             type="button"
                             disabled={isBusy}
-                            data-testid={`export-audio-${opt.id}`}
-                            title={opt.title}
+                            data-testid={`export-pacing-${opt.id}`}
                             aria-pressed={active}
-                            onClick={() => onChangeAudioQuality(opt.id)}
-                            className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                            title={opt.title}
+                            onClick={() => setResourcePacingMode(opt.id)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
                               active
-                                ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/45'
                                 : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                             }`}
                           >
@@ -3337,351 +3594,111 @@ export function ExportModal({
                       })}
                     </div>
                   </div>
-                )}
-              </div>
 
-              {/* GPU Acceleration */}
-              <div className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.11)] space-y-1.5">
-                <div className="flex items-center justify-between gap-3">
-                  <label
-                    htmlFor="export-gpu-switch"
-                    className="inline-flex items-center gap-2 text-xs font-medium text-[#f5f5f8] cursor-pointer select-none"
-                  >
-                    <Cpu
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        exportGpuAcceleration && !isCpuOnlyVideoFormat
-                          ? 'text-[#00d8ff]'
-                          : 'text-[#a0a5b4]'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span>GPU Acceleration</span>
-                  </label>
+                  <p className="text-[10.5px] text-[#9aa3b5] leading-snug">
+                    100% requested format, resolution &amp; effects preserved. Streams in bounded RAM chunks with automatic GPU cache cleanup to prevent crashes.
+                  </p>
 
-                  <button
-                    id="export-gpu-switch"
-                    type="button"
-                    role="switch"
-                    aria-checked={exportGpuAcceleration}
-                    data-testid="export-gpu-toggle"
-                    disabled={isBusy || isCpuOnlyVideoFormat}
-                    onClick={() => onChangeGpuAcceleration(!exportGpuAcceleration)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] disabled:opacity-40 ${
-                      exportGpuAcceleration && !isCpuOnlyVideoFormat
-                        ? 'bg-[#00d8ff]/25 border-[#00d8ff]'
-                        : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                        exportGpuAcceleration && !isCpuOnlyVideoFormat
-                          ? 'translate-x-4 bg-[#00d8ff]'
-                          : 'translate-x-0.5 bg-[#a0a5b4]'
-                      }`}
-                    />
-                  </button>
-                </div>
-                <p
-                  data-testid="export-gpu-status"
-                  className="text-[11px] text-[#a0a5b4] leading-snug"
-                >
-                  {videoFormat === 'webm-vp9'
-                    ? 'WebM VP9 uses multi-threaded CPU libvpx-vp9 encoding with BT.709 color calibration.'
-                    : videoFormat === 'mov-prores'
-                      ? 'Apple ProRes 422 uses 10-bit 4:2:2 studio prores_ks encoding + 24-bit PCM audio.'
-                      : videoFormat === 'gif-hq'
-                        ? 'Animated GIF uses 2-pass adaptive 256-color palettegen with Floyd-Steinberg dithering.'
-                        : exportGpuAcceleration
-                          ? `${
-                              clientGpu.isHardwareGpu && clientGpu.adapterName
-                                ? clientGpu.adapterName
-                                : clientGpu.hasOffscreenCanvas
-                                  ? 'GPU OffscreenCanvas'
-                                  : 'GPU 2D Canvas'
-                            } · ${recommendedWorkers}× Live Streaming GPU Workers · ${
-                              resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe
-                                ? `WebCodecs GPU (${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'}) + Copy Mux`
-                                : capabilities
-                                  ? `Live ${capabilities.label}`
-                                  : 'Detecting hardware encoder...'
-                            }`
-                          : 'CPU rendering & live-streamed multi-core software encoding.'}
-                </p>
-                {exportGpuAcceleration && !isCpuOnlyVideoFormat && (
-                  <div className="space-y-1.5 pt-1">
-                    <div
-                      data-testid="export-gpu-engine-selector"
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span className="text-[10px] text-[#8d96aa] shrink-0">GPU Engine</span>
-                      <div className="grid grid-cols-3 gap-1 bg-[#0b0e16] p-0.5 rounded-md border border-[rgba(234,241,255,0.09)]">
-                        {(
-                          [
-                            {
-                              id: 'auto',
-                              label: 'Auto',
-                              available: true,
-                              title: 'Automatically pick the fastest available GPU pipeline (WebCodecs GPU or Server NVENC)',
-                            },
-                            {
-                              id: 'webcodecs',
-                              label: 'WebCodecs',
-                              available: Boolean(webCodecsProbe),
-                              title: webCodecsProbe
-                                ? `Direct browser hardware ${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'} VideoEncoder (${webCodecsProbe.codecString})`
-                                : `Hardware WebCodecs unavailable at ${dimensions.width}×${dimensions.height} in this browser — falls back to Server GPU`,
-                            },
-                            {
-                              id: 'server-nvenc',
-                              label: 'Server GPU',
-                              available: Boolean(capabilities?.gpuAvailable),
-                              title: capabilities?.gpuAvailable
-                                ? `Parallel GPU OffscreenCanvas workers feeding ${capabilities.label}`
-                                : 'No server FFmpeg hardware GPU encoder detected — uses parallel GPU canvas + multi-core server encode',
-                            },
-                          ] as const
-                        ).map((opt) => {
-                          const active = gpuPipelinePreference === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              disabled={isBusy}
-                              data-testid={`export-gpu-engine-${opt.id}`}
-                              aria-pressed={active}
-                              title={opt.title}
-                              onClick={() => setGpuPipelinePreference(opt.id)}
-                              className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
-                                active
-                                  ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
-                                  : opt.available
-                                    ? 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                                    : 'text-[#6a7284] hover:text-[#a0a5b4] border border-transparent'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <p className="text-[10px] text-[#7b8394] leading-snug">
-                      {gpuPipelinePreference === 'webcodecs' && !webCodecsProbe
-                        ? `WebCodecs hardware encoder not reported for ${dimensions.width}×${dimensions.height} @ ${exportFps}fps in this browser; export will use Server GPU workers.`
-                        : `Estimated GPU surface memory: ~${estimatedVramMb} MB · Background-safe streaming pipeline.`}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Safe Mode Export (Low-VRAM Stability & Shader Bypass) */}
-              <div
-                data-testid="export-safe-mode-card"
-                className={`p-3 rounded-lg border space-y-2 transition-colors ${
-                  safeModeOptions.enabled
-                    ? 'bg-emerald-500/[0.07] border-emerald-400/35'
-                    : 'bg-[#07090e] border-[rgba(234,241,255,0.11)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <label
-                    htmlFor="export-safe-mode-switch"
-                    className="inline-flex items-center gap-2 text-xs font-medium text-[#f5f5f8] cursor-pointer select-none"
-                  >
-                    <ShieldCheck
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        safeModeOptions.enabled ? 'text-emerald-400' : 'text-[#a0a5b4]'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span>Safe Mode Export</span>
-                  </label>
-
-                  <button
-                    id="export-safe-mode-switch"
-                    type="button"
-                    role="switch"
-                    aria-checked={safeModeOptions.enabled}
-                    data-testid="export-safe-mode-toggle"
-                    disabled={isBusy}
-                    onClick={() => onChangeSafeMode?.(!safeModeOptions.enabled)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 disabled:opacity-40 ${
-                      safeModeOptions.enabled
-                        ? 'bg-emerald-500/25 border-emerald-400'
-                        : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
-                        safeModeOptions.enabled
-                          ? 'translate-x-4 bg-emerald-400'
-                          : 'translate-x-0.5 bg-[#a0a5b4]'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <p className="text-[11px] text-[#a0a5b4] leading-snug">
-                  Limits canvas resolution and bypasses GPU-heavy bloom, motion blur, chromatic aberration, and cinema shaders for rock-solid encoding on lower-end or low-VRAM systems.
-                </p>
-
-                {!safeModeOptions.enabled && safeModeRecommendation.recommended && (
-                  <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-amber-300">
-                    <span className="leading-snug">{safeModeRecommendation.reason}</span>
-                    {onChangeSafeMode && (
-                      <button
-                        type="button"
-                        data-testid="export-safe-mode-recommend-btn"
-                        disabled={isBusy}
-                        onClick={() => onChangeSafeMode(true)}
-                        className="px-2 py-1 rounded bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-amber-200 text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        Enable Safe Mode
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {safeModeOptions.enabled && (
-                  <div className="space-y-2 pt-1 border-t border-emerald-400/20">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-[#98a1b5]">Resolution Cap</span>
-                      <div className="grid grid-cols-2 gap-1 bg-[#0b0e16] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
-                        {SAFE_MODE_CAP_OPTIONS.map((cap) => {
-                          const active = safeModeOptions.maxResolution === cap.id;
-                          return (
-                            <button
-                              key={cap.id}
-                              type="button"
-                              disabled={isBusy}
-                              data-testid={`export-safe-mode-cap-${cap.id}`}
-                              aria-pressed={active}
-                              onClick={() => onChangeSafeModeMaxRes?.(cap.id)}
-                              className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
-                                active
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/45'
-                                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                              }`}
-                            >
-                              {cap.id === '1080p' ? 'Max 1080p' : 'Max 720p'}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div
-                      data-testid="export-safe-mode-summary"
-                      className="grid grid-cols-2 gap-2 text-[10px] font-mono tabular-nums text-[#cbd3e3]"
-                    >
-                      <div className="px-2 py-1.5 rounded bg-[#090d14] border border-[rgba(234,241,255,0.08)]">
-                        <span className="block text-[9px] uppercase tracking-wider text-[#7b8394]">
-                          Output Canvas
-                        </span>
-                        <span className="text-emerald-300">
-                          {safeModeSavings.effectiveDimsLabel}
-                          {safeModeSavings.pixelReductionPct > 0
-                            ? ` (-${safeModeSavings.pixelReductionPct}%)`
-                            : ''}
-                        </span>
-                      </div>
-                      <div className="px-2 py-1.5 rounded bg-[#090d14] border border-[rgba(234,241,255,0.08)]">
-                        <span className="block text-[9px] uppercase tracking-wider text-[#7b8394]">
-                          Est. GPU VRAM
-                        </span>
-                        <span className="text-emerald-300">
-                          ~{safeModeSavings.estimatedVramAfterMb} MB
-                          {safeModeSavings.vramSavingsPct > 0
-                            ? ` (-${safeModeSavings.vramSavingsPct}%)`
-                            : ''}
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="text-[10px] text-[#98a1b5] leading-snug">
-                      {safeModeSavings.disabledEffects.length > 0
-                        ? `Bypassing for export stability: ${safeModeSavings.disabledEffects.join(', ')}.`
-                        : 'All heavy bloom/blur shaders bypassed · low-VRAM single-buffer worker profile active.'}
-                    </p>
-                  </div>
-                )}
-
-                {/* Safe Export Pre-Flight GPU Texture GC Control */}
-                <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] flex flex-wrap items-center justify-between gap-2">
                   <div
-                    data-testid="export-gc-status"
-                    className="text-[10px] text-[#98a1b5] leading-snug min-w-0 flex-1"
+                    data-testid="export-memory-guard-budget"
+                    className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-emerald-300/95 pt-0.5"
                   >
-                    {lastGcReport ? (
-                      <span className="text-emerald-300">{lastGcReport.summary}</span>
-                    ) : (
-                      (() => {
-                        const stats = getOffscreenTextureRegistryStats();
-                        return `Auto-purges offscreen canvas textures & render-perf-cache before GPU export (${stats.textureCount} cached · ~${stats.estimatedVramMb.toFixed(1)} MB VRAM).`;
-                      })()
-                    )}
+                    <span>
+                      {resourceBudget.maxWorkers}× worker · {resourceBudget.chunkFrameCount}f burst · {resourceBudget.maxInFlightChunks === 0 ? 'Sequential ACK' : 'Bounded Stream'}
+                    </span>
+                    <span className="shrink-0">
+                      Peak: ~{resourceBudget.estimatedPeakBufferMb} MB
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="export-purge-gpu-btn"
-                    disabled={isBusy || isPurgingGpuCache}
-                    onClick={async () => {
-                      setIsPurgingGpuCache(true);
-                      try {
-                        const report = await prepareSafeExportGpuMemory({ yieldTicks: 2 });
-                        setLastGcReport(report);
-                      } finally {
-                        setIsPurgingGpuCache(false);
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded bg-[#151b29] hover:bg-[#1e273b] border border-[rgba(234,241,255,0.16)] text-[10px] font-medium text-[#d6dff2] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    {isPurgingGpuCache ? 'Purging GPU...' : 'Purge GPU Cache'}
-                  </button>
-                </div>
-              </div>
 
-              {/* Pro Audio/Video Delivery & File-Size Optimizer */}
-              <div
-                data-testid="export-av-optimizer-card"
-                className="p-3 rounded-lg border border-[rgba(234,241,255,0.11)] bg-[#07090e] space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-2 text-xs font-medium text-[#f5f5f8]">
-                    <Sliders className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                    <span>Pro Audio/Video Delivery Optimizer</span>
+                  <div className="pt-1.5 border-t border-[rgba(234,241,255,0.08)] flex items-center justify-between gap-2">
+                    <div
+                      data-testid="export-gc-status"
+                      className="text-[10px] text-[#98a1b5] truncate min-w-0 flex-1"
+                    >
+                      {lastGcReport ? (
+                        <span className="text-emerald-300">{lastGcReport.summary}</span>
+                      ) : (
+                        (() => {
+                          const stats = getOffscreenTextureRegistryStats();
+                          return `Pre-flight GPU GC ready (${stats.textureCount} cached · ~${stats.estimatedVramMb.toFixed(1)} MB)`;
+                        })()
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="export-purge-gpu-btn"
+                      disabled={isBusy || isPurgingGpuCache}
+                      onClick={async () => {
+                        setIsPurgingGpuCache(true);
+                        try {
+                          const report = await prepareSafeExportGpuMemory({ yieldTicks: 2 });
+                          setLastGcReport(report);
+                        } finally {
+                          setIsPurgingGpuCache(false);
+                        }
+                      }}
+                      className="px-2 py-0.5 rounded bg-[#151b29] hover:bg-[#1e273b] border border-[rgba(234,241,255,0.16)] text-[10px] font-medium text-[#d6dff2] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      {isPurgingGpuCache ? 'Purging...' : 'Purge GPU Cache'}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    data-testid="export-av-optimizer-toggle"
-                    disabled={isBusy}
-                    onClick={() => setShowAvOptimizer((v) => !v)}
-                    className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] text-[#00d8ff] transition-colors"
-                  >
-                    {showAvOptimizer ? 'Hide Tools' : 'Presets & Size Solver'}
-                  </button>
                 </div>
 
-                {showAvOptimizer && (() => {
-                  const clipLenSec = Math.max(1, clipEnd - clipStart);
-                  const sizePlan = computeBitrateForTargetFileSizeMb(exportTargetMb, clipLenSec, 192);
-                  const hwPlan = planHardwareEncodingOptimization({
-                    width: dimensions.width,
-                    height: dimensions.height,
-                    fps: exportFps,
-                    cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8,
-                    hasWebCodecs: Boolean(webCodecsProbe),
-                    hasServerGpu: Boolean(capabilities?.gpuAvailable),
-                    darkBackground: true,
-                  });
-                  const quickIds = ['yt-4k60', 'yt-1080p60', 'tiktok-hd60', 'discord-10mb', 'discord-50mb', 'broadcast-rec709'];
-                  return (
-                    <div data-testid="export-av-optimizer-body" className="space-y-2.5 pt-2 border-t border-[rgba(234,241,255,0.09)]">
-                      <div>
-                        <span className="block text-[10px] font-mono uppercase tracking-wider text-[#8d96aa] mb-1.5">
-                          Quick Delivery Target
-                        </span>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {/* Automated 4K AI Keyframe Upscaling */}
+                <ExportAiUpscaleSection
+                  settings={aiUpscaleSettings}
+                  onChangeSettings={setAiUpscaleSettings}
+                  onToggleEnabled={handleToggleAiUpscale}
+                  disabled={isBusy}
+                  hasAudio={Boolean(audioBlob)}
+                  targetDimensionsLabel={`${dimensions.width}×${dimensions.height}`}
+                  plannedKeyframes={plannedKeyframes}
+                  keyframeProgressItems={keyframeProgressItems}
+                  isPreviewingKeyframe={isPreviewingKeyframe}
+                  previewComparison={previewComparison}
+                  previewError={previewKeyframeError}
+                  onPreviewSingleKeyframe={() => void handlePreviewSingleKeyframe()}
+                  onOpenApiKeySettings={onOpenApiKeySettings}
+                />
+
+                {/* Pro Audio/Video Delivery Optimizer */}
+                <div
+                  data-testid="export-av-optimizer-card"
+                  className="p-2.5 rounded-md border border-[rgba(234,241,255,0.1)] bg-[#07090e] space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
+                      <Sliders className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                      <span>Delivery Presets &amp; Size Solver</span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="export-av-optimizer-toggle"
+                      disabled={isBusy}
+                      onClick={() => setShowAvOptimizer((v) => !v)}
+                      className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] text-[#00d8ff] transition-colors"
+                    >
+                      {showAvOptimizer ? 'Hide' : 'Open'}
+                    </button>
+                  </div>
+
+                  {showAvOptimizer && (() => {
+                    const clipLenSec = Math.max(1, clipEnd - clipStart);
+                    const sizePlan = computeBitrateForTargetFileSizeMb(exportTargetMb, clipLenSec, 192);
+                    const hwPlan = planHardwareEncodingOptimization({
+                      width: dimensions.width,
+                      height: dimensions.height,
+                      fps: exportFps,
+                      cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8,
+                      hasWebCodecs: Boolean(webCodecsProbe),
+                      hasServerGpu: Boolean(capabilities?.gpuAvailable),
+                      darkBackground: true,
+                    });
+                    const quickIds = ['yt-4k60', 'yt-1080p60', 'tiktok-hd60', 'discord-10mb', 'discord-50mb', 'broadcast-rec709'];
+                    return (
+                      <div data-testid="export-av-optimizer-body" className="space-y-2 pt-2 border-t border-[rgba(234,241,255,0.09)]">
+                        <div className="grid grid-cols-3 gap-1">
                           {quickIds.map((id) => {
                             const prof = VIDEO_DELIVERY_PROFILES.find((p) => p.id === id);
                             if (!prof) return null;
@@ -3699,263 +3716,397 @@ export function ExportModal({
                                   else setVideoFormat('mp4-h264');
                                   if (prof.maxFileMb) setExportTargetMb(prof.maxFileMb);
                                 }}
-                                className="px-2 py-1.5 rounded bg-[#0c101a] hover:bg-[#141b2c] border border-[rgba(234,241,255,0.1)] hover:border-[#00d8ff]/45 text-left transition-colors"
+                                className="px-1.5 py-1 rounded bg-[#0c101a] hover:bg-[#141b2c] border border-[rgba(234,241,255,0.1)] hover:border-[#00d8ff]/45 text-left transition-colors"
                               >
-                                <div className="text-[11px] font-medium text-[#f5f5f8] truncate">{prof.name}</div>
+                                <div className="text-[10.5px] font-medium text-[#f5f5f8] truncate">{prof.name}</div>
                                 <div className="text-[9px] font-mono text-[#8d96aa] truncate">{prof.exportResolution.toUpperCase()} · {prof.exportFps}fps</div>
                               </button>
                             );
                           })}
                         </div>
-                      </div>
 
-                      <div className="p-2.5 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] space-y-1.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[10px] font-mono uppercase text-[#8d96aa]">
-                            Target File-Size Solver ({Math.round(clipLenSec)}s clip)
-                          </span>
-                          <div className="flex items-center gap-1">
-                            {[10, 16, 50, 100].map((mb) => (
-                              <button
-                                key={mb}
-                                type="button"
-                                onClick={() => setExportTargetMb(mb)}
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
-                                  exportTargetMb === mb
-                                    ? 'bg-[#00d8ff]/20 border-[#00d8ff]/50 text-[#00d8ff]'
-                                    : 'bg-[#111521] border-[rgba(234,241,255,0.1)] text-[#98a1b5]'
-                                }`}
-                              >
-                                {mb}MB
-                              </button>
-                            ))}
+                        <div className="p-2 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] space-y-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-[10px] font-mono uppercase text-[#8d96aa]">
+                              Size Solver ({Math.round(clipLenSec)}s)
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {[10, 16, 50, 100].map((mb) => (
+                                <button
+                                  key={mb}
+                                  type="button"
+                                  onClick={() => setExportTargetMb(mb)}
+                                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono border ${
+                                    exportTargetMb === mb
+                                      ? 'bg-[#00d8ff]/20 border-[#00d8ff]/50 text-[#00d8ff]'
+                                      : 'bg-[#111521] border-[rgba(234,241,255,0.1)] text-[#98a1b5]'
+                                  }`}
+                                >
+                                  {mb}MB
+                                </button>
+                              ))}
+                            </div>
                           </div>
+                          <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[#cbd3e3]">
+                            <span>Bitrate: <strong className="text-[#00d8ff]">{sizePlan.videoBitrateMbps} Mbps</strong></span>
+                            <span>Rec: <strong className="text-[#f5f5f8]">{sizePlan.recommendedResolution.toUpperCase()}</strong></span>
+                          </div>
+                          <p className="text-[9.5px] text-[#8d96aa] leading-snug">
+                            Advisor: {hwPlan.recommendedWorkers}w · {hwPlan.ringBufferFrames}f buffer (~{hwPlan.estimatedFrameMemoryMb} MB) · Thermal: {hwPlan.thermalRisk}
+                          </p>
                         </div>
-                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#cbd3e3]">
-                          <span>Solved Bitrate: <strong className="text-[#00d8ff]">{sizePlan.videoBitrateMbps} Mbps</strong></span>
-                          <span>Rec. Res: <strong className="text-[#f5f5f8]">{sizePlan.recommendedResolution.toUpperCase()}</strong></span>
-                        </div>
-                        <p className="text-[10px] text-[#8d96aa] leading-snug">
-                          Pipeline Advisor: {hwPlan.recommendedWorkers} workers · {hwPlan.ringBufferFrames}-frame buffer (~{hwPlan.estimatedFrameMemoryMb} MB RAM) · Thermal load: {hwPlan.thermalRisk}.
-                        </p>
                       </div>
+                    );
+                  })()}
+                </div>
+              </>
+            ) : (
+              /* Audio-Only Mastering & Stem Details in Column 2 */
+              <div className="space-y-3">
+                <div className="p-3 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#f5f5f8]">
+                    <Headphones className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <span>Studio Audio Stem Specification</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
+                    <div className="p-2 rounded bg-[#0c1018] border border-[rgba(234,241,255,0.08)]">
+                      <span className="block text-[9.5px] uppercase text-[#7e879c]">Container</span>
+                      <span className="text-[#f5f5f8] font-semibold">.{activeAudioSpec.extension.toUpperCase()}</span>
                     </div>
-                  );
-                })()}
-              </div>
-            </>
-          )}
+                    <div className="p-2 rounded bg-[#0c1018] border border-[rgba(234,241,255,0.08)]">
+                      <span className="block text-[9.5px] uppercase text-[#7e879c]">Quality</span>
+                      <span className="text-[#00d8ff] font-semibold">{activeAudioSpec.qualityLabel}</span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#9aa3b5] leading-relaxed">
+                    {activeAudioSpec.description}
+                  </p>
+                </div>
 
-          {/* 4. Clip Range */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-[#f5f5f8]">Clip Range</span>
-            <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
-              <button
-                type="button"
-                disabled={isBusy}
-                data-testid="export-range-full"
-                aria-pressed={rangeMode === 'full'}
-                onClick={() => setRangeMode('full')}
-                className={`py-1.5 px-2 text-xs font-medium rounded-md transition-colors truncate ${
-                  rangeMode === 'full'
-                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                }`}
-              >
-                {resolvedTrim.isTrimmed
-                  ? `Trimmed (${formatTimecode(resolvedTrim.trimmedDuration)})`
-                  : `Full Track (${formatTimecode(duration)})`}
-              </button>
-              <button
-                type="button"
-                disabled={isBusy}
-                data-testid="export-range-custom"
-                aria-pressed={rangeMode === 'custom'}
-                onClick={() => setRangeMode('custom')}
-                className={`py-1.5 px-2 text-xs font-medium rounded-md transition-colors truncate ${
-                  rangeMode === 'custom'
-                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
-                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                }`}
-              >
-                Custom Window
-              </button>
-              <button
-                type="button"
-                disabled={isBusy}
-                data-testid="export-range-preview"
-                aria-pressed={rangeMode === 'preview'}
-                onClick={() => setRangeMode('preview')}
-                className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-medium rounded-md transition-colors truncate ${
-                  rangeMode === 'preview'
-                    ? 'bg-[#00d8ff]/15 text-[#00d8ff] border border-[#00d8ff]/60'
-                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                }`}
-              >
-                <PlayCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Preview Export (5s)</span>
-              </button>
-            </div>
+                <div className="p-3 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#f5f5f8]">
+                    <Sliders className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <span>Mastering DSP Chain</span>
+                  </div>
+                  <p className="text-[11px] text-[#9aa3b5] leading-snug">
+                    {hasAudioMastering
+                      ? summarizeAudioMaster(config.audioMaster)
+                      : 'Direct bypass — source audio exported without additional EQ/limiter processing.'}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
-          {rangeMode === 'custom' && (
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="export-start" className="block text-[11px] text-[#a0a5b4] mb-1">
-                  Start (sec)
-                </label>
-                <input
-                  id="export-start"
-                  type="number"
-                  min={minBound}
-                  max={Math.max(minBound, maxBound - 1)}
-                  step={0.5}
-                  disabled={isBusy}
-                  value={startSec}
-                  onChange={(e) => setStartSec(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
-                />
+          {/* COLUMN 3: ALWAYS-VISIBLE LIVE EXPORT MONITOR, PREVIEW & DIAGNOSTICS */}
+          <div
+            data-testid="export-live-monitor"
+            className="lg:col-span-4 p-4 space-y-3 bg-[#090c12] lg:overflow-y-auto studio-scroll flex flex-col"
+          >
+            {/* Output Timing & Spec Readout Strip */}
+            <div
+              data-testid="export-timing-summary"
+              className="grid grid-cols-3 gap-2 p-2.5 rounded-md bg-[#06080d] border border-[rgba(234,241,255,0.12)] shrink-0"
+            >
+              <div className="min-w-0">
+                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#8d96aa]">
+                  Length
+                </span>
+                <span
+                  data-testid="export-output-length"
+                  className="block text-[13px] font-mono tabular-nums font-semibold text-[#f5f5f8]"
+                >
+                  {outputRuntimeClock}
+                </span>
+                <span className="block text-[10px] text-[#7e879c] truncate">{outputRuntimeVerbose}</span>
               </div>
-              <div>
-                <label htmlFor="export-end" className="block text-[11px] text-[#a0a5b4] mb-1">
-                  End (sec)
-                </label>
-                <input
-                  id="export-end"
-                  type="number"
-                  min={Math.min(maxBound, minBound + 1)}
-                  max={maxBound}
-                  step={0.5}
-                  disabled={isBusy}
-                  value={endSec}
-                  onChange={(e) => setEndSec(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
-                />
+
+              <div className="border-l border-[rgba(234,241,255,0.09)] pl-2 min-w-0">
+                <span className="inline-flex items-center gap-1 text-[9.5px] font-mono uppercase tracking-wider text-[#00d8ff]">
+                  <Clock className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Est. Time</span>
+                </span>
+                <span
+                  data-testid="export-estimated-duration"
+                  className="block text-[13px] font-mono tabular-nums font-semibold text-[#00d8ff]"
+                >
+                  {estimatedRunVerbose}
+                </span>
+                <span className="block text-[10px] text-[#7e879c] truncate" title={exportEstimate.pipelineLabel}>
+                  {exportEstimate.pipelineLabel}
+                </span>
+              </div>
+
+              <div className="border-l border-[rgba(234,241,255,0.09)] pl-2 min-w-0">
+                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#8d96aa]">
+                  Delivery
+                </span>
+                <span className="block text-[13px] font-mono tabular-nums font-semibold text-[#f5f5f8] truncate">
+                  {isAudioOnly ? activeAudioSpec.shortLabel : activeVideoSpec.shortLabel}
+                </span>
+                <span
+                  data-testid="export-max-limit"
+                  className="block text-[10px] font-mono tabular-nums text-[#7e879c] truncate"
+                >
+                  {isAudioOnly
+                    ? `Max ${maxUploadGb}GB · ${activeAudioSpec.qualityLabel}`
+                    : `${targetBitrateLabel} · ${maxUploadGb}GB`}
+                </span>
               </div>
             </div>
-          )}
 
-          {rangeMode === 'preview' && (
-            <div
-              data-testid="export-preview-buffer-controls"
-              className="rounded-lg bg-[#07090e] border border-[#00d8ff]/35 p-3 space-y-2.5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-[#c5cde0] leading-snug">
-                  Runs the real render, beat-reactive effects, lyric overlay, and audio sync pipeline on a{' '}
-                  <strong className="text-[#f5f5f8]">{previewWindow.durationSec.toFixed(0)}-second</strong>{' '}
-                  buffer for playback verification before committing to a full render.
-                </p>
-                {firstLyricAnchor && (
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    data-testid="export-preview-lyric-anchor-btn"
-                    onClick={() => setPreviewBufferStartSec(firstLyricAnchor.startSec)}
-                    className="px-2 py-1 rounded text-[11px] font-medium bg-[#141a26] hover:bg-[#1c2537] border border-[#00d8ff]/40 text-[#00d8ff] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Jump to 1st Lyric ({formatTimecode(firstLyricAnchor.startSec)})
-                  </button>
-                )}
+            {/* LIVE RENDER STATUS / PROGRESS / COMPLETION / ERROR DECK (Always in viewport) */}
+            <div className="rounded-md bg-[#06080d] border border-[rgba(234,241,255,0.12)] p-3 space-y-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                  Live Export Monitor
+                </span>
+                <span className="text-[10.5px] font-mono tabular-nums text-[#00d8ff]">
+                  {isBusy
+                    ? `${liveProgress.progressPct}%`
+                    : status === 'done'
+                      ? 'COMPLETE'
+                      : status === 'error'
+                        ? 'ATTENTION'
+                        : 'READY'}
+                </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 items-end">
-                <div>
-                  <label
-                    htmlFor="export-preview-start"
-                    className="block text-[11px] text-[#a0a5b4] mb-1"
-                  >
-                    Preview Start (sec)
-                  </label>
-                  <input
-                    id="export-preview-start"
-                    data-testid="export-preview-start-input"
-                    type="number"
-                    min={previewBoundMin}
-                    max={Math.max(previewBoundMin, Number((previewBoundMax - previewWindow.durationSec).toFixed(2)))}
-                    step={0.5}
-                    disabled={isBusy}
-                    value={previewWindow.startSec}
-                    onChange={(e) => setPreviewBufferStartSec(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#0b0e16] border border-[rgba(234,241,255,0.14)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
-                  />
-                </div>
-                <div className="px-2.5 py-1.5 rounded-md bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
-                  <span className="text-[11px] text-[#8d96aa]">Buffer Window</span>
-                  <span data-testid="export-preview-window-readout" className="text-[#00d8ff] font-semibold">
-                    {formatTimecode(previewWindow.startSec)}–{formatTimecode(previewWindow.endSec)} (
-                    {previewWindow.durationSec.toFixed(1)}s)
-                  </span>
-                </div>
-              </div>
-
-              {previewWindow.anchoredLyricText && (
-                <p
-                  data-testid="export-preview-lyric-snippet"
-                  className="text-[11px] text-[#9be8ff] truncate"
+              {isBusy ? (
+                <div
+                  className="space-y-2"
+                  data-testid={
+                    status === 'upscaling'
+                      ? 'upscaling-status'
+                      : status === 'rendering'
+                        ? 'rendering-status'
+                        : 'encoding-status'
+                  }
                 >
-                  Lyric in buffer: <span className="text-[#f5f5f8]">&ldquo;{previewWindow.anchoredLyricText}&rdquo;</span>
-                </p>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-[#f5f5f8] min-w-0">
+                      <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {activeRunMode === 'preview' ? '5s Preview · ' : ''}
+                        {isAudioOnly
+                          ? `Encoding ${activeAudioSpec.label}...`
+                          : status === 'upscaling'
+                            ? `AI 4K Keyframes (${upscaleProgress.completed}/${Math.max(1, upscaleProgress.total)})`
+                            : status === 'rendering'
+                              ? `Rendering ${exportFps}fps${activeWorkerCount > 1 ? ` · ${activeWorkerCount}×GPU` : ''} (${frameProgress.current}/${activeTotalFrames})`
+                              : resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe && exportGpuAcceleration
+                                ? `Muxing .${activeVideoSpec.extension} (${activeEncodeCodec === 'hevc' ? 'H.265' : 'H.264'})...`
+                                : `Finalizing ${activeVideoSpec.label}...`}
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
+                      <span data-testid="export-eta-remaining" className="text-[10.5px] text-[#a0a5b4]">
+                        {liveProgress.remainingSec > 0
+                          ? `${formatMinutesHoursDuration(liveProgress.remainingSec)} left`
+                          : liveProgress.etaLabel}
+                      </span>
+                      <span data-testid="export-progress-percent" className="text-[#00d8ff] font-semibold">
+                        {liveProgress.progressPct}%
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label="Export progress"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={liveProgress.progressPct}
+                    data-testid="export-progress-bar"
+                    className="h-2.5 rounded-full bg-white/10 overflow-hidden"
+                  >
+                    <div
+                      className="h-full bg-gradient-to-r from-[#00d8ff] to-[#63e6ff] transition-[width] duration-200"
+                      style={{ width: `${liveProgress.progressPct}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-mono tabular-nums text-[#a0a5b4] bg-[#0b0e16] px-2 py-1.5 rounded border border-[rgba(234,241,255,0.08)]">
+                    <div className="truncate">
+                      <span className="text-[#7b8394]">Run </span>
+                      <span data-testid="export-running-clock" className="text-[#f5f5f8]">
+                        {elapsedClock}
+                      </span>
+                    </div>
+                    <div className="text-center truncate">
+                      <span className="text-[#7b8394]">Left </span>
+                      <span className="text-[#00d8ff]">
+                        {liveProgress.remainingSec > 0
+                          ? formatMinutesHoursDuration(liveProgress.remainingSec)
+                          : 'Finalizing'}
+                      </span>
+                    </div>
+                    <div className="text-right truncate">
+                      <span className="text-[#7b8394]">Tot </span>
+                      <span className="text-[#f5f5f8]">
+                        {formatMinutesHoursDuration(projectedTotalSec)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : status === 'error' && errorMessage ? (
+                <div
+                  role="alert"
+                  className="p-2.5 rounded bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span className="leading-snug">{errorMessage}</span>
+                  </div>
+                  {aiUpscaleSettings.enabled && !isAudioOnly && (
+                    <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                      <button
+                        type="button"
+                        data-testid="export-error-disable-ai-upscale-btn"
+                        onClick={() => {
+                          setAiUpscaleSettings((prev) => ({ ...prev, enabled: false }));
+                          setErrorMessage(null);
+                          setStatus('idle');
+                        }}
+                        className="px-2 py-1 rounded bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 text-[10.5px] font-medium"
+                      >
+                        Disable AI 4K &amp; Retry
+                      </button>
+                      {onOpenApiKeySettings && (
+                        <button
+                          type="button"
+                          onClick={onOpenApiKeySettings}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.18)] text-[#f5f5f8] text-[10.5px] font-medium"
+                        >
+                          <KeyRound className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                          <span>API Key</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : status === 'done' && downloadUrl && exportedSummary ? (
+                exportedSummary.isPreviewExport ? (
+                  <PreviewExportResultCard
+                    mediaUrl={downloadUrl}
+                    downloadFilename={downloadFilename}
+                    streamMode={exportedSummary.streamMode}
+                    formatLabel={exportedSummary.formatLabel}
+                    extension={exportedSummary.extension}
+                    windowStartSec={exportedSummary.windowStartSec ?? previewWindow.startSec}
+                    windowEndSec={exportedSummary.windowEndSec ?? previewWindow.endSec}
+                    exportedBytes={exportedBytes}
+                    elapsedSec={totalElapsedSec}
+                    fullClipDurationSec={fullClipDuration}
+                    fps={exportedSummary.fps}
+                    bitrateMbps={exportedSummary.bitrateMbps}
+                    encoder={exportedSummary.encoder}
+                    audioMode={exportedSummary.audioMode}
+                    syncAudit={computePreviewSyncAudit(diagnosticEntries)}
+                    onCommitFullExport={() => {
+                      if (rangeMode === 'preview') setRangeMode('full');
+                      void handleStartExport('full');
+                    }}
+                  />
+                ) : (
+                  <div
+                    data-testid="export-done-banner"
+                    className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-[11.5px] text-emerald-200 flex items-start gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span className="leading-snug">
+                      {exportedSummary.streamMode === 'audio-only' ? (
+                        <>
+                          Exported {exportedSummary.formatLabel}
+                          {exportedSummary.audioMastered ? ' · Mastered' : ''} ·{' '}
+                          {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)} (in{' '}
+                          {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
+                        </>
+                      ) : (
+                        <>
+                          Exported {exportedSummary.formatLabel} ({exportedSummary.fps ?? exportFps} fps ·{' '}
+                          {exportedSummary.bitrateMbps ? `${exportedSummary.bitrateMbps} Mbps · ` : ''}
+                          {exportedSummary.encoder ?? 'hevc'}
+                          {exportedSummary.gpuUsed ? ' GPU' : ''} · {formatExportFileSize(exportedBytes)} · ran{' '}
+                          {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
+                        </>
+                      )}
+                    </span>
+                  </div>
+                )
+              ) : (
+                /* Standby Pre-Flight Summary */
+                <div className="space-y-2">
+                  <div className="h-2 rounded-full bg-white/8 overflow-hidden">
+                    <div className="h-full w-0 bg-[#00d8ff]" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[10.5px] font-mono tabular-nums text-[#9aa3b5]">
+                    <div className="px-2 py-1 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.07)] truncate">
+                      <span className="text-[#737c90]">Output: </span>
+                      <span className="text-[#f5f5f8]">
+                        {isAudioOnly ? activeAudioSpec.shortLabel : `${dimensions.width}×${dimensions.height} @ ${exportFps}fps`}
+                      </span>
+                    </div>
+                    <div className="px-2 py-1 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.07)] truncate">
+                      <span className="text-[#737c90]">Frames: </span>
+                      <span className="text-[#f5f5f8]">
+                        {isAudioOnly ? 'Audio Stem' : plannedTotalFrames.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#8d96aa] leading-snug">
+                    Live render progress, frame counters, and sync telemetry stream here during export with zero scrolling.
+                  </p>
+                </div>
               )}
             </div>
-          )}
 
-          {/* Fast Render Preview Toggle & Low-Res Proxy Canvas (Video modes only) */}
-          {!isAudioOnly && (
-            <div className="space-y-2.5 pt-1 border-t border-[rgba(234,241,255,0.09)]">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <span className="block text-xs font-medium text-[#f5f5f8]">
-                    Fast Render Preview
-                  </span>
-                  <span className="block text-[11px] text-[#a0a5b4] truncate">
-                    Low-res ({fastPreviewDims.width}×{fastPreviewDims.height}) · {templateMeta.name} ·{' '}
-                    {formatTimecode(clipStart)}–{formatTimecode(clipEnd)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={showFastPreview}
-                  aria-label="Toggle fast render preview"
-                  data-testid="export-preview-toggle"
-                  disabled={isBusy || !audioBlob}
-                  onClick={() => {
-                    onPausePlayback();
-                    setIsPreviewPlaying(true);
-                    setShowFastPreview((prev) => !prev);
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-xs font-medium border transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
-                    showFastPreview
-                      ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#00d8ff]'
-                      : 'bg-[#07090e] border-[rgba(234,241,255,0.12)] text-[#a0a5b4] hover:text-[#f5f5f8]'
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{showFastPreview ? 'Hide Preview' : 'Show Preview'}</span>
-                </button>
-              </div>
-
-              {showFastPreview && (
-                <div
-                  data-testid="export-preview-panel"
-                  className="rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.12)] p-2.5 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-[#a0a5b4]">
-                    <span className="truncate text-[#f5f5f8]">
-                      {templateMeta.name} · {fastPreviewDims.width}×{fastPreviewDims.height} ·{' '}
-                      {FAST_PREVIEW_SPEC.fps} fps
+            {/* Fast Render Preview Proxy (Video modes) */}
+            {!isAudioOnly && (
+              <div className="rounded-md bg-[#06080d] border border-[rgba(234,241,255,0.1)] p-2.5 space-y-2 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="block text-[11.5px] font-medium text-[#f5f5f8]">
+                      Fast Render Preview
                     </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span>
-                        {formatTimecode(previewTimeSec)} / {formatTimecode(clipEnd)}
+                    <span className="block text-[10px] text-[#8d96aa] truncate">
+                      {fastPreviewDims.width}×{fastPreviewDims.height} · {templateMeta.name} ·{' '}
+                      {formatTimecode(clipStart)}–{formatTimecode(clipEnd)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showFastPreview}
+                    aria-label="Toggle fast render preview"
+                    data-testid="export-preview-toggle"
+                    disabled={isBusy || !audioBlob}
+                    onClick={() => {
+                      onPausePlayback();
+                      setIsPreviewPlaying(true);
+                      setShowFastPreview((prev) => !prev);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:pointer-events-none ${
+                      showFastPreview
+                        ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#00d8ff]'
+                        : 'bg-[#0e121b] border-[rgba(234,241,255,0.12)] text-[#a0a5b4] hover:text-[#f5f5f8]'
+                    }`}
+                  >
+                    <Eye className="w-3 h-3" aria-hidden="true" />
+                    <span>{showFastPreview ? 'Hide' : 'Preview'}</span>
+                  </button>
+                </div>
+
+                {showFastPreview && (
+                  <div data-testid="export-preview-panel" className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono tabular-nums text-[#a0a5b4]">
+                      <span className="truncate text-[#f5f5f8]">
+                        {FAST_PREVIEW_SPEC.fps} fps · {formatTimecode(previewTimeSec)} / {formatTimecode(clipEnd)}
                       </span>
                       <button
                         type="button"
                         data-testid="export-preview-play-toggle"
                         aria-label={isPreviewPlaying ? 'Pause fast preview' : 'Play fast preview'}
                         onClick={() => setIsPreviewPlaying((v) => !v)}
-                        className="p-1 rounded bg-[#141821] hover:bg-[#1b2130] text-[#f5f5f8] border border-[rgba(234,241,255,0.12)] transition-colors"
+                        className="p-1 rounded bg-[#141821] hover:bg-[#1b2130] text-[#f5f5f8] border border-[rgba(234,241,255,0.12)]"
                       >
                         {isPreviewPlaying ? (
                           <Pause className="w-3 h-3" aria-hidden="true" />
@@ -3964,253 +4115,65 @@ export function ExportModal({
                         )}
                       </button>
                     </div>
+                    <div className="relative flex items-center justify-center rounded bg-[#040508] border border-[rgba(234,241,255,0.08)] overflow-hidden min-h-[104px]">
+                      <canvas
+                        ref={previewCanvasRef}
+                        data-testid="export-fast-preview-canvas"
+                        width={fastPreviewDims.width}
+                        height={fastPreviewDims.height}
+                        className="block max-h-36 w-auto max-w-full"
+                        style={{
+                          aspectRatio: `${fastPreviewDims.width} / ${fastPreviewDims.height}`,
+                        }}
+                      />
+                      {isPreviewPreparing && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-[#07090e]/80 text-xs text-[#a0a5b4] gap-2">
+                          <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin" aria-hidden="true" />
+                          <span>Preparing preview...</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="h-1 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-[#00d8ff] transition-[width] duration-75"
+                        style={{ width: `${Math.round(previewProgress * 100)}%` }}
+                      />
+                    </div>
                   </div>
-
-                  <div className="relative flex items-center justify-center rounded bg-[#040508] border border-[rgba(234,241,255,0.08)] overflow-hidden min-h-[120px]">
-                    <canvas
-                      ref={previewCanvasRef}
-                      data-testid="export-fast-preview-canvas"
-                      width={fastPreviewDims.width}
-                      height={fastPreviewDims.height}
-                      className="block max-h-48 w-auto max-w-full"
-                      style={{
-                        aspectRatio: `${fastPreviewDims.width} / ${fastPreviewDims.height}`,
-                      }}
-                    />
-                    {isPreviewPreparing && (
-                      <div className="absolute inset-0 flex items-center justify-center bg-[#07090e]/80 text-xs text-[#a0a5b4] gap-2">
-                        <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin" aria-hidden="true" />
-                        <span>Preparing fast render...</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="h-1 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full bg-[#00d8ff] transition-[width] duration-75"
-                      style={{ width: `${Math.round(previewProgress * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* 5. Live Progress & Running Clock (Minutes / Hours) */}
-          {isBusy && (
-            <div
-              className="space-y-2.5 pt-2.5 border-t border-[rgba(234,241,255,0.09)]"
-              data-testid={
-                status === 'upscaling'
-                  ? 'upscaling-status'
-                  : status === 'rendering'
-                    ? 'rendering-status'
-                    : 'encoding-status'
-              }
-            >
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 text-[#f5f5f8] min-w-0">
-                  {(status === 'upscaling' || status === 'encoding') && (
-                    <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin shrink-0" aria-hidden="true" />
-                  )}
-                  <span className="truncate">
-                    {activeRunMode === 'preview' ? '5s Preview · ' : ''}
-                    {isAudioOnly
-                      ? `Mastering & encoding ${activeAudioSpec.label}...`
-                      : status === 'upscaling'
-                        ? `AI 4K Upscaling Keyframes (${upscaleProgress.completed} / ${Math.max(1, upscaleProgress.total)}) · ${getAiUpscaleModelSpec(aiUpscaleSettings.model).shortLabel}...`
-                        : status === 'rendering'
-                          ? `Rendering & Live-Encoding ${exportFps} fps${activeWorkerCount > 1 ? ` · ${activeWorkerCount}× GPU` : ''} (${frameProgress.current} / ${activeTotalFrames})...`
-                          : resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe && exportGpuAcceleration
-                            ? `Muxing GPU .${activeVideoSpec.extension} (${activeEncodeCodec === 'hevc' ? 'H.265' : 'H.264'} · ${exportFps} fps)...`
-                            : `Finalizing ${activeVideoSpec.label} (${exportFps} fps)...`}
-                  </span>
-                </span>
-                <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
-                  <span
-                    data-testid="export-eta-remaining"
-                    className="text-[11px] text-[#a0a5b4]"
-                  >
-                    {liveProgress.remainingSec > 0
-                      ? `${formatMinutesHoursDuration(liveProgress.remainingSec)} left`
-                      : liveProgress.etaLabel}
-                  </span>
-                  <span
-                    data-testid="export-progress-percent"
-                    className="text-[#00d8ff] font-semibold"
-                  >
-                    {liveProgress.progressPct}%
-                  </span>
-                </div>
+                )}
               </div>
-              <div
-                role="progressbar"
-                aria-label="Export progress"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={liveProgress.progressPct}
-                data-testid="export-progress-bar"
-                className="h-2 rounded-full bg-white/10 overflow-hidden"
-              >
-                <div
-                  className="h-full bg-gradient-to-r from-[#00d8ff] to-[#63e6ff] transition-[width] duration-200"
-                  style={{ width: `${liveProgress.progressPct}%` }}
-                />
-              </div>
-              <div className="grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums text-[#a0a5b4] bg-[#07090e] px-2.5 py-1.5 rounded-md border border-[rgba(234,241,255,0.08)]">
-                <div>
-                  <span className="text-[#7b8394]">Running: </span>
-                  <span data-testid="export-running-clock" className="text-[#f5f5f8]">
-                    {elapsedClock} ({elapsedVerbose})
-                  </span>
-                </div>
-                <div className="text-center">
-                  <span className="text-[#7b8394]">Remaining: </span>
-                  <span className="text-[#00d8ff]">
-                    {liveProgress.remainingSec > 0
-                      ? formatMinutesHoursDuration(liveProgress.remainingSec)
-                      : 'Finalizing'}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="text-[#7b8394]">Est. Total: </span>
-                  <span className="text-[#f5f5f8]">
-                    {formatMinutesHoursDuration(projectedTotalSec)}
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
+            )}
 
-          {status === 'error' && errorMessage && (
-            <div
-              role="alert"
-              className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2"
-            >
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="leading-snug">{errorMessage}</span>
-              </div>
-              {aiUpscaleSettings.enabled && !isAudioOnly && (
-                <div className="flex flex-wrap items-center gap-2 pl-6">
-                  <button
-                    type="button"
-                    data-testid="export-error-disable-ai-upscale-btn"
-                    onClick={() => {
-                      setAiUpscaleSettings((prev) => ({ ...prev, enabled: false }));
-                      setErrorMessage(null);
-                      setStatus('idle');
-                    }}
-                    className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 text-[11px] font-medium transition-colors"
-                  >
-                    Disable AI 4K Upscale &amp; Retry Standard
-                  </button>
-                  {onOpenApiKeySettings && (
-                    <button
-                      type="button"
-                      onClick={onOpenApiKeySettings}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.18)] text-[#f5f5f8] text-[11px] font-medium transition-colors"
-                    >
-                      <KeyRound className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
-                      <span>Configure API Key</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {status === 'done' && downloadUrl && exportedSummary && (
-            exportedSummary.isPreviewExport ? (
-              <PreviewExportResultCard
-                mediaUrl={downloadUrl}
-                downloadFilename={downloadFilename}
-                streamMode={exportedSummary.streamMode}
-                formatLabel={exportedSummary.formatLabel}
-                extension={exportedSummary.extension}
-                windowStartSec={exportedSummary.windowStartSec ?? previewWindow.startSec}
-                windowEndSec={exportedSummary.windowEndSec ?? previewWindow.endSec}
-                exportedBytes={exportedBytes}
-                elapsedSec={totalElapsedSec}
-                fullClipDurationSec={fullClipDuration}
-                fps={exportedSummary.fps}
-                bitrateMbps={exportedSummary.bitrateMbps}
-                encoder={exportedSummary.encoder}
-                audioMode={exportedSummary.audioMode}
-                syncAudit={computePreviewSyncAudit(diagnosticEntries)}
-                onCommitFullExport={() => {
-                  if (rangeMode === 'preview') setRangeMode('full');
-                  void handleStartExport('full');
-                }}
-              />
-            ) : (
-              <div
-                data-testid="export-done-banner"
-                className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 flex items-center gap-2"
-              >
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-                <span>
-                  {exportedSummary.streamMode === 'audio-only' ? (
-                    <>
-                      Exported {exportedSummary.formatLabel}
-                      {exportedSummary.audioMastered ? ' · Pro Audio Mastered' : ''} ·{' '}
-                      {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)} (completed in{' '}
-                      {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
-                    </>
-                  ) : (
-                    <>
-                      Exported {exportedSummary.formatLabel} ({exportedSummary.fps ?? exportFps} fps ·{' '}
-                      {exportedSummary.bitrateMbps ? `${exportedSummary.bitrateMbps} Mbps CBR · ` : ''}
-                      {exportedSummary.encoder ?? 'hevc'}
-                      {exportedSummary.gpuUsed ? ' GPU' : ''} ·{' '}
-                      {exportedSummary.streamMode === 'video-only'
-                        ? 'Video Only'
-                        : exportedSummary.audioMastered
-                          ? 'Mastered Audio'
-                          : exportedSummary.audioMode === 'stream-copy'
-                            ? 'Original Audio'
-                            : exportedSummary.audioMode === 'lossless-alac'
-                              ? 'Lossless Audio'
-                              : 'AAC/Opus Audio'}{' '}
-                      · {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)}
-                      {exportedSummary.aiUpscaledKeyframes
-                        ? ` · AI 4K (${exportedSummary.aiUpscaledKeyframes} kf${exportedSummary.aiUpscaleModel ? ` · ${exportedSummary.aiUpscaleModel}` : ''})`
-                        : ''}{' '}
-                      · ran {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
-                    </>
-                  )}
-                </span>
-              </div>
-            )
-          )}
-          {/* Export Diagnostic Log (Frame Timestamps vs Audio Playhead + Stall Watchdog Alert) */}
-          <ExportDiagnosticPanel
-            entries={diagnosticEntries}
-            stallState={stallState}
-            status={status}
-            lastFrameTimestampSec={liveSyncMetrics.frameTimestampSec}
-            lastAudioPlayheadSec={liveSyncMetrics.audioPlayheadSec}
-            lastDriftMs={liveSyncMetrics.driftMs}
-            currentRenderFps={liveSyncMetrics.renderFps}
-            canFallbackToServer={isWebCodecsStageActive}
-            onTriggerServerFallback={triggerManualServerFallback}
-            onCancelExport={cancelActiveExport}
-            summaryMeta={{
-              resolution: `${dimensions.width}×${dimensions.height} (${ratioMeta.label})`,
-              fps: exportFps,
-              clipDurationSec: clipDuration,
-              pipeline: exportEstimate.pipelineLabel,
-            }}
-          />
+            {/* Export Diagnostic Log (Renders inside monitor column when entries exist) */}
+            <ExportDiagnosticPanel
+              entries={diagnosticEntries}
+              stallState={stallState}
+              status={status}
+              lastFrameTimestampSec={liveSyncMetrics.frameTimestampSec}
+              lastAudioPlayheadSec={liveSyncMetrics.audioPlayheadSec}
+              lastDriftMs={liveSyncMetrics.driftMs}
+              currentRenderFps={liveSyncMetrics.renderFps}
+              canFallbackToServer={isWebCodecsStageActive}
+              onTriggerServerFallback={triggerManualServerFallback}
+              onCancelExport={cancelActiveExport}
+              summaryMeta={{
+                resolution: `${dimensions.width}×${dimensions.height} (${ratioMeta.label})`,
+                fps: exportFps,
+                clipDurationSec: clipDuration,
+                pipeline: exportEstimate.pipelineLabel,
+              }}
+            />
+          </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-[rgba(234,241,255,0.11)] bg-[#0b0d13] flex items-center justify-between gap-3 shrink-0">
-          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-[#8d96aa] min-w-0">
-            <span className="truncate" title={downloadFilename}>
+        {/* PINNED BOTTOM ACTION BAR */}
+        <div className="px-4 py-2.5 border-t border-[rgba(234,241,255,0.1)] bg-[#090b10] flex items-center justify-between gap-3 shrink-0">
+          <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#8d96aa] min-w-0">
+            <span className="truncate text-[#cbd3e3]" title={downloadFilename}>
               {downloadFilename}
             </span>
             <span className="text-[#566075] shrink-0" aria-hidden="true">·</span>
-            <span className="text-[#c5cde0] whitespace-nowrap shrink-0">
+            <span className="text-[#00d8ff] whitespace-nowrap shrink-0">
               Est. {estimatedRunVerbose}
             </span>
           </div>
@@ -4223,7 +4186,7 @@ export function ExportModal({
                   setActiveRunMode('full');
                   setStatus('idle');
                 }}
-                className="px-4 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
+                className="px-4 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
               >
                 Cancel Export
               </button>
@@ -4232,7 +4195,7 @@ export function ExportModal({
                 <button
                   type="button"
                   onClick={() => void handleStartExport('preview')}
-                  className="px-3 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
+                  className="px-3 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
                 >
                   Re-Run 5s Preview
                 </button>
@@ -4240,12 +4203,10 @@ export function ExportModal({
                   href={downloadUrl}
                   download={downloadFilename}
                   data-testid="download-export-link"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#d6dce8] bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#d6dce8] bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    Save 5s .{(exportedSummary.extension).toUpperCase()}
-                  </span>
+                  <span>Save 5s .{(exportedSummary.extension).toUpperCase()}</span>
                 </a>
                 <button
                   type="button"
@@ -4254,16 +4215,14 @@ export function ExportModal({
                     if (rangeMode === 'preview') setRangeMode('full');
                     void handleStartExport('full');
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
                 >
                   {isAudioOnly ? (
                     <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
                   ) : (
                     <Film className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
-                  <span>
-                    Commit Full Export ({formatElapsedClock(fullClipDuration)})
-                  </span>
+                  <span>Commit Full Export ({formatElapsedClock(fullClipDuration)})</span>
                 </button>
               </>
             ) : status === 'done' && downloadUrl ? (
@@ -4271,7 +4230,7 @@ export function ExportModal({
                 <button
                   type="button"
                   onClick={() => void handleStartExport('full')}
-                  className="px-3.5 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
+                  className="px-3.5 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
                 >
                   Re-Export
                 </button>
@@ -4279,7 +4238,7 @@ export function ExportModal({
                   href={downloadUrl}
                   download={downloadFilename}
                   data-testid="download-export-link"
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
@@ -4292,7 +4251,7 @@ export function ExportModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3.5 py-2 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
+                  className="px-3.5 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
                 >
                   Cancel
                 </button>
@@ -4301,7 +4260,7 @@ export function ExportModal({
                     type="button"
                     data-testid="quick-preview-export-btn"
                     onClick={() => void handleStartExport('preview')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#00d8ff] bg-[#00d8ff]/10 hover:bg-[#00d8ff]/18 border border-[#00d8ff]/45 rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#00d8ff] bg-[#00d8ff]/10 hover:bg-[#00d8ff]/18 border border-[#00d8ff]/45 rounded-[5px] transition-colors whitespace-nowrap shrink-0"
                   >
                     <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>5s Preview</span>
@@ -4311,7 +4270,7 @@ export function ExportModal({
                   type="button"
                   onClick={() => void handleStartExport()}
                   data-testid="start-export-btn"
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
                 >
                   {rangeMode === 'preview' ? (
                     <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4322,7 +4281,7 @@ export function ExportModal({
                   )}
                   <span>
                     {rangeMode === 'preview'
-                      ? `Run 5s Preview Export (${outputRuntimeClock})`
+                      ? `Run 5s Preview (${outputRuntimeClock})`
                       : isAudioOnly
                         ? `Export ${activeAudioSpec.shortLabel} (${outputRuntimeClock})`
                         : isVideoOnly
