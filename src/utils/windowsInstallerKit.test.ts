@@ -156,6 +156,11 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.ok(pkgJson.devDependencies?.electron, 'electron must be in devDependencies');
   assert.ok(pkgJson.devDependencies?.['electron-builder'], 'electron-builder must be in devDependencies');
   assert.match(pkgJson.scripts?.['build:setup-exe'] ?? '', /electron-builder\s+--win\s+nsis\s+--x64/);
+  assert.match(
+    pkgJson.scripts?.['build:setup-exe'] ?? '',
+    /--publish\s+never/,
+    'build:setup-exe must pass --publish never so GitHub Actions CI does not fail requiring GH_TOKEN'
+  );
   assert.equal(pkgJson.scripts?.['dist:win'], 'npm run build:setup-exe');
   assert.equal(pkgJson.scripts?.['build:icon'], 'node scripts/generate-win-icon.mjs');
 

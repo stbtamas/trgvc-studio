@@ -11,7 +11,7 @@
     "build": "vite build && node scripts/build-desktop-server.mjs",
     "build:desktop-server": "node scripts/build-desktop-server.mjs",
     "build:icon": "node scripts/generate-win-icon.mjs",
-    "build:setup-exe": "npm run build && npm run build:icon && electron-builder --win nsis --x64 --config electron-builder.yml",
+    "build:setup-exe": "npm run build && npm run build:icon && electron-builder --win nsis --x64 --config electron-builder.yml --publish never",
     "dist:win": "npm run build:setup-exe",
     "electron:start": "npm run build && electron .",
     "start": "node server.ts",
