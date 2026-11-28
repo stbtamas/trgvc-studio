@@ -16,6 +16,7 @@ export interface LosslessExportBudgetInput {
   fps: number;
   workerMode: 'webcodecs' | 'mjpeg';
   pacingMode?: ExportResourcePacingMode;
+  recoveredFromCrash?: boolean;
   deviceMemoryGb?: number;
   cpuCores?: number;
   usedHeapMb?: number | null;
@@ -42,6 +43,8 @@ export interface LosslessExportResourceBudget {
   estimatedPeakBufferMb: number;
   heapPressureLevel: HeapPressureLevel;
   pacingMode: ExportResourcePacingMode;
+  /** Recommends server-nvenc streaming when crash recovery or high-VRAM pressure makes client WebCodecs risky. */
+  recommendedPipeline: 'server-nvenc' | 'auto';
   summaryLabel: string;
 }
 
@@ -127,7 +130,10 @@ export function computeLosslessExportBudget(
   const width = Math.max(2, Math.round(input.width));
   const height = Math.max(2, Math.round(input.height));
   const fps = Math.max(1, Math.round(input.fps));
-  const pacingMode: ExportResourcePacingMode = input.pacingMode ?? 'auto';
+  const recoveredFromCrash = Boolean(input.recoveredFromCrash);
+  const pacingMode: ExportResourcePacingMode = recoveredFromCrash
+    ? 'low-ram'
+    : (input.pacingMode ?? 'auto');
   const deviceMemoryGb = Math.max(1, input.deviceMemoryGb ?? 8);
   const cpuCores = Math.max(1, Math.round(input.cpuCores ?? 4));
   const isHardwareGpu = input.isHardwareGpu ?? true;
@@ -143,41 +149,49 @@ export function computeLosslessExportBudget(
   let maxInFlightChunks: number;
   let yieldPauseMs: number;
 
-  if (pacingMode === 'low-ram' || heapPressureLevel === 'critical' || deviceMemoryGb <= 4) {
-    // Ultra-safe bounded sequential streaming: 1 worker, minimal canvas surfaces,
+  if (
+    recoveredFromCrash ||
+    pacingMode === 'low-ram' ||
+    heapPressureLevel === 'critical' ||
+    deviceMemoryGb <= 4
+  ) {
+    // Ultra-safe bounded sequential streaming: 1 worker, 1 canvas surface,
     // strict per-chunk ACK before allocating the next burst — zero quality/resolution loss.
     maxWorkers = 1;
     ringBufferSize = 1;
     chunkFrameCount = is4k ? 4 : is2k ? 6 : 8;
     maxInFlightChunks = 0;
-    yieldPauseMs = heapPressureLevel === 'critical' ? 40 : 16;
+    yieldPauseMs = heapPressureLevel === 'critical' ? 40 : recoveredFromCrash ? 20 : 16;
   } else {
     const coreWorkerCap = Math.max(1, Math.floor(cpuCores / 2));
 
     if (is4k) {
       // 4K canvases consume ~33 MB RGBA each + effect scratch buffers (~100 MB per worker).
-      // Cap at 1 worker unless high-RAM desktop with dedicated hardware GPU.
+      // Single surface per worker and cap at 1 worker unless high-RAM workstation (>=16GB, >=12 cores).
       const allowDual4k =
         deviceMemoryGb >= 16 &&
-        cpuCores >= 8 &&
+        cpuCores >= 12 &&
         isHardwareGpu &&
         heapPressureLevel === 'normal';
       maxWorkers = allowDual4k ? Math.min(2, coreWorkerCap) : 1;
-      ringBufferSize = input.workerMode === 'webcodecs' ? 2 : 1;
+      ringBufferSize = 1;
       chunkFrameCount = input.workerMode === 'webcodecs' ? 12 : 6;
       maxInFlightChunks = heapPressureLevel === 'elevated' ? 0 : 1;
-      yieldPauseMs = heapPressureLevel === 'elevated' ? 18 : 4;
+      yieldPauseMs = heapPressureLevel === 'elevated' ? 18 : 6;
     } else if (is2k) {
-      const target2k =
-        deviceMemoryGb >= 8 && isHardwareGpu && heapPressureLevel === 'normal' ? 2 : 1;
-      maxWorkers = Math.min(target2k, coreWorkerCap);
-      ringBufferSize = input.workerMode === 'webcodecs' ? 2 : 2;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 18 : 10;
+      const allowDual2k =
+        deviceMemoryGb > 8 &&
+        input.workerMode !== 'webcodecs' &&
+        isHardwareGpu &&
+        heapPressureLevel === 'normal';
+      maxWorkers = Math.min(allowDual2k ? 2 : 1, coreWorkerCap);
+      ringBufferSize = 1;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 16 : 10;
       maxInFlightChunks = heapPressureLevel === 'elevated' ? 0 : 1;
-      yieldPauseMs = heapPressureLevel === 'elevated' ? 16 : 0;
+      yieldPauseMs = heapPressureLevel === 'elevated' ? 16 : 4;
     } else {
       // 1080p / 720p: high throughput while keeping total RAM cleanly bounded
-      let targetHd = deviceMemoryGb >= 8 && isHardwareGpu ? 3 : 2;
+      let targetHd = deviceMemoryGb >= 16 && isHardwareGpu ? 3 : 2;
       if (heapPressureLevel === 'elevated') {
         targetHd = Math.min(targetHd, 2);
       }
@@ -188,6 +202,14 @@ export function computeLosslessExportBudget(
       yieldPauseMs = heapPressureLevel === 'elevated' ? 12 : 0;
     }
   }
+
+  const recommendedPipeline: 'server-nvenc' | 'auto' =
+    recoveredFromCrash ||
+    pacingMode === 'low-ram' ||
+    heapPressureLevel === 'critical' ||
+    (is4k && deviceMemoryGb <= 8)
+      ? 'server-nvenc'
+      : 'auto';
 
   // Estimate peak active buffer footprint (MB):
   // - OffscreenCanvas ring surfaces + 2 internal scratch/effect canvases per worker (RGBA 4 bytes/px)
@@ -219,6 +241,7 @@ export function computeLosslessExportBudget(
     estimatedPeakBufferMb,
     heapPressureLevel,
     pacingMode,
+    recommendedPipeline,
     summaryLabel,
   };
 }

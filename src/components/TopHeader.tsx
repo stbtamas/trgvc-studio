@@ -764,6 +764,19 @@ export function TopHeader({
                   </span>
                   <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">?</span>
                 </button>
+                <div className="my-1 border-t border-[var(--studio-border)]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-view-promo-page"
+                  onClick={() => runMenuAction(() => window.__showVexoraPromo?.())}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Film className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>App Overview &amp; Showcase</span>
+                  </span>
+                </button>
               </div>
             )}
           </div>

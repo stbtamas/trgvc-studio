@@ -7,6 +7,7 @@ import type { PreviewSyncAudit } from '../utils/exportPreviewBuffer';
 
 interface PreviewExportResultCardProps {
   mediaUrl: string;
+  downloadUrl?: string;
   downloadFilename: string;
   streamMode: ExportStreamMode;
   formatLabel: string;
@@ -26,6 +27,7 @@ interface PreviewExportResultCardProps {
 
 export function PreviewExportResultCard({
   mediaUrl,
+  downloadUrl,
   downloadFilename,
   streamMode,
   formatLabel,
@@ -137,7 +139,7 @@ export function PreviewExportResultCard({
           </span>
           <div className="flex items-center gap-2 ml-auto shrink-0">
             <a
-              href={mediaUrl}
+              href={downloadUrl || mediaUrl}
               download={downloadFilename}
               data-testid="download-preview-export-link"
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] text-[#d6dce8] text-xs font-medium transition-colors whitespace-nowrap"

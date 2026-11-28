@@ -453,7 +453,19 @@ export default function App() {
       unsubApiKey?.();
     };
   }, [autoUpdate.checkForUpdates]);
-  const [activeSection, setActiveSection] = useState<StudioPrimarySection>('audio');
+  const [activeSection, setActiveSection] = useState<StudioPrimarySection>(
+    () => window.__vexoraInitialSection ?? 'audio'
+  );
+  useEffect(() => {
+    const handleExternalSectionSelect = (event: Event) => {
+      const next = (event as CustomEvent<StudioPrimarySection>).detail;
+      if (next === 'audio' || next === 'video' || next === 'picture' || next === 'ai') {
+        setActiveSection(next);
+      }
+    };
+    window.addEventListener('vexora:select-section', handleExternalSectionSelect);
+    return () => window.removeEventListener('vexora:select-section', handleExternalSectionSelect);
+  }, []);
   const [pictureImportPayload, setPictureImportPayload] = useState<{
     id: string;
     dataUrl: string;
@@ -487,6 +499,14 @@ export default function App() {
     message: string;
     safeExportEnabled: boolean;
   } | null>(null);
+  const [recoveredFromExportCrash, setRecoveredFromExportCrash] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.sessionStorage.getItem('vexora-export-crash-recovered') === '1';
+    } catch {
+      return false;
+    }
+  });
   const hasCompletedInitialRecoveryRef = useRef<boolean>(false);
   const [albumArtBackdropPalette, setAlbumArtBackdropPalette] = useState<PalettePreset | null>(null);
   const [backdropPaletteSource, setBackdropPaletteSource] = useState<'preset' | 'album-art'>('preset');
@@ -786,6 +806,12 @@ export default function App() {
       const crashedDuringExport = Boolean(interruptedExport || urlFlags.recoveredFromCrash);
 
       if (crashedDuringExport) {
+        setRecoveredFromExportCrash(true);
+        try {
+          window.sessionStorage.setItem('vexora-export-crash-recovered', '1');
+        } catch {
+          // Ignore storage error
+        }
         clearExportInProgress();
         if (typeof window !== 'undefined' && urlFlags.recoveredFromCrash) {
           try {
@@ -4888,6 +4914,7 @@ export default function App() {
         <ExportModal
           isOpen={isExportOpen}
           initialStreamMode={exportInitialMode}
+          recoveredFromExportCrash={recoveredFromExportCrash}
           onClose={() => setIsExportOpen(false)}
           duration={duration}
           config={config}

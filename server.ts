@@ -2376,6 +2376,73 @@ interface StreamingExportSession {
 
 const activeStreamSessions = new Map<string, StreamingExportSession>();
 
+interface CompletedExportDownload {
+  token: string;
+  filePath: string;
+  tempDir: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: number;
+  expiresAt: number;
+}
+
+const MAX_COMPLETED_EXPORT_DOWNLOADS = 6;
+const COMPLETED_EXPORT_TTL_MS = 15 * 60 * 1000;
+const completedExportDownloads = new Map<string, CompletedExportDownload>();
+const DOWNLOAD_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function cleanupCompletedExportDownload(entry: CompletedExportDownload): Promise<void> {
+  completedExportDownloads.delete(entry.token);
+  await fs.promises.rm(entry.tempDir, { recursive: true, force: true }).catch(() => undefined);
+}
+
+async function registerCompletedExportDownload(options: {
+  outputPath: string;
+  tempDir: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+}): Promise<string> {
+  // Evict oldest entries if registry is full so disk usage stays bounded
+  while (completedExportDownloads.size >= MAX_COMPLETED_EXPORT_DOWNLOADS) {
+    const oldest = completedExportDownloads.values().next().value as
+      | CompletedExportDownload
+      | undefined;
+    if (!oldest) break;
+    await cleanupCompletedExportDownload(oldest);
+  }
+
+  // Delete intermediate segment/spool files right away, keeping only the finalized output file
+  const keepName = path.basename(options.outputPath);
+  try {
+    const entries = await fs.promises.readdir(options.tempDir);
+    await Promise.all(
+      entries
+        .filter((name) => name !== keepName)
+        .map((name) =>
+          fs.promises.rm(path.join(options.tempDir, name), { recursive: true, force: true }).catch(() => undefined)
+        )
+    );
+  } catch {
+    // Ignore cleanup errors on intermediate files
+  }
+
+  const token = crypto.randomUUID();
+  const now = Date.now();
+  completedExportDownloads.set(token, {
+    token,
+    filePath: options.outputPath,
+    tempDir: options.tempDir,
+    filename: options.filename.replace(/[\r\n"]/g, '_'),
+    mimeType: options.mimeType,
+    sizeBytes: options.sizeBytes,
+    createdAt: now,
+    expiresAt: now + COMPLETED_EXPORT_TTL_MS,
+  });
+  return token;
+}
+
 function writeBufferWithBackpressure(
   writable: NodeJS.WritableStream,
   chunk: Buffer
@@ -2436,7 +2503,10 @@ function closeWriteStreamSafe(stream: fs.WriteStream | null): Promise<void> {
   });
 }
 
-async function cleanupStreamSession(session: StreamingExportSession): Promise<void> {
+async function cleanupStreamSession(
+  session: StreamingExportSession,
+  options?: { preserveOutputDir?: boolean }
+): Promise<void> {
   if (session.cleaned) return;
   session.cleaned = true;
   session.aborted = true;
@@ -2469,15 +2539,22 @@ async function cleanupStreamSession(session: StreamingExportSession): Promise<vo
   if (session.audioPath) {
     await fs.promises.unlink(session.audioPath).catch(() => undefined);
   }
-  await fs.promises.rm(session.tempDir, { recursive: true, force: true }).catch(() => undefined);
+  if (!options?.preserveOutputDir) {
+    await fs.promises.rm(session.tempDir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
-// Reap stale streaming sessions every 2 minutes so temp files never accumulate on abandoned tabs
+// Reap stale streaming sessions & expired disk-backed export downloads every 2 minutes
 const streamReaperTimer = setInterval(() => {
   const now = Date.now();
   for (const session of activeStreamSessions.values()) {
     if (!session.finalizing && now - session.lastActivityAt > STREAM_SESSION_TTL_MS) {
       void cleanupStreamSession(session);
+    }
+  }
+  for (const entry of completedExportDownloads.values()) {
+    if (now > entry.expiresAt) {
+      void cleanupCompletedExportDownload(entry);
     }
   }
 }, 2 * 60 * 1000);
@@ -3305,6 +3382,50 @@ app.post('/api/export/stream/:sessionId/finish', async (req, res) => {
         session.videoFormatSpec.id !== 'gif-hq' &&
         session.usedBackend !== 'cpu');
 
+    const finalBackend =
+      session.inputKind === 'bitstream' ? 'webcodecs' : session.usedBackend;
+    const finalPipeline =
+      session.inputKind === 'bitstream'
+        ? 'live-stream-webcodecs'
+        : session.usedBackend === 'nvenc'
+          ? 'live-stream-nvenc'
+          : session.usedBackend === 'cpu'
+            ? 'live-stream-cpu'
+            : 'live-stream-gpu';
+    const finalBitrateMbps = Math.round(session.targetBitrateBps / 1_000_000);
+
+    const wantsFileUrl =
+      req.query.delivery === 'file-url' ||
+      String(req.headers['x-export-delivery'] || '').toLowerCase() === 'file-url';
+
+    if (wantsFileUrl) {
+      await cleanupStreamSession(session, { preserveOutputDir: true });
+      const downloadToken = await registerCompletedExportDownload({
+        outputPath,
+        tempDir: session.tempDir,
+        filename: session.downloadFilename,
+        mimeType: session.videoFormatSpec.mimeType,
+        sizeBytes: stat.size,
+      });
+      res.json({
+        delivery: 'file-url',
+        downloadUrl: `/api/export/download/${downloadToken}?download=1`,
+        previewUrl: `/api/export/download/${downloadToken}`,
+        filename: session.downloadFilename,
+        sizeBytes: stat.size,
+        codec: finalCodec,
+        encoder: finalEncoder,
+        gpuUsed: finalGpuUsed,
+        audioMode: finalAudioMode,
+        audioMastered: Boolean(session.audioFilter),
+        fps: session.targetFps,
+        bitrateMbps: finalBitrateMbps,
+        backend: finalBackend,
+        pipeline: finalPipeline,
+      });
+      return;
+    }
+
     res.setHeader('Content-Type', session.videoFormatSpec.mimeType);
     res.setHeader('Content-Length', String(stat.size));
     res.setHeader('Content-Disposition', `attachment; filename="${session.downloadFilename}"`);
@@ -3314,24 +3435,9 @@ app.post('/api/export/stream/:sessionId/finish', async (req, res) => {
     res.setHeader('X-Audio-Mode', finalAudioMode);
     res.setHeader('X-Audio-Mastered', session.audioFilter ? 'true' : 'false');
     res.setHeader('X-Export-Fps', String(session.targetFps));
-    res.setHeader(
-      'X-Export-Backend',
-      session.inputKind === 'bitstream' ? 'webcodecs' : session.usedBackend
-    );
-    res.setHeader(
-      'X-Export-Pipeline',
-      session.inputKind === 'bitstream'
-        ? 'live-stream-webcodecs'
-        : session.usedBackend === 'nvenc'
-          ? 'live-stream-nvenc'
-          : session.usedBackend === 'cpu'
-            ? 'live-stream-cpu'
-            : 'live-stream-gpu'
-    );
-    res.setHeader(
-      'X-Video-Bitrate-Mbps',
-      String(Math.round(session.targetBitrateBps / 1_000_000))
-    );
+    res.setHeader('X-Export-Backend', finalBackend);
+    res.setHeader('X-Export-Pipeline', finalPipeline);
+    res.setHeader('X-Video-Bitrate-Mbps', String(finalBitrateMbps));
 
     const stream = fs.createReadStream(outputPath);
     stream.on('error', (streamErr) => {
@@ -3356,6 +3462,94 @@ app.post('/api/export/stream/:sessionId/finish', async (req, res) => {
       });
     }
   }
+});
+
+// Zero-RAM disk-backed export download & Range-enabled video preview endpoint
+app.get('/api/export/download/:token', async (req, res) => {
+  const token = String(req.params.token || '').trim();
+  if (!DOWNLOAD_TOKEN_RE.test(token)) {
+    res.status(400).json({ error: 'Invalid export download token.' });
+    return;
+  }
+
+  const entry = completedExportDownloads.get(token);
+  if (!entry || Date.now() > entry.expiresAt) {
+    if (entry) {
+      void cleanupCompletedExportDownload(entry);
+    }
+    res.status(404).json({ error: 'Export download has expired or was cleaned up. Please re-export.' });
+    return;
+  }
+
+  let stat: fs.Stats;
+  try {
+    stat = await fs.promises.stat(entry.filePath);
+    if (!stat.isFile()) {
+      res.status(404).json({ error: 'Exported media file is unavailable.' });
+      return;
+    }
+  } catch {
+    void cleanupCompletedExportDownload(entry);
+    res.status(404).json({ error: 'Exported media file is unavailable.' });
+    return;
+  }
+
+  const totalSize = stat.size;
+  const forceDownload = req.query.download === '1' || req.query.download === 'true';
+  res.setHeader('Content-Type', entry.mimeType);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader(
+    'Content-Disposition',
+    `${forceDownload ? 'attachment' : 'inline'}; filename="${entry.filename}"`
+  );
+
+  const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
+  if (rangeHeader.startsWith('bytes=')) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (!match) {
+      res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+      return;
+    }
+    const rawStart = match[1];
+    const rawEnd = match[2];
+    let start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+    let end = rawEnd ? Number.parseInt(rawEnd, 10) : totalSize - 1;
+    if (!rawStart && rawEnd) {
+      const suffixLen = Number.parseInt(rawEnd, 10);
+      start = Math.max(0, totalSize - suffixLen);
+      end = totalSize - 1;
+    }
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      end >= totalSize ||
+      start > end
+    ) {
+      res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+      return;
+    }
+
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+    res.setHeader('Content-Length', String(end - start + 1));
+    const rangeStream = fs.createReadStream(entry.filePath, { start, end });
+    rangeStream.on('error', () => {
+      if (!res.headersSent) res.status(500).end();
+      else res.destroy();
+    });
+    rangeStream.pipe(res);
+    return;
+  }
+
+  res.setHeader('Content-Length', String(totalSize));
+  const fullStream = fs.createReadStream(entry.filePath);
+  fullStream.on('error', () => {
+    if (!res.headersSent) res.status(500).end();
+    else res.destroy();
+  });
+  fullStream.pipe(res);
 });
 
 app.post('/api/export/audio', exportUpload.single('audio'), async (req, res) => {

@@ -102,7 +102,8 @@ function createOffscreenRingBuffer(width: number, height: number, count: number)
     const surface = new OffscreenCanvas(width, height);
     const ctx = surface.getContext('2d', {
       alpha: false,
-      desynchronized: true,
+      // Synchronized surface avoids D3D11 SharedImage mailbox crashes during sustained export readbacks
+      desynchronized: false,
       willReadFrequently: false,
       colorSpace: 'srgb',
     });
@@ -220,6 +221,11 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     4,
     requestedChunkFrames ?? getStreamChunkFrameCount(width, height, mode)
   );
+  const framePixels = Math.max(1, width * height);
+  const isHighRes = framePixels >= 3_000_000;
+  // Periodic macrotask yield flushes Skia/D3D11 GPU command buffers so long 4K renders never trip Windows 2s TDR
+  const frameYieldEvery = framePixels >= 6_000_000 || MAX_IN_FLIGHT_CHUNKS === 0 ? 4 : 8;
+  const frameYieldMs = Math.max(2, Math.min(8, interChunkYieldMs || 2));
   let nextChunkSeq = 0;
 
   const postStreamChunk = async (
@@ -296,17 +302,18 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         throw new Error('Missing WebCodecs probe configuration for GPU worker.');
       }
 
-      const ringSize = Math.max(
+      const rawRingSize = Math.max(
         1,
         requestedRingSize ?? getExportRingBufferSize(width, height, 'webcodecs')
       );
+      const ringSize = isHighRes ? 1 : rawRingSize;
       const ring = createOffscreenRingBuffer(width, height, ringSize);
       activeRing = ring;
 
       const pendingWebCodecsChunks: Uint8Array[] = [];
       let pendingWebCodecsBytes = 0;
       let pendingWebCodecsFrames = 0;
-      const WEBCODECS_FLUSH_BYTE_THRESHOLD = 6 * 1024 * 1024; // ~6 MB flush cap
+      const WEBCODECS_FLUSH_BYTE_THRESHOLD = 3 * 1024 * 1024; // ~3 MB flush cap to keep worker RAM flat
 
       pipeline = createWebCodecsFramePipeline({
         probe,
@@ -426,6 +433,10 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
             audioPlayheadSec: sampledAudioPlayheadSec,
           } satisfies ExportWorkerResponse);
         }
+
+        if ((localIdx + 1) % frameYieldEvery === 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, frameYieldMs));
+        }
       }
 
       if (streaming) {
@@ -462,10 +473,11 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     }
 
     // Parallel MJPEG mode: GPU OffscreenCanvas streaming bounded chunks straight to live Server NVENC
-    const poolSize = Math.max(
+    const rawPoolSize = Math.max(
       1,
       requestedRingSize ?? getExportRingBufferSize(width, height, 'mjpeg')
     );
+    const poolSize = isHighRes ? 1 : rawPoolSize;
     const jpegQuality = requestedMjpegQuality ?? getExportMjpegQuality(width, height);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
     activeRing = ring;
@@ -582,12 +594,18 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       );
 
       const targetIdx = streaming ? batchWriteCursor++ : localIdx;
-      slotPromises[slotIndex] = activeSurface.surface
+      const encodePromise = activeSurface.surface
         .convertToBlob({ type: 'image/jpeg', quality: jpegQuality })
         .then((blob) => blob.arrayBuffer())
         .then((ab) => {
           jpegBatch[targetIdx] = new Uint8Array(ab);
         });
+      if (poolSize === 1) {
+        // Complete single-surface readback before reusing the surface so GPU never clones backing textures
+        await encodePromise;
+      } else {
+        slotPromises[slotIndex] = encodePromise;
+      }
 
       if (streaming && batchWriteCursor >= effectiveChunkFrames) {
         await flushMjpegBatch();
@@ -604,6 +622,10 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
           frameTimestampSec: tSec,
           audioPlayheadSec: sampledAudioPlayheadSec,
         } satisfies ExportWorkerResponse);
+      }
+
+      if ((localIdx + 1) % frameYieldEvery === 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, frameYieldMs));
       }
     }
 

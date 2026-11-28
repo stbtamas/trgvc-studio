@@ -3,34 +3,1510 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#181818" />
+    <meta name="theme-color" content="#0a0c10" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="VEXORA Studio by TRGVC" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="/assets/aistudio/logoback_18eb1053.png" />
-    <title>VEXORA Studio by TRGVC</title>
+    <title>VEXORA Studio by TRGVC — Audio Visualizer, Video NLE, Photo Darkroom &amp; AI Lab</title>
     <meta
       name="description"
-      content="VEXORA Studio by TRGVC — audio visualizer and synced lyric video studio with breathing outer glow, motion blur, pro audio mastering, and GPU export."
-    />
-    <meta property="og:title" content="VEXORA Studio by TRGVC" />
-    <meta
-      property="og:description"
-      content="VEXORA Studio by TRGVC — audio visualizer and synced lyric video studio with breathing outer glow, motion blur, pro audio mastering, and GPU export."
+      content="Create beat-reactive audio visualizers, multi-track 4K videos, layered photo edits, and AI-assisted media inside VEXORA Studio by TRGVC for Windows and web."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="VEXORA Studio by TRGVC" />
+    <meta
+      property="og:title"
+      content="VEXORA Studio by TRGVC — Audio Visualizer, Video NLE, Photo Darkroom & AI Lab"
+    />
+    <meta
+      property="og:description"
+      content="Create beat-reactive audio visualizers, multi-track 4K videos, layered photo edits, and AI-assisted media inside VEXORA Studio by TRGVC."
+    />
+    <meta property="og:image" content="/promo/screen-audio-studio.png" />
+    <meta property="og:image:width" content="1440" />
+    <meta property="og:image:height" content="900" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="VEXORA Studio by TRGVC — Audio Visualizer, Video NLE, Photo Darkroom & AI Lab"
+    />
+    <meta
+      name="twitter:description"
+      content="Unified desktop-class suite for beat-synced audio visualizers, multi-track video editing, photo darkroom typography, and 4K GPU export."
+    />
+    <meta name="twitter:image" content="/promo/screen-audio-studio.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "VEXORA Studio by TRGVC",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Windows 10, Windows 11, Web Browser",
+        "description": "Unified production workstation combining a beat-reactive audio visualizer and synced lyric editor, multi-track video NLE, Photoshop-grade photo darkroom with custom text overlays, AI Creative Lab, and full-quality 4K export with RAM and GPU memory protection.",
+        "author": {
+          "@type": "Organization",
+          "name": "TRGVC"
+        },
+        "screenshot": [
+          "/promo/screen-audio-studio.png",
+          "/promo/screen-video-studio.png",
+          "/promo/screen-picture-studio.png",
+          "/promo/screen-export-studio.png",
+          "/promo/screen-ai-studio.png"
+        ],
+        "featureList": [
+          "18+ beat-reactive audio visualizer templates with dynamic outer glow and motion blur",
+          "Synced lyric timeline with beat-grid snapping, SRT/LRC export, and rhythm alignment",
+          "Multi-track Video NLE supporting HEVC/H.265, ProRes, MKV, and large raw files",
+          "Picture Darkroom with RGB histogram, exposure and levels, layers, text overlay tool, and multi-format export",
+          "AI Creative Lab featuring music generation, 4K keyframe upscaling, video synthesis, and transcription",
+          "Wide 3-column Export Media Studio up to 4K UHD 60fps with automatic RAM and GPU Memory Guard"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
+    <style>
+      #vexora-promo-page {
+        --vp-bg: #0a0c10;
+        --vp-surface: #11141c;
+        --vp-surface-alt: #161a24;
+        --vp-border: rgba(234, 241, 255, 0.09);
+        --vp-border-strong: rgba(234, 241, 255, 0.16);
+        --vp-ink: #f3f5fa;
+        --vp-ink-secondary: #a8b1c4;
+        --vp-ink-muted: #7a8396;
+        --vp-accent: #2680eb;
+        --vp-accent-hover: #3b91f7;
+        --vp-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        --vp-body: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        --vp-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+        min-height: 100vh;
+        background-color: var(--vp-bg);
+        color: var(--vp-ink);
+        font-family: var(--vp-body);
+        line-height: 1.6;
+        overflow-x: hidden;
+      }
+
+      #vexora-promo-page *,
+      #vexora-promo-page *::before,
+      #vexora-promo-page *::after {
+        box-sizing: border-box;
+      }
+
+      .vp-container {
+        width: 100%;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 0 32px;
+      }
+
+      /* Strict 3-Zone Top Navigation Bar */
+      .vp-header {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: rgba(10, 12, 16, 0.88);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--vp-border);
+      }
+
+      .vp-header-inner {
+        height: 64px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 32px;
+      }
+
+      .vp-brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--vp-ink);
+        text-decoration: none;
+        font-family: var(--vp-display);
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .vp-brand img {
+        width: 26px;
+        height: 26px;
+        border-radius: 5px;
+        object-fit: cover;
+        border: 1px solid var(--vp-border-strong);
+      }
+
+      .vp-nav {
+        display: flex;
+        align-items: center;
+        gap: 28px;
+      }
+
+      .vp-nav a {
+        color: var(--vp-ink-secondary);
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+        padding: 6px 0;
+        border-bottom: 1px solid transparent;
+        transition: color 150ms ease, border-color 150ms ease;
+      }
+
+      .vp-nav a:hover,
+      .vp-nav a:focus-visible {
+        color: var(--vp-ink);
+        border-bottom-color: var(--vp-border-strong);
+        outline: none;
+      }
+
+      .vp-btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 20px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: var(--vp-accent);
+        color: #ffffff;
+        font-family: var(--vp-body);
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.2;
+        text-decoration: none;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      .vp-btn-primary:hover {
+        background: var(--vp-accent-hover);
+      }
+
+      .vp-btn-primary:active {
+        transform: translateY(1px);
+      }
+
+      .vp-btn-primary:focus-visible,
+      .vp-btn-secondary:focus-visible,
+      .vp-tab-btn:focus-visible,
+      .vp-inline-link:focus-visible,
+      .vp-shot-trigger:focus-visible,
+      .vp-lightbox-close:focus-visible {
+        outline: 2px solid var(--vp-accent);
+        outline-offset: 3px;
+      }
+
+      .vp-btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 18px;
+        border: 1px solid var(--vp-border-strong);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--vp-ink);
+        font-family: var(--vp-body);
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1.2;
+        text-decoration: none;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: background-color 160ms ease, border-color 160ms ease;
+      }
+
+      .vp-btn-secondary:hover {
+        background: rgba(234, 241, 255, 0.05);
+        border-color: rgba(234, 241, 255, 0.28);
+      }
+
+      /* Hero Section */
+      .vp-hero {
+        padding: 72px 0 88px;
+        border-bottom: 1px solid var(--vp-border);
+      }
+
+      .vp-hero-copy {
+        max-width: 780px;
+      }
+
+      .vp-meta-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        color: var(--vp-ink-muted);
+        margin-bottom: 20px;
+      }
+
+      .vp-meta-line .vp-sep {
+        color: rgba(234, 241, 255, 0.24);
+      }
+
+      .vp-hero h1 {
+        margin: 0 0 20px;
+        font-family: var(--vp-display);
+        font-size: clamp(2.35rem, 4.2vw, 3.75rem);
+        font-weight: 700;
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+        color: var(--vp-ink);
+        text-wrap: balance;
+      }
+
+      .vp-hero-lead {
+        margin: 0 0 32px;
+        max-width: 64ch;
+        font-size: 17px;
+        line-height: 1.65;
+        color: var(--vp-ink-secondary);
+      }
+
+      .vp-hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 48px;
+      }
+
+      .vp-hero-stage {
+        position: relative;
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid var(--vp-border-strong);
+        background: var(--vp-surface);
+      }
+
+      .vp-shot-trigger {
+        display: block;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        cursor: zoom-in;
+        text-align: left;
+      }
+
+      .vp-shot-img {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+        background: var(--vp-surface);
+        transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      .vp-shot-trigger:hover .vp-shot-img {
+        transform: scale(1.008);
+      }
+
+      .vp-hero-caption {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 20px;
+        border-top: 1px solid var(--vp-border);
+        background: var(--vp-surface);
+        font-size: 13px;
+        color: var(--vp-ink-secondary);
+      }
+
+      .vp-mono {
+        font-family: var(--vp-mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Key Metrics Strip (unboxed, clean hairline dividers) */
+      .vp-metrics-row {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 24px;
+        margin-top: 40px;
+        padding-top: 32px;
+        border-top: 1px solid var(--vp-border);
+      }
+
+      .vp-metric-val {
+        font-family: var(--vp-display);
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        color: var(--vp-ink);
+        margin-bottom: 4px;
+      }
+
+      .vp-metric-label {
+        font-size: 13px;
+        color: var(--vp-ink-muted);
+      }
+
+      /* Section Shared Layout */
+      .vp-section {
+        padding: 96px 0;
+        border-bottom: 1px solid var(--vp-border);
+      }
+
+      .vp-section-header {
+        max-width: 680px;
+        margin-bottom: 56px;
+      }
+
+      .vp-kicker {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--vp-ink-muted);
+        margin: 0 0 10px;
+      }
+
+      .vp-section-header h2 {
+        margin: 0 0 14px;
+        font-family: var(--vp-display);
+        font-size: clamp(1.75rem, 3vw, 2.5rem);
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: -0.025em;
+        text-wrap: balance;
+      }
+
+      .vp-section-header p {
+        margin: 0;
+        font-size: 16px;
+        color: var(--vp-ink-secondary);
+        max-width: 62ch;
+      }
+
+      /* Asymmetric 4-Workspace Editorial Rows */
+      .vp-workspace-list {
+        display: flex;
+        flex-direction: column;
+        gap: 64px;
+      }
+
+      .vp-workspace-row {
+        display: grid;
+        grid-template-columns: 5fr 7fr;
+        gap: 48px;
+        align-items: center;
+      }
+
+      .vp-workspace-row.vp-reverse {
+        grid-template-columns: 7fr 5fr;
+      }
+
+      .vp-workspace-row.vp-reverse .vp-workspace-media {
+        order: 1;
+      }
+
+      .vp-workspace-row.vp-reverse .vp-workspace-text {
+        order: 2;
+      }
+
+      .vp-workspace-text h3 {
+        margin: 0 0 14px;
+        font-family: var(--vp-display);
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.25;
+        text-wrap: balance;
+      }
+
+      .vp-workspace-text p {
+        margin: 0 0 20px;
+        font-size: 15.5px;
+        color: var(--vp-ink-secondary);
+      }
+
+      .vp-spec-list {
+        list-style: none;
+        margin: 0 0 24px;
+        padding: 0;
+        border-top: 1px solid var(--vp-border);
+      }
+
+      .vp-spec-list li {
+        padding: 10px 0;
+        border-bottom: 1px solid var(--vp-border);
+        font-size: 13.5px;
+        color: var(--vp-ink-secondary);
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .vp-spec-list li strong {
+        color: var(--vp-ink);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+
+      .vp-spec-list li span {
+        text-align: right;
+      }
+
+      .vp-inline-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--vp-accent-hover);
+        font-family: var(--vp-body);
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        transition: color 150ms ease;
+      }
+
+      .vp-inline-link:hover {
+        color: #70b2ff;
+      }
+
+      .vp-workspace-media {
+        border-radius: 10px;
+        overflow: hidden;
+        border: 1px solid var(--vp-border);
+        background: var(--vp-surface);
+      }
+
+      /* Interactive Screenshot Showcase */
+      .vp-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 6px;
+        border-radius: 8px;
+        background: var(--vp-surface);
+        border: 1px solid var(--vp-border);
+        margin-bottom: 28px;
+        width: fit-content;
+        max-width: 100%;
+      }
+
+      .vp-tab-btn {
+        padding: 9px 16px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--vp-ink-secondary);
+        font-family: var(--vp-body);
+        font-size: 13.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+      }
+
+      .vp-tab-btn:hover {
+        color: var(--vp-ink);
+      }
+
+      .vp-tab-btn[aria-selected='true'] {
+        background: var(--vp-surface-alt);
+        color: var(--vp-ink);
+        border-color: rgba(38, 128, 235, 0.55);
+      }
+
+      .vp-showcase-frame {
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid var(--vp-border-strong);
+        background: var(--vp-surface);
+      }
+
+      .vp-showcase-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 18px 24px;
+        border-top: 1px solid var(--vp-border);
+      }
+
+      .vp-showcase-bar h3 {
+        margin: 0 0 4px;
+        font-family: var(--vp-display);
+        font-size: 17px;
+        font-weight: 600;
+      }
+
+      .vp-showcase-bar p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--vp-ink-secondary);
+        max-width: 68ch;
+      }
+
+      /* Export Engine & Specs */
+      .vp-export-grid {
+        display: grid;
+        grid-template-columns: 7fr 5fr;
+        gap: 48px;
+        align-items: start;
+      }
+
+      .vp-specs-table {
+        width: 100%;
+        border-collapse: collapse;
+        border-top: 1px solid var(--vp-border);
+      }
+
+      .vp-specs-table tr {
+        border-bottom: 1px solid var(--vp-border);
+      }
+
+      .vp-specs-table th {
+        padding: 14px 16px 14px 0;
+        text-align: left;
+        vertical-align: top;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--vp-ink-muted);
+        white-space: nowrap;
+        width: 38%;
+      }
+
+      .vp-specs-table td {
+        padding: 14px 0;
+        font-size: 14px;
+        color: var(--vp-ink);
+      }
+
+      /* Desktop & Conversion Band */
+      .vp-cta-band {
+        padding: 88px 0;
+        border-bottom: 1px solid var(--vp-border);
+      }
+
+      .vp-cta-grid {
+        display: grid;
+        grid-template-columns: 7fr 5fr;
+        gap: 48px;
+        align-items: center;
+      }
+
+      .vp-cta-grid h2 {
+        margin: 0 0 14px;
+        font-family: var(--vp-display);
+        font-size: clamp(1.75rem, 3vw, 2.45rem);
+        font-weight: 700;
+        line-height: 1.15;
+        letter-spacing: -0.025em;
+        text-wrap: balance;
+      }
+
+      .vp-cta-grid p {
+        margin: 0;
+        font-size: 16px;
+        color: var(--vp-ink-secondary);
+        max-width: 58ch;
+      }
+
+      .vp-cta-panel {
+        padding: 28px;
+        border-radius: 10px;
+        border: 1px solid var(--vp-border);
+        background: var(--vp-surface);
+      }
+
+      .vp-cta-panel h3 {
+        margin: 0 0 8px;
+        font-family: var(--vp-display);
+        font-size: 17px;
+        font-weight: 600;
+      }
+
+      .vp-cta-panel p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        color: var(--vp-ink-secondary);
+      }
+
+      /* Quiet Footer */
+      .vp-footer {
+        padding: 36px 0;
+        font-size: 13px;
+        color: var(--vp-ink-muted);
+      }
+
+      .vp-footer-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+      }
+
+      .vp-footer-links {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 24px;
+      }
+
+      .vp-footer-links a {
+        color: var(--vp-ink-secondary);
+        text-decoration: none;
+      }
+
+      .vp-footer-links a:hover {
+        color: var(--vp-ink);
+      }
+
+      /* Image Lightbox Modal */
+      .vp-lightbox {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(6, 8, 12, 0.9);
+        backdrop-filter: blur(8px);
+      }
+
+      .vp-lightbox[data-open='true'] {
+        display: flex;
+      }
+
+      .vp-lightbox-dialog {
+        width: 100%;
+        max-width: 1280px;
+        border-radius: 10px;
+        overflow: hidden;
+        border: 1px solid var(--vp-border-strong);
+        background: var(--vp-surface);
+      }
+
+      .vp-lightbox-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--vp-border);
+      }
+
+      .vp-lightbox-title {
+        font-family: var(--vp-display);
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--vp-ink);
+      }
+
+      .vp-lightbox-close {
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--vp-border-strong);
+        background: var(--vp-surface-alt);
+        color: var(--vp-ink);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .vp-lightbox-img {
+        display: block;
+        width: 100%;
+        max-height: 80vh;
+        object-fit: contain;
+        background: #07090d;
+      }
+
+      .vp-img-fallback {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        aspect-ratio: 16 / 10;
+        padding: 32px;
+        text-align: center;
+        background: linear-gradient(135deg, #121722 0%, #0d1018 100%);
+        color: var(--vp-ink-secondary);
+        font-size: 14px;
+      }
+
+      @media (max-width: 960px) {
+        .vp-container {
+          padding: 0 20px;
+        }
+        .vp-nav {
+          display: none;
+        }
+        .vp-metrics-row {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .vp-workspace-row,
+        .vp-workspace-row.vp-reverse,
+        .vp-export-grid,
+        .vp-cta-grid {
+          grid-template-columns: 1fr;
+          gap: 28px;
+        }
+        .vp-workspace-row.vp-reverse .vp-workspace-media,
+        .vp-workspace-row.vp-reverse .vp-workspace-text {
+          order: initial;
+        }
+        .vp-hero {
+          padding: 48px 0 60px;
+        }
+        .vp-section {
+          padding: 64px 0;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .vp-shot-img,
+        .vp-btn-primary,
+        .vp-btn-secondary,
+        .vp-tab-btn {
+          transition: none !important;
+        }
+      }
+    </style>
   </head>
-  <body class="bg-[#181818] text-[#ebebeb] antialiased selection:bg-[#2680eb]/35 selection:text-white">
-    <div id="root"></div>
+  <body class="bg-[#0a0c10] text-[#ebebeb] antialiased selection:bg-[#2680eb]/35 selection:text-white">
+    <div id="vexora-promo-page" data-testid="vexora-promo-page">
+      <!-- Top Bar (Exact 3-Zone Contract) -->
+      <header class="vp-header">
+        <div class="vp-container vp-header-inner">
+          <a href="#top" class="vp-brand" aria-label="VEXORA Studio by TRGVC">
+            <img
+              src="/assets/aistudio/logoback_18eb1053.png"
+              alt="TRGVC emblem"
+              width="26"
+              height="26"
+              referrerpolicy="no-referrer"
+            />
+            <span>VEXORA Studio</span>
+          </a>
+
+          <nav class="vp-nav" aria-label="Primary sections">
+            <a href="#workspaces">Workspaces</a>
+            <a href="#showcase">Showcase</a>
+            <a href="#export">Export</a>
+            <a href="#desktop">Desktop</a>
+          </nav>
+
+          <button
+            type="button"
+            class="vp-btn-primary"
+            data-testid="promo-header-launch-btn"
+            data-launch-studio="audio"
+          >
+            Launch Studio
+          </button>
+        </div>
+      </header>
+
+      <main id="top">
+        <!-- Hero Section -->
+        <section class="vp-hero">
+          <div class="vp-container">
+            <div class="vp-hero-copy">
+              <div class="vp-meta-line">
+                <span>VEXORA Studio by TRGVC</span>
+                <span class="vp-sep" aria-hidden="true">&middot;</span>
+                <span>Audio</span>
+                <span class="vp-sep" aria-hidden="true">&middot;</span>
+                <span>Video</span>
+                <span class="vp-sep" aria-hidden="true">&middot;</span>
+                <span>Picture</span>
+                <span class="vp-sep" aria-hidden="true">&middot;</span>
+                <span>AI Lab</span>
+              </div>
+
+              <h1>Four creative studios, unified in one desktop-class suite.</h1>
+
+              <p class="vp-hero-lead">
+                VEXORA Studio by TRGVC brings beat-reactive audio visualizers, synced lyric editing,
+                multi-track video sequencing, a Photoshop-style photo darkroom, and AI generation
+                together inside one workspace—built for full 4K delivery without memory crashes.
+              </p>
+
+              <div class="vp-hero-actions">
+                <button
+                  type="button"
+                  class="vp-btn-primary"
+                  data-testid="promo-hero-launch-btn"
+                  data-launch-studio="audio"
+                >
+                  Launch VEXORA Studio
+                </button>
+                <a href="#showcase" class="vp-btn-secondary">Explore Screenshots</a>
+              </div>
+            </div>
+
+            <div class="vp-hero-stage">
+              <button
+                type="button"
+                class="vp-shot-trigger"
+                data-lightbox-src="/promo/screen-audio-studio.png"
+                data-lightbox-title="Audio Visualizer & Synced Lyric Studio"
+                aria-label="Inspect full-size screenshot of Audio Visualizer and Synced Lyric Studio"
+              >
+                <img
+                  class="vp-shot-img"
+                  src="/promo/screen-audio-studio.png"
+                  alt="VEXORA Studio Audio Visualizer interface showing Radial Pulse spectrum, Effect Controls, beat-grid waveform timeline, and Essential Lyrics panel"
+                  width="1440"
+                  height="900"
+                  referrerpolicy="no-referrer"
+                />
+              </button>
+              <div class="vp-hero-caption">
+                <span>Audio Visualizer &amp; Synced Lyric Studio — Radial Pulse, Beat Grid &amp; Essential Lyrics</span>
+                <span class="vp-mono">1440&times;900 live capture &middot; Click to zoom</span>
+              </div>
+            </div>
+
+            <div class="vp-metrics-row" aria-label="Key studio capabilities">
+              <div>
+                <div class="vp-metric-val">4 Studios</div>
+                <div class="vp-metric-label">Audio, Video NLE, Picture Darkroom &amp; AI Lab</div>
+              </div>
+              <div>
+                <div class="vp-metric-val">18+ Templates</div>
+                <div class="vp-metric-label">Beat-reactive visualizers with bloom &amp; motion blur</div>
+              </div>
+              <div>
+                <div class="vp-metric-val">4K UHD 60fps</div>
+                <div class="vp-metric-label">HEVC, H.264, ProRes 422, VP9, MKV &amp; lossless audio</div>
+              </div>
+              <div>
+                <div class="vp-metric-val">1 TB Media</div>
+                <div class="vp-metric-label">Multi-file video ingest with automatic H.264 proxies</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Asymmetric 4-Workspace Overview -->
+        <section id="workspaces" class="vp-section">
+          <div class="vp-container">
+            <div class="vp-section-header">
+              <p class="vp-kicker">Dedicated Workspaces</p>
+              <h2>Built around how real music, video, and visual creators work.</h2>
+              <p>
+                Switch cleanly between Audio, Video, Picture, and AI Lab from a single workstation
+                bar—each with native tools, keyboard shortcuts, and project recovery.
+              </p>
+            </div>
+
+            <div class="vp-workspace-list">
+              <!-- 01. Audio Studio -->
+              <article class="vp-workspace-row">
+                <div class="vp-workspace-text">
+                  <h3>01. Audio &amp; Synced Lyric Studio</h3>
+                  <p>
+                    Design music visualizers that breathe with every kick and snare. Pair 18+
+                    customizable templates with dynamic outer glow, additive bloom, silky trail
+                    motion blur, and a beat-snapped lyric timeline with instant SRT and LRC export.
+                  </p>
+                  <ul class="vp-spec-list">
+                    <li><strong>Visualizers</strong><span>18+ templates &middot; 64-band EQ &middot; A/B compare</span></li>
+                    <li><strong>Lyrics</strong><span>AI transcription &middot; Rhythm peak align &middot; Flow drag</span></li>
+                    <li><strong>Mastering</strong><span>Multi-band EQ &middot; Compressor &middot; BPM &amp; Key detection</span></li>
+                  </ul>
+                  <button
+                    type="button"
+                    class="vp-inline-link"
+                    data-testid="promo-open-audio-btn"
+                    data-launch-studio="audio"
+                  >
+                    Open Audio Studio &rarr;
+                  </button>
+                </div>
+                <div class="vp-workspace-media">
+                  <button
+                    type="button"
+                    class="vp-shot-trigger"
+                    data-lightbox-src="/promo/screen-audio-studio.png"
+                    data-lightbox-title="01. Audio & Synced Lyric Studio"
+                    aria-label="Zoom Audio and Synced Lyric Studio screenshot"
+                  >
+                    <img
+                      class="vp-shot-img"
+                      src="/promo/screen-audio-studio.png"
+                      alt="Audio Studio showing Radial Pulse visualizer, waveform timeline, and synced lyric cues"
+                      width="1440"
+                      height="900"
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                    />
+                  </button>
+                </div>
+              </article>
+
+              <!-- 02. Video NLE -->
+              <article class="vp-workspace-row vp-reverse">
+                <div class="vp-workspace-text">
+                  <h3>02. Multi-Track Video NLE</h3>
+                  <p>
+                    Import multi-gigabyte HEVC/H.265, ProRes, MKV, and RAW clips without playback
+                    stuttering. VEXORA automatically builds smooth H.264 editing proxies while
+                    preserving full-resolution masters for final multi-track V1/V2/T1/A1 assembly.
+                  </p>
+                  <ul class="vp-spec-list">
+                    <li><strong>Ingest</strong><span>Up to 200 clips &amp; 1 TB raw masters &middot; Auto proxies</span></li>
+                    <li><strong>Timeline</strong><span>V1/V2 overlay &middot; Razor split &middot; Speed remap</span></li>
+                    <li><strong>Framing</strong><span>24 Smart Reframe presets &middot; Rec.709 LUTs &amp; titles</span></li>
+                  </ul>
+                  <button
+                    type="button"
+                    class="vp-inline-link"
+                    data-testid="promo-open-video-btn"
+                    data-launch-studio="video"
+                  >
+                    Open Video NLE &rarr;
+                  </button>
+                </div>
+                <div class="vp-workspace-media">
+                  <button
+                    type="button"
+                    class="vp-shot-trigger"
+                    data-lightbox-src="/promo/screen-video-studio.png"
+                    data-lightbox-title="02. Multi-Track Video NLE"
+                    aria-label="Zoom Multi-Track Video NLE screenshot"
+                  >
+                    <img
+                      class="vp-shot-img"
+                      src="/promo/screen-video-studio.png"
+                      alt="TRGVC Video NLE workspace with multi-track sequence timeline, program monitor, speed remap, and transform controls"
+                      width="1440"
+                      height="900"
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                    />
+                  </button>
+                </div>
+              </article>
+
+              <!-- 03. Picture Darkroom -->
+              <article class="vp-workspace-row">
+                <div class="vp-workspace-text">
+                  <h3>03. Picture Darkroom &amp; Typography</h3>
+                  <p>
+                    Grade cover art, thumbnails, and backdrops inside a full darkroom workflow.
+                    Adjust exposure, levels, and color with a live RGB histogram, drag custom text
+                    layers directly onto the canvas, upscale with AI, and export in multiple formats.
+                  </p>
+                  <ul class="vp-spec-list">
+                    <li><strong>Develop</strong><span>Live RGB histogram &middot; Exposure &middot; Photoshop Levels</span></li>
+                    <li><strong>Text Tool</strong><span>Custom fonts, colors, outlines &amp; direct canvas drag</span></li>
+                    <li><strong>Output</strong><span>PNG, JPEG, WebP, AVIF &middot; Exact pixel resize &amp; AI upscale</span></li>
+                  </ul>
+                  <button
+                    type="button"
+                    class="vp-inline-link"
+                    data-testid="promo-open-picture-btn"
+                    data-launch-studio="picture"
+                  >
+                    Open Picture Darkroom &rarr;
+                  </button>
+                </div>
+                <div class="vp-workspace-media">
+                  <button
+                    type="button"
+                    class="vp-shot-trigger"
+                    data-lightbox-src="/promo/screen-picture-studio.png"
+                    data-lightbox-title="03. Picture Darkroom & Typography"
+                    aria-label="Zoom Picture Darkroom screenshot"
+                  >
+                    <img
+                      class="vp-shot-img"
+                      src="/promo/screen-picture-studio.png"
+                      alt="Picture Darkroom Studio with RGB histogram, Exposure and Levels sliders, tool rail, and multi-format export controls"
+                      width="1440"
+                      height="900"
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                    />
+                  </button>
+                </div>
+              </article>
+
+              <!-- 04. AI Creative Lab -->
+              <article class="vp-workspace-row vp-reverse">
+                <div class="vp-workspace-text">
+                  <h3>04. AI Creative Lab &amp; 4K Upscaling</h3>
+                  <p>
+                    Generate original backing tracks with Lyria 3, craft 4K stage artwork and
+                    upscaled detail plates, synthesize motion clips, or transcribe vocals directly
+                    into synced lyric cues—every asset flows straight into your active project.
+                  </p>
+                  <ul class="vp-spec-list">
+                    <li><strong>Music &amp; Voice</strong><span>Lyria 3 composer &middot; Mic transcription &middot; Live Voice</span></li>
+                    <li><strong>Visual Gen</strong><span>4K Image Lab &middot; Automated keyframe upscaling</span></li>
+                    <li><strong>Integration</strong><span>Send generated tracks &amp; plates directly to Stage</span></li>
+                  </ul>
+                  <button
+                    type="button"
+                    class="vp-inline-link"
+                    data-testid="promo-open-ai-btn"
+                    data-launch-studio="ai"
+                  >
+                    Open AI Creative Lab &rarr;
+                  </button>
+                </div>
+                <div class="vp-workspace-media">
+                  <button
+                    type="button"
+                    class="vp-shot-trigger"
+                    data-lightbox-src="/promo/screen-ai-studio.png"
+                    data-lightbox-title="04. AI Creative Lab"
+                    aria-label="Zoom AI Creative Lab screenshot"
+                  >
+                    <img
+                      class="vp-shot-img"
+                      src="/promo/screen-ai-studio.png"
+                      alt="TRGVC AI Creative Lab showing Lyria 3 Music Composer, 4K Image Lab, Video Studio, and Voice Transcribe tabs"
+                      width="1440"
+                      height="900"
+                      loading="lazy"
+                      referrerpolicy="no-referrer"
+                    />
+                  </button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- Interactive Live Screenshot Showcase -->
+        <section id="showcase" class="vp-section">
+          <div class="vp-container">
+            <div class="vp-section-header">
+              <p class="vp-kicker">Interactive Product Tour</p>
+              <h2>Inspect every workspace screen at full clarity.</h2>
+              <p>
+                Switch between real captures from VEXORA Studio by TRGVC and click any frame to
+                inspect controls, panels, and meters at full resolution.
+              </p>
+            </div>
+
+            <div class="vp-tabs" role="tablist" aria-label="Studio screenshot selector">
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="true"
+                data-testid="promo-tab-audio"
+                data-showcase-tab="audio"
+              >
+                Audio Studio
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="false"
+                data-testid="promo-tab-video"
+                data-showcase-tab="video"
+              >
+                Video NLE
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="false"
+                data-testid="promo-tab-picture"
+                data-showcase-tab="picture"
+              >
+                Picture Darkroom
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="false"
+                data-testid="promo-tab-export"
+                data-showcase-tab="export"
+              >
+                Export Console
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="false"
+                data-testid="promo-tab-ai"
+                data-showcase-tab="ai"
+              >
+                AI Creative Lab
+              </button>
+            </div>
+
+            <div class="vp-showcase-frame">
+              <button
+                type="button"
+                class="vp-shot-trigger"
+                id="vp-showcase-trigger"
+                data-lightbox-src="/promo/screen-audio-studio.png"
+                data-lightbox-title="Audio Visualizer & Synced Lyric Studio"
+                aria-label="Open full-size view of active workspace screenshot"
+              >
+                <img
+                  id="vp-showcase-img"
+                  data-testid="promo-showcase-img"
+                  class="vp-shot-img"
+                  src="/promo/screen-audio-studio.png"
+                  alt="Audio Visualizer and Synced Lyric Studio workspace"
+                  width="1440"
+                  height="900"
+                  referrerpolicy="no-referrer"
+                />
+              </button>
+              <div class="vp-showcase-bar">
+                <div>
+                  <h3 id="vp-showcase-title" data-testid="promo-showcase-title">
+                    Audio Visualizer &amp; Synced Lyric Studio
+                  </h3>
+                  <p id="vp-showcase-desc">
+                    Effect Controls, 18+ reactive visualizer styles, live BPM and key analysis,
+                    multi-track beat-grid timeline, and Essential Lyrics editor in one frame.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  id="vp-showcase-launch"
+                  class="vp-btn-secondary"
+                  data-launch-studio="audio"
+                >
+                  Open This Workspace
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Full-Quality Export Engine & Architecture -->
+        <section id="export" class="vp-section">
+          <div class="vp-container">
+            <div class="vp-section-header">
+              <p class="vp-kicker">Wide Render &amp; Delivery Console</p>
+              <h2>Full requested 4K quality with automatic RAM and GPU protection.</h2>
+              <p>
+                Every format, codec, resolution, and live monitor fits on one wide screen without
+                scrolling. Streaming memory protection prevents crashes and out-of-RAM errors while
+                keeping 100% of your requested output settings intact.
+              </p>
+            </div>
+
+            <div class="vp-export-grid">
+              <div class="vp-workspace-media">
+                <button
+                  type="button"
+                  class="vp-shot-trigger"
+                  data-lightbox-src="/promo/screen-export-studio.png"
+                  data-lightbox-title="Wide 3-Column Export Media Studio"
+                  aria-label="Zoom Export Media Studio screenshot"
+                >
+                  <img
+                    class="vp-shot-img"
+                    src="/promo/screen-export-studio.png"
+                    alt="Wide 3-column Export Media Studio showing MP4 HEVC, 4K UHD 3840x2160 resolution, RAM and GPU Memory Guard, and Live Export Monitor"
+                    width="1440"
+                    height="900"
+                    loading="lazy"
+                    referrerpolicy="no-referrer"
+                  />
+                </button>
+              </div>
+
+              <div>
+                <table class="vp-specs-table">
+                  <tbody>
+                    <tr>
+                      <th scope="row">Video Formats</th>
+                      <td>MP4 H.265 (HEVC), MP4 H.264 (AVC), MOV ProRes 422, WebM VP9, MKV, MPEG-TS, GIF</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Audio Masters</th>
+                      <td>Uncompressed WAV, FLAC, MP3 320k, AAC 320k with optional mastering chain</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Resolution &amp; FPS</th>
+                      <td class="vp-mono">720p &middot; 1080p &middot; 2K &middot; 4K UHD (3840&times;2160) @ 30 / 60 fps</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Memory Guard</th>
+                      <td>Bounded chunk streaming, pre-flight GPU texture GC, and optional Low-RAM pacing without quality loss</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Hardware Tuning</th>
+                      <td>Automatic CPU, RAM, and GPU scan on startup plus categorized Studio Look presets</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Cloud &amp; Recovery</th>
+                      <td>Firebase project sync, IndexedDB crash recovery checkpoints, and GitHub auto-updates</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Desktop & Instant Launch -->
+        <section id="desktop" class="vp-cta-band">
+          <div class="vp-container vp-cta-grid">
+            <div>
+              <p class="vp-kicker">Windows Desktop &amp; Browser Studio</p>
+              <h2>Start producing immediately in your browser or install natively on Windows.</h2>
+              <p>
+                Run VEXORA Studio right now with the built-in demo session, or build and install the
+                native Windows 10/11 x64 desktop application packaged with Electron Builder NSIS and
+                in-app GitHub release updates.
+              </p>
+            </div>
+
+            <div class="vp-cta-panel">
+              <h3>Ready to open the studio?</h3>
+              <p>
+                Launch directly into Audio, Video, Picture, or AI Lab with zero setup required. Your
+                workspace state and crash-recovery checkpoints are preserved automatically.
+              </p>
+              <button
+                type="button"
+                class="vp-btn-primary"
+                style="width: 100%"
+                data-testid="promo-footer-launch-btn"
+                data-launch-studio="audio"
+              >
+                Launch VEXORA Studio
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Quiet Footer -->
+      <footer class="vp-footer">
+        <div class="vp-container vp-footer-inner">
+          <div class="vp-meta-line" style="margin-bottom: 0">
+            <span>VEXORA Studio by TRGVC</span>
+            <span class="vp-sep" aria-hidden="true">&middot;</span>
+            <span>&copy; TRGVC</span>
+          </div>
+          <div class="vp-footer-links">
+            <a href="#workspaces">Workspaces</a>
+            <a href="#showcase">Showcase</a>
+            <a href="#export">Export Engine</a>
+            <a href="#studio" data-launch-studio="audio">Open App</a>
+          </div>
+        </div>
+      </footer>
+
+      <!-- Accessible Lightbox Modal for Full-Size Screenshot Inspection -->
+      <div
+        id="vp-lightbox"
+        class="vp-lightbox"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vp-lightbox-title"
+        data-open="false"
+        data-testid="promo-lightbox"
+      >
+        <div class="vp-lightbox-dialog">
+          <div class="vp-lightbox-top">
+            <span id="vp-lightbox-title" class="vp-lightbox-title">Screenshot Preview</span>
+            <button
+              type="button"
+              id="vp-lightbox-close"
+              class="vp-lightbox-close"
+              data-testid="promo-lightbox-close"
+            >
+              Close
+            </button>
+          </div>
+          <img
+            id="vp-lightbox-img"
+            class="vp-lightbox-img"
+            src="/promo/screen-audio-studio.png"
+            alt="Expanded workspace screenshot"
+            referrerpolicy="no-referrer"
+          />
+        </div>
+      </div>
+    </div>
+
+    <div id="root" hidden style="display: none"></div>
+
+    <script>
+      (function () {
+        var SHOWCASE_DATA = {
+          audio: {
+            src: '/promo/screen-audio-studio.png',
+            alt: 'Audio Visualizer and Synced Lyric Studio workspace',
+            title: 'Audio Visualizer & Synced Lyric Studio',
+            desc: 'Effect Controls, 18+ reactive visualizer styles, live BPM and key analysis, multi-track beat-grid timeline, and Essential Lyrics editor in one frame.',
+            section: 'audio',
+          },
+          video: {
+            src: '/promo/screen-video-studio.png',
+            alt: 'Multi-Track Video NLE workspace with sequence timeline and program monitor',
+            title: 'Multi-Track Video NLE & Proxy Timeline',
+            desc: 'Edit HEVC/H.265, ProRes, MKV, and large raw video files across V1/V2/T1/A1 tracks with automatic smooth proxies, speed remap, and smart reframe presets.',
+            section: 'video',
+          },
+          picture: {
+            src: '/promo/screen-picture-studio.png',
+            alt: 'Picture Darkroom Studio with RGB histogram, exposure sliders, and canvas tools',
+            title: 'Picture Darkroom & Canvas Typography',
+            desc: 'Live RGB histogram, Photoshop-style Exposure and Levels, layer stack, interactive on-canvas Text Overlay tool, AI upscale, and multi-format export.',
+            section: 'picture',
+          },
+          export: {
+            src: '/promo/screen-export-studio.png',
+            alt: 'Wide 3-column Export Media Studio showing 4K UHD and RAM and GPU Memory Guard',
+            title: 'Wide Export Media Studio & Memory Guard',
+            desc: 'No-scroll 3-column delivery console supporting 4K UHD 60fps across 8 video and 4 audio formats with bounded streaming RAM protection and GPU cache cleanup.',
+            section: 'audio',
+          },
+          ai: {
+            src: '/promo/screen-ai-studio.png',
+            alt: 'AI Creative Lab featuring Lyria 3 music generation and 4K Image Lab',
+            title: 'TRGVC AI Creative Lab',
+            desc: 'Compose music with Lyria 3, generate and upscale 4K artwork, create video clips, and transcribe voice directly into your VEXORA timeline.',
+            section: 'ai',
+          },
+        };
+
+        // Graceful fallback if an image asset fails to load
+        document.querySelectorAll('#vexora-promo-page img.vp-shot-img').forEach(function (img) {
+          img.addEventListener('error', function () {
+            if (img.dataset.fallbackApplied) return;
+            img.dataset.fallbackApplied = '1';
+            var box = document.createElement('div');
+            box.className = 'vp-img-fallback';
+            box.textContent = img.alt || 'VEXORA Studio by TRGVC';
+            img.replaceWith(box);
+          });
+        });
+
+        // Interactive Screenshot Tabs
+        var tabButtons = document.querySelectorAll('[data-showcase-tab]');
+        var showcaseImg = document.getElementById('vp-showcase-img');
+        var showcaseTitle = document.getElementById('vp-showcase-title');
+        var showcaseDesc = document.getElementById('vp-showcase-desc');
+        var showcaseTrigger = document.getElementById('vp-showcase-trigger');
+        var showcaseLaunch = document.getElementById('vp-showcase-launch');
+
+        tabButtons.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var key = btn.getAttribute('data-showcase-tab');
+            var item = key && SHOWCASE_DATA[key];
+            if (!item) return;
+
+            tabButtons.forEach(function (b) {
+              b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+            });
+
+            if (showcaseImg) {
+              showcaseImg.src = item.src;
+              showcaseImg.alt = item.alt;
+            }
+            if (showcaseTitle) showcaseTitle.textContent = item.title;
+            if (showcaseDesc) showcaseDesc.textContent = item.desc;
+            if (showcaseTrigger) {
+              showcaseTrigger.setAttribute('data-lightbox-src', item.src);
+              showcaseTrigger.setAttribute('data-lightbox-title', item.title);
+            }
+            if (showcaseLaunch) {
+              showcaseLaunch.setAttribute('data-launch-studio', item.section);
+            }
+          });
+        });
+
+        // Lightbox Preview
+        var lightbox = document.getElementById('vp-lightbox');
+        var lightboxImg = document.getElementById('vp-lightbox-img');
+        var lightboxTitle = document.getElementById('vp-lightbox-title');
+        var lightboxClose = document.getElementById('vp-lightbox-close');
+
+        function closeLightbox() {
+          if (lightbox) lightbox.setAttribute('data-open', 'false');
+        }
+
+        document.querySelectorAll('[data-lightbox-src]').forEach(function (trigger) {
+          trigger.addEventListener('click', function () {
+            var src = trigger.getAttribute('data-lightbox-src');
+            var title = trigger.getAttribute('data-lightbox-title') || 'Screenshot Preview';
+            if (lightboxImg && src) {
+              lightboxImg.src = src;
+              lightboxImg.alt = title;
+            }
+            if (lightboxTitle) lightboxTitle.textContent = title;
+            if (lightbox) lightbox.setAttribute('data-open', 'true');
+          });
+        });
+
+        if (lightboxClose) lightboxClose.addEventListener('click', closeLightbox);
+        if (lightbox) {
+          lightbox.addEventListener('click', function (ev) {
+            if (ev.target === lightbox) closeLightbox();
+          });
+        }
+        document.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Escape' && lightbox && lightbox.getAttribute('data-open') === 'true') {
+            closeLightbox();
+          }
+        });
+
+        // Launch Studio Handoff
+        document.querySelectorAll('[data-launch-studio]').forEach(function (el) {
+          el.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            var section = el.getAttribute('data-launch-studio') || 'audio';
+            if (typeof window.__launchVexoraStudio === 'function') {
+              window.__launchVexoraStudio(section);
+            } else {
+              window.location.hash = section === 'audio' ? '#studio' : '#studio-' + section;
+            }
+          });
+        });
+      })();
+    </script>
+
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -120,3 +120,126 @@ test('paceExportMemoryBetweenChunks yields cleanly in low-ram pacing mode', asyn
   assert.ok(result.pauseMs >= 12);
   assert.equal(result.heapPressure, 'normal');
 });
+
+test('recoveredFromCrash forces 1-worker low-ram pacing and recommends server-nvenc while keeping full 4K quality', () => {
+  const recovered = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'webcodecs',
+    pacingMode: 'auto',
+    recoveredFromCrash: true,
+    deviceMemoryGb: 16,
+    cpuCores: 16,
+    isHardwareGpu: true,
+  });
+
+  assert.equal(recovered.width, 3840);
+  assert.equal(recovered.height, 2160);
+  assert.equal(recovered.fps, 60);
+  assert.equal(recovered.pacingMode, 'low-ram');
+  assert.equal(recovered.maxWorkers, 1);
+  assert.equal(recovered.ringBufferSize, 1);
+  assert.equal(recovered.maxInFlightChunks, 0);
+  assert.equal(recovered.chunkFrameCount, 4);
+  assert.ok(recovered.yieldPauseMs >= 20);
+  assert.equal(recovered.recommendedPipeline, 'server-nvenc');
+});
+
+test('4K export on <=8GB deviceMemory caps ringBufferSize=1 and recommends server-nvenc', () => {
+  const budget = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'webcodecs',
+    pacingMode: 'auto',
+    deviceMemoryGb: 8,
+    cpuCores: 12,
+    isHardwareGpu: true,
+  });
+  assert.equal(budget.maxWorkers, 1);
+  assert.equal(budget.ringBufferSize, 1);
+  assert.equal(budget.recommendedPipeline, 'server-nvenc');
+});
+
+test('recoveredFromCrash forces 1-worker low-ram pacing and recommends server-nvenc while keeping full 4K quality', () => {
+  const recovered = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'webcodecs',
+    pacingMode: 'auto',
+    recoveredFromCrash: true,
+    deviceMemoryGb: 16,
+    cpuCores: 16,
+    isHardwareGpu: true,
+  });
+
+  assert.equal(recovered.width, 3840);
+  assert.equal(recovered.height, 2160);
+  assert.equal(recovered.fps, 60);
+  assert.equal(recovered.pacingMode, 'low-ram');
+  assert.equal(recovered.maxWorkers, 1);
+  assert.equal(recovered.ringBufferSize, 1);
+  assert.equal(recovered.maxInFlightChunks, 0);
+  assert.equal(recovered.chunkFrameCount, 4);
+  assert.ok(recovered.yieldPauseMs >= 20);
+  assert.equal(recovered.recommendedPipeline, 'server-nvenc');
+});
+
+test('4K export on <=8GB deviceMemory caps ringBufferSize=1 and recommends server-nvenc', () => {
+  const budget = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'webcodecs',
+    pacingMode: 'auto',
+    deviceMemoryGb: 8,
+    cpuCores: 12,
+    isHardwareGpu: true,
+  });
+  assert.equal(budget.maxWorkers, 1);
+  assert.equal(budget.ringBufferSize, 1);
+  assert.equal(budget.recommendedPipeline, 'server-nvenc');
+});
+
+test('recoveredFromCrash forces 1-worker low-ram pacing and recommends server-nvenc while keeping full 4K quality', () => {
+  const recovered = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'webcodecs',
+    pacingMode: 'auto',
+    recoveredFromCrash: true,
+    deviceMemoryGb: 16,
+    cpuCores: 16,
+    isHardwareGpu: true,
+  });
+
+  assert.equal(recovered.width, 3840);
+  assert.equal(recovered.height, 2160);
+  assert.equal(recovered.fps, 60);
+  assert.equal(recovered.pacingMode, 'low-ram');
+  assert.equal(recovered.maxWorkers, 1);
+  assert.equal(recovered.ringBufferSize, 1);
+  assert.equal(recovered.maxInFlightChunks, 0);
+  assert.equal(recovered.chunkFrameCount, 4);
+  assert.ok(recovered.yieldPauseMs >= 20);
+  assert.equal(recovered.recommendedPipeline, 'server-nvenc');
+});
+
+test('4K export on <=8GB deviceMemory caps ringBufferSize=1 and recommends server-nvenc', () => {
+  const budget = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'webcodecs',
+    pacingMode: 'auto',
+    deviceMemoryGb: 8,
+    cpuCores: 12,
+    isHardwareGpu: true,
+  });
+  assert.equal(budget.maxWorkers, 1);
+  assert.equal(budget.ringBufferSize, 1);
+  assert.equal(budget.recommendedPipeline, 'server-nvenc');
+});

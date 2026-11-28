@@ -30,7 +30,7 @@ const MAX_IPC_SAVE_BYTES = 250 * 1024 * 1024; // 250 MB safety bound for direct 
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
-app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096 --expose-gc');
 app.commandLine.appendSwitch('enable-features', 'PlatformHEVCEncoderSupport');
 
 if (process.platform === 'win32') {
@@ -66,7 +66,7 @@ let serverProcess = null;
 let activeServerPort = null;
 let isShuttingDown = false;
 let rendererCrashTimestamps = [];
-let gpuCrashCount = 0;
+let gpuCrashTimestamps = [];
 
 function logDesktopCrashEvent(category, details) {
   try {
@@ -1036,9 +1036,12 @@ app.on('child-process-gone', (_event, details) => {
   if (isShuttingDown) return;
   logDesktopCrashEvent('child-process-gone', details);
   if (details?.type === 'GPU' && mainWindow && !mainWindow.isDestroyed() && activeServerPort) {
-    gpuCrashCount += 1;
-    // Repaint / reload the main window if the GPU process died so the screen never stays solid black
-    if (gpuCrashCount <= 4) {
+    const now = Date.now();
+    gpuCrashTimestamps = gpuCrashTimestamps.filter((ts) => now - ts < 60_000);
+    gpuCrashTimestamps.push(now);
+    // Let Chromium auto-recover a single transient GPU hiccup without aborting an active export;
+    // force-reload into Crash-Safe Low-RAM mode only on repeated GPU crashes within 60 seconds.
+    if (gpuCrashTimestamps.length >= 2 && gpuCrashTimestamps.length <= 5) {
       setTimeout(() => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           void mainWindow.loadURL(

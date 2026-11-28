@@ -167,6 +167,7 @@ import { PreviewExportResultCard } from './PreviewExportResultCard';
 interface ExportModalProps {
   isOpen: boolean;
   initialStreamMode?: ExportStreamMode;
+  recoveredFromExportCrash?: boolean;
   onClose: () => void;
   duration: number;
   config: VisualizerConfig;
@@ -184,9 +185,16 @@ interface ExportModalProps {
   onBeforeExportStart?: () => Promise<void> | void;
 }
 
+function revokeBlobUrlIfNeeded(url: string | null): void {
+  if (url && url.startsWith('blob:')) {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function ExportModal({
   isOpen,
   initialStreamMode = 'both',
+  recoveredFromExportCrash = false,
   onClose,
   duration,
   config,
@@ -238,8 +246,11 @@ export function ExportModal({
   const [previewKeyframeError, setPreviewKeyframeError] = useState<string | null>(null);
   const [lastGcReport, setLastGcReport] = useState<SafeExportGcReport | null>(null);
   const [isPurgingGpuCache, setIsPurgingGpuCache] = useState<boolean>(false);
-  const [resourcePacingMode, setResourcePacingMode] = useState<ExportResourcePacingMode>('auto');
+  const [resourcePacingMode, setResourcePacingMode] = useState<ExportResourcePacingMode>(
+    recoveredFromExportCrash ? 'low-ram' : 'auto'
+  );
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [previewMediaUrl, setPreviewMediaUrl] = useState<string | null>(null);
   const [exportedBytes, setExportedBytes] = useState<number>(0);
   const [exportedSummary, setExportedSummary] = useState<{
     streamMode: ExportStreamMode;
@@ -269,7 +280,7 @@ export function ExportModal({
   const [clientGpu] = useState(() => detectClientGpuStatus());
   const [webCodecsProbe, setWebCodecsProbe] = useState<WebCodecsProbeResult | null>(null);
   const [gpuPipelinePreference, setGpuPipelinePreference] =
-    useState<ExportGpuPipelinePreference>('auto');
+    useState<ExportGpuPipelinePreference>(recoveredFromExportCrash ? 'server-nvenc' : 'auto');
   const [activeWorkerCount, setActiveWorkerCount] = useState<number>(0);
   const [diagnosticEntries, setDiagnosticEntries] = useState<ExportDiagnosticEntry[]>([]);
   const [stallState, setStallState] = useState<PipelineStallState>(INITIAL_PIPELINE_STALL_STATE);
@@ -402,7 +413,11 @@ export function ExportModal({
       stallStartedAtMsRef.current = 0;
       stallFallbackRejectRef.current = null;
       setDownloadUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
+        revokeBlobUrlIfNeeded(prev);
+        return null;
+      });
+      setPreviewMediaUrl((prev) => {
+        revokeBlobUrlIfNeeded(prev);
         return null;
       });
     } else {
@@ -420,11 +435,16 @@ export function ExportModal({
     };
   }, [isOpen, initialStreamMode, duration, resolvedTrim.startSec, resolvedTrim.endSec]);
 
+  // Automatically engage Crash-Safe Low-RAM Streaming + Server GPU/FFmpeg pipeline after a graphics/OOM recovery
+  useEffect(() => {
+    if (!recoveredFromExportCrash) return;
+    setResourcePacingMode('low-ram');
+    setGpuPipelinePreference('server-nvenc');
+  }, [recoveredFromExportCrash]);
+
   useEffect(() => {
     return () => {
-      if (downloadUrl) {
-        URL.revokeObjectURL(downloadUrl);
-      }
+      revokeBlobUrlIfNeeded(downloadUrl);
     };
   }, [downloadUrl]);
 
@@ -519,6 +539,7 @@ export function ExportModal({
     fps: exportFps,
     workerMode: useWebCodecsEstimate ? 'webcodecs' : 'mjpeg',
     pacingMode: resourcePacingMode,
+    recoveredFromCrash: recoveredFromExportCrash,
     deviceMemoryGb: memoryTelemetry.deviceMemoryGb,
     cpuCores: memoryTelemetry.cpuCores,
     usedHeapMb: memoryTelemetry.usedHeapMb,
@@ -1320,6 +1341,8 @@ export function ExportModal({
 
     setActiveRunMode(effectiveRunMode);
     onPausePlayback();
+    // Suspend live StagePreview OffscreenCanvas worker FIRST before pre-flight GPU GC
+    onExportingChange?.(true);
     // Flush full IndexedDB project checkpoint BEFORE allocating export workers or GPU surfaces
     try {
       await onBeforeExportStart?.();
@@ -1381,7 +1404,11 @@ export function ExportModal({
     setExportedSummary(null);
     setErrorMessage(null);
     setDownloadUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
+      revokeBlobUrlIfNeeded(prev);
+      return null;
+    });
+    setPreviewMediaUrl((prev) => {
+      revokeBlobUrlIfNeeded(prev);
       return null;
     });
 
@@ -1458,9 +1485,10 @@ export function ExportModal({
           windowEndSec: runClipEnd,
         });
         setDownloadUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
+          revokeBlobUrlIfNeeded(prev);
           return url;
         });
+        setPreviewMediaUrl(url);
         pushDiagnostic({
           level: 'success',
           phase: 'done',
@@ -1813,10 +1841,14 @@ export function ExportModal({
         signal: AbortSignal;
       }): Promise<Response> => {
         try {
+          // Request zero-RAM disk-backed download URL so multi-GB 4K outputs never load into renderer RAM
           return await fetch(
-            `/api/export/stream/${encodeURIComponent(opts.sessionId)}/finish`,
+            `/api/export/stream/${encodeURIComponent(opts.sessionId)}/finish?delivery=file-url`,
             {
               method: 'POST',
+              headers: {
+                'X-Export-Delivery': 'file-url',
+              },
               signal: opts.signal,
             }
           );
@@ -1843,6 +1875,7 @@ export function ExportModal({
           fps,
           workerMode,
           pacingMode: resourcePacingMode,
+          recoveredFromCrash: recoveredFromExportCrash,
           deviceMemoryGb: liveTelemetry.deviceMemoryGb,
           cpuCores: liveTelemetry.cpuCores,
           usedHeapMb: liveTelemetry.usedHeapMb,
@@ -1910,6 +1943,10 @@ export function ExportModal({
               const endSampleIdx = Math.min(samples.length, Math.ceil(pcmEndSec * sampleRate));
               const pcmSlice = samples.slice(startSampleIdx, endSampleIdx);
               const exactPcmStartSec = startSampleIdx / sampleRate;
+              // Release cached full-song PCM on main thread while workers own their transferred slices
+              if (idx === segments.length - 1) {
+                filteredPcmCacheRef.current = null;
+              }
 
               let bgBitmap: ImageBitmap | null = null;
               if (hasLoadedBg && backgroundImage && typeof createImageBitmap === 'function') {
@@ -2254,6 +2291,7 @@ export function ExportModal({
           fps,
           workerMode: 'mjpeg',
           pacingMode: resourcePacingMode,
+          recoveredFromCrash: recoveredFromExportCrash,
           deviceMemoryGb: fallbackTelemetry.deviceMemoryGb,
           cpuCores: fallbackTelemetry.cpuCores,
           usedHeapMb: fallbackTelemetry.usedHeapMb,
@@ -2818,26 +2856,60 @@ export function ExportModal({
         throw new Error(message);
       }
 
-      const codecHeader = response.headers.get('X-Video-Codec') ?? 'hevc';
-      const encoderUsed = response.headers.get('X-Video-Encoder') ?? 'libx265';
-      const gpuUsed = response.headers.get('X-Gpu-Accelerated') === 'true';
-      const audioMode = response.headers.get('X-Audio-Mode') ?? (isVideoOnly ? 'none' : exportAudioQuality);
-      const audioMastered = response.headers.get('X-Audio-Mastered') === 'true';
-      const exportedFps = Number(response.headers.get('X-Export-Fps')) || fps;
-      const exportedBitrateMbps =
+      const contentType = response.headers.get('content-type') || '';
+      let codecHeader = response.headers.get('X-Video-Codec') ?? 'hevc';
+      let encoderUsed = response.headers.get('X-Video-Encoder') ?? 'libx265';
+      let gpuUsed = response.headers.get('X-Gpu-Accelerated') === 'true';
+      let audioMode = response.headers.get('X-Audio-Mode') ?? (isVideoOnly ? 'none' : exportAudioQuality);
+      let audioMastered = response.headers.get('X-Audio-Mastered') === 'true';
+      let exportedFps = Number(response.headers.get('X-Export-Fps')) || fps;
+      let exportedBitrateMbps =
         Number(response.headers.get('X-Video-Bitrate-Mbps')) ||
         Math.round(dimensions.videoBitsPerSecond / 1_000_000);
+      let finalDownloadUrl = '';
+      let finalPreviewUrl = '';
+      let finalSizeBytes = 0;
 
-      const outBlob = await response.blob();
-      if (cancelledRef.current) return;
+      if (contentType.includes('application/json')) {
+        // Zero-RAM disk-backed delivery: never buffers multi-GB finished video into Chromium renderer RAM
+        const payload = (await response.json()) as {
+          downloadUrl: string;
+          previewUrl?: string;
+          sizeBytes: number;
+          codec?: string;
+          encoder?: string;
+          gpuUsed?: boolean;
+          audioMode?: string;
+          audioMastered?: boolean;
+          fps?: number;
+          bitrateMbps?: number;
+        };
+        if (cancelledRef.current) return;
+        finalDownloadUrl = payload.downloadUrl;
+        finalPreviewUrl = payload.previewUrl || payload.downloadUrl;
+        finalSizeBytes = Number(payload.sizeBytes) || 0;
+        if (payload.codec) codecHeader = payload.codec;
+        if (payload.encoder) encoderUsed = payload.encoder;
+        if (typeof payload.gpuUsed === 'boolean') gpuUsed = payload.gpuUsed;
+        if (payload.audioMode) audioMode = payload.audioMode;
+        if (typeof payload.audioMastered === 'boolean') audioMastered = payload.audioMastered;
+        if (payload.fps) exportedFps = payload.fps;
+        if (payload.bitrateMbps) exportedBitrateMbps = payload.bitrateMbps;
+      } else {
+        const outBlob = await response.blob();
+        if (cancelledRef.current) return;
 
-      const typedOutBlob =
-        outBlob.type === activeVideoSpec.mimeType
-          ? outBlob
-          : new Blob([outBlob], { type: activeVideoSpec.mimeType });
+        const typedOutBlob =
+          outBlob.type === activeVideoSpec.mimeType
+            ? outBlob
+            : new Blob([outBlob], { type: activeVideoSpec.mimeType });
 
-      const url = URL.createObjectURL(typedOutBlob);
-      setExportedBytes(typedOutBlob.size);
+        finalDownloadUrl = URL.createObjectURL(typedOutBlob);
+        finalPreviewUrl = finalDownloadUrl;
+        finalSizeBytes = typedOutBlob.size;
+      }
+
+      setExportedBytes(finalSizeBytes);
       setExportedSummary({
         streamMode,
         formatLabel: activeVideoSpec.label,
@@ -2857,8 +2929,12 @@ export function ExportModal({
         aiUpscaleModel: upscaledModelUsed,
       });
       setDownloadUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return url;
+        revokeBlobUrlIfNeeded(prev);
+        return finalDownloadUrl;
+      });
+      setPreviewMediaUrl((prev) => {
+        revokeBlobUrlIfNeeded(prev);
+        return finalPreviewUrl;
       });
       pushDiagnostic({
         level: 'success',
@@ -2868,7 +2944,7 @@ export function ExportModal({
         frameTimestampSec: runClipEnd,
         audioPlayheadSec: Math.min(runClipEnd, decodedAudioDurationSec),
         workerLabel: encoderUsed,
-        message: `${runTag}Verified & finalized ${formatExportFileSize(typedOutBlob.size)} (${exportedFps} fps · ${exportedBitrateMbps} Mbps CBR · audio ${audioMode})`,
+        message: `${runTag}Verified & finalized ${formatExportFileSize(finalSizeBytes)} (${exportedFps} fps · ${exportedBitrateMbps} Mbps CBR · audio ${audioMode})`,
       });
       setStatus('done');
     } catch (err) {
@@ -3596,8 +3672,17 @@ export function ExportModal({
                   </div>
 
                   <p className="text-[10.5px] text-[#9aa3b5] leading-snug">
-                    100% requested format, resolution &amp; effects preserved. Streams in bounded RAM chunks with automatic GPU cache cleanup to prevent crashes.
+                    100% requested format, resolution &amp; effects preserved. Streams in bounded RAM chunks with disk-backed download delivery to prevent OOM &amp; GPU crashes.
                   </p>
+
+                  {recoveredFromExportCrash && (
+                    <div
+                      data-testid="export-crash-recovery-notice"
+                      className="text-[10px] text-amber-300/95 leading-snug border-l-2 border-amber-400/70 pl-2"
+                    >
+                      Crash-safe recovery active: 1-worker Low-RAM streaming &amp; Server GPU/FFmpeg encoder engaged at full requested quality.
+                    </div>
+                  )}
 
                   <div
                     data-testid="export-memory-guard-budget"
@@ -3986,7 +4071,8 @@ export function ExportModal({
               ) : status === 'done' && downloadUrl && exportedSummary ? (
                 exportedSummary.isPreviewExport ? (
                   <PreviewExportResultCard
-                    mediaUrl={downloadUrl}
+                    mediaUrl={previewMediaUrl || downloadUrl}
+                    downloadUrl={downloadUrl}
                     downloadFilename={downloadFilename}
                     streamMode={exportedSummary.streamMode}
                     formatLabel={exportedSummary.formatLabel}

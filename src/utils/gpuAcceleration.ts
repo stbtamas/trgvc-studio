@@ -204,7 +204,9 @@ export function createExportCanvasSurface(
 ): ExportSurfaceBuffer {
   const contextOptions: CanvasRenderingContext2DSettings = {
     alpha: false,
-    desynchronized: preferGpu,
+    // Keep synchronized mailbox for sustained export readbacks (VideoFrame / convertToBlob)
+    // to prevent Windows D3D11 ANGLE SharedImage GPU process crashes on long 4K renders.
+    desynchronized: false,
     willReadFrequently: false,
     colorSpace: 'srgb',
   };
@@ -562,9 +564,10 @@ export function createWebCodecsFramePipeline(options: {
   let closed = false;
   let dequeueResolver: (() => void) | null = null;
 
-  // Bounded hardware encode queue prevents D3D11/NVENC VideoFrame VRAM exhaustion at 4K/60fps
-  const MAX_QUEUE_DEPTH = 8;
-  const RESUME_QUEUE_DEPTH = 4;
+  // Strictly bounded hardware encode queue (<= 3 frames in VRAM) prevents D3D11/NVENC
+  // VideoFrame texture exhaustion and GPU TDR crashes on multi-minute 4K/60fps exports.
+  const MAX_QUEUE_DEPTH = 3;
+  const RESUME_QUEUE_DEPTH = 1;
 
   const encoder = new VideoEncoder({
     output: (chunk) => {

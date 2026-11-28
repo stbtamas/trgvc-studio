@@ -95,6 +95,16 @@ import {
   nudgeTextLayerPosition,
   type TextStylePresetId,
 } from '../utils/pictureTextOverlay';
+import {
+  applyQuickFilterToSettings,
+  clearQuickFilterFromSettings,
+  parseQuickFilterDragPayload,
+  QUICK_FILTER_DRAG_MIME,
+  resolveLutPresetById,
+  serializeQuickFilterDragPayload,
+  type QuickFilterPreset,
+} from '../utils/quickFilterPresets';
+import { PictureQuickFilterPanel } from './PictureQuickFilterPanel';
 
 export interface PictureEditorWorkspaceProps {
   onApplyToAudioStage?: (file: File) => void;
@@ -933,6 +943,10 @@ export function PictureEditorWorkspace({
 
   const [selectedPhotoId, setSelectedPhotoId] = useState<string>('sample-concert-stage');
   const [showFilmstrip, setShowFilmstrip] = useState<boolean>(true);
+  const [showQuickFilters, setShowQuickFilters] = useState<boolean>(true);
+  const [draggingQuickFilter, setDraggingQuickFilter] = useState<QuickFilterPreset | null>(null);
+  const [isCanvasFilterDragOver, setIsCanvasFilterDragOver] = useState<boolean>(false);
+  const canvasFilterDragDepthRef = useRef<number>(0);
   const [activeTool, setActiveTool] = useState<PhotoshopToolId>('move');
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('develop');
   const [presetCategory, setPresetCategory] = useState<PhotoPresetCategory | 'all'>('all');
@@ -1108,6 +1122,83 @@ export function PictureEditorWorkspace({
       }, historyLabel);
     },
     [mutateActivePhoto]
+  );
+
+  const handleApplyQuickFilter = useCallback(
+    (presetId: string) => {
+      const lut = resolveLutPresetById(presetId);
+      if (!lut) return;
+      updateActiveSettings(
+        (cur) => applyQuickFilterToSettings(cur, presetId, cur.presetStrength || 100) ?? cur,
+        `Quick Filter: ${lut.name}`
+      );
+      onNotify?.(`Applied Quick Filter: ${lut.name}`);
+    },
+    [updateActiveSettings, onNotify]
+  );
+
+  const handleResetQuickFilter = useCallback(() => {
+    updateActiveSettings((cur) => clearQuickFilterFromSettings(cur), 'Reset Quick Filter');
+    onNotify?.('Reset Quick Filter back to original tone');
+  }, [updateActiveSettings, onNotify]);
+
+  const hasQuickFilterDragData = useCallback(
+    (dt: DataTransfer | null): boolean => {
+      if (draggingQuickFilter) return true;
+      if (!dt) return false;
+      const types = Array.from(dt.types || []);
+      return types.includes(QUICK_FILTER_DRAG_MIME) || types.includes('text/plain');
+    },
+    [draggingQuickFilter]
+  );
+
+  const handleCanvasFilterDragEnter = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      if (!hasQuickFilterDragData(e.dataTransfer)) return;
+      e.preventDefault();
+      canvasFilterDragDepthRef.current += 1;
+      setIsCanvasFilterDragOver(true);
+    },
+    [hasQuickFilterDragData]
+  );
+
+  const handleCanvasFilterDragOver = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      if (!hasQuickFilterDragData(e.dataTransfer)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!isCanvasFilterDragOver) {
+        setIsCanvasFilterDragOver(true);
+      }
+    },
+    [hasQuickFilterDragData, isCanvasFilterDragOver]
+  );
+
+  const handleCanvasFilterDragLeave = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    if (canvasFilterDragDepthRef.current <= 0) return;
+    e.preventDefault();
+    canvasFilterDragDepthRef.current = Math.max(0, canvasFilterDragDepthRef.current - 1);
+    if (canvasFilterDragDepthRef.current === 0) {
+      setIsCanvasFilterDragOver(false);
+    }
+  }, []);
+
+  const handleCanvasFilterDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      const raw =
+        e.dataTransfer.getData(QUICK_FILTER_DRAG_MIME) ||
+        e.dataTransfer.getData('text/plain') ||
+        draggingQuickFilter?.id ||
+        '';
+      canvasFilterDragDepthRef.current = 0;
+      setIsCanvasFilterDragOver(false);
+      setDraggingQuickFilter(null);
+      const parsed = parseQuickFilterDragPayload(raw);
+      if (!parsed) return;
+      e.preventDefault();
+      handleApplyQuickFilter(parsed.id);
+    },
+    [draggingQuickFilter, handleApplyQuickFilter]
   );
 
   const applyHistorySnapshot = useCallback((photo: PhotoAssetItem, snap: PhotoSnapshot): PhotoAssetItem => {
@@ -2266,7 +2357,7 @@ export function PictureEditorWorkspace({
   );
 
   const settings = activePhoto?.settings ?? DEFAULT_PHOTO_DEVELOP_SETTINGS;
-  const activePresetObj = PHOTO_LUT_PRESETS.find((p) => p.id === settings.activePresetId) ?? null;
+  const activePresetObj = resolveLutPresetById(settings.activePresetId);
   const canUndo = (activePhoto?.history.index ?? 0) > 0;
   const canRedo =
     activePhoto != null && activePhoto.history.index < activePhoto.history.entries.length - 1;
@@ -2607,6 +2698,21 @@ export function PictureEditorWorkspace({
               <span>Resize &amp; AI Upscale</span>
             </button>
 
+            <button
+              type="button"
+              data-testid="picture-toggle-quick-filters-btn"
+              aria-pressed={showQuickFilters}
+              onClick={() => setShowQuickFilters((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[3px] border whitespace-nowrap transition-colors ${
+                showQuickFilters
+                  ? 'bg-[#2F8BFF]/20 border-[#2F8BFF] text-[var(--studio-ink)]'
+                  : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
+              }`}
+            >
+              <Sparkles className="w-3 h-3 text-[#2F8BFF]" aria-hidden="true" />
+              <span>Quick Filters</span>
+            </button>
+
             {/* Contextual Tool Options */}
             {(activeTool === 'brush' || activeTool === 'eraser' || activeTool === 'dodge-burn') && (
               <div className="flex items-center gap-2 pl-2 border-l border-[var(--studio-border)] text-[10.5px]">
@@ -2857,11 +2963,24 @@ export function PictureEditorWorkspace({
           />
         )}
 
-        {/* Canvas Viewport (with Photoshop Transparency Checkerboard) */}
-        <div className="flex-1 min-h-0 overflow-auto studio-scroll flex items-center justify-center p-4 relative bg-[#0c0d11]">
+        {/* Canvas Viewport (with Photoshop Transparency Checkerboard & Quick Filter Drop Surface) */}
+        <div
+          data-testid="picture-canvas-drop-surface"
+          onDragEnter={handleCanvasFilterDragEnter}
+          onDragOver={handleCanvasFilterDragOver}
+          onDragLeave={handleCanvasFilterDragLeave}
+          onDrop={handleCanvasFilterDrop}
+          className={`flex-1 min-h-0 overflow-auto studio-scroll flex items-center justify-center p-4 relative bg-[#0c0d11] transition-colors ${
+            isCanvasFilterDragOver ? 'bg-[#0c1422]' : ''
+          }`}
+        >
           {activePhoto ? (
             <div
-              className="relative inline-flex items-center justify-center shadow-2xl border border-white/10"
+              className={`relative inline-flex items-center justify-center shadow-2xl border transition-all ${
+                isCanvasFilterDragOver
+                  ? 'border-[#2F8BFF] ring-2 ring-[#2F8BFF]/55'
+                  : 'border-white/10'
+              }`}
               style={{
                 backgroundImage:
                   'linear-gradient(45deg, #1d2028 25%, transparent 25%), linear-gradient(-45deg, #1d2028 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1d2028 75%), linear-gradient(-45deg, transparent 75%, #1d2028 75%)',
@@ -2873,6 +2992,7 @@ export function PictureEditorWorkspace({
               <canvas
                 ref={displayCanvasRef}
                 data-testid="picture-editor-canvas"
+                data-active-preset={settings.activePresetId ?? ''}
                 onPointerDown={handleCanvasPointerDown}
                 onPointerMove={handleCanvasPointerMove}
                 onPointerUp={handleCanvasPointerUp}
@@ -2880,14 +3000,42 @@ export function PictureEditorWorkspace({
                 onDoubleClick={handleCanvasDoubleClick}
                 style={
                   zoomPct === 'fit'
-                    ? { maxWidth: '100%', maxHeight: 'calc(100vh - 256px)', width: 'auto', height: 'auto' }
+                    ? {
+                        maxWidth: '100%',
+                        maxHeight: showQuickFilters ? 'calc(100vh - 376px)' : 'calc(100vh - 256px)',
+                        width: 'auto',
+                        height: 'auto',
+                        filter:
+                          isCanvasFilterDragOver && draggingQuickFilter
+                            ? draggingQuickFilter.cssPreviewFilter
+                            : undefined,
+                      }
                     : {
                         width: `${Math.round((activePhoto.width * zoomPct) / 100)}px`,
                         height: 'auto',
+                        filter:
+                          isCanvasFilterDragOver && draggingQuickFilter
+                            ? draggingQuickFilter.cssPreviewFilter
+                            : undefined,
                       }
                 }
                 className={`block select-none touch-none ${canvasCursorClass}`}
               />
+
+              {/* Quick Filter Drag-and-Drop Hover Cue Overlay */}
+              {isCanvasFilterDragOver && (
+                <div
+                  data-testid="picture-canvas-filter-dropzone"
+                  className="absolute inset-0 z-10 pointer-events-none flex items-center justify-center bg-[#061224]/30 border-2 border-dashed border-[#2F8BFF]"
+                >
+                  <div className="px-3.5 py-2 rounded-[4px] bg-[#0a0f18]/92 border border-[#2F8BFF]/80 text-[#f5f7fb] shadow-xl flex items-center gap-2 text-xs font-semibold">
+                    <Sparkles className="w-3.5 h-3.5 text-[#2F8BFF]" aria-hidden="true" />
+                    <span>
+                      Drop to apply {draggingQuickFilter ? draggingQuickFilter.name : 'Quick Filter'}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {/* Direct On-Canvas WYSIWYG Inline Text Editor */}
               {editingTextLayer && (() => {
@@ -2969,6 +3117,30 @@ export function PictureEditorWorkspace({
             </div>
           )}
         </div>
+
+        {/* Quick Filter Drag-and-Drop Preset Dock */}
+        {showQuickFilters && activePhoto && (
+          <PictureQuickFilterPanel
+            thumbnailUrl={activePhoto.thumbnailUrl}
+            activePresetId={settings.activePresetId}
+            presetStrength={settings.presetStrength}
+            hasActiveFilter={!isDefaultPhotoDevelopSettings(settings)}
+            onApplyFilter={handleApplyQuickFilter}
+            onChangeStrength={(strength) => {
+              if (!activePresetObj) return;
+              updateActiveSettings((cur) =>
+                applyPhotoPresetWithStrength(cur, activePresetObj, strength)
+              );
+            }}
+            onResetFilter={handleResetQuickFilter}
+            onDragFilterStart={(preset) => setDraggingQuickFilter(preset)}
+            onDragFilterEnd={() => {
+              canvasFilterDragDepthRef.current = 0;
+              setIsCanvasFilterDragOver(false);
+              setDraggingQuickFilter(null);
+            }}
+          />
+        )}
 
         {/* Bottom Studio Status & Export Bar */}
         <div className="h-10 px-3 border-t border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
@@ -3756,7 +3928,15 @@ export function PictureEditorWorkspace({
                       <button
                         key={preset.id}
                         type="button"
+                        draggable
                         data-testid={`photo-preset-${preset.id}`}
+                        title={`Click or drag ${preset.name} onto the canvas`}
+                        onDragStart={(e) => {
+                          const payload = serializeQuickFilterDragPayload(preset.id);
+                          e.dataTransfer.setData(QUICK_FILTER_DRAG_MIME, payload);
+                          e.dataTransfer.setData('text/plain', payload);
+                          e.dataTransfer.effectAllowed = 'copy';
+                        }}
                         onClick={() =>
                           updateActiveSettings(
                             (cur) =>
@@ -3764,7 +3944,7 @@ export function PictureEditorWorkspace({
                             `LUT: ${preset.name}`
                           )
                         }
-                        className={`p-2 rounded-[4px] border text-left transition-colors ${
+                        className={`p-2 rounded-[4px] border text-left transition-colors cursor-grab active:cursor-grabbing ${
                           active
                             ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)]'
                             : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
