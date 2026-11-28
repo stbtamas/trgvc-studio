@@ -16,11 +16,14 @@ import { AdobeToolRail } from './components/AdobeToolRail';
 import { DesktopStatusBar } from './components/DesktopStatusBar';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { ApiKeySettingsModal } from './components/ApiKeySettingsModal';
+import { UpdateCenterModal } from './components/UpdateCenterModal';
 import { BatchExportFloatingIndicator } from './components/BatchExportFloatingIndicator';
 import { useBatchExportQueue } from './hooks/useBatchExportQueue';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
 import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
+import { getVexoraDesktopBridge } from './utils/desktopBridge';
+import { prepareSafeExportGpuMemory } from './utils/safeExportGc';
 
 const StudioProToolsModal = lazy(() =>
   import('./components/StudioProToolsModal').then((m) => ({ default: m.StudioProToolsModal }))
@@ -125,6 +128,14 @@ import {
 } from './utils/presetGallery';
 import { readSavedPresets, savePreset } from './utils/presetStorage';
 import { saveProjectBackup, loadProjectBackup } from './utils/projectBackup';
+import {
+  clearExportInProgress,
+  detectInterruptedExport,
+  loadFullProjectRecovery,
+  parseRecoveryQueryFlags,
+  saveFullProjectRecovery,
+  shouldRestoreRecoverySnapshot,
+} from './utils/projectRecoveryStore';
 import {
   createInitialABSlots,
   createStudioHistory,
@@ -328,6 +339,8 @@ export default function App() {
   const [activeProjectName, setActiveProjectName] = useState<string | null>(null);
   const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
   const [isApiKeySettingsOpen, setIsApiKeySettingsOpen] = useState<boolean>(false);
+  const [isUpdateCenterOpen, setIsUpdateCenterOpen] = useState<boolean>(false);
+  const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isProToolsOpen, setIsProToolsOpen] = useState<boolean>(false);
@@ -337,7 +350,16 @@ export default function App() {
   const [isVideoEditorOpen, setIsVideoEditorOpen] = useState<boolean>(false);
   const [isAlbumBatchOpen, setIsAlbumBatchOpen] = useState<boolean>(false);
   const isModalOccludedRef = useRef<boolean>(false);
-  const { user: firebaseUser, signInWithGoogle, saveCloudProject } = useFirebase();
+  const {
+    user: firebaseUser,
+    authBusy: firebaseAuthBusy,
+    authError: firebaseAuthError,
+    authErrorDetails: firebaseAuthErrorDetails,
+    signInWithGoogle,
+    signInWithGoogleRedirect,
+    clearAuthError,
+    saveCloudProject,
+  } = useFirebase();
   const [history, setHistory] = useState<StudioHistoryState>(() => createStudioHistory());
   const historyRef = useRef<StudioHistoryState>(history);
   historyRef.current = history;
@@ -391,6 +413,30 @@ export default function App() {
   const globalAudioUploadRef = useRef<HTMLInputElement | null>(null);
   const globalBgUploadRef = useRef<HTMLInputElement | null>(null);
   const autoUpdate = useAppAutoUpdate();
+
+  // Re-open notification banner whenever a brand-new GitHub version is detected
+  useEffect(() => {
+    if (autoUpdate.serverUpdate.updateAvailable || autoUpdate.swUpdateReady) {
+      setIsUpdateBannerDismissed(false);
+    }
+  }, [autoUpdate.serverUpdate.latestVersion, autoUpdate.serverUpdate.updateAvailable, autoUpdate.swUpdateReady]);
+
+  // Listen for native Electron desktop menu shortcuts (Help -> Check for GitHub Updates / API Key)
+  useEffect(() => {
+    const bridge = getVexoraDesktopBridge();
+    if (!bridge) return;
+    const unsubUpdate = bridge.onOpenUpdateModal?.(() => {
+      setIsUpdateCenterOpen(true);
+      void autoUpdate.checkForUpdates();
+    });
+    const unsubApiKey = bridge.onOpenApiKeyModal?.(() => {
+      setIsApiKeySettingsOpen(true);
+    });
+    return () => {
+      unsubUpdate?.();
+      unsubApiKey?.();
+    };
+  }, [autoUpdate.checkForUpdates]);
   const [activeSection, setActiveSection] = useState<StudioPrimarySection>('audio');
   const [pictureImportPayload, setPictureImportPayload] = useState<{
     id: string;
@@ -416,10 +462,16 @@ export default function App() {
   const prefersReducedMotion = Boolean(useReducedMotion());
 
   const [bgImageUrl, setBgImageUrl] = useState<string | null>(null);
+  const [bgImageBlob, setBgImageBlob] = useState<Blob | null>(null);
   const [bgImageName, setBgImageName] = useState<string | null>(null);
   const [bgImageDimensions, setBgImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [bgImageError, setBgImageError] = useState<string | null>(null);
   const [bgImageEl, setBgImageEl] = useState<HTMLImageElement | null>(null);
+  const [recoveryBanner, setRecoveryBanner] = useState<{
+    message: string;
+    safeExportEnabled: boolean;
+  } | null>(null);
+  const hasCompletedInitialRecoveryRef = useRef<boolean>(false);
   const [albumArtBackdropPalette, setAlbumArtBackdropPalette] = useState<PalettePreset | null>(null);
   const [backdropPaletteSource, setBackdropPaletteSource] = useState<'preset' | 'album-art'>('preset');
   const [isSyncingAlbumArt, setIsSyncingAlbumArt] = useState<boolean>(false);
@@ -520,6 +572,56 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [config]);
 
+  const flushProjectRecoveryCheckpoint = useCallback(
+    async (reason: 'autosave' | 'pre-export' | 'manual' = 'autosave') => {
+      saveProjectBackup(configRef.current);
+      await saveFullProjectRecovery({
+        config: configRef.current,
+        cues: cuesRef.current,
+        timelineMarkers,
+        activeProjectName,
+        activeSection,
+        fileName,
+        isDemoTrack,
+        bgImageName,
+        audioBlob,
+        bgImageBlob,
+        reason,
+      });
+    },
+    [
+      timelineMarkers,
+      activeProjectName,
+      activeSection,
+      fileName,
+      isDemoTrack,
+      bgImageName,
+      audioBlob,
+      bgImageBlob,
+    ]
+  );
+
+  // Full crash-safe IndexedDB autosave (audio blob + lyrics + markers + background image + config)
+  useEffect(() => {
+    if (!hasCompletedInitialRecoveryRef.current) return;
+    const timer = window.setTimeout(() => {
+      void flushProjectRecoveryCheckpoint('autosave');
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [
+    config,
+    cues,
+    timelineMarkers,
+    activeProjectName,
+    activeSection,
+    fileName,
+    isDemoTrack,
+    audioBlob,
+    bgImageBlob,
+    bgImageName,
+    flushProjectRecoveryCheckpoint,
+  ]);
+
   const loadBlobIntoStudio = useCallback(
     async (
       blob: Blob,
@@ -609,20 +711,157 @@ export default function App() {
     []
   );
 
-  // Load deterministic demo track on mount & clean up object URLs on unmount
+  // Restore crash-safe IndexedDB session (audio, lyrics, markers, background image, config) or load demo track on mount
   useEffect(() => {
-    const demoBlob = createDemoWavBlob(DEMO_TRACK_META.duration);
-    void loadBlobIntoStudio(
-      demoBlob,
-      'trgvc-nocturne-demo.wav',
-      {
-        title: DEMO_TRACK_META.title,
-        artist: DEMO_TRACK_META.artist,
-        demo: true,
-      },
-      { preserveSavedFields: true }
-    );
+    let cancelled = false;
+
+    const bootstrapSession = async () => {
+      const urlFlags = parseRecoveryQueryFlags(
+        typeof window !== 'undefined' ? window.location.search : ''
+      );
+      const interruptedExport = detectInterruptedExport();
+      const crashedDuringExport = Boolean(interruptedExport || urlFlags.recoveredFromCrash);
+
+      if (crashedDuringExport) {
+        clearExportInProgress();
+        if (typeof window !== 'undefined' && urlFlags.recoveredFromCrash) {
+          try {
+            const cleanUrl = new URL(window.location.href);
+            cleanUrl.searchParams.delete('recovered');
+            cleanUrl.searchParams.delete('safeExport');
+            cleanUrl.searchParams.delete('reason');
+            window.history.replaceState({}, '', cleanUrl.toString());
+          } catch {
+            // Ignore history replace error
+          }
+        }
+      }
+
+      const savedSnapshot = await loadFullProjectRecovery(DEFAULT_STUDIO_CONFIG);
+      if (cancelled) return;
+
+      if (
+        savedSnapshot &&
+        shouldRestoreRecoverySnapshot(savedSnapshot, interruptedExport, urlFlags.recoveredFromCrash)
+      ) {
+        const nextConfig = crashedDuringExport
+          ? {
+              ...savedSnapshot.config,
+              exportSafeMode: true,
+              exportSafeModeMaxRes: savedSnapshot.config.exportSafeModeMaxRes ?? '1080p',
+            }
+          : savedSnapshot.config;
+
+        setConfig(nextConfig);
+        if (savedSnapshot.activeProjectName) {
+          setActiveProjectName(savedSnapshot.activeProjectName);
+        }
+        setActiveSection(savedSnapshot.activeSection);
+
+        const audioToLoad =
+          savedSnapshot.audioBlob && savedSnapshot.audioBlob.size > 0
+            ? savedSnapshot.audioBlob
+            : createDemoWavBlob(DEMO_TRACK_META.duration);
+        const restoredIsDemo =
+          !savedSnapshot.audioBlob || savedSnapshot.audioBlob.size === 0
+            ? true
+            : savedSnapshot.isDemoTrack;
+
+        await loadBlobIntoStudio(
+          audioToLoad,
+          savedSnapshot.fileName || 'trgvc-nocturne-demo.wav',
+          {
+            title: nextConfig.trackTitle || DEMO_TRACK_META.title,
+            artist: nextConfig.artistName || DEMO_TRACK_META.artist,
+            demo: restoredIsDemo,
+          },
+          { preserveSavedFields: true }
+        );
+        if (cancelled) return;
+
+        if (savedSnapshot.cues.length > 0 || !restoredIsDemo) {
+          setCues(savedSnapshot.cues);
+          if (savedSnapshot.cues.length > 0) {
+            setTranscriptionMeta(`${savedSnapshot.cues.length} lines · Auto-Restored`);
+          }
+        }
+        setTimelineMarkers(savedSnapshot.timelineMarkers);
+
+        if (savedSnapshot.bgImageBlob && savedSnapshot.bgImageBlob.size > 0) {
+          const restoredBgUrl = URL.createObjectURL(savedSnapshot.bgImageBlob);
+          const restoredImg = new Image();
+          restoredImg.onload = () => {
+            if (cancelled) {
+              URL.revokeObjectURL(restoredBgUrl);
+              return;
+            }
+            if (!restoredImg.width && restoredImg.naturalWidth > 0) {
+              restoredImg.width = restoredImg.naturalWidth;
+            }
+            if (!restoredImg.height && restoredImg.naturalHeight > 0) {
+              restoredImg.height = restoredImg.naturalHeight;
+            }
+            setBgImageUrl((prev) => {
+              if (prev) URL.revokeObjectURL(prev);
+              return restoredBgUrl;
+            });
+            setBgImageBlob(savedSnapshot.bgImageBlob);
+            setBgImageName(savedSnapshot.bgImageName || 'Restored_Backdrop.png');
+            setBgImageDimensions({
+              width: restoredImg.naturalWidth,
+              height: restoredImg.naturalHeight,
+            });
+            setBgImageError(null);
+            setBgImageEl(restoredImg);
+          };
+          restoredImg.onerror = () => URL.revokeObjectURL(restoredBgUrl);
+          restoredImg.src = restoredBgUrl;
+        }
+
+        if (crashedDuringExport) {
+          setRecoveryBanner({
+            message: `Recovered "${nextConfig.trackTitle || savedSnapshot.fileName}" after an interrupted export. Safe Low-VRAM Export Mode has been enabled automatically to prevent GPU crashes.`,
+            safeExportEnabled: true,
+          });
+        }
+
+        hasCompletedInitialRecoveryRef.current = true;
+        return;
+      }
+
+      if (crashedDuringExport) {
+        setConfig((prev) => ({
+          ...prev,
+          exportSafeMode: true,
+          exportSafeModeMaxRes: prev.exportSafeModeMaxRes ?? '1080p',
+        }));
+        setRecoveryBanner({
+          message:
+            'Recovered studio after a graphics/export interruption. Safe Low-VRAM Export Mode has been enabled automatically.',
+          safeExportEnabled: true,
+        });
+      }
+
+      const demoBlob = createDemoWavBlob(DEMO_TRACK_META.duration);
+      await loadBlobIntoStudio(
+        demoBlob,
+        'trgvc-nocturne-demo.wav',
+        {
+          title: DEMO_TRACK_META.title,
+          artist: DEMO_TRACK_META.artist,
+          demo: true,
+        },
+        { preserveSavedFields: true }
+      );
+      if (!cancelled) {
+        hasCompletedInitialRecoveryRef.current = true;
+      }
+    };
+
+    void bootstrapSession();
+
     return () => {
+      cancelled = true;
       setAudioUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return '';
@@ -1866,6 +2105,7 @@ export default function App() {
         if (prev) URL.revokeObjectURL(prev);
         return nextUrl;
       });
+      setBgImageBlob(file);
       setBgImageName(file.name);
       setBgImageDimensions({ width: img.naturalWidth, height: img.naturalHeight });
       setBgImageError(null);
@@ -1883,6 +2123,7 @@ export default function App() {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
+    setBgImageBlob(null);
     setBgImageName(null);
     setBgImageDimensions(null);
     setBgImageError(null);
@@ -4127,7 +4368,84 @@ export default function App() {
             setIsAlbumBatchOpen(true);
           }}
           onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
+          onOpenUpdateCenter={() => {
+            setIsUpdateCenterOpen(true);
+            void autoUpdate.checkForUpdates();
+          }}
+          updateAvailable={autoUpdate.swUpdateReady || autoUpdate.serverUpdate.updateAvailable}
+          latestUpdateVersion={
+            autoUpdate.serverUpdate.updateAvailable
+              ? autoUpdate.serverUpdate.latestVersion
+              : undefined
+          }
         />
+
+        {firebaseAuthError && !firebaseUser && (
+          <div
+            role="alert"
+            data-testid="auth-error-banner"
+            className="px-3.5 py-2 bg-[#23191b] border-b border-amber-400/45 text-xs text-[#f6eee6] flex flex-wrap items-center justify-between gap-3 shrink-0"
+          >
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="font-semibold text-amber-200">
+                Google Sign-In Issue
+                {firebaseAuthErrorDetails?.code && firebaseAuthErrorDetails.code !== 'auth/unknown'
+                  ? ` (${firebaseAuthErrorDetails.code})`
+                  : ''}
+              </div>
+              <div className="text-[11px] text-[#e7dcd4] leading-snug">
+                {firebaseAuthError}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="auth-retry-popup-btn"
+                disabled={firebaseAuthBusy}
+                onClick={() => void signInWithGoogle()}
+                className="px-2.5 py-1 text-[11px] font-semibold rounded-[4px] bg-amber-400 hover:bg-amber-300 text-[#1b1407] disabled:opacity-50 transition-colors"
+              >
+                {firebaseAuthBusy ? 'Signing in...' : 'Try Again'}
+              </button>
+              {firebaseAuthErrorDetails?.canOfferRedirectFallback && (
+                <button
+                  type="button"
+                  data-testid="auth-redirect-fallback-btn"
+                  disabled={firebaseAuthBusy}
+                  onClick={() => void signInWithGoogleRedirect()}
+                  className="px-2.5 py-1 text-[11px] font-medium rounded-[4px] bg-white/10 hover:bg-white/15 border border-white/15 text-white disabled:opacity-50 transition-colors"
+                >
+                  Use Redirect Sign-In
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="auth-dismiss-error-btn"
+                onClick={clearAuthError}
+                className="px-2 py-1 text-[11px] font-medium rounded-[4px] text-[#cbbeb5] hover:text-white hover:bg-white/10 transition-colors"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {recoveryBanner && (
+          <div
+            role="status"
+            data-testid="crash-recovery-banner"
+            className="px-3.5 py-2 bg-[#1c2330] border-b border-amber-500/40 text-xs text-[#e9eef6] flex items-center justify-between gap-3 shrink-0"
+          >
+            <span className="truncate">{recoveryBanner.message}</span>
+            <button
+              type="button"
+              onClick={() => setRecoveryBanner(null)}
+              className="px-2.5 py-0.5 text-[11px] font-medium rounded-[3px] bg-white/10 hover:bg-white/15 text-white shrink-0 transition-colors"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px] p-[2px]">
           {/* Far-Left Docked Adobe Vertical Tool Rail */}
@@ -4549,6 +4867,15 @@ export default function App() {
           onPausePlayback={handlePause}
           onExportingChange={handleExportingChange}
           onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
+          onBeforeExportStart={async () => {
+            await flushProjectRecoveryCheckpoint('pre-export');
+            await prepareSafeExportGpuMemory({
+              yieldTicks: 1,
+              onReleaseLiveStage: () => {
+                stageControllerRef.current?.setSuspendedForExport(true);
+              },
+            });
+          }}
         />
 
         <ProjectManagerModal
@@ -4591,6 +4918,26 @@ export default function App() {
           isOpen={isApiKeySettingsOpen}
           onClose={() => setIsApiKeySettingsOpen(false)}
           onNotify={(kind, message) => showTemporaryProjectFeedback(kind, message)}
+        />
+
+        <UpdateCenterModal
+          isOpen={isUpdateCenterOpen}
+          onClose={() => setIsUpdateCenterOpen(false)}
+          appVersion={autoUpdate.appVersion}
+          swUpdateReady={autoUpdate.swUpdateReady}
+          isChecking={autoUpdate.isChecking}
+          isSavingConfig={autoUpdate.isSavingConfig}
+          configError={autoUpdate.configError}
+          serverUpdate={autoUpdate.serverUpdate}
+          installProgress={autoUpdate.installProgress}
+          onCheckForUpdates={() => {
+            void autoUpdate.checkForUpdates();
+          }}
+          onSaveGithubConfig={(repo, autoCheck) => autoUpdate.saveGithubConfig(repo, autoCheck)}
+          onInstallUpdate={() => autoUpdate.installUpdate()}
+          onApplySwUpdate={() => {
+            void autoUpdate.applySwUpdate();
+          }}
         />
 
         <CommandPaletteModal
@@ -4728,36 +5075,86 @@ export default function App() {
           }}
         />
 
-        {(autoUpdate.swUpdateReady || autoUpdate.serverUpdate.updateAvailable) && (
-          <div
-            role="status"
-            data-testid="app-update-banner"
-            className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-lg bg-[#10131b] border border-[#00d8ff]/50 px-3.5 py-2 text-xs text-[#f5f5f8] shadow-2xl"
-          >
-            <span>
-              {autoUpdate.swUpdateReady
-                ? 'New VEXORA update ready.'
-                : `VEXORA v${autoUpdate.serverUpdate.latestVersion} available.`}
-            </span>
-            {autoUpdate.swUpdateReady ? (
-              <button
-                type="button"
-                onClick={() => void autoUpdate.applySwUpdate()}
-                className="px-2.5 py-1 rounded bg-[#00d8ff] hover:bg-[#82e5ff] text-[11px] font-bold text-[#07141d] transition-colors"
-              >
-                Reload
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsWindowsInstallerOpen(true)}
-                className="px-2.5 py-1 rounded bg-[#00d8ff] hover:bg-[#82e5ff] text-[11px] font-bold text-[#07141d] transition-colors"
-              >
-                Update
-              </button>
-            )}
-          </div>
-        )}
+        {!isUpdateBannerDismissed &&
+          !isUpdateCenterOpen &&
+          (autoUpdate.swUpdateReady || autoUpdate.serverUpdate.updateAvailable) && (
+            <div
+              role="status"
+              data-testid="app-update-banner"
+              className="fixed bottom-10 right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)] rounded-lg bg-[#10131b] border border-[#00d8ff]/55 px-3.5 py-3 text-xs text-[#f5f5f8] shadow-2xl space-y-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="font-semibold text-[#f5f5f8]">
+                    {autoUpdate.serverUpdate.updateAvailable
+                      ? `VEXORA v${autoUpdate.serverUpdate.latestVersion} available on GitHub`
+                      : 'New VEXORA Studio update ready'}
+                  </div>
+                  <p className="text-[11px] text-[#a7b0c4] line-clamp-2 leading-snug">
+                    {autoUpdate.installProgress.status !== 'idle'
+                      ? autoUpdate.installProgress.message
+                      : autoUpdate.serverUpdate.notes ||
+                        'Update directly from inside the app to get the latest fixes and features.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="app-update-dismiss-btn"
+                  aria-label="Dismiss update notification"
+                  onClick={() => setIsUpdateBannerDismissed(true)}
+                  className="text-[#8e97ab] hover:text-white px-1 leading-none text-sm"
+                >
+                  ×
+                </button>
+              </div>
+
+              {(autoUpdate.installProgress.status === 'downloading' ||
+                autoUpdate.installProgress.status === 'installing') && (
+                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#00d8ff] transition-all duration-300"
+                    style={{
+                      width: `${Math.max(6, Math.min(100, autoUpdate.installProgress.percent))}%`,
+                    }}
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-0.5">
+                <button
+                  type="button"
+                  data-testid="app-update-details-btn"
+                  onClick={() => setIsUpdateCenterOpen(true)}
+                  className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-[11px] font-medium text-[#d7dfef] transition-colors"
+                >
+                  Details
+                </button>
+                <button
+                  type="button"
+                  data-testid="app-update-now-btn"
+                  disabled={
+                    autoUpdate.installProgress.status === 'downloading' ||
+                    autoUpdate.installProgress.status === 'installing'
+                  }
+                  onClick={() => {
+                    if (autoUpdate.swUpdateReady && !autoUpdate.serverUpdate.updateAvailable) {
+                      void autoUpdate.applySwUpdate();
+                    } else {
+                      void autoUpdate.installUpdate();
+                    }
+                  }}
+                  className="px-3 py-1 rounded bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-60 text-[11px] font-bold text-[#07141d] transition-colors"
+                >
+                  {autoUpdate.installProgress.status === 'downloading' ||
+                  autoUpdate.installProgress.status === 'installing'
+                    ? `Updating ${autoUpdate.installProgress.percent}%`
+                    : autoUpdate.swUpdateReady && !autoUpdate.serverUpdate.updateAvailable
+                      ? 'Reload Now'
+                      : 'Update Now'}
+                </button>
+              </div>
+            </div>
+          )}
 
         <BatchExportFloatingIndicator
           controller={batchExport}

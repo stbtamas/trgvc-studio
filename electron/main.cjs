@@ -9,22 +9,29 @@ const path = require('node:path');
 const {
   isAllowedAppOrigin,
   isAllowedAuthPopupUrl,
+  isAllowedAuthPopupInitialUrl,
+  sanitizeElectronUserAgentForGoogleAuth,
+  isAllowedGithubUpdateUrl,
   isAllowedWindowAction,
   isSafeExternalUrl,
   resolveAllowedAppFolder,
   sanitizeSaveFilename,
 } = require('./desktopSecurity.cjs');
+const https = require('node:https');
+const os = require('node:os');
 
 const APP_DISPLAY_NAME = 'VEXORA Studio by TRGVC';
 const APP_USER_MODEL_ID = 'com.trgvc.vexora.studio';
 const MAX_IPC_SAVE_BYTES = 250 * 1024 * 1024; // 250 MB safety bound for direct IPC save dialogs
 
-// Hardware GPU, WebGL2, WebCodecs, and HEVC acceleration flags for native desktop rendering
+// Safe hardware GPU & HEVC acceleration flags for native desktop rendering.
+// Avoid aggressive zero-copy / ignore-gpu-blocklist switches that trigger Windows 11 D3D11
+// GPU process crashes and black screens when OBS or multi-worker 4K canvases share VRAM.
 app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-zero-copy');
-app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
-app.commandLine.appendSwitch('enable-features', 'PlatformHEVCEncoderSupport,MediaFoundationD3D11VideoCapture');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096');
+app.commandLine.appendSwitch('enable-features', 'PlatformHEVCEncoderSupport');
 
 if (process.platform === 'win32') {
   app.setAppUserModelId(APP_USER_MODEL_ID);
@@ -58,6 +65,62 @@ let splashWindow = null;
 let serverProcess = null;
 let activeServerPort = null;
 let isShuttingDown = false;
+let rendererCrashTimestamps = [];
+let gpuCrashCount = 0;
+
+function logDesktopCrashEvent(category, details) {
+  try {
+    const dir = resolveLogsDir();
+    const crashLogPath = path.join(dir, 'desktop-crash.log');
+    const line = `[${new Date().toISOString()}] [${category}] ${JSON.stringify(details)}\n`;
+    fs.appendFileSync(crashLogPath, line, 'utf8');
+  } catch {
+    // Ignore log write failure
+  }
+}
+
+function buildCrashRecoveryDataUrl(port, reason) {
+  const safeReason = String(reason || 'renderer-crash').replace(/[<>&"']/g, '');
+  const safeUrl = `http://localhost:${port}/?recovered=1&safeExport=1&reason=${encodeURIComponent(safeReason)}`;
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>${APP_DISPLAY_NAME} — Recovery</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #14161b; color: #eceef2;
+    font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .card {
+    max-width: 480px; width: 92%; background: #1d2027;
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
+    padding: 24px; box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+  }
+  h1 { margin: 0 0 8px 0; font-size: 16px; color: #f5f7fa; }
+  p { margin: 0 0 16px 0; font-size: 13px; color: #a7b0c0; line-height: 1.5; }
+  .meta { font-family: Consolas, monospace; font-size: 11px; color: #f59e0b; margin-bottom: 16px; }
+  .btn {
+    display: inline-block; padding: 9px 16px; border-radius: 4px; border: none;
+    background: #2680eb; color: #ffffff; font-size: 13px; font-weight: 600;
+    text-decoration: none; cursor: pointer;
+  }
+  .btn:hover { background: #3b91f5; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>VEXORA Studio Recovered From Graphics Crash</h1>
+    <p>Chromium's graphics or renderer process restarted during a heavy export. Your project, audio track, and lyrics were auto-saved and will be restored immediately in Safe Low-VRAM mode.</p>
+    <div class="meta">Reason: ${safeReason}</div>
+    <a class="btn" href="${safeUrl}">Restore Project &amp; Reopen Studio</a>
+  </div>
+</body>
+</html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
 
 function resolveAppIconPath() {
   const candidates = [
@@ -235,10 +298,23 @@ async function startEmbeddedBackend() {
     serverProcess.stderr.pipe(errStream);
   }
 
-  serverProcess.on('exit', () => {
+  serverProcess.on('exit', (code, signal) => {
     outStream.end();
     errStream.end();
     serverProcess = null;
+    if (!isShuttingDown) {
+      logDesktopCrashEvent('embedded-server-exit', { code, signal, port });
+      // Automatically restart embedded backend after a brief delay if it exited unexpectedly
+      setTimeout(() => {
+        if (!isShuttingDown && !serverProcess) {
+          void startEmbeddedBackend().catch((err) => {
+            logDesktopCrashEvent('embedded-server-restart-failed', {
+              message: err instanceof Error ? err.message : String(err),
+            });
+          });
+        }
+      }, 1000);
+    }
   });
 
   await waitForServerReady(port, 25000);
@@ -415,6 +491,15 @@ function buildDesktopMenu() {
       label: 'Help',
       submenu: [
         {
+          label: 'Check for GitHub Updates...',
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('vexora:open-update-modal');
+            }
+          },
+        },
+        { type: 'separator' },
+        {
           label: `About ${APP_DISPLAY_NAME}`,
           click: () => {
             if (!mainWindow) return;
@@ -523,9 +608,9 @@ function createMainWindow(port) {
     }
   });
 
-  // Allow Firebase / Google Auth OAuth popups in isolated child windows; open other HTTPS links externally
+  // Allow Firebase / Google Auth OAuth popups (including initial about:blank handoff) in isolated child windows
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedAuthPopupUrl(url)) {
+    if (isAllowedAuthPopupInitialUrl(url)) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -550,6 +635,35 @@ function createMainWindow(port) {
     return { action: 'deny' };
   });
 
+  // Harden every child auth popup: strip Electron token from User-Agent (avoids Google 403 disallowed_useragent)
+  // and restrict popup navigations strictly to Firebase/Google Auth or local app origin
+  win.webContents.on('did-create-window', (childWin) => {
+    try {
+      const cleanUa = sanitizeElectronUserAgentForGoogleAuth(childWin.webContents.getUserAgent());
+      if (cleanUa) {
+        childWin.webContents.setUserAgent(cleanUa);
+      }
+    } catch {
+      // Ignore UA override errors
+    }
+
+    childWin.webContents.on('will-navigate', (event, targetUrl) => {
+      if (
+        !isAllowedAuthPopupInitialUrl(targetUrl) &&
+        !isAllowedAppOrigin(targetUrl, port)
+      ) {
+        event.preventDefault();
+      }
+    });
+
+    childWin.webContents.setWindowOpenHandler(({ url: nestedUrl }) => {
+      if (isAllowedAuthPopupUrl(nestedUrl)) {
+        return { action: 'allow' };
+      }
+      return { action: 'deny' };
+    });
+  });
+
   win.on('maximize', () => broadcastWindowState(win));
   win.on('unmaximize', () => broadcastWindowState(win));
   win.on('enter-full-screen', () => broadcastWindowState(win));
@@ -567,6 +681,50 @@ function createMainWindow(port) {
 
   win.on('closed', () => {
     mainWindow = null;
+  });
+
+  // Auto-recover from Chromium renderer OOM / GPU crashes instead of showing a permanent black window
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (isShuttingDown || win.isDestroyed()) return;
+    logDesktopCrashEvent('render-process-gone', details);
+
+    const now = Date.now();
+    rendererCrashTimestamps = rendererCrashTimestamps.filter((ts) => now - ts < 30_000);
+    rendererCrashTimestamps.push(now);
+
+    const reason = details?.reason || 'crashed';
+    if (rendererCrashTimestamps.length <= 3) {
+      const recoveryUrl = `${appUrl}/?recovered=1&safeExport=1&reason=${encodeURIComponent(reason)}`;
+      setTimeout(() => {
+        if (!win.isDestroyed()) {
+          void win.loadURL(recoveryUrl);
+        }
+      }, 350);
+    } else {
+      void win.loadURL(buildCrashRecoveryDataUrl(port, reason));
+    }
+  });
+
+  win.on('unresponsive', () => {
+    if (isShuttingDown || win.isDestroyed()) return;
+    logDesktopCrashEvent('window-unresponsive', { port });
+    void dialog
+      .showMessageBox(win, {
+        type: 'warning',
+        title: `${APP_DISPLAY_NAME} — Busy Renderer`,
+        message: 'VEXORA Studio is temporarily unresponsive.',
+        detail:
+          'A heavy render or GPU operation paused the interface. You can keep waiting or reload safely — your auto-saved project will be restored automatically.',
+        buttons: ['Keep Waiting', 'Reload & Restore Project'],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      .then(({ response }) => {
+        if (response === 1 && !win.isDestroyed()) {
+          void win.loadURL(`${appUrl}/?recovered=1&safeExport=1&reason=unresponsive`);
+        }
+      })
+      .catch(() => undefined);
   });
 
   void win.loadURL(appUrl);
@@ -687,6 +845,144 @@ function registerIpcHandlers() {
     }
     return { ok: true };
   });
+
+  ipcMain.handle('vexora:install-github-update', async (event, payload) => {
+    assertTrustedSender(event);
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('Invalid update payload.');
+    }
+    const downloadUrl = typeof payload.downloadUrl === 'string' ? payload.downloadUrl.trim() : '';
+    const version = typeof payload.version === 'string' ? payload.version.replace(/[^0-9a-zA-Z._-]/g, '') : 'latest';
+    if (!isAllowedGithubUpdateUrl(downloadUrl)) {
+      throw new Error('Blocked update download URL outside GitHub.');
+    }
+
+    const sendProgress = (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('vexora:update-progress', state);
+      }
+    };
+
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-gh-update-'));
+    const lowerUrl = downloadUrl.toLowerCase();
+    const isExe = lowerUrl.endsWith('.exe') || String(payload.assetName || '').toLowerCase().endsWith('.exe');
+    const filename = sanitizeSaveFilename(
+      payload.assetName || (isExe ? `VEXORA-Setup-${version}.exe` : `VEXORA-Update-${version}.zip`),
+      isExe ? 'setup.exe' : 'update.zip'
+    );
+    const destPath = path.resolve(tempRoot, filename);
+    if (!destPath.startsWith(tempRoot + path.sep)) {
+      throw new Error('Unsafe update file path.');
+    }
+
+    const downloadWithRedirects = (targetUrl, redirectDepth = 0) =>
+      new Promise((resolve, reject) => {
+        if (redirectDepth > 5) {
+          reject(new Error('Too many redirects while downloading update.'));
+          return;
+        }
+        if (!isAllowedGithubUpdateUrl(targetUrl)) {
+          reject(new Error('Redirected to an unapproved host outside GitHub.'));
+          return;
+        }
+        const req = https.get(
+          targetUrl,
+          {
+            headers: {
+              'User-Agent': 'VEXORA-Studio-by-TRGVC-Updater',
+              Accept: 'application/octet-stream',
+            },
+          },
+          (res) => {
+            if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+              res.resume();
+              resolve(downloadWithRedirects(res.headers.location, redirectDepth + 1));
+              return;
+            }
+            if (res.statusCode !== 200) {
+              res.resume();
+              reject(new Error(`GitHub download returned HTTP ${res.statusCode}.`));
+              return;
+            }
+            const totalBytes = Number(res.headers['content-length'] || 0);
+            let receivedBytes = 0;
+            const out = fs.createWriteStream(destPath);
+            res.on('data', (chunk) => {
+              receivedBytes += chunk.length;
+              const percent = totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 50;
+              sendProgress({
+                phase: 'downloading',
+                percent,
+                receivedBytes,
+                totalBytes,
+                message: `Downloading v${version} (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB)...`,
+              });
+            });
+            res.pipe(out);
+            out.on('finish', () => {
+              out.close(() => resolve({ bytes: receivedBytes }));
+            });
+            out.on('error', reject);
+          }
+        );
+        req.on('error', reject);
+        req.setTimeout(120000, () => {
+          req.destroy(new Error('Timed out downloading GitHub update.'));
+        });
+      });
+
+    sendProgress({
+      phase: 'downloading',
+      percent: 5,
+      receivedBytes: 0,
+      totalBytes: 0,
+      message: `Connecting to GitHub release v${version}...`,
+    });
+
+    await downloadWithRedirects(downloadUrl);
+
+    // Verify executable or ZIP magic bytes before launching
+    const fd = fs.openSync(destPath, 'r');
+    const header = Buffer.alloc(4);
+    try {
+      fs.readSync(fd, header, 0, 4, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+
+    if (isExe) {
+      if (header[0] !== 0x4d || header[1] !== 0x5a) {
+        throw new Error('Downloaded update file is not a valid Windows executable.');
+      }
+      if (process.platform === 'win32') {
+        sendProgress({
+          phase: 'installing',
+          percent: 100,
+          message: `Launching VEXORA v${version} installer — studio will close and reopen automatically...`,
+        });
+        spawn(destPath, [], {
+          cwd: tempRoot,
+          detached: true,
+          stdio: 'ignore',
+          shell: false,
+        }).unref();
+        setTimeout(() => {
+          isShuttingDown = true;
+          stopEmbeddedBackend();
+          app.quit();
+        }, 1200);
+        return { ok: true, launched: true, mode: 'installer', filePath: destPath };
+      }
+    }
+
+    sendProgress({
+      phase: 'ready',
+      percent: 100,
+      message: `Downloaded v${version} to ${destPath}.`,
+    });
+    void shell.showItemInFolder(destPath);
+    return { ok: true, launched: false, mode: 'downloaded', filePath: destPath };
+  });
 }
 
 app.on('second-instance', () => {
@@ -694,6 +990,24 @@ app.on('second-instance', () => {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+});
+
+app.on('child-process-gone', (_event, details) => {
+  if (isShuttingDown) return;
+  logDesktopCrashEvent('child-process-gone', details);
+  if (details?.type === 'GPU' && mainWindow && !mainWindow.isDestroyed() && activeServerPort) {
+    gpuCrashCount += 1;
+    // Repaint / reload the main window if the GPU process died so the screen never stays solid black
+    if (gpuCrashCount <= 4) {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          void mainWindow.loadURL(
+            `http://localhost:${activeServerPort}/?recovered=1&safeExport=1&reason=gpu-process-gone`
+          );
+        }
+      }, 500);
+    }
+  }
 });
 
 app.on('before-quit', () => {
@@ -727,6 +1041,25 @@ app.whenReady().then(async () => {
       const originUrl = webContents?.getURL() || '';
       callback(isAllowedAppOrigin(originUrl, port) && allowedPermissions.has(permission));
     });
+
+    // Ensure Google OAuth requests never carry an Electron User-Agent token
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      {
+        urls: [
+          'https://accounts.google.com/*',
+          'https://apis.google.com/*',
+          'https://*.firebaseapp.com/*',
+          'https://identitytoolkit.googleapis.com/*',
+        ],
+      },
+      (details, callback) => {
+        const headers = { ...details.requestHeaders };
+        if (headers['User-Agent']) {
+          headers['User-Agent'] = sanitizeElectronUserAgentForGoogleAuth(headers['User-Agent']);
+        }
+        callback({ requestHeaders: headers });
+      }
+    );
 
     mainWindow = createMainWindow(port);
   } catch (err) {

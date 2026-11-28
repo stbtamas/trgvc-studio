@@ -71,10 +71,25 @@ import {
   drawStudioScanlinesPass,
   normalizeCinemaFx,
 } from './studioCinemaFx';
-import { hexToRgbaCached } from './renderPerfCache';
+import {
+  hexToRgbaCached,
+  registerOffscreenTexture,
+  unregisterOffscreenTexture,
+} from './renderPerfCache';
 
 const wrapTextCache = new Map<string, string[]>();
 const MAX_WRAP_TEXT_CACHE = 256;
+const activeEffectStreamKeys = new Set<Float32Array>();
+const MAX_TRACKED_STREAM_KEYS = 32;
+
+function trackEffectStreamKey(streamKey: Float32Array | undefined): void {
+  if (!streamKey) return;
+  if (activeEffectStreamKeys.size >= MAX_TRACKED_STREAM_KEYS && !activeEffectStreamKeys.has(streamKey)) {
+    const oldest = activeEffectStreamKeys.values().next().value;
+    if (oldest) activeEffectStreamKeys.delete(oldest);
+  }
+  activeEffectStreamKeys.add(streamKey);
+}
 
 export type RenderCanvasSurface = HTMLCanvasElement | OffscreenCanvas;
 export type Canvas2DContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -144,6 +159,7 @@ function getOrCreateBeatPulseOverlayScratch(
   };
   if (streamKey) {
     beatPulseOverlayByStream.set(streamKey, created);
+    trackEffectStreamKey(streamKey);
   }
   return created;
 }
@@ -162,6 +178,7 @@ function getOrCreateBloomBuffers(
   if (!extractSlot || !blurSlot) return null;
   const created: BloomPostBuffers = { width, height, extractSlot, blurSlot };
   bloomBufferByStream.set(streamKey, created);
+  trackEffectStreamKey(streamKey);
   return created;
 }
 
@@ -251,6 +268,7 @@ function getOrCreateBlurredBackground(
     slot,
   };
   blurredBgCacheByStream.set(streamKey, created);
+  trackEffectStreamKey(streamKey);
   return created;
 }
 
@@ -267,21 +285,28 @@ function isDrawableCanvasSource(candidate: unknown): candidate is CanvasImageSou
 
 function shrinkSurfaceForImmediateGpuRelease(surface: RenderCanvasSurface | undefined): void {
   if (!surface) return;
+  unregisterOffscreenTexture(surface);
   try {
-    surface.width = 1;
-    surface.height = 1;
+    surface.width = 0;
+    surface.height = 0;
   } catch {
-    // Ignore non-resizable test stubs
+    try {
+      surface.width = 1;
+      surface.height = 1;
+    } catch {
+      // Ignore non-resizable test stubs
+    }
   }
 }
 
 /**
  * Releases cached OffscreenCanvas scratch buffers (motion-blur history, outer glow,
  * chromatic aberration, glow bloom, and blurred background proxy) associated with a
- * render stream (`peakCaps`). Shrinking OffscreenCanvas surfaces to 1×1 prompts
+ * render stream (`peakCaps`). Shrinking OffscreenCanvas surfaces to 0×0 prompts
  * Chromium/Skia to reclaim GPU VRAM immediately—vital before starting 4K exports.
  */
 export function releaseVisualizerEffectBuffers(streamKey: Float32Array): void {
+  activeEffectStreamKeys.delete(streamKey);
   const fx = effectBuffersByStream.get(streamKey);
   if (fx) {
     shrinkSurfaceForImmediateGpuRelease(fx.frameSurface);
@@ -320,6 +345,27 @@ export function releaseVisualizerEffectBuffers(streamKey: Float32Array): void {
   }
 }
 
+/**
+ * Releases ALL tracked visualizer offscreen effect buffers across all active streams.
+ */
+export function releaseAllVisualizerEffectBuffers(): number {
+  const keys = Array.from(activeEffectStreamKeys);
+  for (const key of keys) {
+    releaseVisualizerEffectBuffers(key);
+  }
+  activeEffectStreamKeys.clear();
+  return keys.length;
+}
+
+/**
+ * Clears the cached lyric text line-wrapping cache.
+ */
+export function clearVisualizerWrapTextCache(): number {
+  const count = wrapTextCache.size;
+  wrapTextCache.clear();
+  return count;
+}
+
 function createOffscreen2DSurface(
   width: number,
   height: number,
@@ -334,14 +380,20 @@ function createOffscreen2DSurface(
     if (typeof OffscreenCanvas !== 'undefined') {
       const surface = new OffscreenCanvas(width, height);
       const ctx = surface.getContext('2d', contextOptions);
-      if (ctx) return { surface, ctx };
+      if (ctx) {
+        registerOffscreenTexture(surface, 'visualizer-offscreen');
+        return { surface, ctx };
+      }
     }
     if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
       const surface = document.createElement('canvas');
       surface.width = width;
       surface.height = height;
       const ctx = surface.getContext('2d', contextOptions);
-      if (ctx) return { surface, ctx };
+      if (ctx) {
+        registerOffscreenTexture(surface, 'visualizer-canvas');
+        return { surface, ctx };
+      }
     }
   } catch {
     return null;
@@ -392,6 +444,7 @@ function getOrCreateEffectBuffers(
     historyCount: 0,
   };
   effectBuffersByStream.set(streamKey, created);
+  trackEffectStreamKey(streamKey);
   return created;
 }
 

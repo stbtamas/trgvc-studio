@@ -110,6 +110,15 @@ import {
   shouldRecommendSafeMode,
 } from '../utils/gpuResourceOptimizer';
 import {
+  clearExportInProgress,
+  markExportInProgress,
+} from '../utils/projectRecoveryStore';
+import { getOffscreenTextureRegistryStats } from '../utils/renderPerfCache';
+import {
+  prepareSafeExportGpuMemory,
+  type SafeExportGcReport,
+} from '../utils/safeExportGc';
+import {
   applyScreenWideBeatPulseOverlay,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
@@ -182,6 +191,7 @@ interface ExportModalProps {
   onPausePlayback: () => void;
   onExportingChange?: (isExporting: boolean) => void;
   onOpenApiKeySettings?: () => void;
+  onBeforeExportStart?: () => Promise<void> | void;
 }
 
 export function ExportModal({
@@ -203,6 +213,7 @@ export function ExportModal({
   onPausePlayback,
   onExportingChange,
   onOpenApiKeySettings,
+  onBeforeExportStart,
 }: ExportModalProps) {
   const [streamMode, setStreamMode] = useState<ExportStreamMode>(initialStreamMode);
   const [videoFormat, setVideoFormat] = useState<ExportVideoFormatId>('mp4-hevc');
@@ -237,6 +248,8 @@ export function ExportModal({
     null
   );
   const [previewKeyframeError, setPreviewKeyframeError] = useState<string | null>(null);
+  const [lastGcReport, setLastGcReport] = useState<SafeExportGcReport | null>(null);
+  const [isPurgingGpuCache, setIsPurgingGpuCache] = useState<boolean>(false);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [exportedBytes, setExportedBytes] = useState<number>(0);
   const [exportedSummary, setExportedSummary] = useState<{
@@ -969,6 +982,7 @@ export function ExportModal({
     keepaliveRef.current?.release();
     setStallState(INITIAL_PIPELINE_STALL_STATE);
     setIsWebCodecsStageActive(false);
+    clearExportInProgress();
   };
 
   const triggerManualServerFallback = () => {
@@ -1332,6 +1346,33 @@ export function ExportModal({
 
     setActiveRunMode(effectiveRunMode);
     onPausePlayback();
+    // Flush full IndexedDB project checkpoint BEFORE allocating export workers or GPU surfaces
+    try {
+      await onBeforeExportStart?.();
+    } catch {
+      // Never block export if IndexedDB is unavailable
+    }
+
+    // Safe Export Pre-Flight GC: deterministically release offscreen canvas textures
+    // and render-perf-cache entries before allocating GPU export canvases/workers.
+    let preflightGcReport: SafeExportGcReport | null = null;
+    if (!isAudioOnly) {
+      try {
+        preflightGcReport = await prepareSafeExportGpuMemory({
+          yieldTicks: 2,
+        });
+        setLastGcReport(preflightGcReport);
+      } catch {
+        // Never block export if GC helper encounters a restricted environment
+      }
+    }
+
+    markExportInProgress({
+      resolution: config.exportResolution,
+      fps: config.exportFps,
+      videoFormat,
+      trackTitle: config.trackTitle || audioFileName || 'Untitled Project',
+    });
     cancelledRef.current = false;
     if (!keepaliveRef.current) {
       keepaliveRef.current = createBackgroundExportKeepalive();
@@ -1369,6 +1410,16 @@ export function ExportModal({
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
+
+    if (preflightGcReport) {
+      pushDiagnostic({
+        level: 'info',
+        phase: 'prep',
+        frameTimestampSec: runClipStart,
+        audioPlayheadSec: runClipStart,
+        message: preflightGcReport.summary,
+      });
+    }
 
     pushDiagnostic({
       level: 'info',
@@ -1464,6 +1515,7 @@ export function ExportModal({
       } finally {
         abortControllerRef.current = null;
         keepaliveRef.current?.release();
+        clearExportInProgress();
       }
       return;
     }
@@ -1912,16 +1964,34 @@ export function ExportModal({
                 let settled = false;
                 let uploadChain: Promise<void> = Promise.resolve();
                 let nextFallbackSeq = 0;
+                let lastWorkerActivityMs = Date.now();
+
+                const watchdogTimer = window.setInterval(() => {
+                  if (settled || cancelledRef.current) {
+                    window.clearInterval(watchdogTimer);
+                    return;
+                  }
+                  if (Date.now() - lastWorkerActivityMs > 45_000) {
+                    window.clearInterval(watchdogTimer);
+                    failWorker(
+                      new Error(
+                        `GPU worker #${idx + 1} stopped responding for 45s — switching to low-VRAM recovery renderer.`
+                      )
+                    );
+                  }
+                }, 5000);
 
                 const failWorker = (err: Error) => {
                   if (settled) return;
                   settled = true;
+                  window.clearInterval(watchdogTimer);
                   worker.terminate();
                   reject(err);
                 };
 
                 worker.onmessage = (ev: MessageEvent<ExportWorkerResponse>) => {
                   if (settled) return;
+                  lastWorkerActivityMs = Date.now();
                   const msg = ev.data;
                   if (msg.type === 'progress') {
                     progressBySegment[idx] = msg.completedFrames;
@@ -1961,6 +2031,7 @@ export function ExportModal({
                           buffer: chunkBuffer,
                           signal: streamAbortController.signal,
                         });
+                        lastWorkerActivityMs = Date.now();
                         if (!settled) {
                           const ack: ExportWorkerChunkAck = {
                             type: 'chunk-ack',
@@ -2014,6 +2085,7 @@ export function ExportModal({
                       .then(() => {
                         if (settled) return;
                         settled = true;
+                        window.clearInterval(watchdogTimer);
                         progressBySegment[idx] = segment.frameCount;
                         const sumDone = Math.min(
                           totalFrames,
@@ -2046,6 +2118,12 @@ export function ExportModal({
                 worker.onerror = (err) => {
                   failWorker(
                     new Error(err.message || 'GPU export worker encountered an unexpected error.')
+                  );
+                };
+
+                worker.onmessageerror = () => {
+                  failWorker(
+                    new Error('GPU export worker message serialization failed under memory pressure.')
                   );
                 };
 
@@ -2821,6 +2899,7 @@ export function ExportModal({
       stallFallbackRejectRef.current = null;
       setIsWebCodecsStageActive(false);
       keepaliveRef.current?.release();
+      clearExportInProgress();
     }
   };
 
@@ -3526,6 +3605,40 @@ export function ExportModal({
                     </p>
                   </div>
                 )}
+
+                {/* Safe Export Pre-Flight GPU Texture GC Control */}
+                <div className="pt-2 border-t border-[rgba(234,241,255,0.08)] flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    data-testid="export-gc-status"
+                    className="text-[10px] text-[#98a1b5] leading-snug min-w-0 flex-1"
+                  >
+                    {lastGcReport ? (
+                      <span className="text-emerald-300">{lastGcReport.summary}</span>
+                    ) : (
+                      (() => {
+                        const stats = getOffscreenTextureRegistryStats();
+                        return `Auto-purges offscreen canvas textures & render-perf-cache before GPU export (${stats.textureCount} cached · ~${stats.estimatedVramMb.toFixed(1)} MB VRAM).`;
+                      })()
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="export-purge-gpu-btn"
+                    disabled={isBusy || isPurgingGpuCache}
+                    onClick={async () => {
+                      setIsPurgingGpuCache(true);
+                      try {
+                        const report = await prepareSafeExportGpuMemory({ yieldTicks: 2 });
+                        setLastGcReport(report);
+                      } finally {
+                        setIsPurgingGpuCache(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded bg-[#151b29] hover:bg-[#1e273b] border border-[rgba(234,241,255,0.16)] text-[10px] font-medium text-[#d6dff2] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    {isPurgingGpuCache ? 'Purging GPU...' : 'Purge GPU Cache'}
+                  </button>
+                </div>
               </div>
 
               {/* Pro Audio/Video Delivery & File-Size Optimizer */}

@@ -4,12 +4,15 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -35,6 +38,10 @@ import {
   sanitizeUserProfilePayload,
   type AiCreationKind,
 } from '../utils/aiStudioHelpers';
+import {
+  formatFirebaseAuthError,
+  type FormattedAuthError,
+} from '../utils/authErrorHelpers';
 
 export interface CloudStudioProject {
   id: string;
@@ -68,11 +75,13 @@ interface FirebaseContextValue {
   authReady: boolean;
   authBusy: boolean;
   authError: string | null;
+  authErrorDetails: FormattedAuthError | null;
   cloudError: string | null;
   cloudBusy: boolean;
   cloudProjects: CloudStudioProject[];
   aiCreations: CloudAiCreationRecord[];
   signInWithGoogle: () => Promise<boolean>;
+  signInWithGoogleRedirect: () => Promise<void>;
   signOutUser: () => Promise<void>;
   saveCloudProject: (input: {
     name: string;
@@ -109,51 +118,89 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorDetails, setAuthErrorDetails] = useState<FormattedAuthError | null>(null);
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudProjects, setCloudProjects] = useState<CloudStudioProject[]>([]);
   const [aiCreations, setAiCreations] = useState<CloudAiCreationRecord[]>([]);
   const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
+  const profileSyncInFlightRef = useRef<Map<string, Promise<boolean>>>(new Map());
 
   const ensureUserProfile = useCallback(async (u: User): Promise<boolean> => {
     if (!u.emailVerified || !u.email) return false;
-    const profilePath = `users/${u.uid}`;
-    const userRef = doc(db, 'users', u.uid);
-    const sanitized = sanitizeUserProfilePayload({
-      uid: u.uid,
-      displayName: u.displayName,
-      email: u.email,
-      photoURL: u.photoURL,
-    });
+    const inflight = profileSyncInFlightRef.current.get(u.uid);
+    if (inflight) return inflight;
 
-    try {
-      const existingSnap = await getDoc(userRef);
-      if (existingSnap.exists()) {
-        await setDoc(
-          userRef,
-          {
+    const run = (async (): Promise<boolean> => {
+      const profilePath = `users/${u.uid}`;
+      const userRef = doc(db, 'users', u.uid);
+      const sanitized = sanitizeUserProfilePayload({
+        uid: u.uid,
+        displayName: u.displayName,
+        email: u.email,
+        photoURL: u.photoURL,
+      });
+
+      try {
+        const existingSnap = await getDoc(userRef);
+        if (existingSnap.exists()) {
+          await setDoc(
+            userRef,
+            {
+              ...sanitized,
+              createdAt: existingSnap.data().createdAt ?? serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: false }
+          );
+        } else {
+          await setDoc(userRef, {
             ...sanitized,
-            createdAt: existingSnap.data().createdAt ?? serverTimestamp(),
+            createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          },
-          { merge: false }
-        );
-      } else {
-        await setDoc(userRef, {
-          ...sanitized,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+          });
+        }
+        setProfileReadyUid(u.uid);
+        return true;
+      } catch (err) {
+        setCloudError('Signed in, but cloud profile sync is temporarily unavailable.');
+        try {
+          handleFirestoreError(err, OperationType.WRITE, profilePath);
+        } catch {
+          // Structured error logged via handleFirestoreError without breaking authentication
+        }
+        return false;
+      } finally {
+        profileSyncInFlightRef.current.delete(u.uid);
       }
-      setProfileReadyUid(u.uid);
-      return true;
-    } catch (err) {
-      setCloudError(err instanceof Error ? err.message : 'Unable to sync user profile.');
-      handleFirestoreError(err, OperationType.WRITE, profilePath);
-    }
+    })();
+
+    profileSyncInFlightRef.current.set(u.uid, run);
+    return run;
   }, []);
 
   useEffect(() => {
+    let active = true;
+    // Complete any pending redirect sign-in seamlessly on return
+    void getRedirectResult(auth)
+      .then((result) => {
+        if (!active || !result?.user) return;
+        setAuthError(null);
+        setAuthErrorDetails(null);
+        void ensureUserProfile(result.user);
+      })
+      .catch((err) => {
+        if (!active) return;
+        const formatted = formatFirebaseAuthError(
+          err,
+          typeof window !== 'undefined' ? window.location.hostname : ''
+        );
+        if (!formatted.isBenignCancel) {
+          setAuthError(formatted.message);
+          setAuthErrorDetails(formatted);
+        }
+      });
+
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -164,11 +211,14 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setAiCreations([]);
         return;
       }
-      void ensureUserProfile(nextUser).catch((err) => {
-        console.error('User profile sync error:', err);
-      });
+      setAuthError(null);
+      setAuthErrorDetails(null);
+      void ensureUserProfile(nextUser);
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [ensureUserProfile]);
 
   // Attach real-time Firestore listeners ONLY when auth is ready and user is authenticated
@@ -260,33 +310,58 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
     setAuthBusy(true);
     setAuthError(null);
+    setAuthErrorDetails(null);
     try {
       const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
-        await ensureUserProfile(result.user);
+        setUser(result.user);
+        // Sync Firestore profile without blocking or failing authentication
+        void ensureUserProfile(result.user);
       }
       return true;
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message.includes('popup-closed-by-user')
-            ? 'Google Sign-In popup was closed.'
-            : err.message
-          : 'Google Sign-In failed.';
-      setAuthError(msg);
+      const formatted = formatFirebaseAuthError(
+        err,
+        typeof window !== 'undefined' ? window.location.hostname : ''
+      );
+      setAuthError(formatted.message);
+      setAuthErrorDetails(formatted);
       return false;
     } finally {
       setAuthBusy(false);
     }
   }, [ensureUserProfile]);
 
+  const signInWithGoogleRedirect = useCallback(async (): Promise<void> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthErrorDetails(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      const formatted = formatFirebaseAuthError(
+        err,
+        typeof window !== 'undefined' ? window.location.hostname : ''
+      );
+      setAuthError(formatted.message);
+      setAuthErrorDetails(formatted);
+      setAuthBusy(false);
+    }
+  }, []);
+
   const signOutUser = useCallback(async (): Promise<void> => {
     setAuthBusy(true);
     setAuthError(null);
+    setAuthErrorDetails(null);
     try {
       await signOut(auth);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-out failed.');
+      const formatted = formatFirebaseAuthError(
+        err,
+        typeof window !== 'undefined' ? window.location.hostname : ''
+      );
+      setAuthError(formatted.message);
+      setAuthErrorDetails(formatted);
     } finally {
       setAuthBusy(false);
     }
@@ -435,7 +510,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     [user]
   );
 
-  const clearAuthError = useCallback(() => setAuthError(null), []);
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+    setAuthErrorDetails(null);
+  }, []);
 
   const value = useMemo<FirebaseContextValue>(
     () => ({
@@ -443,11 +521,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       authReady,
       authBusy,
       authError,
+      authErrorDetails,
       cloudError,
       cloudBusy,
       cloudProjects,
       aiCreations,
       signInWithGoogle,
+      signInWithGoogleRedirect,
       signOutUser,
       saveCloudProject,
       deleteCloudProject,
@@ -460,11 +540,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       authReady,
       authBusy,
       authError,
+      authErrorDetails,
       cloudError,
       cloudBusy,
       cloudProjects,
       aiCreations,
       signInWithGoogle,
+      signInWithGoogleRedirect,
       signOutUser,
       saveCloudProject,
       deleteCloudProject,

@@ -4,6 +4,12 @@ export interface AppUpdateManifest {
   version: string;
   releasedAt: string;
   downloadUrl: string;
+  installerUrl?: string;
+  zipDownloadUrl?: string;
+  assetName?: string;
+  assetSizeBytes?: number;
+  releaseName?: string;
+  tagName?: string;
   notes?: string;
   changelogUrl?: string;
 }
@@ -13,6 +19,25 @@ export interface ParsedSemver {
   minor: number;
   patch: number;
 }
+
+export interface ParsedGithubRepo {
+  owner: string;
+  repo: string;
+  slug: string;
+  apiLatestReleaseUrl: string;
+  releasesPageUrl: string;
+}
+
+const GITHUB_SEGMENT_RE = /^[a-zA-Z0-9_.-]{1,100}$/;
+
+const ALLOWED_GITHUB_DOWNLOAD_HOSTS = new Set([
+  'github.com',
+  'api.github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'codeload.github.com',
+  'uploads.github.com',
+]);
 
 export function parseSemver(raw: string): ParsedSemver | null {
   const cleaned = String(raw || '').trim().replace(/^v/i, '');
@@ -42,13 +67,89 @@ export function isNewerVersion(candidate: string, current: string = APP_VERSION)
 }
 
 /**
- * Normalizes either a SIGNAL update-manifest.json object or a GitHub Releases API response.
+ * Parses a GitHub repository reference in any common format:
+ * - "owner/repo"
+ * - "https://github.com/owner/repo"
+ * - "https://github.com/owner/repo/releases"
+ * - "https://api.github.com/repos/owner/repo/releases/latest"
+ * Strictly validates owner/repo segments to prevent SSRF or URL injection.
+ */
+export function parseGithubRepoInput(raw: string): ParsedGithubRepo | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+
+  let owner = '';
+  let repo = '';
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol !== 'https:') return null;
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      if (host === 'github.com' && parts.length >= 2) {
+        owner = parts[0];
+        repo = parts[1].replace(/\.git$/i, '');
+      } else if (host === 'api.github.com' && parts.length >= 3 && parts[0] === 'repos') {
+        owner = parts[1];
+        repo = parts[2].replace(/\.git$/i, '');
+      } else {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+  } else {
+    const cleaned = trimmed.replace(/^github\.com\//i, '').replace(/\.git$/i, '');
+    const parts = cleaned.split('/').filter(Boolean);
+    if (parts.length !== 2) return null;
+    owner = parts[0];
+    repo = parts[1];
+  }
+
+  if (
+    !GITHUB_SEGMENT_RE.test(owner) ||
+    !GITHUB_SEGMENT_RE.test(repo) ||
+    owner === '.' ||
+    owner === '..' ||
+    repo === '.' ||
+    repo === '..'
+  ) {
+    return null;
+  }
+
+  const slug = `${owner}/${repo}`;
+  return {
+    owner,
+    repo,
+    slug,
+    apiLatestReleaseUrl: `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
+    releasesPageUrl: `https://github.com/${owner}/${repo}/releases`,
+  };
+}
+
+/**
+ * Verifies that an update download URL belongs strictly to an allowlisted HTTPS GitHub host.
+ */
+export function isAllowedGithubDownloadUrl(rawUrl: string): boolean {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    return ALLOWED_GITHUB_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Normalizes either a VEXORA/SIGNAL update-manifest.json object or a GitHub Releases API response.
  */
 export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
 
-  // Standard SIGNAL manifest format
+  // Standard manifest format
   if (typeof obj.version === 'string' && typeof obj.downloadUrl === 'string') {
     const parsed = parseSemver(obj.version);
     if (!parsed) return null;
@@ -57,6 +158,21 @@ export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null 
       releasedAt:
         typeof obj.releasedAt === 'string' ? obj.releasedAt : new Date().toISOString(),
       downloadUrl: obj.downloadUrl,
+      installerUrl:
+        typeof obj.installerUrl === 'string'
+          ? obj.installerUrl
+          : obj.downloadUrl.toLowerCase().endsWith('.exe')
+            ? obj.downloadUrl
+            : undefined,
+      zipDownloadUrl:
+        typeof obj.zipDownloadUrl === 'string'
+          ? obj.zipDownloadUrl
+          : obj.downloadUrl.toLowerCase().endsWith('.zip')
+            ? obj.downloadUrl
+            : undefined,
+      assetName: typeof obj.assetName === 'string' ? obj.assetName : undefined,
+      assetSizeBytes: typeof obj.assetSizeBytes === 'number' ? obj.assetSizeBytes : undefined,
+      releaseName: typeof obj.releaseName === 'string' ? obj.releaseName : undefined,
       notes: typeof obj.notes === 'string' ? obj.notes : undefined,
       changelogUrl: typeof obj.changelogUrl === 'string' ? obj.changelogUrl : undefined,
     };
@@ -67,26 +183,46 @@ export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null 
     const parsed = parseSemver(obj.tag_name);
     if (!parsed) return null;
 
-    let downloadUrl = '';
+    let installerUrl: string | undefined;
+    let installerName: string | undefined;
+    let installerSize: number | undefined;
+    let zipDownloadUrl: string | undefined;
+    let zipName: string | undefined;
+    let zipSize: number | undefined;
+
     if (Array.isArray(obj.assets)) {
-      const zipAsset = obj.assets.find(
+      const assets = obj.assets.filter(
         (asset): asset is Record<string, unknown> =>
           Boolean(
             asset &&
               typeof asset === 'object' &&
-              typeof (asset as Record<string, unknown>).browser_download_url === 'string' &&
-              String((asset as Record<string, unknown>).name || '')
-                .toLowerCase()
-                .endsWith('.zip')
+              typeof (asset as Record<string, unknown>).browser_download_url === 'string'
           )
       );
+
+      // Prefer native Windows NSIS setup.exe installer
+      const exeAsset =
+        assets.find((a) => String(a.name || '').toLowerCase() === 'setup.exe') ??
+        assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
+      if (exeAsset && typeof exeAsset.browser_download_url === 'string') {
+        installerUrl = exeAsset.browser_download_url;
+        installerName = typeof exeAsset.name === 'string' ? exeAsset.name : 'setup.exe';
+        installerSize = typeof exeAsset.size === 'number' ? exeAsset.size : undefined;
+      }
+
+      const zipAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.zip'));
       if (zipAsset && typeof zipAsset.browser_download_url === 'string') {
-        downloadUrl = zipAsset.browser_download_url;
+        zipDownloadUrl = zipAsset.browser_download_url;
+        zipName = typeof zipAsset.name === 'string' ? zipAsset.name : undefined;
+        zipSize = typeof zipAsset.size === 'number' ? zipAsset.size : undefined;
       }
     }
-    if (!downloadUrl && typeof obj.zipball_url === 'string') {
-      downloadUrl = obj.zipball_url;
+
+    if (!zipDownloadUrl && typeof obj.zipball_url === 'string') {
+      zipDownloadUrl = obj.zipball_url;
     }
+
+    const downloadUrl = installerUrl || zipDownloadUrl || '';
     if (!downloadUrl) return null;
 
     return {
@@ -94,7 +230,16 @@ export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null 
       releasedAt:
         typeof obj.published_at === 'string' ? obj.published_at : new Date().toISOString(),
       downloadUrl,
-      notes: typeof obj.body === 'string' ? obj.body.slice(0, 600) : undefined,
+      installerUrl,
+      zipDownloadUrl,
+      assetName: installerName || zipName,
+      assetSizeBytes: installerSize ?? zipSize,
+      releaseName:
+        typeof obj.name === 'string' && obj.name.trim()
+          ? obj.name.trim()
+          : `Release ${obj.tag_name}`,
+      tagName: obj.tag_name,
+      notes: typeof obj.body === 'string' ? obj.body.slice(0, 1200) : undefined,
       changelogUrl: typeof obj.html_url === 'string' ? obj.html_url : undefined,
     };
   }

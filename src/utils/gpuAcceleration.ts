@@ -272,12 +272,11 @@ export function getExportRingBufferSize(
   mode: 'webcodecs' | 'mjpeg' = 'webcodecs'
 ): number {
   const pixels = Math.max(1, Math.round(width) * Math.round(height));
-  // At 4K (~8.3 MP), double-buffering (2 surfaces per worker) eliminates single-surface
-  // GPU fence stalls while keeping VRAM lean across 4–6 parallel streaming workers.
+  // At 4K (~8.3 MP), a single reused GPU surface per worker avoids multi-surface D3D11 VRAM spikes.
   if (pixels >= 6_000_000) {
-    return 2;
+    return 1;
   }
-  return mode === 'webcodecs' ? 4 : 3;
+  return mode === 'webcodecs' ? 2 : 2;
 }
 
 export function getExportMjpegQuality(width: number, height: number): number {
@@ -563,9 +562,9 @@ export function createWebCodecsFramePipeline(options: {
   let closed = false;
   let dequeueResolver: (() => void) | null = null;
 
-  // Deep hardware encode queue keeps dual NVENC engines (e.g. RTX 4060 Ti) continuously fed
-  const MAX_QUEUE_DEPTH = 24;
-  const RESUME_QUEUE_DEPTH = 12;
+  // Bounded hardware encode queue prevents D3D11/NVENC VideoFrame VRAM exhaustion at 4K/60fps
+  const MAX_QUEUE_DEPTH = 8;
+  const RESUME_QUEUE_DEPTH = 4;
 
   const encoder = new VideoEncoder({
     output: (chunk) => {

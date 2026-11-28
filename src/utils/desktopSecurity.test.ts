@@ -7,6 +7,9 @@ const require = createRequire(import.meta.url);
 const desktopSecurity = require('../../electron/desktopSecurity.cjs') as {
   isAllowedAppOrigin: (url: string, port: number) => boolean;
   isAllowedAuthPopupUrl: (url: string) => boolean;
+  isAllowedAuthPopupInitialUrl: (url: string) => boolean;
+  sanitizeElectronUserAgentForGoogleAuth: (ua: string) => string;
+  isAllowedGithubUpdateUrl: (url: string) => boolean;
   isSafeExternalUrl: (url: string) => boolean;
   sanitizeSaveFilename: (name: string, fallback?: string) => string;
   resolveAllowedAppFolder: (folderKey: string, installDir: string) => string | null;
@@ -22,7 +25,7 @@ test('isAllowedAppOrigin permits only local embedded studio origin matching acti
   assert.equal(desktopSecurity.isAllowedAppOrigin('javascript:alert(1)', 3000), false);
 });
 
-test('isAllowedAuthPopupUrl allows Firebase & Google OAuth popups while blocking untrusted domains', () => {
+test('isAllowedAuthPopupUrl and initial handoff allow Firebase & Google OAuth popups while blocking untrusted domains', () => {
   assert.equal(
     desktopSecurity.isAllowedAuthPopupUrl('https://accounts.google.com/o/oauth2/auth'),
     true
@@ -39,6 +42,35 @@ test('isAllowedAuthPopupUrl allows Firebase & Google OAuth popups while blocking
     desktopSecurity.isAllowedAuthPopupUrl('https://evil-google.com/phish'),
     false
   );
+  assert.equal(desktopSecurity.isAllowedAuthPopupInitialUrl('about:blank'), true);
+  assert.equal(desktopSecurity.isAllowedAuthPopupInitialUrl(''), true);
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupInitialUrl('https://evil-google.com/phish'),
+    false
+  );
+});
+
+test('sanitizeElectronUserAgentForGoogleAuth removes Electron token to prevent Google 403 disallowed_useragent', () => {
+  const raw =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) vexora-studio-by-trgvc/2.0.0 Chrome/136.0.0.0 Electron/45.5.0 Safari/537.36';
+  const cleaned = desktopSecurity.sanitizeElectronUserAgentForGoogleAuth(raw);
+  assert.doesNotMatch(cleaned, /Electron\//i);
+  assert.doesNotMatch(cleaned, /vexora-studio-by-trgvc\//i);
+  assert.match(cleaned, /Chrome\/136\.0\.0\.0/);
+  assert.match(cleaned, /Safari\/537\.36/);
+});
+
+test('isAllowedGithubUpdateUrl permits strictly HTTPS GitHub hosts', () => {
+  assert.equal(
+    desktopSecurity.isAllowedGithubUpdateUrl('https://github.com/TRGVC/vexora-studio/releases/download/v2.1.0/setup.exe'),
+    true
+  );
+  assert.equal(
+    desktopSecurity.isAllowedGithubUpdateUrl('https://objects.githubusercontent.com/asset/123'),
+    true
+  );
+  assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('http://github.com/TRGVC/vexora'), false);
+  assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('https://evil.example.com/setup.exe'), false);
 });
 
 test('isSafeExternalUrl permits strictly HTTPS URLs and blocks dangerous schemes', () => {
@@ -73,3 +105,4 @@ test('isAllowedWindowAction enforces strict window control allowlist', () => {
   assert.equal(desktopSecurity.isAllowedWindowAction('close'), true);
   assert.equal(desktopSecurity.isAllowedWindowAction('exec-shell'), false);
 });
+

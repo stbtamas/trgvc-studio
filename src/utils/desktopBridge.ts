@@ -34,6 +34,12 @@ export interface VexoraDesktopWindowState {
   isFullScreen: boolean;
 }
 
+export interface VexoraDesktopUpdateProgress {
+  status: 'idle' | 'downloading' | 'installing' | 'ready' | 'error';
+  percent: number;
+  message: string;
+}
+
 export interface VexoraDesktopBridge {
   readonly isNativeDesktop: boolean;
   readonly platform: string;
@@ -51,8 +57,15 @@ export interface VexoraDesktopBridge {
   openAppFolder: (folderKey: 'install' | 'logs') => Promise<{ ok: boolean; path?: string }>;
   openApiKeyManager: () => Promise<{ launched: boolean }>;
   windowControl: (action: VexoraDesktopWindowAction) => Promise<{ ok: boolean }>;
+  installGithubUpdate?: (payload: {
+    downloadUrl: string;
+    version?: string;
+    assetName?: string;
+  }) => Promise<{ ok: boolean; launched?: boolean; filePath?: string; error?: string; message?: string }>;
   onWindowStateChange: (callback: (state: VexoraDesktopWindowState) => void) => () => void;
   onOpenApiKeyModal?: (callback: () => void) => () => void;
+  onOpenUpdateModal?: (callback: () => void) => () => void;
+  onUpdateProgress?: (callback: (state: VexoraDesktopUpdateProgress) => void) => () => void;
 }
 
 declare global {

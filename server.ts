@@ -71,8 +71,10 @@ import {
 import { buildWindowsSelfExtractingExe } from './src/utils/windowsExeBuilder';
 import {
   APP_VERSION,
+  isAllowedGithubDownloadUrl,
   isNewerVersion,
   normalizeUpdateManifest,
+  parseGithubRepoInput,
 } from './src/utils/appVersion';
 import {
   buildStreamConcatMuxFfmpegArgs,
@@ -854,9 +856,141 @@ app.get('/api/app/update-manifest', (req, res) => {
   });
 });
 
-app.get('/api/app/update-check', async (_req, res) => {
-  const autoUpdateEnabled = process.env.SIGNAL_AUTO_UPDATE !== 'false';
-  const manifestUrl = (process.env.SIGNAL_UPDATE_MANIFEST_URL || '').trim();
+interface SavedUpdateConfig {
+  githubRepo: string;
+  autoCheck: boolean;
+  updatedAt?: string;
+}
+
+const UPDATE_CONFIG_FILE = path.join(USER_CONFIG_DIR, 'update-config.json');
+
+interface ServerUpdateInstallJob {
+  status: 'idle' | 'downloading' | 'installing' | 'ready' | 'error';
+  percent: number;
+  version: string;
+  message: string;
+  filePath?: string;
+  error?: string;
+  updatedAt: string;
+}
+
+let activeUpdateInstallJob: ServerUpdateInstallJob = {
+  status: 'idle',
+  percent: 0,
+  version: APP_VERSION,
+  message: 'Idle',
+  updatedAt: new Date().toISOString(),
+};
+
+function readSavedUpdateConfig(): SavedUpdateConfig {
+  let fileRepo = '';
+  let autoCheck = process.env.SIGNAL_AUTO_UPDATE !== 'false';
+  try {
+    const resolved = path.resolve(UPDATE_CONFIG_FILE);
+    if (resolved.startsWith(path.resolve(USER_CONFIG_DIR) + path.sep) && fs.existsSync(resolved)) {
+      const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8')) as Partial<SavedUpdateConfig>;
+      if (typeof parsed.githubRepo === 'string') fileRepo = parsed.githubRepo.trim();
+      if (typeof parsed.autoCheck === 'boolean') autoCheck = parsed.autoCheck;
+    }
+  } catch {
+    // Ignore corrupt config
+  }
+
+  const envRepo = (process.env.GITHUB_UPDATE_REPO || '').trim();
+  const envManifest = (process.env.SIGNAL_UPDATE_MANIFEST_URL || '').trim();
+  const inferredFromManifest = envManifest ? parseGithubRepoInput(envManifest)?.slug || '' : '';
+  const githubRepo = fileRepo || envRepo || inferredFromManifest;
+
+  return { githubRepo, autoCheck };
+}
+
+async function writeSavedUpdateConfig(next: SavedUpdateConfig): Promise<SavedUpdateConfig> {
+  const baseDir = path.resolve(USER_CONFIG_DIR);
+  const resolved = path.resolve(UPDATE_CONFIG_FILE);
+  if (!resolved.startsWith(baseDir + path.sep)) {
+    throw new Error('Blocked update config write outside user config directory.');
+  }
+  await fs.promises.mkdir(baseDir, { recursive: true });
+  const payload: SavedUpdateConfig = {
+    githubRepo: next.githubRepo,
+    autoCheck: next.autoCheck,
+    updatedAt: new Date().toISOString(),
+  };
+  await fs.promises.writeFile(resolved, JSON.stringify(payload, null, 2), 'utf8');
+  return payload;
+}
+
+function buildGithubApiHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    'User-Agent': 'VEXORA-Studio-by-TRGVC',
+    Accept: 'application/vnd.github+json',
+  };
+  const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+  if (ghToken) {
+    headers.Authorization = `Bearer ${ghToken}`;
+  }
+  return headers;
+}
+
+app.get('/api/app/update-config', (_req, res) => {
+  const cfg = readSavedUpdateConfig();
+  res.json({
+    ...cfg,
+    currentVersion: APP_VERSION,
+    runtimeMode: process.env.VEXORA_DESKTOP_RUNTIME === 'electron' ? 'desktop' : 'web',
+    platform: process.platform,
+  });
+});
+
+app.post('/api/app/update-config', async (req, res) => {
+  try {
+    const rawRepo = typeof req.body?.githubRepo === 'string' ? req.body.githubRepo.trim() : '';
+    const autoCheck =
+      typeof req.body?.autoCheck === 'boolean'
+        ? req.body.autoCheck
+        : readSavedUpdateConfig().autoCheck;
+
+    let normalizedSlug = '';
+    if (rawRepo) {
+      const parsed = parseGithubRepoInput(rawRepo);
+      if (!parsed) {
+        res.status(400).json({
+          error: 'Enter a valid GitHub repository such as "owner/repo" or "https://github.com/owner/repo".',
+        });
+        return;
+      }
+      normalizedSlug = parsed.slug;
+    }
+
+    const saved = await writeSavedUpdateConfig({
+      githubRepo: normalizedSlug,
+      autoCheck,
+    });
+    res.json({ ok: true, ...saved });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to save GitHub update configuration.',
+    });
+  }
+});
+
+app.get('/api/app/update-check', async (req, res) => {
+  const savedCfg = readSavedUpdateConfig();
+  const autoUpdateEnabled = savedCfg.autoCheck;
+  const queryRepoRaw = typeof req.query?.repo === 'string' ? req.query.repo.trim() : '';
+  const parsedQueryRepo = queryRepoRaw ? parseGithubRepoInput(queryRepoRaw) : null;
+  if (queryRepoRaw && !parsedQueryRepo) {
+    res.status(400).json({
+      error: 'Invalid GitHub repository format. Expected "owner/repo".',
+    });
+    return;
+  }
+
+  const parsedSavedRepo = savedCfg.githubRepo ? parseGithubRepoInput(savedCfg.githubRepo) : null;
+  const activeRepo = parsedQueryRepo || parsedSavedRepo;
+  const envManifestUrl = (process.env.SIGNAL_UPDATE_MANIFEST_URL || '').trim();
+  const manifestUrl = activeRepo ? activeRepo.apiLatestReleaseUrl : envManifestUrl;
+  const runtimeMode = process.env.VEXORA_DESKTOP_RUNTIME === 'electron' ? 'desktop' : 'web';
 
   if (!manifestUrl) {
     // Check local update-state.json written by windows/update.ps1 if present
@@ -872,10 +1006,13 @@ app.get('/api/app/update-check', async (_req, res) => {
         updateAvailable: isNewerVersion(latestVersion, APP_VERSION),
         autoUpdateEnabled,
         manifestConfigured: false,
+        githubRepo: '',
+        runtimeMode,
+        canInstallInApp: runtimeMode === 'desktop' || process.platform === 'win32',
         checkedAt: typeof localState.checkedAt === 'string' ? localState.checkedAt : undefined,
         downloadUrl:
           typeof localState.downloadUrl === 'string' ? localState.downloadUrl : undefined,
-        message: 'Automatic PWA updates active; configure SIGNAL_UPDATE_MANIFEST_URL for remote Windows ZIP updates.',
+        message: 'Connect your GitHub repository (owner/repo) to receive instant release notifications and 1-click in-app updates.',
       });
       return;
     } catch {
@@ -885,8 +1022,11 @@ app.get('/api/app/update-check', async (_req, res) => {
         updateAvailable: false,
         autoUpdateEnabled,
         manifestConfigured: false,
+        githubRepo: '',
+        runtimeMode,
+        canInstallInApp: runtimeMode === 'desktop' || process.platform === 'win32',
         checkedAt: new Date().toISOString(),
-        message: 'Up to date (PWA auto-update active).',
+        message: 'Up to date — connect your GitHub repo in Update Center to enable automatic GitHub release checks.',
       });
       return;
     }
@@ -894,16 +1034,32 @@ app.get('/api/app/update-check', async (_req, res) => {
 
   try {
     const response = await fetch(manifestUrl, {
-      headers: { 'User-Agent': 'VEXORA-Studio-by-TRGVC' },
-      signal: AbortSignal.timeout(8000),
+      headers: buildGithubApiHeaders(),
+      signal: AbortSignal.timeout(9000),
     });
+    if (response.status === 404 && activeRepo) {
+      res.json({
+        currentVersion: APP_VERSION,
+        latestVersion: APP_VERSION,
+        updateAvailable: false,
+        autoUpdateEnabled,
+        manifestConfigured: true,
+        githubRepo: activeRepo.slug,
+        changelogUrl: activeRepo.releasesPageUrl,
+        runtimeMode,
+        canInstallInApp: runtimeMode === 'desktop' || process.platform === 'win32',
+        checkedAt: new Date().toISOString(),
+        message: `Connected to ${activeRepo.slug} — no published GitHub releases found yet (push a v* tag to publish).`,
+      });
+      return;
+    }
     if (!response.ok) {
-      throw new Error(`Manifest server returned ${response.status}`);
+      throw new Error(`GitHub API returned ${response.status}`);
     }
     const rawManifest: unknown = await response.json();
     const manifest = normalizeUpdateManifest(rawManifest);
     if (!manifest) {
-      throw new Error('Remote manifest did not include a valid semantic version.');
+      throw new Error('Latest release did not include a valid semantic version tag (e.g., v2.1.0).');
     }
 
     const updateAvailable = isNewerVersion(manifest.version, APP_VERSION);
@@ -913,12 +1069,22 @@ app.get('/api/app/update-check', async (_req, res) => {
       updateAvailable,
       autoUpdateEnabled,
       manifestConfigured: true,
+      githubRepo: activeRepo?.slug || '',
       downloadUrl: manifest.downloadUrl,
-      changelogUrl: manifest.changelogUrl,
+      installerUrl: manifest.installerUrl,
+      zipDownloadUrl: manifest.zipDownloadUrl,
+      assetName: manifest.assetName,
+      assetSizeBytes: manifest.assetSizeBytes,
+      releaseName: manifest.releaseName,
+      tagName: manifest.tagName,
+      publishedAt: manifest.releasedAt,
+      changelogUrl: manifest.changelogUrl || activeRepo?.releasesPageUrl,
       notes: manifest.notes,
+      runtimeMode,
+      canInstallInApp: Boolean(manifest.installerUrl || manifest.zipDownloadUrl || manifest.downloadUrl),
       checkedAt: new Date().toISOString(),
       message: updateAvailable
-        ? `Update v${manifest.version} is available.`
+        ? `New GitHub release v${manifest.version} is available.`
         : `VEXORA Studio by TRGVC v${APP_VERSION} is up to date.`,
     });
   } catch (err) {
@@ -928,13 +1094,164 @@ app.get('/api/app/update-check', async (_req, res) => {
       updateAvailable: false,
       autoUpdateEnabled,
       manifestConfigured: true,
+      githubRepo: activeRepo?.slug || '',
+      changelogUrl: activeRepo?.releasesPageUrl,
+      runtimeMode,
+      canInstallInApp: runtimeMode === 'desktop' || process.platform === 'win32',
       checkedAt: new Date().toISOString(),
       message:
         err instanceof Error
           ? `Update check deferred: ${err.message}`
-          : 'Could not reach update manifest.',
+          : 'Could not reach GitHub Releases.',
     });
   }
+});
+
+app.get('/api/app/update-install/status', (_req, res) => {
+  res.json(activeUpdateInstallJob);
+});
+
+app.post('/api/app/update-install', async (req, res) => {
+  if (!canEditLocalGeminiKey(req)) {
+    res.status(403).json({
+      error: 'Direct in-app binary installation is restricted to local desktop sessions. Use the download link for remote browser sessions.',
+    });
+    return;
+  }
+
+  const downloadUrl = typeof req.body?.downloadUrl === 'string' ? req.body.downloadUrl.trim() : '';
+  const version = typeof req.body?.version === 'string' ? req.body.version.replace(/[^0-9a-zA-Z._-]/g, '') : 'latest';
+  const assetName = typeof req.body?.assetName === 'string' ? req.body.assetName.trim() : '';
+
+  if (!isAllowedGithubDownloadUrl(downloadUrl)) {
+    res.status(400).json({
+      error: 'Update download URL must be a valid HTTPS GitHub Releases URL.',
+    });
+    return;
+  }
+
+  if (activeUpdateInstallJob.status === 'downloading' || activeUpdateInstallJob.status === 'installing') {
+    res.json({ ok: true, job: activeUpdateInstallJob });
+    return;
+  }
+
+  activeUpdateInstallJob = {
+    status: 'downloading',
+    percent: 5,
+    version,
+    message: `Downloading VEXORA v${version} from GitHub...`,
+    updatedAt: new Date().toISOString(),
+  };
+
+  void (async () => {
+    try {
+      const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'vexora-update-'));
+      const lowerName = (assetName || downloadUrl).toLowerCase();
+      const isExe = lowerName.endsWith('.exe');
+      const safeName = path
+        .basename(assetName || (isExe ? `VEXORA-Setup-${version}.exe` : `VEXORA-Update-${version}.zip`))
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
+      const destPath = path.resolve(tempDir, safeName);
+      if (!destPath.startsWith(tempDir + path.sep)) {
+        throw new Error('Blocked unsafe update path.');
+      }
+
+      const response = await fetch(downloadUrl, {
+        headers: {
+          ...buildGithubApiHeaders(),
+          Accept: 'application/octet-stream',
+        },
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!response.ok || !response.body) {
+        throw new Error(`GitHub download failed (${response.status}).`);
+      }
+
+      const totalBytes = Number(response.headers.get('content-length') || 0);
+      let receivedBytes = 0;
+      const writer = fs.createWriteStream(destPath);
+      const reader = response.body.getReader();
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            writer.write(Buffer.from(value));
+            receivedBytes += value.byteLength;
+            const percent = totalBytes > 0 ? Math.min(95, Math.round((receivedBytes / totalBytes) * 100)) : 50;
+            activeUpdateInstallJob = {
+              status: 'downloading',
+              percent,
+              version,
+              message: `Downloading v${version} (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB)...`,
+              updatedAt: new Date().toISOString(),
+            };
+          }
+        }
+      } finally {
+        writer.end();
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        writer.on('finish', resolve);
+        writer.on('error', reject);
+      });
+
+      const header = Buffer.alloc(4);
+      const fd = await fs.promises.open(destPath, 'r');
+      try {
+        await fd.read(header, 0, 4, 0);
+      } finally {
+        await fd.close();
+      }
+
+      if (isExe && (header[0] !== 0x4d || header[1] !== 0x5a)) {
+        throw new Error('Downloaded installer failed Windows PE signature validation.');
+      }
+      if (!isExe && (header[0] !== 0x50 || header[1] !== 0x4b)) {
+        throw new Error('Downloaded update archive failed ZIP signature validation.');
+      }
+
+      if (process.platform === 'win32' && isExe) {
+        activeUpdateInstallJob = {
+          status: 'installing',
+          percent: 100,
+          version,
+          filePath: destPath,
+          message: `Launching VEXORA v${version} setup installer...`,
+          updatedAt: new Date().toISOString(),
+        };
+        spawn(destPath, [], {
+          cwd: tempDir,
+          detached: true,
+          stdio: 'ignore',
+          shell: false,
+        }).unref();
+        return;
+      }
+
+      activeUpdateInstallJob = {
+        status: 'ready',
+        percent: 100,
+        version,
+        filePath: destPath,
+        message: `Downloaded v${version} successfully (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB).`,
+        updatedAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      activeUpdateInstallJob = {
+        status: 'error',
+        percent: 0,
+        version,
+        error: err instanceof Error ? err.message : 'Update installation failed.',
+        message: err instanceof Error ? err.message : 'Update installation failed.',
+        updatedAt: new Date().toISOString(),
+      };
+    }
+  })();
+
+  res.json({ ok: true, job: activeUpdateInstallJob });
 });
 
 app.get('/api/export/capabilities', async (req, res) => {
@@ -3132,6 +3449,141 @@ registerAlbumBatchRoutes(app, {
   ffmpegBin: FFMPEG_BIN,
   ffprobeBin: FFPROBE_BIN,
   upload: exportUpload,
+});
+
+// Server-side Gemini AI Picture Upscale & Detail Restoration endpoint for Picture Studio
+app.post('/api/ai/picture-upscale', async (req, res) => {
+  const startedAt = Date.now();
+  try {
+    const body = (req.body ?? {}) as {
+      imageDataUrl?: string;
+      targetSize?: '2K' | '4K' | '1K';
+      model?: string;
+      styleMode?: 'photo-realism' | 'portrait-studio' | 'album-artwork' | 'sharp-typography';
+      aspectRatio?: string;
+    };
+
+    const rawDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+    const dataUrlMatch = rawDataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (!dataUrlMatch) {
+      res.status(400).json({
+        ok: false,
+        error: 'Provide a valid PNG, JPEG, or WebP image data URL for AI upscaling.',
+      });
+      return;
+    }
+
+    const mimeType = dataUrlMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataUrlMatch[1].toLowerCase();
+    const base64Data = dataUrlMatch[2].replace(/\s+/g, '');
+    if (base64Data.length > 32 * 1024 * 1024) {
+      res.status(413).json({
+        ok: false,
+        error: 'Source image payload is too large for AI upscale (max 24 MB).',
+      });
+      return;
+    }
+
+    const { candidates: keyCandidates } = resolveActiveGeminiKeyCandidates();
+    if (keyCandidates.length === 0) {
+      res.status(400).json({
+        ok: false,
+        code: 'GEMINI_KEY_MISSING',
+        error:
+          'No Gemini API key is configured on the server. Add your Gemini API key in Studio Settings, or use the built-in Local 2×/4× Super-Res Sharpen option.',
+      });
+      return;
+    }
+
+    const targetSize = body.targetSize === '4K' ? '4K' : body.targetSize === '1K' ? '1K' : '2K';
+    const requestedModel =
+      body.model === 'gemini-3.1-flash-lite-image'
+        ? 'gemini-3.1-flash-lite-image'
+        : 'gemini-nano-banana-2.1';
+    const allowedAspectRatios = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
+    const aspectRatio =
+      typeof body.aspectRatio === 'string' && allowedAspectRatios.has(body.aspectRatio)
+        ? body.aspectRatio
+        : '16:9';
+
+    const styleInstructions: Record<string, string> = {
+      'photo-realism':
+        'Upscale and restore this photograph with crisp micro-textures, natural filmic grain, clean edges, zero artifacts, and faithful color accuracy. Keep the exact composition, subject identity, lighting, and framing unchanged.',
+      'portrait-studio':
+        'Upscale this studio portrait with natural skin pores, sharp eyes and hair strands, clean studio lighting roll-off, and zero plastic smoothing. Preserve exact facial identity, pose, and composition.',
+      'album-artwork':
+        'Upscale this cover artwork to ultra-crisp print-ready master resolution with razor-sharp contrast, luminous gradients, clean shadows, and zero compression noise. Preserve exact layout, subjects, and colors.',
+      'sharp-typography':
+        'Upscale this graphic design image with razor-sharp edges, crisp legible lettering, smooth vector-like gradients, and zero ringing or halo artifacts. Keep all text, symbols, and layout identical.',
+    };
+    const promptText =
+      styleInstructions[body.styleMode || 'photo-realism'] || styleInstructions['photo-realism'];
+
+    let lastErrorMessage = 'Gemini AI upscale did not return an upscaled image.';
+    for (const candidate of keyCandidates) {
+      try {
+        const ai = createGeminiClientForKey(candidate.apiKey);
+        const requestConfig =
+          requestedModel === 'gemini-nano-banana-2.1'
+            ? {
+                imageConfig: {
+                  aspectRatio,
+                  imageSize: targetSize,
+                },
+              }
+            : {
+                imageConfig: {
+                  aspectRatio,
+                },
+              };
+
+        const response = await ai.models.generateContent({
+          model: requestedModel,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  data: base64Data,
+                  mimeType,
+                },
+              },
+              {
+                text: promptText,
+              },
+            ],
+          },
+          config: requestConfig,
+        });
+
+        const parts = response.candidates?.[0]?.content?.parts ?? [];
+        for (const part of parts) {
+          if (part.inlineData?.data) {
+            const outMime = part.inlineData.mimeType || 'image/png';
+            res.json({
+              ok: true,
+              imageDataUrl: `data:${outMime};base64,${part.inlineData.data}`,
+              model: requestedModel,
+              targetSize,
+              durationMs: Date.now() - startedAt,
+            });
+            return;
+          }
+        }
+        lastErrorMessage = 'Gemini model returned text only without an upscaled image.';
+      } catch (err) {
+        lastErrorMessage = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    res.status(502).json({
+      ok: false,
+      error: lastErrorMessage,
+    });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unexpected server error during AI upscale.',
+    });
+  }
 });
 
 // Multer & payload upload size error handler

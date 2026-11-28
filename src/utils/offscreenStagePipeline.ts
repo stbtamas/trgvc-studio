@@ -8,6 +8,10 @@ import {
   renderVisualizerSceneToOffscreen,
   type Canvas2DContext,
 } from './visualizerRenderer';
+import {
+  registerOffscreenTexture,
+  unregisterOffscreenTexture,
+} from './renderPerfCache';
 
 /**
  * Maximum long-edge resolution for the interactive live stage preview OffscreenCanvas.
@@ -444,6 +448,8 @@ export function getOrCreateStageOffscreenController(
     : null;
   if (!offscreenCtx) {
     offscreenScratch = null;
+  } else if (offscreenScratch) {
+    registerOffscreenTexture(offscreenScratch, 'stage-offscreen-scratch');
   }
 
   const fallbackMode: StageRenderMode = offscreenScratch ? 'offscreen-main' : 'canvas-2d';
@@ -565,6 +571,7 @@ export function getOrCreateStageOffscreenController(
     dispose() {
       releaseVisualizerEffectBuffers(peakCaps);
       if (offscreenScratch) {
+        unregisterOffscreenTexture(offscreenScratch);
         try {
           offscreenScratch.width = 0;
           offscreenScratch.height = 0;

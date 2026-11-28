@@ -242,6 +242,8 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       buffer,
     };
     self.postMessage(msg, [buffer]);
+    // Brief event-loop yield lets Chromium GC reclaim JPEG/ArrayBuffer memory between bursts
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   };
 
   try {

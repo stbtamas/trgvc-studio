@@ -1,17 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyLocalSuperResSharpenRgba,
   applyPhotoPresetWithStrength,
   applySpotHealToRgba,
   computeAutoTonePatch,
   computeImageHistogram,
+  computeResizedDimensions,
   createBrowserZipBytes,
+  createDefaultShapeLayer,
+  createDefaultTextLayer,
+  createPhotoHistory,
   DEFAULT_PHOTO_DEVELOP_SETTINGS,
+  encodePngBytesToIcoBytes,
+  encodeRgbaToBmpBytes,
+  estimateExportFileSizeBytes,
   isDefaultPhotoDevelopSettings,
   normalizePhotoDevelopSettings,
+  PHOTO_EXPORT_FORMATS,
   PHOTO_LUT_PRESETS,
+  PHOTO_OUTPUT_SIZE_PRESETS,
   processPhotoRgbaBuffer,
+  pushPhotoHistory,
+  redoPhotoHistory,
+  resolveCanvasResizePlacement,
   resolveCropRect,
+  resolveExportTargetDimensions,
+  undoPhotoHistory,
+  wrapPngDataUrlInSvg,
 } from './photoEditorEngine';
 
 function createSyntheticImage(w: number, h: number): Uint8ClampedArray {
@@ -76,6 +92,59 @@ test('processPhotoRgbaBuffer applies exposure, monochrome, split-toning, and spa
   }
 });
 
+test('processPhotoRgbaBuffer supports Photoshop Levels, Invert, Duotone, and Magic BG Cutout', () => {
+  const src = new Uint8ClampedArray([
+    10, 20, 30, 255, // dark background pixel
+    220, 120, 60, 255, // bright foreground pixel
+  ]);
+
+  const inverted = processPhotoRgbaBuffer(
+    src,
+    2,
+    1,
+    normalizePhotoDevelopSettings({ invertColors: true })
+  );
+  assert.equal(inverted[0], 245);
+  assert.equal(inverted[1], 235);
+  assert.equal(inverted[2], 225);
+
+  const levels = processPhotoRgbaBuffer(
+    src,
+    2,
+    1,
+    normalizePhotoDevelopSettings({ levelsBlack: 40, levelsGamma: 1, levelsWhite: 200 })
+  );
+  assert.equal(levels[0], 0);
+  assert.equal(levels[4], 255);
+
+  const duotone = processPhotoRgbaBuffer(
+    src,
+    2,
+    1,
+    normalizePhotoDevelopSettings({
+      duotoneEnabled: true,
+      duotoneDarkHex: '#000000',
+      duotoneLightHex: '#00ff00',
+    })
+  );
+  assert.equal(duotone[0], 0);
+  assert.ok(duotone[5] > duotone[1]);
+
+  const cutout = processPhotoRgbaBuffer(
+    src,
+    2,
+    1,
+    normalizePhotoDevelopSettings({
+      bgCutoutEnabled: true,
+      bgCutoutColorHex: '#0a141e',
+      bgCutoutTolerance: 15,
+      bgCutoutSoftness: 5,
+    })
+  );
+  assert.equal(cutout[3], 0); // matching background pixel becomes transparent
+  assert.equal(cutout[7], 255); // foreground pixel stays opaque
+});
+
 test('computeAutoTonePatch lifts dark images and tames clipped highlights', () => {
   const darkImg = new Uint8ClampedArray(100 * 4);
   for (let i = 0; i < darkImg.length; i += 4) {
@@ -120,3 +189,111 @@ test('resolveCropRect and createBrowserZipBytes produce valid aspect crops and P
   assert.equal(view.getUint32(0, true), 0x04034b50);
   assert.ok(zipBytes.byteLength > 120);
 });
+
+test('computeResizedDimensions and resolveCanvasResizePlacement preserve aspect ratio and 9-anchor offsets', () => {
+  const lockedW = computeResizedDimensions(1920, 1080, 960, 1080, true, 'width');
+  assert.deepEqual(lockedW, { width: 960, height: 540 });
+
+  const lockedH = computeResizedDimensions(1920, 1080, 1920, 2160, true, 'height');
+  assert.deepEqual(lockedH, { width: 3840, height: 2160 });
+
+  const unlocked = computeResizedDimensions(1920, 1080, 1080, 1080, false, 'width');
+  assert.deepEqual(unlocked, { width: 1080, height: 1080 });
+
+  assert.deepEqual(resolveCanvasResizePlacement(100, 100, 300, 200, 'tl'), { dx: 0, dy: 0 });
+  assert.deepEqual(resolveCanvasResizePlacement(100, 100, 300, 200, 'mc'), { dx: 100, dy: 50 });
+  assert.deepEqual(resolveCanvasResizePlacement(100, 100, 300, 200, 'br'), { dx: 200, dy: 100 });
+});
+
+test('multi-format export specs, target sizes, BMP, ICO, SVG encoders, and size estimator work deterministically', () => {
+  assert.equal(PHOTO_EXPORT_FORMATS.length, 7);
+  assert.equal(PHOTO_OUTPUT_SIZE_PRESETS.length, 13);
+
+  assert.deepEqual(resolveExportTargetDimensions(1280, 720, 'original', 0, 0, 150), {
+    width: 1920,
+    height: 1080,
+  });
+  assert.deepEqual(resolveExportTargetDimensions(1280, 720, 'album-3000', 0, 0, 100), {
+    width: 3000,
+    height: 3000,
+  });
+  assert.deepEqual(resolveExportTargetDimensions(1280, 720, 'custom', 2048, 1024, 100), {
+    width: 2048,
+    height: 1024,
+  });
+
+  const rgba = new Uint8ClampedArray([255, 10, 20, 255, 0, 128, 255, 128]);
+  const bmp = encodeRgbaToBmpBytes(rgba, 2, 1);
+  assert.equal(bmp[0], 0x42); // 'B'
+  assert.equal(bmp[1], 0x4d); // 'M'
+  assert.equal(bmp.byteLength, 54 + 8);
+  assert.equal(bmp[54], 20); // B
+  assert.equal(bmp[55], 10); // G
+  assert.equal(bmp[56], 255); // R
+  assert.equal(bmp[57], 255); // A
+
+  const fakePng = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ico = encodePngBytesToIcoBytes(fakePng, 256, 256);
+  const icoView = new DataView(ico.buffer);
+  assert.equal(icoView.getUint16(2, true), 1); // ICO type
+  assert.equal(icoView.getUint16(4, true), 1); // 1 image
+  assert.equal(ico[6], 0); // 256px encoded as 0
+  assert.equal(ico.byteLength, 22 + fakePng.byteLength);
+
+  const svg = wrapPngDataUrlInSvg('data:image/png;base64,AAAA', 800, 600);
+  assert.ok(svg.includes('viewBox="0 0 800 600"'));
+  assert.ok(svg.includes('href="data:image/png;base64,AAAA"'));
+
+  const bmpEst = estimateExportFileSizeBytes(1920, 1080, 'image/bmp', 92);
+  const webpEst = estimateExportFileSizeBytes(1920, 1080, 'image/webp', 85);
+  assert.ok(bmpEst > webpEst);
+});
+
+test('applyLocalSuperResSharpenRgba enhances edges while preserving alpha', () => {
+  const w = 5;
+  const h = 5;
+  const img = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const idx = (y * w + x) * 4;
+      const val = x >= 2 ? 180 : 60;
+      img[idx] = val;
+      img[idx + 1] = val;
+      img[idx + 2] = val;
+      img[idx + 3] = 200;
+    }
+  }
+  const sharp = applyLocalSuperResSharpenRgba(img, w, h, 0.8);
+  const edgeIdx = (2 * w + 2) * 4; // bright side of edge
+  assert.ok(sharp[edgeIdx] > img[edgeIdx]);
+  assert.equal(sharp[edgeIdx + 3], 200);
+});
+
+test('PhotoHistoryStack supports push, undo, redo, branch truncation, and layer factories', () => {
+  let stack = createPhotoHistory({ v: 1 }, 'Original');
+  stack = pushPhotoHistory(stack, { v: 2 }, 'Add Text');
+  stack = pushPhotoHistory(stack, { v: 3 }, 'Resize');
+  assert.equal(stack.index, 2);
+
+  const u1 = undoPhotoHistory(stack);
+  assert.deepEqual(u1.state, { v: 2 });
+  const u2 = undoPhotoHistory(u1.stack);
+  assert.deepEqual(u2.state, { v: 1 });
+  const u3 = undoPhotoHistory(u2.stack);
+  assert.equal(u3.state, null);
+
+  const r1 = redoPhotoHistory(u2.stack);
+  assert.deepEqual(r1.state, { v: 2 });
+
+  const branched = pushPhotoHistory(r1.stack, { v: 99 }, 'AI Upscale');
+  assert.equal(branched.entries.length, 3);
+  assert.deepEqual(branched.entries[2].state, { v: 99 });
+
+  const txt = createDefaultTextLayer(1, 'HELLO');
+  assert.equal(txt.text, 'HELLO');
+  assert.equal(txt.visible, true);
+  const shp = createDefaultShapeLayer('arrow', 2);
+  assert.equal(shp.shape, 'arrow');
+  assert.equal(shp.locked, false);
+});
+

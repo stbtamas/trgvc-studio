@@ -21,21 +21,22 @@ test('isValidStreamSessionId accepts strict UUIDs and rejects path traversal or 
 });
 
 test('getStreamChunkFrameCount keeps per-worker chunk RAM bounded across 4K, 2K, FHD, and WebCodecs', () => {
-  assert.equal(getStreamChunkFrameCount(3840, 2160, 'mjpeg'), 16);
-  assert.equal(getStreamChunkFrameCount(2160, 3840, 'mjpeg'), 16);
-  assert.equal(getStreamChunkFrameCount(2560, 1440, 'mjpeg'), 24);
-  assert.equal(getStreamChunkFrameCount(1920, 1080, 'mjpeg'), 36);
-  assert.equal(getStreamChunkFrameCount(1280, 720, 'mjpeg'), 36);
-  assert.equal(getStreamChunkFrameCount(3840, 2160, 'webcodecs'), 60);
+  assert.equal(getStreamChunkFrameCount(3840, 2160, 'mjpeg'), 10);
+  assert.equal(getStreamChunkFrameCount(2160, 3840, 'mjpeg'), 10);
+  assert.equal(getStreamChunkFrameCount(2560, 1440, 'mjpeg'), 16);
+  assert.equal(getStreamChunkFrameCount(1920, 1080, 'mjpeg'), 24);
+  assert.equal(getStreamChunkFrameCount(1280, 720, 'mjpeg'), 24);
+  assert.equal(getStreamChunkFrameCount(3840, 2160, 'webcodecs'), 45);
 });
 
-test('getRecommendedStreamingWorkerCount scales up to 6 workers at 4K MJPEG on 12+ thread systems', () => {
-  assert.equal(getRecommendedStreamingWorkerCount(16, 3840, 2160, 'mjpeg'), 6);
-  assert.equal(getRecommendedStreamingWorkerCount(12, 3840, 2160, 'mjpeg'), 6);
-  assert.equal(getRecommendedStreamingWorkerCount(8, 3840, 2160, 'mjpeg'), 4);
-  assert.equal(getRecommendedStreamingWorkerCount(16, 1920, 1080, 'mjpeg'), 4);
-  assert.equal(getRecommendedStreamingWorkerCount(16, 3840, 2160, 'webcodecs'), 4);
-  assert.equal(getRecommendedStreamingWorkerCount(4, 3840, 2160, 'mjpeg'), 2);
+test('getRecommendedStreamingWorkerCount enforces VRAM-safe caps at 4K, 2K, 1080p, and WebCodecs', () => {
+  assert.equal(getRecommendedStreamingWorkerCount(16, 3840, 2160, 'mjpeg'), 2);
+  assert.equal(getRecommendedStreamingWorkerCount(12, 3840, 2160, 'mjpeg'), 2);
+  assert.equal(getRecommendedStreamingWorkerCount(8, 3840, 2160, 'mjpeg'), 2);
+  assert.equal(getRecommendedStreamingWorkerCount(16, 1920, 1080, 'mjpeg'), 3);
+  assert.equal(getRecommendedStreamingWorkerCount(16, 3840, 2160, 'webcodecs'), 1);
+  assert.equal(getRecommendedStreamingWorkerCount(16, 1920, 1080, 'webcodecs'), 2);
+  assert.equal(getRecommendedStreamingWorkerCount(4, 3840, 2160, 'mjpeg'), 1);
 });
 
 test('getMaxConcurrentLiveServerEncoders caps parallel live server encoders safely per backend', () => {

@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('vexoraDesktop', Object.freeze({
 
   windowControl: (action) => ipcRenderer.invoke('vexora:window-control', action),
 
+  installGithubUpdate: (payload) => ipcRenderer.invoke('vexora:install-github-update', payload),
+
   onWindowStateChange: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, state) => callback(state);
@@ -37,6 +39,24 @@ contextBridge.exposeInMainWorld('vexoraDesktop', Object.freeze({
     ipcRenderer.on('vexora:open-api-key-modal', handler);
     return () => {
       ipcRenderer.removeListener('vexora:open-api-key-modal', handler);
+    };
+  },
+
+  onOpenUpdateModal: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = () => callback();
+    ipcRenderer.on('vexora:open-update-modal', handler);
+    return () => {
+      ipcRenderer.removeListener('vexora:open-update-modal', handler);
+    };
+  },
+
+  onUpdateProgress: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('vexora:update-progress', handler);
+    return () => {
+      ipcRenderer.removeListener('vexora:update-progress', handler);
     };
   },
 }));

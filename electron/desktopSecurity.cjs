@@ -18,6 +18,15 @@ const ALLOWED_AUTH_SUFFIXES = [
   '.googleusercontent.com',
 ];
 
+const ALLOWED_GITHUB_UPDATE_HOSTS = new Set([
+  'github.com',
+  'api.github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'codeload.github.com',
+  'uploads.github.com',
+]);
+
 const ALLOWED_WINDOW_ACTIONS = new Set([
   'minimize',
   'maximize',
@@ -59,6 +68,44 @@ function isAllowedAuthPopupUrl(rawUrl) {
     const host = parsed.hostname.toLowerCase();
     if (ALLOWED_AUTH_HOSTS.has(host)) return true;
     return ALLOWED_AUTH_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Firebase signInWithPopup opens an initial `about:blank` (or empty) window synchronously
+ * before navigating it to `https://<project>.firebaseapp.com/__/auth/handler`.
+ * Pair this check with a `will-navigate` guard on the child window restricting subsequent
+ * navigations strictly to `isAllowedAuthPopupUrl` or `isAllowedAppOrigin`.
+ */
+function isAllowedAuthPopupInitialUrl(rawUrl) {
+  if (rawUrl === '' || rawUrl === 'about:blank') return true;
+  return isAllowedAuthPopupUrl(rawUrl);
+}
+
+/**
+ * Strips the Electron token from Chromium's User-Agent so Google OAuth popups
+ * do not reject sign-in with HTTP 403 `disallowed_useragent`.
+ */
+function sanitizeElectronUserAgentForGoogleAuth(rawUa) {
+  const ua = typeof rawUa === 'string' ? rawUa : '';
+  return ua
+    .replace(/\sElectron\/[^\s]+/gi, '')
+    .replace(/\svexora-studio-by-trgvc\/[^\s]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Validates whether an update download or API URL belongs strictly to HTTPS GitHub hosts.
+ */
+function isAllowedGithubUpdateUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    return ALLOWED_GITHUB_UPDATE_HOSTS.has(parsed.hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -115,6 +162,9 @@ function isAllowedWindowAction(action) {
 module.exports = {
   isAllowedAppOrigin,
   isAllowedAuthPopupUrl,
+  isAllowedAuthPopupInitialUrl,
+  sanitizeElectronUserAgentForGoogleAuth,
+  isAllowedGithubUpdateUrl,
   isSafeExternalUrl,
   sanitizeSaveFilename,
   resolveAllowedAppFolder,

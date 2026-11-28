@@ -9,55 +9,101 @@ import {
   Eye,
   FlipHorizontal2,
   FlipVertical2,
-  FolderArchive,
-  Frame,
+  Grid3X3,
   ImagePlus,
   Layers,
   MousePointer2,
   Paintbrush,
   PanelLeft,
+  Pipette,
+  Redo2,
   RotateCcw,
   RotateCw,
+  Scaling,
   Send,
+  Shapes,
   Sliders,
   Sparkles,
   Sun,
+  SunMedium,
   Trash2,
   Type,
   Undo2,
   Upload,
   Wand2,
+  ZoomIn,
 } from 'lucide-react';
 import {
+  applyLocalSuperResSharpenRgba,
   applyPhotoPresetWithStrength,
   applySpotHealToRgba,
   computeAutoTonePatch,
   computeImageHistogram,
   createBrowserZipBytes,
+  createDefaultShapeLayer,
+  createDefaultTextLayer,
+  createPhotoHistory,
   DEFAULT_PHOTO_DEVELOP_SETTINGS,
+  encodePngBytesToIcoBytes,
+  encodeRgbaToBmpBytes,
   isDefaultPhotoDevelopSettings,
   normalizePhotoDevelopSettings,
+  PHOTO_EXPORT_FORMATS,
   PHOTO_LUT_PRESETS,
   PHOTO_PRESET_CATEGORIES,
   processPhotoRgbaBuffer,
+  pushPhotoHistory,
+  redoPhotoHistory,
+  resolveCanvasResizePlacement,
   resolveCropRect,
+  resolveExportTargetDimensions,
+  undoPhotoHistory,
+  wrapPngDataUrlInSvg,
   type BrushStrokeItem,
+  type BrushStrokeMode,
+  type CanvasAnchor9,
   type PhotoCropAspectId,
   type PhotoDevelopSettings,
+  type PhotoExportFormatId,
   type PhotoFrameStyleId,
   type PhotoHistogramResult,
+  type PhotoHistoryStack,
+  type PhotoOutputSizePresetId,
   type PhotoPresetCategory,
+  type PhotoResampleMode,
+  type PhotoShapeKind,
+  type PhotoShapeLayer,
+  type PhotoTextLayer,
   type PhotoToneCurveId,
   type SpotHealPoint,
   type TrgvcWatermarkPosition,
 } from '../utils/photoEditorEngine';
 import { drawTrgvcCrestOnCanvas } from './TrgvcBrandMark';
+import { PictureExportModal, type PictureExportOptions } from './PictureExportModal';
+import {
+  PictureResizeUpscalePanel,
+  type AiUpscaleModelId,
+  type AiUpscaleStyleMode,
+  type AiUpscaleTargetSize,
+} from './PictureResizeUpscalePanel';
+import { PictureLayersPanel } from './PictureLayersPanel';
 
 export interface PictureEditorWorkspaceProps {
   onApplyToAudioStage?: (file: File) => void;
   onSendToAiImageLab?: (dataUrl: string, name: string) => void;
   externalImportedPhoto?: { id: string; dataUrl: string; name: string } | null;
   onNotify?: (message: string) => void;
+}
+
+interface PhotoSnapshot {
+  width: number;
+  height: number;
+  sourceCanvas: HTMLCanvasElement;
+  settings: PhotoDevelopSettings;
+  spotHeals: SpotHealPoint[];
+  brushStrokes: BrushStrokeItem[];
+  textLayers: PhotoTextLayer[];
+  shapeLayers: PhotoShapeLayer[];
 }
 
 interface PhotoAssetItem {
@@ -70,12 +116,78 @@ interface PhotoAssetItem {
   settings: PhotoDevelopSettings;
   spotHeals: SpotHealPoint[];
   brushStrokes: BrushStrokeItem[];
+  textLayers: PhotoTextLayer[];
+  shapeLayers: PhotoShapeLayer[];
+  history: PhotoHistoryStack<PhotoSnapshot>;
 }
 
-type DarkroomToolId = 'loupe' | 'heal' | 'brush' | 'crop';
-type InspectorTabId = 'develop' | 'color' | 'fx' | 'overlays' | 'presets';
-type ExportFormatId = 'image/png' | 'image/jpeg' | 'image/webp';
-type ExportTargetSizeId = 'original' | '4k-uhd' | 'cover-1080' | 'thumb-720';
+type PhotoshopToolId =
+  | 'move'
+  | 'crop'
+  | 'text'
+  | 'shape'
+  | 'brush'
+  | 'eraser'
+  | 'heal'
+  | 'dodge-burn'
+  | 'eyedropper'
+  | 'cutout'
+  | 'zoom';
+
+type InspectorTabId = 'develop' | 'color' | 'fx' | 'layers' | 'looks' | 'resize';
+type ZoomLevelValue = 'fit' | 25 | 50 | 100 | 200 | 400;
+
+function cloneSnapshotFromItem(item: {
+  width: number;
+  height: number;
+  sourceCanvas: HTMLCanvasElement;
+  settings: PhotoDevelopSettings;
+  spotHeals: SpotHealPoint[];
+  brushStrokes: BrushStrokeItem[];
+  textLayers: PhotoTextLayer[];
+  shapeLayers: PhotoShapeLayer[];
+}): PhotoSnapshot {
+  return {
+    width: item.width,
+    height: item.height,
+    sourceCanvas: item.sourceCanvas,
+    settings: {
+      ...item.settings,
+      textOverlay: { ...item.settings.textOverlay },
+    },
+    spotHeals: item.spotHeals.map((h) => ({ ...h })),
+    brushStrokes: item.brushStrokes.map((b) => ({
+      ...b,
+      points: b.points.map((pt) => ({ ...pt })),
+    })),
+    textLayers: item.textLayers.map((t) => ({ ...t })),
+    shapeLayers: item.shapeLayers.map((s) => ({ ...s })),
+  };
+}
+
+function createInitialPhotoAsset(
+  id: string,
+  name: string,
+  sourceCanvas: HTMLCanvasElement
+): PhotoAssetItem {
+  const base = {
+    width: sourceCanvas.width,
+    height: sourceCanvas.height,
+    sourceCanvas,
+    settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS, textOverlay: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS.textOverlay } },
+    spotHeals: [] as SpotHealPoint[],
+    brushStrokes: [] as BrushStrokeItem[],
+    textLayers: [] as PhotoTextLayer[],
+    shapeLayers: [] as PhotoShapeLayer[],
+  };
+  return {
+    id,
+    name,
+    ...base,
+    thumbnailUrl: makeThumbnailDataUrl(sourceCanvas),
+    history: createPhotoHistory(cloneSnapshotFromItem(base), 'Original'),
+  };
+}
 
 function createProceduralSampleCanvas(
   kind: 'concert' | 'sunset' | 'vinyl',
@@ -96,7 +208,6 @@ function createProceduralSampleCanvas(
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, width, height);
 
-    // Volumetric concert stage beams
     const beamColors = [
       'rgba(56, 189, 248, 0.28)',
       'rgba(168, 85, 247, 0.26)',
@@ -120,7 +231,6 @@ function createProceduralSampleCanvas(
       ctx.restore();
     }
 
-    // Stage horizon & luminous center orb
     const orb = ctx.createRadialGradient(
       width * 0.5,
       height * 0.48,
@@ -154,7 +264,6 @@ function createProceduralSampleCanvas(
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, width, height);
 
-    // Sun disc
     const sun = ctx.createRadialGradient(
       width * 0.62,
       height * 0.56,
@@ -169,7 +278,6 @@ function createProceduralSampleCanvas(
     ctx.fillStyle = sun;
     ctx.fillRect(0, 0, width, height);
 
-    // Layered mountain ridges
     const ridges = [
       { yBase: 0.64, amp: 75, freq: 0.0045, fill: '#311b3b' },
       { yBase: 0.73, amp: 55, freq: 0.0065, fill: '#1e1633' },
@@ -191,7 +299,6 @@ function createProceduralSampleCanvas(
       ctx.fill();
     });
   } else {
-    // Studio Vinyl & Warm Tungsten Sleeve Macro
     const bg = ctx.createRadialGradient(
       width * 0.35,
       height * 0.35,
@@ -222,7 +329,6 @@ function createProceduralSampleCanvas(
       ctx.stroke();
     }
 
-    // Center record label
     const lblGrad = ctx.createLinearGradient(cx - 90, cy - 90, cx + 90, cy + 90);
     lblGrad.addColorStop(0, '#f59e0b');
     lblGrad.addColorStop(1, '#dc2626');
@@ -251,10 +357,34 @@ function makeThumbnailDataUrl(canvas: HTMLCanvasElement): string {
   return thumb.toDataURL('image/jpeg', 0.8);
 }
 
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const rad = Math.max(0, Math.min(r, Math.min(w, h) * 0.5));
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
 function buildRenderedPhotoCanvas(
   asset: PhotoAssetItem,
   mode: 'after' | 'before',
-  maxEdgePx?: number
+  maxEdgePx?: number,
+  selectedLayerRef?: { kind: 'text' | 'shape'; id: string } | null,
+  showSelectionBounds = false
 ): HTMLCanvasElement {
   const s =
     mode === 'before'
@@ -289,7 +419,6 @@ function buildRenderedPhotoCanvas(
     const totalRad =
       (s.rotateQuarterTurns * 90 * Math.PI) / 180 + (s.straightenDeg * Math.PI) / 180;
     octx.rotate(totalRad);
-    // Slight auto-overscan when straightening so corners never show black triangles
     const straightenScale =
       Math.abs(s.straightenDeg) > 0.1
         ? 1 + Math.abs(Math.sin((s.straightenDeg * Math.PI) / 180)) * 1.35
@@ -304,13 +433,18 @@ function buildRenderedPhotoCanvas(
     octx.restore();
   }
 
-  // Step 2: Crop into output canvas
+  // Step 2: Crop into output canvas (with optional Photoshop Gaussian Blur pre-pass)
   const outCanvas = document.createElement('canvas');
   outCanvas.width = outW;
   outCanvas.height = outH;
   const ctx = outCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return outCanvas;
 
+  ctx.save();
+  if (mode === 'after' && (s.gaussianBlur ?? 0) > 0.1) {
+    const blurPx = Math.max(0.5, (s.gaussianBlur ?? 0) * (Math.min(outW, outH) / 720));
+    ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
+  }
   ctx.drawImage(
     oriented,
     Math.round(crop.sx * scale),
@@ -322,12 +456,13 @@ function buildRenderedPhotoCanvas(
     outW,
     outH
   );
+  ctx.restore();
 
   if (mode === 'before') {
     return outCanvas;
   }
 
-  // Step 3: Pixel grading + Spot Heal
+  // Step 3: Pixel grading + Spot Heal + Levels + Magic Cutout
   const imgData = ctx.getImageData(0, 0, outW, outH);
   for (const heal of asset.spotHeals) {
     applySpotHealToRgba(
@@ -347,13 +482,34 @@ function buildRenderedPhotoCanvas(
   const gradedData = new ImageData(new Uint8ClampedArray(graded), outW, outH);
   ctx.putImageData(gradedData, 0, 0);
 
-  // Step 4: Freehand retouch/paint strokes
+  // Step 4: Freehand Brush / Alpha Eraser / Dodge / Burn strokes
   for (const stroke of asset.brushStrokes) {
     if (stroke.points.length === 0) continue;
+    const strokeMode: BrushStrokeMode = stroke.mode || 'brush';
     ctx.save();
-    ctx.globalAlpha = stroke.opacity;
-    ctx.strokeStyle = stroke.color;
-    ctx.fillStyle = stroke.color;
+    if (strokeMode === 'eraser') {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.globalAlpha = stroke.opacity;
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+      ctx.fillStyle = 'rgba(0,0,0,1)';
+    } else if (strokeMode === 'dodge') {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.45, stroke.opacity * 0.38);
+      ctx.strokeStyle = '#ffffff';
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = '#ffffff';
+      ctx.shadowBlur = Math.max(4, stroke.sizeNorm * Math.min(outW, outH) * 0.35);
+    } else if (strokeMode === 'burn') {
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalAlpha = Math.min(0.55, stroke.opacity * 0.45);
+      ctx.strokeStyle = '#3f3f46';
+      ctx.fillStyle = '#3f3f46';
+    } else {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = stroke.opacity;
+      ctx.strokeStyle = stroke.color;
+      ctx.fillStyle = stroke.color;
+    }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.lineWidth = Math.max(2, stroke.sizeNorm * Math.min(outW, outH));
@@ -378,7 +534,189 @@ function buildRenderedPhotoCanvas(
     ctx.restore();
   }
 
-  // Step 5: Frame Styles
+  // Step 5: Photoshop Vector Shape Layers
+  const pxScale = Math.min(outW, outH) / 1080;
+  for (const layer of asset.shapeLayers) {
+    if (!layer.visible) continue;
+    const cx = layer.xNorm * outW;
+    const cy = layer.yNorm * outH;
+    const sw = Math.max(8, layer.widthNorm * outW);
+    const sh = Math.max(8, layer.heightNorm * outH);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((layer.rotationDeg * Math.PI) / 180);
+    ctx.globalAlpha = layer.opacity;
+    ctx.globalCompositeOperation = layer.blendMode;
+
+    const strokePx = Math.max(0, layer.strokeWidth * Math.max(0.45, pxScale));
+
+    if (layer.shape === 'rect') {
+      drawRoundedRectPath(ctx, -sw * 0.5, -sh * 0.5, sw, sh, layer.cornerRadius * Math.max(0.45, pxScale));
+      if (layer.fillOpacity > 0) {
+        ctx.save();
+        ctx.globalAlpha = layer.opacity * layer.fillOpacity;
+        ctx.fillStyle = layer.fillColor;
+        ctx.fill();
+        ctx.restore();
+      }
+      if (strokePx > 0) {
+        ctx.strokeStyle = layer.strokeColor;
+        ctx.lineWidth = strokePx;
+        ctx.stroke();
+      }
+    } else if (layer.shape === 'ellipse') {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sw * 0.5, sh * 0.5, 0, 0, Math.PI * 2);
+      if (layer.fillOpacity > 0) {
+        ctx.save();
+        ctx.globalAlpha = layer.opacity * layer.fillOpacity;
+        ctx.fillStyle = layer.fillColor;
+        ctx.fill();
+        ctx.restore();
+      }
+      if (strokePx > 0) {
+        ctx.strokeStyle = layer.strokeColor;
+        ctx.lineWidth = strokePx;
+        ctx.stroke();
+      }
+    } else {
+      // Line or Arrow
+      ctx.strokeStyle = layer.strokeColor;
+      ctx.lineWidth = Math.max(2, strokePx);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-sw * 0.5, 0);
+      ctx.lineTo(sw * 0.5, 0);
+      ctx.stroke();
+
+      if (layer.shape === 'arrow') {
+        const headLen = Math.max(12, Math.min(sw * 0.35, ctx.lineWidth * 4));
+        ctx.beginPath();
+        ctx.moveTo(sw * 0.5, 0);
+        ctx.lineTo(sw * 0.5 - headLen, -headLen * 0.65);
+        ctx.moveTo(sw * 0.5, 0);
+        ctx.lineTo(sw * 0.5 - headLen, headLen * 0.65);
+        ctx.stroke();
+      }
+    }
+
+    if (showSelectionBounds && selectedLayerRef?.kind === 'shape' && selectedLayerRef.id === layer.id) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(-sw * 0.5 - 6, -sh * 0.5 - 6, sw + 12, sh + 12);
+    }
+    ctx.restore();
+  }
+
+  // Step 6: Photoshop Multi-Layer Typography
+  for (const layer of asset.textLayers) {
+    if (!layer.visible || !layer.text.trim()) continue;
+    const cx = layer.xNorm * outW;
+    const cy = layer.yNorm * outH;
+    const fontPx = Math.max(12, Math.round(layer.fontSizePx * (outH / 1080)));
+    const lines = layer.text.split('\n');
+    const lineHeight = fontPx * 1.18;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate((layer.rotationDeg * Math.PI) / 180);
+    ctx.globalAlpha = layer.opacity;
+    ctx.globalCompositeOperation = layer.blendMode;
+    ctx.font = `${layer.italic ? 'italic ' : ''}${layer.fontWeight} ${fontPx}px ${layer.fontFamily}`;
+    ctx.textAlign = layer.align;
+    ctx.textBaseline = 'middle';
+
+    // Measure block width for optional background box & selection outline
+    let maxLineWidth = 0;
+    const extraTrack = layer.letterSpacing * (outH / 1080);
+    for (const ln of lines) {
+      const baseW = ctx.measureText(ln).width;
+      maxLineWidth = Math.max(maxLineWidth, baseW + Math.max(0, ln.length - 1) * extraTrack);
+    }
+    const blockH = lines.length * lineHeight;
+    const boxLeft =
+      layer.align === 'left'
+        ? 0
+        : layer.align === 'right'
+          ? -maxLineWidth
+          : -maxLineWidth * 0.5;
+
+    if (layer.bgEnabled) {
+      const padX = Math.max(10, fontPx * 0.35);
+      const padY = Math.max(6, fontPx * 0.22);
+      ctx.save();
+      ctx.globalAlpha = layer.opacity * layer.bgOpacity;
+      ctx.fillStyle = layer.bgColor;
+      drawRoundedRectPath(
+        ctx,
+        boxLeft - padX,
+        -blockH * 0.5 - padY,
+        maxLineWidth + padX * 2,
+        blockH + padY * 2,
+        Math.max(4, fontPx * 0.16)
+      );
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (layer.shadowBlur > 0) {
+      ctx.shadowColor = layer.shadowColor || 'rgba(0,0,0,0.75)';
+      ctx.shadowBlur = layer.shadowBlur * (outH / 1080);
+      ctx.shadowOffsetY = Math.max(1, (layer.shadowBlur * 0.18) * (outH / 1080));
+    }
+
+    const drawTrackedLine = (lineText: string, yPos: number, modeOp: 'fill' | 'stroke') => {
+      if (Math.abs(extraTrack) < 0.2) {
+        if (modeOp === 'stroke') ctx.strokeText(lineText, 0, yPos);
+        else ctx.fillText(lineText, 0, yPos);
+        return;
+      }
+      const chars = Array.from(lineText);
+      const totalW =
+        chars.reduce((acc, ch) => acc + ctx.measureText(ch).width, 0) +
+        Math.max(0, chars.length - 1) * extraTrack;
+      let cursorX =
+        layer.align === 'left' ? 0 : layer.align === 'right' ? -totalW : -totalW * 0.5;
+      ctx.save();
+      ctx.textAlign = 'left';
+      for (const ch of chars) {
+        if (modeOp === 'stroke') ctx.strokeText(ch, cursorX, yPos);
+        else ctx.fillText(ch, cursorX, yPos);
+        cursorX += ctx.measureText(ch).width + extraTrack;
+      }
+      ctx.restore();
+    };
+
+    const startY = -((lines.length - 1) * lineHeight) * 0.5;
+    for (let li = 0; li < lines.length; li += 1) {
+      const yPos = startY + li * lineHeight;
+      if (layer.strokeWidth > 0) {
+        ctx.strokeStyle = layer.strokeColor;
+        ctx.lineWidth = Math.max(1, layer.strokeWidth * (outH / 1080));
+        ctx.lineJoin = 'round';
+        drawTrackedLine(lines[li], yPos, 'stroke');
+      }
+      ctx.fillStyle = layer.color;
+      drawTrackedLine(lines[li], yPos, 'fill');
+    }
+
+    if (showSelectionBounds && selectedLayerRef?.kind === 'text' && selectedLayerRef.id === layer.id) {
+      ctx.shadowBlur = 0;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(boxLeft - 10, -blockH * 0.5 - 8, maxLineWidth + 20, blockH + 16);
+    }
+    ctx.restore();
+  }
+
+  // Step 7: Frame Styles
   if (s.frameStyle === 'cinema-letterbox') {
     const barH = Math.round(outH * 0.11);
     ctx.fillStyle = '#050507';
@@ -404,7 +742,7 @@ function buildRenderedPhotoCanvas(
     ctx.strokeRect(inset, inset, outW - inset * 2, outH - inset * 2);
   }
 
-  // Step 6: Typography Overlay
+  // Step 8: Legacy Cover Art Headline Overlay (if enabled)
   if (s.textOverlay.enabled && (s.textOverlay.title.trim() || s.textOverlay.subtitle.trim())) {
     const minDim = Math.min(outW, outH);
     const titlePx = Math.max(18, Math.round(minDim * 0.068 * (s.textOverlay.sizePct / 100)));
@@ -459,7 +797,7 @@ function buildRenderedPhotoCanvas(
     ctx.restore();
   }
 
-  // Step 7: TRGVC Vector Emblem Stamp
+  // Step 9: TRGVC Vector Emblem Stamp
   if (s.trgvcWatermark) {
     const minDim = Math.min(outW, outH);
     const pad = Math.round(minDim * 0.045);
@@ -508,7 +846,9 @@ function SliderRow({
   onChange,
 }: SliderRowProps) {
   const formatted =
-    step < 1 ? `${value > 0 ? '+' : ''}${value.toFixed(2)}${unit}` : `${value > 0 && min < 0 ? '+' : ''}${Math.round(value)}${unit}`;
+    step < 1
+      ? `${value > 0 && min < 0 ? '+' : ''}${value.toFixed(2)}${unit}`
+      : `${value > 0 && min < 0 ? '+' : ''}${Math.round(value)}${unit}`;
 
   return (
     <div className="space-y-1">
@@ -516,7 +856,7 @@ function SliderRow({
         <button
           type="button"
           onClick={() => onChange(defaultValue)}
-          title={`Double-click or click label to reset ${label}`}
+          title={`Click label to reset ${label}`}
           className="text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors text-left"
         >
           {label}
@@ -539,6 +879,27 @@ function SliderRow({
   );
 }
 
+function pickClosestGeminiAspectRatio(w: number, h: number): string {
+  const ratio = w / Math.max(1, h);
+  const candidates: Array<{ label: string; r: number }> = [
+    { label: '1:1', r: 1 },
+    { label: '4:3', r: 4 / 3 },
+    { label: '3:4', r: 3 / 4 },
+    { label: '16:9', r: 16 / 9 },
+    { label: '9:16', r: 9 / 16 },
+  ];
+  let best = candidates[0];
+  let bestDiff = Math.abs(ratio - best.r);
+  for (const c of candidates) {
+    const diff = Math.abs(ratio - c.r);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = c;
+    }
+  }
+  return best.label;
+}
+
 export function PictureEditorWorkspace({
   onApplyToAudioStage,
   onSendToAiImageLab,
@@ -555,72 +916,70 @@ export function PictureEditorWorkspace({
     const vinyl = createProceduralSampleCanvas('vinyl', 1080, 1080);
 
     return [
-      {
-        id: 'sample-concert-stage',
-        name: 'Anamorphic_Stage_Beams.png',
-        width: concert.width,
-        height: concert.height,
-        sourceCanvas: concert,
-        thumbnailUrl: makeThumbnailDataUrl(concert),
-        settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS },
-        spotHeals: [],
-        brushStrokes: [],
-      },
-      {
-        id: 'sample-sunset-ridge',
-        name: 'Twilight_Mountain_Horizon.png',
-        width: sunset.width,
-        height: sunset.height,
-        sourceCanvas: sunset,
-        thumbnailUrl: makeThumbnailDataUrl(sunset),
-        settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS },
-        spotHeals: [],
-        brushStrokes: [],
-      },
-      {
-        id: 'sample-vinyl-macro',
-        name: 'Studio_Vinyl_Sleeve_1x1.png',
-        width: vinyl.width,
-        height: vinyl.height,
-        sourceCanvas: vinyl,
-        thumbnailUrl: makeThumbnailDataUrl(vinyl),
-        settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS },
-        spotHeals: [],
-        brushStrokes: [],
-      },
+      createInitialPhotoAsset('sample-concert-stage', 'Anamorphic_Stage_Beams.png', concert),
+      createInitialPhotoAsset('sample-sunset-ridge', 'Twilight_Mountain_Horizon.png', sunset),
+      createInitialPhotoAsset('sample-vinyl-macro', 'Studio_Vinyl_Sleeve_1x1.png', vinyl),
     ];
   });
 
   const [selectedPhotoId, setSelectedPhotoId] = useState<string>('sample-concert-stage');
   const [showFilmstrip, setShowFilmstrip] = useState<boolean>(true);
-  const [activeTool, setActiveTool] = useState<DarkroomToolId>('loupe');
+  const [activeTool, setActiveTool] = useState<PhotoshopToolId>('move');
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('develop');
   const [presetCategory, setPresetCategory] = useState<PhotoPresetCategory | 'all'>('all');
+
+  const [selectedLayerRef, setSelectedLayerRef] = useState<{
+    kind: 'text' | 'shape';
+    id: string;
+  } | null>(null);
+  const draggingLayerRef = useRef<{
+    kind: 'text' | 'shape';
+    id: string;
+    offsetX: number;
+    offsetY: number;
+    moved: boolean;
+  } | null>(null);
 
   const [splitCompare, setSplitCompare] = useState<boolean>(false);
   const [splitPosNorm, setSplitPosNorm] = useState<number>(0.5);
   const [isDraggingSplit, setIsDraggingSplit] = useState<boolean>(false);
   const [holdOriginal, setHoldOriginal] = useState<boolean>(false);
-  const [zoomPct, setZoomPct] = useState<'fit' | 75 | 100 | 150>('fit');
+  const [showGridOverlay, setShowGridOverlay] = useState<boolean>(false);
+  const [zoomPct, setZoomPct] = useState<ZoomLevelValue>('fit');
 
+  // Tool options state
   const [healRadiusPct, setHealRadiusPct] = useState<number>(3.2);
   const [brushColor, setBrushColor] = useState<string>('#38bdf8');
-  const [brushSizePct, setBrushSizePct] = useState<number>(1.8);
-  const [brushOpacity, setBrushOpacity] = useState<number>(0.85);
+  const [brushSizePct, setBrushSizePct] = useState<number>(2.0);
+  const [brushOpacity, setBrushOpacity] = useState<number>(0.88);
+  const [dodgeBurnSubMode, setDodgeBurnSubMode] = useState<'dodge' | 'burn'>('dodge');
+  const [activeShapeKind, setActiveShapeKind] = useState<PhotoShapeKind>('rect');
   const activeStrokeRef = useRef<BrushStrokeItem | null>(null);
 
   const [copiedSettings, setCopiedSettings] = useState<PhotoDevelopSettings | null>(null);
-  const [loupeReadout, setLoupeReadout] = useState<{ r: number; g: number; b: number; hex: string } | null>(null);
+  const [loupeReadout, setLoupeReadout] = useState<{
+    r: number;
+    g: number;
+    b: number;
+    hex: string;
+  } | null>(null);
   const [histogram, setHistogram] = useState<PhotoHistogramResult>(() =>
     computeImageHistogram(new Uint8ClampedArray(16), 48)
   );
 
-  const [exportFormat, setExportFormat] = useState<ExportFormatId>('image/png');
-  const [exportQuality, setExportQuality] = useState<number>(92);
-  const [exportSize, setExportSize] = useState<ExportTargetSizeId>('original');
+  // Export Modal & AI Upscale state
+  const [exportModalOpen, setExportModalOpen] = useState<boolean>(false);
+  const [exportModalPreviewUrl, setExportModalPreviewUrl] = useState<string | null>(null);
+  const [lastExportFormat, setLastExportFormat] = useState<PhotoExportFormatId>('image/png');
+  const [lastExportQuality, setLastExportQuality] = useState<number>(92);
+  const [lastExportSize, setLastExportSize] = useState<PhotoOutputSizePresetId>('original');
+  const [isExportingSingle, setIsExportingSingle] = useState<boolean>(false);
   const [isExportingBatch, setIsExportingBatch] = useState<boolean>(false);
 
-  // Also load the authentic TRGVC Crest artwork (/assets/aistudio/logoback_18eb1053.png) into the library once mounted
+  const [isAiUpscaling, setIsAiUpscaling] = useState<boolean>(false);
+  const [aiUpscaleError, setAiUpscaleError] = useState<string | null>(null);
+
+  // Load authentic TRGVC Crest artwork once mounted
   useEffect(() => {
     let cancelled = false;
     const img = new Image();
@@ -633,17 +992,7 @@ export function PictureEditorWorkspace({
       const ctx = c.getContext('2d');
       if (!ctx) return;
       ctx.drawImage(img, 0, 0);
-      const item: PhotoAssetItem = {
-        id: 'sample-trgvc-emblem',
-        name: 'TRGVC_Master_Emblem.png',
-        width: c.width,
-        height: c.height,
-        sourceCanvas: c,
-        thumbnailUrl: makeThumbnailDataUrl(c),
-        settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS },
-        spotHeals: [],
-        brushStrokes: [],
-      };
+      const item = createInitialPhotoAsset('sample-trgvc-emblem', 'TRGVC_Master_Emblem.png', c);
       setPhotos((prev) => {
         if (prev.some((p) => p.id === item.id)) return prev;
         return [item, ...prev];
@@ -655,7 +1004,7 @@ export function PictureEditorWorkspace({
     };
   }, []);
 
-  // Support receiving generated/captured images from AI Studio or Audio Stage
+  // Receive external images from AI Lab or Audio Stage
   useEffect(() => {
     if (!externalImportedPhoto || externalImportedPhoto.id === lastExternalIdRef.current) return;
     lastExternalIdRef.current = externalImportedPhoto.id;
@@ -668,19 +1017,14 @@ export function PictureEditorWorkspace({
       if (!ctx) return;
       ctx.drawImage(img, 0, 0);
       const newId = `ai-photo-${Date.now()}`;
-      const newItem: PhotoAssetItem = {
-        id: newId,
-        name: externalImportedPhoto.name || 'AI_Generated_Artwork.png',
-        width: c.width,
-        height: c.height,
-        sourceCanvas: c,
-        thumbnailUrl: makeThumbnailDataUrl(c),
-        settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS },
-        spotHeals: [],
-        brushStrokes: [],
-      };
+      const newItem = createInitialPhotoAsset(
+        newId,
+        externalImportedPhoto.name || 'AI_Generated_Artwork.png',
+        c
+      );
       setPhotos((prev) => [newItem, ...prev]);
       setSelectedPhotoId(newId);
+      setSelectedLayerRef(null);
     };
     img.src = externalImportedPhoto.dataUrl;
   }, [externalImportedPhoto]);
@@ -690,37 +1034,260 @@ export function PictureEditorWorkspace({
     [photos, selectedPhotoId]
   );
 
-  const updateActiveSettings = useCallback(
-    (patchOrUpdater: Partial<PhotoDevelopSettings> | ((prev: PhotoDevelopSettings) => PhotoDevelopSettings)) => {
+  // Mutate active photo with optional Undo History commit
+  const mutateActivePhoto = useCallback(
+    (updater: (photo: PhotoAssetItem) => PhotoAssetItem, historyLabel?: string) => {
       if (!activePhoto) return;
+      const targetId = activePhoto.id;
       setPhotos((prev) =>
         prev.map((p) => {
-          if (p.id !== activePhoto.id) return p;
-          const nextRaw =
-            typeof patchOrUpdater === 'function'
-              ? patchOrUpdater(p.settings)
-              : { ...p.settings, ...patchOrUpdater };
-          return {
-            ...p,
-            settings: normalizePhotoDevelopSettings(nextRaw),
-          };
+          if (p.id !== targetId) return p;
+          const updated = updater(p);
+          if (historyLabel) {
+            return {
+              ...updated,
+              history: pushPhotoHistory(
+                updated.history,
+                cloneSnapshotFromItem(updated),
+                historyLabel,
+                30
+              ),
+            };
+          }
+          // Keep the current non-root history entry in sync with live edits (e.g. typing in a new text layer)
+          // so undoing a subsequent action (like Resize or Upscale) does not erase the typed text.
+          if (updated.history.index > 0) {
+            const entries = updated.history.entries.slice();
+            entries[updated.history.index] = {
+              ...entries[updated.history.index],
+              state: cloneSnapshotFromItem(updated),
+            };
+            return {
+              ...updated,
+              history: { ...updated.history, entries },
+            };
+          }
+          return updated;
         })
       );
     },
     [activePhoto]
   );
 
-  // Render preview canvas & compute live RGB histogram
+  const updateActiveSettings = useCallback(
+    (
+      patchOrUpdater:
+        | Partial<PhotoDevelopSettings>
+        | ((prev: PhotoDevelopSettings) => PhotoDevelopSettings),
+      historyLabel?: string
+    ) => {
+      mutateActivePhoto((p) => {
+        const nextRaw =
+          typeof patchOrUpdater === 'function'
+            ? patchOrUpdater(p.settings)
+            : { ...p.settings, ...patchOrUpdater };
+        return {
+          ...p,
+          settings: normalizePhotoDevelopSettings(nextRaw),
+        };
+      }, historyLabel);
+    },
+    [mutateActivePhoto]
+  );
+
+  const applyHistorySnapshot = useCallback((photo: PhotoAssetItem, snap: PhotoSnapshot): PhotoAssetItem => {
+    return {
+      ...photo,
+      width: snap.width,
+      height: snap.height,
+      sourceCanvas: snap.sourceCanvas,
+      thumbnailUrl: makeThumbnailDataUrl(snap.sourceCanvas),
+      settings: normalizePhotoDevelopSettings(snap.settings),
+      spotHeals: snap.spotHeals.map((h) => ({ ...h })),
+      brushStrokes: snap.brushStrokes.map((b) => ({
+        ...b,
+        points: b.points.map((pt) => ({ ...pt })),
+      })),
+      textLayers: snap.textLayers.map((t) => ({ ...t })),
+      shapeLayers: snap.shapeLayers.map((s) => ({ ...s })),
+    };
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    if (!activePhoto) return;
+    const { stack, state } = undoPhotoHistory(activePhoto.history);
+    if (!state) return;
+    setPhotos((prev) =>
+      prev.map((p) =>
+        p.id === activePhoto.id ? { ...applyHistorySnapshot(p, state), history: stack } : p
+      )
+    );
+    onNotify?.(`Undo: ${stack.entries[stack.index]?.label ?? 'Previous state'}`);
+  }, [activePhoto, applyHistorySnapshot, onNotify]);
+
+  const handleRedo = useCallback(() => {
+    if (!activePhoto) return;
+    const { stack, state } = redoPhotoHistory(activePhoto.history);
+    if (!state) return;
+    setPhotos((prev) =>
+      prev.map((p) =>
+        p.id === activePhoto.id ? { ...applyHistorySnapshot(p, state), history: stack } : p
+      )
+    );
+    onNotify?.(`Redo: ${stack.entries[stack.index]?.label ?? 'Next state'}`);
+  }, [activePhoto, applyHistorySnapshot, onNotify]);
+
+  const handleJumpToHistory = useCallback(
+    (index: number) => {
+      if (!activePhoto) return;
+      const entry = activePhoto.history.entries[index];
+      if (!entry) return;
+      const nextStack: PhotoHistoryStack<PhotoSnapshot> = {
+        ...activePhoto.history,
+        index,
+      };
+      setPhotos((prev) =>
+        prev.map((p) =>
+          p.id === activePhoto.id
+            ? { ...applyHistorySnapshot(p, entry.state), history: nextStack }
+            : p
+        )
+      );
+    },
+    [activePhoto, applyHistorySnapshot]
+  );
+
+  // Add Text Layer
+  const handleAddTextLayer = useCallback(
+    (xNorm = 0.5, yNorm = 0.5) => {
+      if (!activePhoto) return;
+      const layer = createDefaultTextLayer(activePhoto.textLayers.length + 1, 'STUDIO TITLE');
+      layer.xNorm = xNorm;
+      layer.yNorm = yNorm;
+      layer.color = brushColor === '#000000' ? '#ffffff' : '#ffffff';
+      mutateActivePhoto(
+        (p) => ({
+          ...p,
+          textLayers: [...p.textLayers, layer],
+        }),
+        'Add Text Layer'
+      );
+      setSelectedLayerRef({ kind: 'text', id: layer.id });
+      setInspectorTab('layers');
+      setActiveTool('move');
+      onNotify?.('Added editable Text Layer — drag on canvas or customize in Layers panel');
+    },
+    [activePhoto, brushColor, mutateActivePhoto, onNotify]
+  );
+
+  // Add Shape Layer
+  const handleAddShapeLayer = useCallback(
+    (shape: PhotoShapeKind, xNorm = 0.5, yNorm = 0.5) => {
+      if (!activePhoto) return;
+      const layer = createDefaultShapeLayer(shape, activePhoto.shapeLayers.length + 1);
+      layer.xNorm = xNorm;
+      layer.yNorm = yNorm;
+      layer.fillColor = brushColor;
+      mutateActivePhoto(
+        (p) => ({
+          ...p,
+          shapeLayers: [...p.shapeLayers, layer],
+        }),
+        `Add ${shape} Shape`
+      );
+      setSelectedLayerRef({ kind: 'shape', id: layer.id });
+      setInspectorTab('layers');
+      setActiveTool('move');
+    },
+    [activePhoto, brushColor, mutateActivePhoto]
+  );
+
+  const handleDeleteLayer = useCallback(
+    (kind: 'text' | 'shape', id: string) => {
+      mutateActivePhoto((p) => {
+        if (kind === 'text') {
+          return { ...p, textLayers: p.textLayers.filter((l) => l.id !== id) };
+        }
+        return { ...p, shapeLayers: p.shapeLayers.filter((l) => l.id !== id) };
+      }, `Delete ${kind} Layer`);
+      setSelectedLayerRef((cur) => (cur?.id === id ? null : cur));
+    },
+    [mutateActivePhoto]
+  );
+
+  // Keyboard shortcuts (Ctrl+Z, Ctrl+Shift+Z, Delete layer, single-key Photoshop tools)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditingInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (isEditingInput) return;
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        if (isEditingInput) return;
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (isEditingInput || exportModalOpen) return;
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedLayerRef) {
+        e.preventDefault();
+        handleDeleteLayer(selectedLayerRef.kind, selectedLayerRef.id);
+        return;
+      }
+
+      const keyMap: Record<string, PhotoshopToolId> = {
+        v: 'move',
+        c: 'crop',
+        t: 'text',
+        u: 'shape',
+        b: 'brush',
+        e: 'eraser',
+        j: 'heal',
+        o: 'dodge-burn',
+        i: 'eyedropper',
+        w: 'cutout',
+        z: 'zoom',
+      };
+      const mapped = keyMap[e.key.toLowerCase()];
+      if (mapped && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setActiveTool(mapped);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [exportModalOpen, handleDeleteLayer, handleRedo, handleUndo, selectedLayerRef]);
+
+  // Render preview canvas & live RGB histogram
   useEffect(() => {
     const canvas = displayCanvasRef.current;
     if (!canvas || !activePhoto) return;
 
     const previewMaxEdge = 1120;
-    const afterCanvas = buildRenderedPhotoCanvas(activePhoto, 'after', previewMaxEdge);
+    const afterCanvas = buildRenderedPhotoCanvas(
+      activePhoto,
+      'after',
+      previewMaxEdge,
+      selectedLayerRef,
+      activeTool === 'move' || activeTool === 'text' || activeTool === 'shape'
+    );
     canvas.width = afterCanvas.width;
     canvas.height = afterCanvas.height;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     if (holdOriginal) {
       const beforeCanvas = buildRenderedPhotoCanvas(activePhoto, 'before', previewMaxEdge);
@@ -733,10 +1300,10 @@ export function PictureEditorWorkspace({
       ctx.beginPath();
       ctx.rect(0, 0, splitX, afterCanvas.height);
       ctx.clip();
+      ctx.clearRect(0, 0, splitX, afterCanvas.height);
       ctx.drawImage(beforeCanvas, 0, 0);
       ctx.restore();
 
-      // Divider line
       ctx.save();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2;
@@ -749,18 +1316,39 @@ export function PictureEditorWorkspace({
       ctx.drawImage(afterCanvas, 0, 0);
     }
 
+    if (showGridOverlay) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i <= 2; i += 1) {
+        const gx = Math.round((canvas.width * i) / 3);
+        const gy = Math.round((canvas.height * i) / 3);
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, canvas.height);
+        ctx.moveTo(0, gy);
+        ctx.lineTo(canvas.width, gy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     const afterCtx = afterCanvas.getContext('2d', { willReadFrequently: true });
     if (afterCtx) {
       const data = afterCtx.getImageData(0, 0, afterCanvas.width, afterCanvas.height);
       setHistogram(computeImageHistogram(data.data, 56));
     }
-  }, [activePhoto, splitCompare, splitPosNorm, holdOriginal]);
+  }, [activePhoto, activeTool, selectedLayerRef, splitCompare, splitPosNorm, holdOriginal, showGridOverlay]);
 
   const handleImportFiles = useCallback(
     async (files: FileList | File[]) => {
-      const list = Array.from(files).filter((f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name));
+      const list = Array.from(files).filter(
+        (f) =>
+          f.type.startsWith('image/') ||
+          /\.(png|jpe?g|webp|gif|bmp|avif|ico|svg)$/i.test(f.name)
+      );
       if (list.length === 0) {
-        onNotify?.('Select one or more image files (PNG, JPG, WEBP, AVIF).');
+        onNotify?.('Select one or more image files (PNG, JPG, WEBP, AVIF, BMP, SVG).');
         return;
       }
 
@@ -781,17 +1369,13 @@ export function PictureEditorWorkspace({
           if (ctx) ctx.drawImage(img, 0, 0);
           URL.revokeObjectURL(url);
 
-          loadedItems.push({
-            id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            name: file.name,
-            width: c.width,
-            height: c.height,
-            sourceCanvas: c,
-            thumbnailUrl: makeThumbnailDataUrl(c),
-            settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS },
-            spotHeals: [],
-            brushStrokes: [],
-          });
+          loadedItems.push(
+            createInitialPhotoAsset(
+              `photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              file.name,
+              c
+            )
+          );
         } catch {
           // Skip unreadable image
         }
@@ -800,10 +1384,217 @@ export function PictureEditorWorkspace({
       if (loadedItems.length > 0) {
         setPhotos((prev) => [...loadedItems, ...prev]);
         setSelectedPhotoId(loadedItems[0].id);
-        onNotify?.(`Imported ${loadedItems.length} ${loadedItems.length === 1 ? 'photo' : 'photos'} into Picture Darkroom`);
+        setSelectedLayerRef(null);
+        onNotify?.(
+          `Imported ${loadedItems.length} ${loadedItems.length === 1 ? 'photo' : 'photos'} into Picture Studio`
+        );
       }
     },
     [onNotify]
+  );
+
+  // Image Resize (true pixel resample + undoable)
+  const handleApplyImageResize = useCallback(
+    (nextWidth: number, nextHeight: number, resampleMode: PhotoResampleMode) => {
+      if (!activePhoto) return;
+      const w = Math.max(16, Math.min(8192, Math.round(nextWidth)));
+      const h = Math.max(16, Math.min(8192, Math.round(nextHeight)));
+      const resized = document.createElement('canvas');
+      resized.width = w;
+      resized.height = h;
+      const rctx = resized.getContext('2d');
+      if (!rctx) return;
+
+      rctx.imageSmoothingEnabled = resampleMode !== 'pixelated';
+      if (resampleMode !== 'pixelated') {
+        rctx.imageSmoothingQuality = resampleMode === 'high' ? 'high' : 'medium';
+      }
+      rctx.drawImage(activePhoto.sourceCanvas, 0, 0, w, h);
+
+      mutateActivePhoto(
+        (p) => ({
+          ...p,
+          width: w,
+          height: h,
+          sourceCanvas: resized,
+          thumbnailUrl: makeThumbnailDataUrl(resized),
+        }),
+        `Image Resize (${w}×${h})`
+      );
+      onNotify?.(`Resized image to ${w} × ${h} px (${resampleMode})`);
+    },
+    [activePhoto, mutateActivePhoto, onNotify]
+  );
+
+  // Canvas Resize (3x3 anchor expand/crop + undoable)
+  const handleApplyCanvasResize = useCallback(
+    (nextWidth: number, nextHeight: number, anchor: CanvasAnchor9, fillHex: string | null) => {
+      if (!activePhoto) return;
+      const w = Math.max(16, Math.min(8192, Math.round(nextWidth)));
+      const h = Math.max(16, Math.min(8192, Math.round(nextHeight)));
+      const nextCanvas = document.createElement('canvas');
+      nextCanvas.width = w;
+      nextCanvas.height = h;
+      const ctx = nextCanvas.getContext('2d');
+      if (!ctx) return;
+
+      if (fillHex) {
+        ctx.fillStyle = fillHex;
+        ctx.fillRect(0, 0, w, h);
+      }
+      const { dx, dy } = resolveCanvasResizePlacement(
+        activePhoto.width,
+        activePhoto.height,
+        w,
+        h,
+        anchor
+      );
+      ctx.drawImage(activePhoto.sourceCanvas, dx, dy);
+
+      mutateActivePhoto(
+        (p) => ({
+          ...p,
+          width: w,
+          height: h,
+          sourceCanvas: nextCanvas,
+          thumbnailUrl: makeThumbnailDataUrl(nextCanvas),
+        }),
+        `Canvas Size (${w}×${h})`
+      );
+      onNotify?.(`Updated canvas frame to ${w} × ${h} px`);
+    },
+    [activePhoto, mutateActivePhoto, onNotify]
+  );
+
+  // Offline Local Super-Res 2x / 4x (progressive high-quality resample + edge-preserving unsharp mask)
+  const handleRunLocalSuperRes = useCallback(
+    (factor: 2 | 4) => {
+      if (!activePhoto) return;
+      const targetW = Math.min(8192, Math.round(activePhoto.width * factor));
+      const targetH = Math.min(8192, Math.round(activePhoto.height * factor));
+
+      // Progressive 2x steps preserve cleaner edges
+      let current = activePhoto.sourceCanvas;
+      const steps = factor === 4 ? 2 : 1;
+      for (let stepIdx = 0; stepIdx < steps; stepIdx += 1) {
+        const stepW =
+          stepIdx === steps - 1
+            ? targetW
+            : Math.min(targetW, Math.round(current.width * 2));
+        const stepH =
+          stepIdx === steps - 1
+            ? targetH
+            : Math.min(targetH, Math.round(current.height * 2));
+
+        const nextCanvas = document.createElement('canvas');
+        nextCanvas.width = stepW;
+        nextCanvas.height = stepH;
+        const nctx = nextCanvas.getContext('2d', { willReadFrequently: true });
+        if (!nctx) break;
+        nctx.imageSmoothingEnabled = true;
+        nctx.imageSmoothingQuality = 'high';
+        nctx.drawImage(current, 0, 0, stepW, stepH);
+
+        // Apply local unsharp mask when image pixel count is safe for main-thread responsiveness
+        if (stepW * stepH <= 16_000_000) {
+          const imgData = nctx.getImageData(0, 0, stepW, stepH);
+          const sharpened = applyLocalSuperResSharpenRgba(imgData.data, stepW, stepH, 0.58);
+          nctx.putImageData(new ImageData(new Uint8ClampedArray(sharpened), stepW, stepH), 0, 0);
+        }
+        current = nextCanvas;
+      }
+
+      mutateActivePhoto(
+        (p) => ({
+          ...p,
+          width: current.width,
+          height: current.height,
+          sourceCanvas: current,
+          thumbnailUrl: makeThumbnailDataUrl(current),
+        }),
+        `Local Super-Res ${factor}× (${current.width}×${current.height})`
+      );
+      onNotify?.(`Applied Local ${factor}× Super-Res Sharpen → ${current.width} × ${current.height} px`);
+    },
+    [activePhoto, mutateActivePhoto, onNotify]
+  );
+
+  // Server-side Gemini AI Neural Upscale (POST /api/ai/picture-upscale)
+  const handleRunGeminiAiUpscale = useCallback(
+    async (options: {
+      targetSize: AiUpscaleTargetSize;
+      model: AiUpscaleModelId;
+      styleMode: AiUpscaleStyleMode;
+    }) => {
+      if (!activePhoto) return;
+      setIsAiUpscaling(true);
+      setAiUpscaleError(null);
+      try {
+        // Send crisp up-to-1536px PNG representation of current artwork to Gemini AI upscale route
+        const payloadCanvas = buildRenderedPhotoCanvas(activePhoto, 'after', 1536);
+        const imageDataUrl = payloadCanvas.toDataURL('image/png');
+        const aspectRatio = pickClosestGeminiAspectRatio(payloadCanvas.width, payloadCanvas.height);
+
+        const resp = await fetch('/api/ai/picture-upscale', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageDataUrl,
+            targetSize: options.targetSize,
+            model: options.model,
+            styleMode: options.styleMode,
+            aspectRatio,
+          }),
+        });
+
+        const payload = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          imageDataUrl?: string;
+          error?: string;
+        };
+
+        if (!resp.ok || !payload.ok || !payload.imageDataUrl) {
+          throw new Error(
+            payload.error || `AI upscale request failed (HTTP ${resp.status}).`
+          );
+        }
+
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Could not decode AI-upscaled image.'));
+          el.src = payload.imageDataUrl!;
+        });
+
+        const nextCanvas = document.createElement('canvas');
+        nextCanvas.width = Math.max(16, img.naturalWidth);
+        nextCanvas.height = Math.max(16, img.naturalHeight);
+        const nctx = nextCanvas.getContext('2d');
+        if (nctx) {
+          nctx.drawImage(img, 0, 0);
+        }
+
+        mutateActivePhoto(
+          (p) => ({
+            ...p,
+            width: nextCanvas.width,
+            height: nextCanvas.height,
+            sourceCanvas: nextCanvas,
+            thumbnailUrl: makeThumbnailDataUrl(nextCanvas),
+          }),
+          `Gemini AI Upscale ${options.targetSize} (${nextCanvas.width}×${nextCanvas.height})`
+        );
+        onNotify?.(
+          `AI Neural Upscale complete → ${nextCanvas.width} × ${nextCanvas.height} px`
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'AI upscale failed.';
+        setAiUpscaleError(msg);
+      } finally {
+        setIsAiUpscaling(false);
+      }
+    },
+    [activePhoto, mutateActivePhoto, onNotify]
   );
 
   const handleAutoTone = () => {
@@ -813,8 +1604,49 @@ export function PictureEditorWorkspace({
     if (!ctx) return;
     const data = ctx.getImageData(0, 0, rawPreview.width, rawPreview.height);
     const patch = computeAutoTonePatch(data.data);
-    updateActiveSettings({ ...patch, activePresetId: null });
-    onNotify?.('Applied intelligent Auto Tone exposure & dynamic range recovery');
+    updateActiveSettings({ ...patch, activePresetId: null }, 'Auto Tone Balance');
+    onNotify?.('Applied Auto Tone exposure & dynamic range recovery');
+  };
+
+  // Hit-test topmost text/shape layer for direct canvas drag
+  const hitTestLayerAt = (
+    asset: PhotoAssetItem,
+    xNorm: number,
+    yNorm: number
+  ): { kind: 'text' | 'shape'; id: string; centerX: number; centerY: number } | null => {
+    for (let i = asset.textLayers.length - 1; i >= 0; i -= 1) {
+      const t = asset.textLayers[i];
+      if (!t.visible || t.locked) continue;
+      const halfW = Math.max(0.08, Math.min(0.4, (t.text.length * t.fontSizePx * 0.00055)));
+      const halfH = Math.max(0.05, (t.fontSizePx / 1080) * 0.9);
+      if (Math.abs(xNorm - t.xNorm) <= halfW && Math.abs(yNorm - t.yNorm) <= halfH) {
+        return { kind: 'text', id: t.id, centerX: t.xNorm, centerY: t.yNorm };
+      }
+    }
+    for (let i = asset.shapeLayers.length - 1; i >= 0; i -= 1) {
+      const sh = asset.shapeLayers[i];
+      if (!sh.visible || sh.locked) continue;
+      if (
+        Math.abs(xNorm - sh.xNorm) <= Math.max(0.05, sh.widthNorm * 0.55) &&
+        Math.abs(yNorm - sh.yNorm) <= Math.max(0.05, sh.heightNorm * 0.55)
+      ) {
+        return { kind: 'shape', id: sh.id, centerX: sh.xNorm, centerY: sh.yNorm };
+      }
+    }
+    return null;
+  };
+
+  const sampleCanvasPixelAt = (canvas: HTMLCanvasElement, xNorm: number, yNorm: number) => {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    const px = Math.min(canvas.width - 1, Math.max(0, Math.floor(xNorm * canvas.width)));
+    const py = Math.min(canvas.height - 1, Math.max(0, Math.floor(yNorm * canvas.height)));
+    const pixel = ctx.getImageData(px, py, 1, 1).data;
+    const hex = `#${[pixel[0], pixel[1], pixel[2]]
+      .map((c) => c.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()}`;
+    return { r: pixel[0], g: pixel[1], b: pixel[2], hex };
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -830,6 +1662,95 @@ export function PictureEditorWorkspace({
       return;
     }
 
+    if (activeTool === 'zoom') {
+      const zoomOrder: ZoomLevelValue[] = ['fit', 100, 200, 400];
+      const idx = zoomOrder.indexOf(zoomPct);
+      setZoomPct(zoomOrder[(idx + 1) % zoomOrder.length]);
+      return;
+    }
+
+    if (activeTool === 'eyedropper') {
+      const sample = sampleCanvasPixelAt(canvas, xNorm, yNorm);
+      if (sample) {
+        setBrushColor(sample.hex);
+        setLoupeReadout(sample);
+        onNotify?.(`Sampled foreground color ${sample.hex}`);
+      }
+      return;
+    }
+
+    if (activeTool === 'cutout') {
+      const sample = sampleCanvasPixelAt(canvas, xNorm, yNorm);
+      if (sample) {
+        updateActiveSettings(
+          {
+            bgCutoutEnabled: true,
+            bgCutoutColorHex: sample.hex,
+          },
+          `Magic BG Cutout (${sample.hex})`
+        );
+        setInspectorTab('fx');
+        onNotify?.(`Magic Cutout removed background color ${sample.hex} — adjust Tolerance in FX`);
+      }
+      return;
+    }
+
+    if (activeTool === 'text') {
+      const hit = hitTestLayerAt(activePhoto, xNorm, yNorm);
+      if (hit?.kind === 'text') {
+        setSelectedLayerRef({ kind: 'text', id: hit.id });
+        setInspectorTab('layers');
+        draggingLayerRef.current = {
+          kind: 'text',
+          id: hit.id,
+          offsetX: xNorm - hit.centerX,
+          offsetY: yNorm - hit.centerY,
+          moved: false,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } else {
+        handleAddTextLayer(xNorm, yNorm);
+      }
+      return;
+    }
+
+    if (activeTool === 'shape') {
+      const hit = hitTestLayerAt(activePhoto, xNorm, yNorm);
+      if (hit?.kind === 'shape') {
+        setSelectedLayerRef({ kind: 'shape', id: hit.id });
+        setInspectorTab('layers');
+        draggingLayerRef.current = {
+          kind: 'shape',
+          id: hit.id,
+          offsetX: xNorm - hit.centerX,
+          offsetY: yNorm - hit.centerY,
+          moved: false,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } else {
+        handleAddShapeLayer(activeShapeKind, xNorm, yNorm);
+      }
+      return;
+    }
+
+    if (activeTool === 'move') {
+      const hit = hitTestLayerAt(activePhoto, xNorm, yNorm);
+      if (hit) {
+        setSelectedLayerRef({ kind: hit.kind, id: hit.id });
+        draggingLayerRef.current = {
+          kind: hit.kind,
+          id: hit.id,
+          offsetX: xNorm - hit.centerX,
+          offsetY: yNorm - hit.centerY,
+          moved: false,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } else {
+        setSelectedLayerRef(null);
+      }
+      return;
+    }
+
     if (activeTool === 'heal') {
       const healPoint: SpotHealPoint = {
         id: `heal-${Date.now()}`,
@@ -837,17 +1758,23 @@ export function PictureEditorWorkspace({
         yNorm,
         radiusNorm: healRadiusPct / 100,
       };
-      setPhotos((prev) =>
-        prev.map((p) =>
-          p.id === activePhoto.id ? { ...p, spotHeals: [...p.spotHeals, healPoint] } : p
-        )
+      mutateActivePhoto(
+        (p) => ({ ...p, spotHeals: [...p.spotHeals, healPoint] }),
+        'Spot Heal'
       );
       return;
     }
 
-    if (activeTool === 'brush') {
+    if (activeTool === 'brush' || activeTool === 'eraser' || activeTool === 'dodge-burn') {
+      const mode: BrushStrokeMode =
+        activeTool === 'eraser'
+          ? 'eraser'
+          : activeTool === 'dodge-burn'
+            ? dodgeBurnSubMode
+            : 'brush';
       const stroke: BrushStrokeItem = {
         id: `stroke-${Date.now()}`,
+        mode,
         color: brushColor,
         sizeNorm: brushSizePct / 100,
         opacity: brushOpacity,
@@ -875,7 +1802,34 @@ export function PictureEditorWorkspace({
       return;
     }
 
-    if (activeTool === 'brush' && activeStrokeRef.current) {
+    if (draggingLayerRef.current) {
+      const drag = draggingLayerRef.current;
+      drag.moved = true;
+      const nx = Math.max(0.02, Math.min(0.98, xNorm - drag.offsetX));
+      const ny = Math.max(0.02, Math.min(0.98, yNorm - drag.offsetY));
+      setPhotos((prev) =>
+        prev.map((p) => {
+          if (p.id !== activePhoto.id) return p;
+          if (drag.kind === 'text') {
+            return {
+              ...p,
+              textLayers: p.textLayers.map((t) =>
+                t.id === drag.id ? { ...t, xNorm: nx, yNorm: ny } : t
+              ),
+            };
+          }
+          return {
+            ...p,
+            shapeLayers: p.shapeLayers.map((sh) =>
+              sh.id === drag.id ? { ...sh, xNorm: nx, yNorm: ny } : sh
+            ),
+          };
+        })
+      );
+      return;
+    }
+
+    if (activeStrokeRef.current) {
       const strokeId = activeStrokeRef.current.id;
       setPhotos((prev) =>
         prev.map((p) => {
@@ -891,89 +1845,185 @@ export function PictureEditorWorkspace({
       return;
     }
 
-    // Update live RGB loupe readout
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (ctx) {
-      const px = Math.min(canvas.width - 1, Math.max(0, Math.floor(xNorm * canvas.width)));
-      const py = Math.min(canvas.height - 1, Math.max(0, Math.floor(yNorm * canvas.height)));
-      const pixel = ctx.getImageData(px, py, 1, 1).data;
-      const hex = `#${[pixel[0], pixel[1], pixel[2]]
-        .map((c) => c.toString(16).padStart(2, '0'))
-        .join('')
-        .toUpperCase()}`;
-      setLoupeReadout({ r: pixel[0], g: pixel[1], b: pixel[2], hex });
-    }
+    const sample = sampleCanvasPixelAt(canvas, xNorm, yNorm);
+    if (sample) setLoupeReadout(sample);
   };
 
   const handleCanvasPointerUp = () => {
     setIsDraggingSplit(false);
+    if (draggingLayerRef.current?.moved && activePhoto) {
+      const label =
+        draggingLayerRef.current.kind === 'text' ? 'Move Text Layer' : 'Move Shape Layer';
+      mutateActivePhoto((p) => p, label);
+    }
+    draggingLayerRef.current = null;
+
+    if (activeStrokeRef.current && activePhoto) {
+      const modeLabel =
+        activeStrokeRef.current.mode === 'eraser'
+          ? 'Eraser Stroke'
+          : activeStrokeRef.current.mode === 'dodge'
+            ? 'Dodge Stroke'
+            : activeStrokeRef.current.mode === 'burn'
+              ? 'Burn Stroke'
+              : 'Brush Stroke';
+      mutateActivePhoto((p) => p, modeLabel);
+    }
     activeStrokeRef.current = null;
   };
 
-  const exportPhotoBlob = async (
+  // Multi-Format & Multi-Size Export Encoder (7 formats: PNG, JPEG, WebP, BMP, ICO, AVIF, SVG)
+  const exportPhotoBlobWithOptions = async (
     asset: PhotoAssetItem,
-    format: ExportFormatId,
-    qualityPct: number,
-    targetSize: ExportTargetSizeId
-  ): Promise<{ blob: Blob; filename: string }> => {
+    options: PictureExportOptions
+  ): Promise<{ blob: Blob; filename: string; usedFallbackFormat?: string }> => {
     const fullRendered = buildRenderedPhotoCanvas(asset, 'after');
-    let finalCanvas = fullRendered;
+    const resolvedDims = resolveExportTargetDimensions(
+      fullRendered.width,
+      fullRendered.height,
+      options.sizePreset,
+      options.customWidth,
+      options.customHeight,
+      options.scalePct
+    );
 
-    if (targetSize !== 'original') {
-      const targetDims =
-        targetSize === '4k-uhd'
-          ? { w: 3840, h: Math.round((3840 * fullRendered.height) / Math.max(1, fullRendered.width)) }
-          : targetSize === 'cover-1080'
-            ? { w: 1080, h: 1080 }
-            : { w: 1280, h: 720 };
+    let outW = resolvedDims.width;
+    let outH = resolvedDims.height;
+    if (options.format === 'image/x-icon') {
+      outW = Math.min(256, outW);
+      outH = Math.min(256, outH);
+    }
 
-      const scaled = document.createElement('canvas');
-      scaled.width = targetDims.w;
-      scaled.height = targetDims.h;
-      const sctx = scaled.getContext('2d');
-      if (sctx) {
-        sctx.imageSmoothingEnabled = true;
-        sctx.imageSmoothingQuality = 'high';
-        // Cover-fit into target frame
-        const ratio = Math.max(
-          targetDims.w / Math.max(1, fullRendered.width),
-          targetDims.h / Math.max(1, fullRendered.height)
+    const finalCanvas = document.createElement('canvas');
+    finalCanvas.width = outW;
+    finalCanvas.height = outH;
+    const fctx = finalCanvas.getContext('2d', { willReadFrequently: true });
+    if (fctx) {
+      fctx.imageSmoothingEnabled = options.resampleMode !== 'pixelated';
+      if (options.resampleMode !== 'pixelated') {
+        fctx.imageSmoothingQuality = options.resampleMode === 'high' ? 'high' : 'medium';
+      }
+      if (options.format === 'image/jpeg') {
+        fctx.fillStyle = '#000000';
+        fctx.fillRect(0, 0, outW, outH);
+      }
+
+      if (options.fitMode === 'stretch') {
+        fctx.drawImage(fullRendered, 0, 0, outW, outH);
+      } else if (options.fitMode === 'contain') {
+        const ratio = Math.min(
+          outW / Math.max(1, fullRendered.width),
+          outH / Math.max(1, fullRendered.height)
         );
         const dw = Math.round(fullRendered.width * ratio);
         const dh = Math.round(fullRendered.height * ratio);
-        sctx.drawImage(
+        fctx.drawImage(
           fullRendered,
-          Math.round((targetDims.w - dw) * 0.5),
-          Math.round((targetDims.h - dh) * 0.5),
+          Math.round((outW - dw) * 0.5),
+          Math.round((outH - dh) * 0.5),
+          dw,
+          dh
+        );
+      } else {
+        // Cover
+        const ratio = Math.max(
+          outW / Math.max(1, fullRendered.width),
+          outH / Math.max(1, fullRendered.height)
+        );
+        const dw = Math.round(fullRendered.width * ratio);
+        const dh = Math.round(fullRendered.height * ratio);
+        fctx.drawImage(
+          fullRendered,
+          Math.round((outW - dw) * 0.5),
+          Math.round((outH - dh) * 0.5),
           dw,
           dh
         );
       }
-      finalCanvas = scaled;
     }
 
-    const ext = format === 'image/jpeg' ? 'jpg' : format === 'image/webp' ? 'webp' : 'png';
-    const baseSlug = asset.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_');
-    const filename = `${baseSlug}_TRGVC.${ext}`;
+    const fmtSpec =
+      PHOTO_EXPORT_FORMATS.find((f) => f.id === options.format) ?? PHOTO_EXPORT_FORMATS[0];
+    const cleanBase = (options.fileNameBase || asset.name.replace(/\.[^.]+$/, ''))
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .slice(0, 80);
 
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      finalCanvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Canvas encode failed'))),
-        format,
-        qualityPct / 100
-      );
-    });
-    return { blob, filename };
+    if (options.format === 'image/bmp') {
+      const ctx2d = finalCanvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx2d) throw new Error('BMP canvas context unavailable');
+      const imgData = ctx2d.getImageData(0, 0, outW, outH);
+      const bmpBytes = encodeRgbaToBmpBytes(imgData.data, outW, outH);
+      return {
+        blob: new Blob([bmpBytes.buffer as ArrayBuffer], { type: 'image/bmp' }),
+        filename: `${cleanBase}.bmp`,
+      };
+    }
+
+    if (options.format === 'image/x-icon') {
+      const pngBlob = await new Promise<Blob>((resolve, reject) => {
+        finalCanvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('PNG-for-ICO encode failed'))),
+          'image/png'
+        );
+      });
+      const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+      const icoBytes = encodePngBytesToIcoBytes(pngBytes, outW, outH);
+      return {
+        blob: new Blob([icoBytes.buffer as ArrayBuffer], { type: 'image/x-icon' }),
+        filename: `${cleanBase}.ico`,
+      };
+    }
+
+    if (options.format === 'image/svg+xml') {
+      const pngDataUrl = finalCanvas.toDataURL('image/png');
+      const svgMarkup = wrapPngDataUrlInSvg(pngDataUrl, outW, outH);
+      return {
+        blob: new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' }),
+        filename: `${cleanBase}.svg`,
+      };
+    }
+
+    const encodeViaCanvas = (mime: string, q: number) =>
+      new Promise<Blob | null>((resolve) => {
+        finalCanvas.toBlob((b) => resolve(b), mime, q);
+      });
+
+    let blob = await encodeViaCanvas(options.format, options.qualityPct / 100);
+    let usedFallbackFormat: string | undefined;
+    let ext = fmtSpec.extension;
+
+    // Graceful fallback if browser lacks AVIF encoding
+    if (options.format === 'image/avif' && (!blob || blob.type !== 'image/avif')) {
+      blob = await encodeViaCanvas('image/webp', options.qualityPct / 100);
+      ext = 'webp';
+      usedFallbackFormat = 'WebP (browser AVIF encoder unavailable)';
+    }
+
+    if (!blob) throw new Error('Canvas export encoding failed');
+    return {
+      blob,
+      filename: `${cleanBase}.${ext}`,
+      usedFallbackFormat,
+    };
   };
 
-  const handleDownloadSingle = async () => {
+  const openExportAsModal = () => {
     if (!activePhoto) return;
+    const previewCanvas = buildRenderedPhotoCanvas(activePhoto, 'after', 720);
+    setExportModalPreviewUrl(previewCanvas.toDataURL('image/png'));
+    setExportModalOpen(true);
+  };
+
+  const handleExportSingleFromModal = async (options: PictureExportOptions) => {
+    if (!activePhoto) return;
+    setIsExportingSingle(true);
+    setLastExportFormat(options.format);
+    setLastExportQuality(options.qualityPct);
+    setLastExportSize(options.sizePreset);
     try {
-      const { blob, filename } = await exportPhotoBlob(
+      const { blob, filename, usedFallbackFormat } = await exportPhotoBlobWithOptions(
         activePhoto,
-        exportFormat,
-        exportQuality,
-        exportSize
+        options
       );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -983,24 +2033,33 @@ export function PictureEditorWorkspace({
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 3000);
-      onNotify?.(`Exported ${filename}`);
+      setExportModalOpen(false);
+      onNotify?.(
+        usedFallbackFormat
+          ? `Exported ${filename} via ${usedFallbackFormat}`
+          : `Exported ${filename}`
+      );
     } catch {
       onNotify?.('Failed to export photo');
+    } finally {
+      setIsExportingSingle(false);
     }
   };
 
-  const handleBatchExportZip = async () => {
+  const handleExportBatchZipFromModal = async (options: PictureExportOptions) => {
     if (photos.length === 0) return;
     setIsExportingBatch(true);
+    setLastExportFormat(options.format);
+    setLastExportQuality(options.qualityPct);
+    setLastExportSize(options.sizePreset);
     try {
       const entries: Array<{ name: string; data: Uint8Array }> = [];
       for (let i = 0; i < photos.length; i += 1) {
-        const { blob, filename } = await exportPhotoBlob(
-          photos[i],
-          exportFormat,
-          exportQuality,
-          exportSize
-        );
+        const item = photos[i];
+        const { blob, filename } = await exportPhotoBlobWithOptions(item, {
+          ...options,
+          fileNameBase: item.name.replace(/\.[^.]+$/, ''),
+        });
         const buf = new Uint8Array(await blob.arrayBuffer());
         entries.push({
           name: `${String(i + 1).padStart(2, '0')}_${filename}`,
@@ -1012,12 +2071,13 @@ export function PictureEditorWorkspace({
       const url = URL.createObjectURL(zipBlob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'TRGVC_Picture_Darkroom_Batch.zip';
+      a.download = 'TRGVC_Picture_Studio_Batch.zip';
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      onNotify?.(`Exported ${entries.length} graded photos in TRGVC_Picture_Darkroom_Batch.zip`);
+      setExportModalOpen(false);
+      onNotify?.(`Exported ${entries.length} photos in TRGVC_Picture_Studio_Batch.zip`);
     } catch {
       onNotify?.('Batch ZIP export failed');
     } finally {
@@ -1028,7 +2088,17 @@ export function PictureEditorWorkspace({
   const handleSendToAudioStage = async () => {
     if (!activePhoto || !onApplyToAudioStage) return;
     try {
-      const { blob, filename } = await exportPhotoBlob(activePhoto, 'image/png', 95, 'original');
+      const { blob, filename } = await exportPhotoBlobWithOptions(activePhoto, {
+        format: 'image/png',
+        qualityPct: 95,
+        sizePreset: 'original',
+        customWidth: activePhoto.width,
+        customHeight: activePhoto.height,
+        scalePct: 100,
+        fitMode: 'cover',
+        resampleMode: 'high',
+        fileNameBase: activePhoto.name.replace(/\.[^.]+$/, ''),
+      });
       const file = new File([blob], filename, { type: 'image/png' });
       onApplyToAudioStage(file);
     } catch {
@@ -1052,10 +2122,41 @@ export function PictureEditorWorkspace({
 
   const settings = activePhoto?.settings ?? DEFAULT_PHOTO_DEVELOP_SETTINGS;
   const activePresetObj = PHOTO_LUT_PRESETS.find((p) => p.id === settings.activePresetId) ?? null;
+  const canUndo = (activePhoto?.history.index ?? 0) > 0;
+  const canRedo =
+    activePhoto != null && activePhoto.history.index < activePhoto.history.entries.length - 1;
+
+  const PHOTOSHOP_TOOLS: Array<{
+    id: PhotoshopToolId;
+    label: string;
+    shortcut: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'move', label: 'Move & Select Layer', shortcut: 'V', icon: MousePointer2 },
+    { id: 'crop', label: 'Crop & Straighten', shortcut: 'C', icon: Crop },
+    { id: 'text', label: 'Type / Add Text', shortcut: 'T', icon: Type },
+    { id: 'shape', label: 'Vector Shape', shortcut: 'U', icon: Shapes },
+    { id: 'brush', label: 'Paint Brush', shortcut: 'B', icon: Paintbrush },
+    { id: 'eraser', label: 'Alpha Eraser', shortcut: 'E', icon: Eraser },
+    { id: 'heal', label: 'Spot Healing Brush', shortcut: 'J', icon: Sparkles },
+    { id: 'dodge-burn', label: 'Dodge / Burn', shortcut: 'O', icon: SunMedium },
+    { id: 'eyedropper', label: 'Eyedropper Color Picker', shortcut: 'I', icon: Pipette },
+    { id: 'cutout', label: 'Magic BG Cutout', shortcut: 'W', icon: Wand2 },
+    { id: 'zoom', label: 'Zoom Tool', shortcut: 'Z', icon: ZoomIn },
+  ];
+
+  const canvasCursorClass =
+    activeTool === 'move'
+      ? 'cursor-default'
+      : activeTool === 'zoom'
+        ? 'cursor-zoom-in'
+        : activeTool === 'text'
+          ? 'cursor-text'
+          : 'cursor-crosshair';
 
   return (
     <section
-      aria-label="Picture and Photo Darkroom Studio"
+      aria-label="Picture and Photo Studio Workspace"
       data-testid="picture-editor-workspace"
       className="flex-1 flex min-w-0 min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px]"
     >
@@ -1063,9 +2164,9 @@ export function PictureEditorWorkspace({
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp"
+        accept="image/png,image/jpeg,image/webp,image/avif,image/gif,image/bmp,image/svg+xml"
         className="sr-only"
-        aria-label="Import photos into Picture Darkroom"
+        aria-label="Import photos into Picture Studio"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
             void handleImportFiles(e.target.files);
@@ -1074,31 +2175,81 @@ export function PictureEditorWorkspace({
         }}
       />
 
-      {/* LEFT PANEL: Lightroom-Style Photo Filmstrip & Batch Grade Sync */}
+      {/* FAR-LEFT VERTICAL PHOTOSHOP CC TOOL PALETTE */}
+      <nav
+        aria-label="Photoshop Tool Palette"
+        data-testid="picture-tool-palette"
+        className="w-11 shrink-0 bg-[var(--studio-panel-header)] border-r border-[var(--studio-border)] flex flex-col items-center py-2 gap-1 select-none overflow-y-auto studio-scroll"
+      >
+        {PHOTOSHOP_TOOLS.map((tool) => {
+          const Icon = tool.icon;
+          const active = activeTool === tool.id;
+          return (
+            <button
+              key={tool.id}
+              type="button"
+              data-testid={`ps-tool-${tool.id}`}
+              aria-label={`${tool.label} (${tool.shortcut})`}
+              aria-pressed={active}
+              title={`${tool.label} (${tool.shortcut})`}
+              onClick={() => setActiveTool(tool.id)}
+              className={`relative w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
+                active
+                  ? 'bg-[var(--studio-accent)] text-white shadow-sm'
+                  : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
+              }`}
+            >
+              <Icon className="w-4 h-4" aria-hidden="true" />
+              <span className="absolute bottom-0.5 right-0.5 text-[7px] font-mono opacity-65">
+                {tool.shortcut}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* Foreground Color Swatch */}
+        <div className="mt-auto pt-2 border-t border-[var(--studio-border)] flex flex-col items-center gap-1">
+          <label
+            title="Active Foreground Color"
+            className="w-7 h-7 rounded-[3px] border border-white/30 overflow-hidden cursor-pointer block shadow"
+            style={{ backgroundColor: brushColor }}
+          >
+            <input
+              type="color"
+              aria-label="Active foreground color swatch"
+              value={brushColor}
+              onChange={(e) => setBrushColor(e.target.value)}
+              className="opacity-0 w-full h-full cursor-pointer"
+            />
+          </label>
+          <span className="text-[8px] font-mono text-[var(--studio-ink-muted)]">FG</span>
+        </div>
+      </nav>
+
+      {/* LEFT PANEL: Collapsible Photo Bin Filmstrip */}
       {showFilmstrip && (
         <aside
           aria-label="Photo Filmstrip Library"
           data-testid="picture-filmstrip-panel"
-          className="w-56 lg:w-60 shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
+          className="w-48 lg:w-52 shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
         >
-          <div className="h-9 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
-            <span className="adobe-panel-tab -ml-3">
-              <Aperture className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-              <span>Photo Bin ({photos.length})</span>
+          <div className="h-9 px-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-1.5 shrink-0">
+            <span className="text-[11px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 truncate">
+              <Aperture className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0" />
+              <span>Bin ({photos.length})</span>
             </span>
             <button
               type="button"
               data-testid="picture-import-btn"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
+              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
             >
               <Upload className="w-3 h-3" aria-hidden="true" />
               <span>Import</span>
             </button>
           </div>
 
-          {/* Copy / Paste / Sync Grade Strip */}
-          <div className="p-2 border-b border-[var(--studio-border)] grid grid-cols-3 gap-1 bg-[var(--studio-bg)]/50">
+          <div className="p-1.5 border-b border-[var(--studio-border)] grid grid-cols-3 gap-1 bg-[var(--studio-bg)]/50">
             <button
               type="button"
               onClick={() => {
@@ -1106,10 +2257,9 @@ export function PictureEditorWorkspace({
                 setCopiedSettings({ ...activePhoto.settings });
                 onNotify?.('Copied Develop grade settings');
               }}
-              title="Copy current photo's color & develop settings"
-              className="px-1.5 py-1 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1 transition-colors"
+              className="px-1 py-1 text-[10px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
             >
-              <Copy className="w-3 h-3" />
+              <Copy className="w-2.5 h-2.5" />
               <span>Copy</span>
             </button>
             <button
@@ -1117,13 +2267,12 @@ export function PictureEditorWorkspace({
               disabled={!copiedSettings || !activePhoto}
               onClick={() => {
                 if (!copiedSettings) return;
-                updateActiveSettings({ ...copiedSettings });
+                updateActiveSettings({ ...copiedSettings }, 'Paste Grade');
                 onNotify?.('Pasted Develop grade settings');
               }}
-              title="Paste copied grade onto selected photo"
-              className="px-1.5 py-1 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1 transition-colors"
+              className="px-1 py-1 text-[10px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
             >
-              <Layers className="w-3 h-3" />
+              <Layers className="w-2.5 h-2.5" />
               <span>Paste</span>
             </button>
             <button
@@ -1133,13 +2282,12 @@ export function PictureEditorWorkspace({
                 if (!activePhoto) return;
                 const gradeCopy = { ...activePhoto.settings };
                 setPhotos((prev) => prev.map((p) => ({ ...p, settings: { ...gradeCopy } })));
-                onNotify?.(`Synced Develop grade across all ${photos.length} photos`);
+                onNotify?.(`Synced grade across all ${photos.length} photos`);
               }}
-              title="Sync current Develop grade across all photos in bin"
-              className="px-1.5 py-1 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1 transition-colors"
+              className="px-1 py-1 text-[10px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
             >
-              <Sparkles className="w-3 h-3 text-[var(--studio-accent-strong)]" />
-              <span>Sync All</span>
+              <Sparkles className="w-2.5 h-2.5 text-[var(--studio-accent-strong)]" />
+              <span>Sync</span>
             </button>
           </div>
 
@@ -1151,15 +2299,20 @@ export function PictureEditorWorkspace({
                 void handleImportFiles(e.dataTransfer.files);
               }
             }}
-            className="flex-1 overflow-y-auto studio-scroll p-2 space-y-1.5"
+            className="flex-1 overflow-y-auto studio-scroll p-1.5 space-y-1.5"
           >
             {photos.map((item, idx) => {
               const selected = item.id === activePhoto?.id;
-              const modified = !isDefaultPhotoDevelopSettings(item.settings) || item.spotHeals.length > 0 || item.brushStrokes.length > 0;
+              const modified =
+                !isDefaultPhotoDevelopSettings(item.settings) ||
+                item.spotHeals.length > 0 ||
+                item.brushStrokes.length > 0 ||
+                item.textLayers.length > 0 ||
+                item.shapeLayers.length > 0;
               return (
                 <div
                   key={item.id}
-                  className={`group rounded-[4px] border transition-colors overflow-hidden ${
+                  className={`rounded-[4px] border transition-colors overflow-hidden ${
                     selected
                       ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)]'
                       : 'bg-[var(--studio-bg)]/60 border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
@@ -1168,27 +2321,30 @@ export function PictureEditorWorkspace({
                   <button
                     type="button"
                     data-testid={`picture-item-${idx}`}
-                    onClick={() => setSelectedPhotoId(item.id)}
-                    className="w-full text-left p-1.5 flex items-center gap-2.5"
+                    onClick={() => {
+                      setSelectedPhotoId(item.id);
+                      setSelectedLayerRef(null);
+                    }}
+                    className="w-full text-left p-1.5 flex items-center gap-2"
                   >
                     <img
                       src={item.thumbnailUrl}
                       alt={item.name}
                       referrerPolicy="no-referrer"
-                      className="w-12 h-9 rounded-[2px] object-cover bg-black shrink-0 border border-white/10"
+                      className="w-10 h-8 rounded-[2px] object-cover bg-black shrink-0 border border-white/10"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-medium text-[var(--studio-ink)] truncate">
+                      <div className="text-[10.5px] font-medium text-[var(--studio-ink)] truncate">
                         {item.name}
                       </div>
-                      <div className="text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
+                      <div className="text-[9.5px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
                         {item.width}×{item.height}
                         {modified ? ' · Edited' : ''}
                       </div>
                     </div>
                   </button>
                   {selected && photos.length > 1 && (
-                    <div className="px-2 pb-1.5 flex items-center justify-end gap-1">
+                    <div className="px-1.5 pb-1.5 flex items-center justify-end gap-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -1197,17 +2353,22 @@ export function PictureEditorWorkspace({
                             ...item,
                             id: dupId,
                             name: `Copy_${item.name}`,
-                            settings: { ...item.settings, textOverlay: { ...item.settings.textOverlay } },
+                            settings: {
+                              ...item.settings,
+                              textOverlay: { ...item.settings.textOverlay },
+                            },
                             spotHeals: [...item.spotHeals],
                             brushStrokes: [...item.brushStrokes],
+                            textLayers: item.textLayers.map((t) => ({ ...t })),
+                            shapeLayers: item.shapeLayers.map((s) => ({ ...s })),
+                            history: createPhotoHistory(cloneSnapshotFromItem(item), 'Duplicated'),
                           };
                           setPhotos((prev) => [clone, ...prev]);
                           setSelectedPhotoId(dupId);
                         }}
-                        className="px-1.5 py-0.5 text-[10px] rounded bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)]"
-                        title="Duplicate virtual copy"
+                        className="px-1.5 py-0.5 text-[9.5px] rounded-[2px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)]"
                       >
-                        Virtual Copy
+                        Duplicate
                       </button>
                       <button
                         type="button"
@@ -1215,12 +2376,11 @@ export function PictureEditorWorkspace({
                         onClick={() => {
                           setPhotos((prev) => {
                             const next = prev.filter((p) => p.id !== item.id);
-                            if (next[0]) setSelectedPhotoId(next[0].id);
+                            if (next.length > 0) setSelectedPhotoId(next[0].id);
                             return next;
                           });
                         }}
-                        className="p-0.5 rounded text-[var(--studio-ink-muted)] hover:text-red-400"
-                        title="Remove from bin"
+                        className="p-1 rounded-[2px] text-[var(--studio-ink-muted)] hover:text-red-400"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -1233,281 +2393,118 @@ export function PictureEditorWorkspace({
         </aside>
       )}
 
-      {/* CENTER PANEL: Precision Darkroom Viewer + Interactive Tools */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[var(--studio-bg)]">
-        {/* Top Darkroom Tool Strip */}
-        <div className="h-9 px-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0 select-none overflow-x-auto">
-          <div className="flex items-center gap-1.5 shrink-0">
+      {/* CENTER STAGE: Photoshop Contextual Options Bar + Interactive Canvas + Footer Bar */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#121317]">
+        {/* Top Photoshop Options Bar */}
+        <div className="min-h-10 px-2.5 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          {/* Left: Filmstrip + Undo/Redo + Quick Photoshop Actions */}
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               onClick={() => setShowFilmstrip((v) => !v)}
-              aria-pressed={showFilmstrip}
-              aria-label="Toggle Photo Bin"
-              title="Toggle Photo Filmstrip Bin"
+              aria-label="Toggle Photo Bin Filmstrip"
+              title="Toggle Photo Bin"
               className={`p-1.5 rounded-[3px] border transition-colors ${
                 showFilmstrip
-                  ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
-                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  ? 'bg-[var(--studio-elevated)] border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
+                  : 'border-transparent text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
               <PanelLeft className="w-3.5 h-3.5" />
             </button>
 
-            <div
-              role="group"
-              aria-label="Darkroom canvas tools"
-              className="inline-flex items-center rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5"
-            >
-              {(
-                [
-                  { id: 'loupe', label: 'Loupe', icon: MousePointer2 },
-                  { id: 'crop', label: 'Crop', icon: Crop },
-                  { id: 'heal', label: 'Spot Heal', icon: Eraser },
-                  { id: 'brush', label: 'Brush', icon: Paintbrush },
-                ] as const
-              ).map((t) => {
-                const Icon = t.icon;
-                const active = activeTool === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    data-testid={`picture-tool-${t.id}`}
-                    onClick={() => setActiveTool(t.id)}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded-[3px] transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-[var(--studio-accent)] text-white'
-                        : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
-                    }`}
-                  >
-                    <Icon className="w-3 h-3" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Geometry Quick Controls */}
-            <div className="hidden xl:inline-flex items-center gap-0.5 pl-1 border-l border-[var(--studio-border)]">
+            <div className="flex items-center rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-hidden">
               <button
                 type="button"
-                aria-label="Rotate 90 degrees counter-clockwise"
-                title="Rotate -90°"
-                onClick={() =>
-                  updateActiveSettings((s) => ({
-                    ...s,
-                    rotateQuarterTurns: (((s.rotateQuarterTurns + 3) % 4) as 0 | 1 | 2 | 3),
-                  }))
-                }
-                className="p-1 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+                data-testid="picture-undo-btn"
+                disabled={!canUndo}
+                onClick={handleUndo}
+                title="Undo (Ctrl+Z)"
+                aria-label="Undo"
+                className="px-2 py-1 text-[11px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-30 inline-flex items-center gap-1 transition-colors"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <Undo2 className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
-                aria-label="Rotate 90 degrees clockwise"
-                title="Rotate +90°"
-                onClick={() =>
-                  updateActiveSettings((s) => ({
-                    ...s,
-                    rotateQuarterTurns: (((s.rotateQuarterTurns + 1) % 4) as 0 | 1 | 2 | 3),
-                  }))
-                }
-                className="p-1 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+                data-testid="picture-redo-btn"
+                disabled={!canRedo}
+                onClick={handleRedo}
+                title="Redo (Ctrl+Shift+Z)"
+                aria-label="Redo"
+                className="px-2 py-1 text-[11px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-30 border-l border-[var(--studio-border)] inline-flex items-center gap-1 transition-colors"
               >
-                <RotateCw className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Flip Horizontal"
-                title="Flip Horizontal"
-                onClick={() => updateActiveSettings((s) => ({ ...s, flipX: !s.flipX }))}
-                className={`p-1 rounded-[3px] hover:bg-[var(--studio-hover)] ${
-                  settings.flipX ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-secondary)]'
-                }`}
-              >
-                <FlipHorizontal2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Flip Vertical"
-                title="Flip Vertical"
-                onClick={() => updateActiveSettings((s) => ({ ...s, flipY: !s.flipY }))}
-                className={`p-1 rounded-[3px] hover:bg-[var(--studio-hover)] ${
-                  settings.flipY ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-secondary)]'
-                }`}
-              >
-                <FlipVertical2 className="w-3.5 h-3.5" />
+                <Redo2 className="w-3.5 h-3.5" />
               </button>
             </div>
-          </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              data-testid="picture-auto-tone-btn"
-              onClick={handleAutoTone}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/50 text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              data-testid="picture-toolbar-add-text-btn"
+              onClick={() => handleAddTextLayer(0.5, 0.5)}
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] whitespace-nowrap transition-colors"
             >
-              <Wand2 className="w-3 h-3 text-[var(--studio-accent-strong)]" />
-              <span>Auto Tone</span>
+              <Type className="w-3 h-3 text-[var(--studio-accent-strong)]" />
+              <span>Add Text</span>
             </button>
 
             <button
               type="button"
-              data-testid="picture-split-compare-btn"
-              aria-pressed={splitCompare}
-              onClick={() => setSplitCompare((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[3px] border transition-colors whitespace-nowrap ${
-                splitCompare
-                  ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
-                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+              data-testid="picture-toolbar-resize-ai-btn"
+              onClick={() => setInspectorTab('resize')}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[3px] border whitespace-nowrap transition-colors ${
+                inspectorTab === 'resize'
+                  ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                  : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border-[var(--studio-border)] text-[var(--studio-ink)]'
               }`}
             >
-              <Columns2 className="w-3.5 h-3.5" />
-              <span>Before / After</span>
+              <Scaling className="w-3 h-3 text-[var(--studio-accent-strong)]" />
+              <span>Resize &amp; AI Upscale</span>
             </button>
 
-            <button
-              type="button"
-              onPointerDown={() => setHoldOriginal(true)}
-              onPointerUp={() => setHoldOriginal(false)}
-              onPointerLeave={() => setHoldOriginal(false)}
-              title="Hold to view unedited original"
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
-            >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Hold Raw</span>
-            </button>
-
-            <select
-              aria-label="Preview zoom level"
-              value={String(zoomPct)}
-              onChange={(e) =>
-                setZoomPct(e.target.value === 'fit' ? 'fit' : (Number(e.target.value) as 75 | 100 | 150))
-              }
-              className="px-2 py-1 text-[11px] font-mono rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
-            >
-              <option value="fit">Fit</option>
-              <option value="75">75%</option>
-              <option value="100">100%</option>
-              <option value="150">150%</option>
-            </select>
-
-            <button
-              type="button"
-              data-testid="picture-reset-all-btn"
-              onClick={() => {
-                if (!activePhoto) return;
-                setPhotos((prev) =>
-                  prev.map((p) =>
-                    p.id === activePhoto.id
-                      ? {
-                          ...p,
-                          settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS },
-                          spotHeals: [],
-                          brushStrokes: [],
-                        }
-                      : p
-                  )
-                );
-                onNotify?.('Reset photo to original raw state');
-              }}
-              className="px-2 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
-            >
-              Reset
-            </button>
-          </div>
-        </div>
-
-        {/* Contextual Tool Sub-Bar (when Crop, Spot Heal, or Brush is selected) */}
-        {activeTool !== 'loupe' && (
-          <div className="h-8 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] flex items-center justify-between gap-3 text-[11px] shrink-0 overflow-x-auto">
-            {activeTool === 'crop' && (
-              <div className="flex items-center gap-1.5">
-                <span className="text-[var(--studio-ink-muted)]">Aspect Ratio:</span>
-                {(['free', '1:1', '16:9', '9:16', '4:5', '4:3', '21:9'] as PhotoCropAspectId[]).map(
-                  (ratio) => (
+            {/* Contextual Tool Options */}
+            {(activeTool === 'brush' || activeTool === 'eraser' || activeTool === 'dodge-burn') && (
+              <div className="flex items-center gap-2 pl-2 border-l border-[var(--studio-border)] text-[10.5px]">
+                {activeTool === 'dodge-burn' && (
+                  <div className="flex rounded-[3px] overflow-hidden border border-[var(--studio-border)]">
                     <button
-                      key={ratio}
                       type="button"
-                      onClick={() => updateActiveSettings({ cropAspect: ratio })}
-                      className={`px-2 py-0.5 rounded-[3px] font-mono text-[10.5px] transition-colors ${
-                        settings.cropAspect === ratio
-                          ? 'bg-[var(--studio-accent)] text-white font-semibold'
-                          : 'bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+                      onClick={() => setDodgeBurnSubMode('dodge')}
+                      className={`px-2 py-0.5 text-[10px] ${
+                        dodgeBurnSubMode === 'dodge'
+                          ? 'bg-[var(--studio-accent)] text-white'
+                          : 'bg-[var(--studio-bg)] text-[var(--studio-ink-secondary)]'
                       }`}
                     >
-                      {ratio === 'free' ? 'Original' : ratio}
+                      Dodge
                     </button>
-                  )
+                    <button
+                      type="button"
+                      onClick={() => setDodgeBurnSubMode('burn')}
+                      className={`px-2 py-0.5 text-[10px] ${
+                        dodgeBurnSubMode === 'burn'
+                          ? 'bg-[var(--studio-accent)] text-white'
+                          : 'bg-[var(--studio-bg)] text-[var(--studio-ink-secondary)]'
+                      }`}
+                    >
+                      Burn
+                    </button>
+                  </div>
                 )}
-              </div>
-            )}
-
-            {activeTool === 'heal' && (
-              <div className="flex items-center gap-3">
-                <span className="text-[var(--studio-ink-secondary)]">
-                  Click any blemish or dust spot on the canvas to feather-heal
-                </span>
-                <label className="inline-flex items-center gap-2 font-mono text-[10.5px]">
-                  <span>Size {healRadiusPct.toFixed(1)}%</span>
-                  <input
-                    type="range"
-                    min={0.8}
-                    max={8}
-                    step={0.2}
-                    value={healRadiusPct}
-                    onChange={(e) => setHealRadiusPct(Number(e.target.value))}
-                    className="w-24"
-                  />
-                </label>
-                {activePhoto && activePhoto.spotHeals.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPhotos((prev) =>
-                        prev.map((p) =>
-                          p.id === activePhoto.id
-                            ? { ...p, spotHeals: p.spotHeals.slice(0, -1) }
-                            : p
-                        )
-                      )
-                    }
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--studio-elevated)] text-[var(--studio-ink)]"
-                  >
-                    <Undo2 className="w-3 h-3" />
-                    <span>Undo Heal ({activePhoto.spotHeals.length})</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {activeTool === 'brush' && (
-              <div className="flex items-center gap-3">
-                <label className="inline-flex items-center gap-1.5">
-                  <span className="text-[var(--studio-ink-muted)]">Color</span>
-                  <input
-                    type="color"
-                    value={brushColor}
-                    onChange={(e) => setBrushColor(e.target.value)}
-                    className="w-5 h-5 rounded border border-[var(--studio-border)] bg-transparent cursor-pointer"
-                  />
-                </label>
-                <label className="inline-flex items-center gap-1.5 font-mono text-[10.5px]">
+                <label className="inline-flex items-center gap-1 text-[var(--studio-ink-secondary)]">
                   <span>Size</span>
                   <input
                     type="range"
-                    min={0.4}
-                    max={6}
+                    min={0.5}
+                    max={10}
                     step={0.2}
                     value={brushSizePct}
                     onChange={(e) => setBrushSizePct(Number(e.target.value))}
-                    className="w-20"
+                    className="w-16"
                   />
                 </label>
-                <label className="inline-flex items-center gap-1.5 font-mono text-[10.5px]">
-                  <span>Opacity {Math.round(brushOpacity * 100)}%</span>
+                <label className="inline-flex items-center gap-1 text-[var(--studio-ink-secondary)]">
+                  <span>Opacity</span>
                   <input
                     type="range"
                     min={0.1}
@@ -1515,88 +2512,255 @@ export function PictureEditorWorkspace({
                     step={0.05}
                     value={brushOpacity}
                     onChange={(e) => setBrushOpacity(Number(e.target.value))}
-                    className="w-20"
+                    className="w-14"
                   />
                 </label>
-                {activePhoto && activePhoto.brushStrokes.length > 0 && (
+              </div>
+            )}
+
+            {activeTool === 'heal' && (
+              <div className="flex items-center gap-1.5 pl-2 border-l border-[var(--studio-border)] text-[10.5px] text-[var(--studio-ink-secondary)]">
+                <span>Heal Radius</span>
+                <input
+                  type="range"
+                  min={1}
+                  max={8}
+                  step={0.2}
+                  value={healRadiusPct}
+                  onChange={(e) => setHealRadiusPct(Number(e.target.value))}
+                  className="w-16"
+                />
+              </div>
+            )}
+
+            {activeTool === 'shape' && (
+              <div className="flex items-center gap-1 pl-2 border-l border-[var(--studio-border)]">
+                {(['rect', 'ellipse', 'line', 'arrow'] as PhotoShapeKind[]).map((sk) => (
                   <button
+                    key={sk}
                     type="button"
-                    onClick={() =>
-                      setPhotos((prev) =>
-                        prev.map((p) =>
-                          p.id === activePhoto.id
-                            ? { ...p, brushStrokes: p.brushStrokes.slice(0, -1) }
-                            : p
-                        )
-                      )
-                    }
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--studio-elevated)] text-[var(--studio-ink)]"
+                    onClick={() => setActiveShapeKind(sk)}
+                    className={`px-1.5 py-0.5 text-[10px] rounded-[2px] border capitalize ${
+                      activeShapeKind === sk
+                        ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
+                        : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
+                    }`}
                   >
-                    <Undo2 className="w-3 h-3" />
-                    <span>Undo Stroke ({activePhoto.brushStrokes.length})</span>
+                    {sk}
                   </button>
+                ))}
+              </div>
+            )}
+
+            {activeTool === 'crop' && (
+              <div className="flex items-center gap-1 pl-2 border-l border-[var(--studio-border)]">
+                {(['free', '1:1', '16:9', '9:16', '4:5', '4:3'] as PhotoCropAspectId[]).map(
+                  (asp) => (
+                    <button
+                      key={asp}
+                      type="button"
+                      onClick={() => updateActiveSettings({ cropAspect: asp }, `Crop ${asp}`)}
+                      className={`px-1.5 py-0.5 text-[10px] font-mono rounded-[2px] border ${
+                        settings.cropAspect === asp
+                          ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
+                          : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
+                      }`}
+                    >
+                      {asp.toUpperCase()}
+                    </button>
+                  )
                 )}
               </div>
             )}
           </div>
-        )}
 
-        {/* Neutral Darkroom Canvas Well */}
-        <div className="flex-1 min-h-0 overflow-auto studio-scroll bg-[var(--studio-stage-well)] flex items-center justify-center p-4 relative">
-          <div className="relative inline-flex items-center justify-center">
-            <canvas
-              ref={displayCanvasRef}
-              data-testid="picture-darkroom-canvas"
-              onPointerDown={handleCanvasPointerDown}
-              onPointerMove={handleCanvasPointerMove}
-              onPointerUp={handleCanvasPointerUp}
-              style={
-                zoomPct === 'fit'
-                  ? { maxWidth: '100%', maxHeight: 'calc(100vh - 215px)' }
-                  : { width: `${zoomPct}%` }
+          {/* Right: Transform, Grid, Compare, Zoom */}
+          <div className="flex items-center gap-1 flex-wrap">
+            <button
+              type="button"
+              title="Rotate 90° CCW"
+              aria-label="Rotate 90 degrees counter-clockwise"
+              onClick={() =>
+                updateActiveSettings(
+                  (cur) => ({
+                    ...cur,
+                    rotateQuarterTurns: ((cur.rotateQuarterTurns + 3) % 4) as 0 | 1 | 2 | 3,
+                  }),
+                  'Rotate CCW'
+                )
               }
-              className={`rounded-[2px] shadow-[0_20px_50px_rgba(0,0,0,0.75)] border border-white/10 ${
-                activeTool === 'heal' || activeTool === 'brush'
-                  ? 'cursor-crosshair'
-                  : splitCompare
-                    ? 'cursor-ew-resize'
-                    : 'cursor-default'
+              className="p-1.5 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Rotate 90° CW"
+              aria-label="Rotate 90 degrees clockwise"
+              onClick={() =>
+                updateActiveSettings(
+                  (cur) => ({
+                    ...cur,
+                    rotateQuarterTurns: ((cur.rotateQuarterTurns + 1) % 4) as 0 | 1 | 2 | 3,
+                  }),
+                  'Rotate CW'
+                )
+              }
+              className="p-1.5 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Flip Horizontal"
+              aria-label="Flip Horizontal"
+              onClick={() => updateActiveSettings((cur) => ({ ...cur, flipX: !cur.flipX }), 'Flip Horizontal')}
+              className={`p-1.5 rounded-[3px] ${
+                settings.flipX
+                  ? 'bg-[var(--studio-accent)]/25 text-[var(--studio-accent-strong)]'
+                  : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
               }`}
-            />
-            {splitCompare && !holdOriginal && (
-              <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider">
-                <span className="px-2 py-0.5 rounded bg-black/75 text-white/90">Before</span>
-                <span className="px-2 py-0.5 rounded bg-black/75 text-[#60a5fa]">After Grade</span>
-              </div>
-            )}
+            >
+              <FlipHorizontal2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Flip Vertical"
+              aria-label="Flip Vertical"
+              onClick={() => updateActiveSettings((cur) => ({ ...cur, flipY: !cur.flipY }), 'Flip Vertical')}
+              className={`p-1.5 rounded-[3px] ${
+                settings.flipY
+                  ? 'bg-[var(--studio-accent)]/25 text-[var(--studio-accent-strong)]'
+                  : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
+              }`}
+            >
+              <FlipVertical2 className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              title="Toggle Rule-of-Thirds Grid"
+              aria-label="Toggle Rule-of-Thirds Grid"
+              onClick={() => setShowGridOverlay((v) => !v)}
+              className={`p-1.5 rounded-[3px] ${
+                showGridOverlay
+                  ? 'bg-[var(--studio-accent)] text-white'
+                  : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
+              }`}
+            >
+              <Grid3X3 className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              data-testid="picture-split-compare-btn"
+              onClick={() => setSplitCompare((v) => !v)}
+              title="Before / After Split Wipe"
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border whitespace-nowrap ${
+                splitCompare
+                  ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
+                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              <Columns2 className="w-3 h-3" />
+              <span>Split</span>
+            </button>
+
+            <button
+              type="button"
+              onPointerDown={() => setHoldOriginal(true)}
+              onPointerUp={() => setHoldOriginal(false)}
+              onPointerLeave={() => setHoldOriginal(false)}
+              title="Hold to view original unedited image"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
+            >
+              <Eye className="w-3 h-3" />
+              <span>Orig</span>
+            </button>
+
+            <select
+              aria-label="Canvas preview zoom"
+              value={String(zoomPct)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setZoomPct(v === 'fit' ? 'fit' : (Number(v) as ZoomLevelValue));
+              }}
+              className="px-1.5 py-1 text-[10.5px] font-mono rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+            >
+              <option value="fit">Fit</option>
+              <option value="25">25%</option>
+              <option value="50">50%</option>
+              <option value="100">100%</option>
+              <option value="200">200%</option>
+              <option value="400">400%</option>
+            </select>
           </div>
         </div>
 
-        {/* Bottom Darkroom Readout & Cross-Section Handoff Bar */}
-        <div className="h-9 px-3 border-t border-[var(--studio-border)] bg-[var(--studio-panel)] flex items-center justify-between gap-3 text-[11px] shrink-0 select-none">
-          <div className="flex items-center gap-2.5 min-w-0 font-mono tabular-nums text-[10.5px] text-[var(--studio-ink-muted)] truncate">
-            <span className="text-[var(--studio-ink-secondary)] font-sans font-medium truncate max-w-[200px]">
-              {activePhoto?.name}
-            </span>
-            <span>·</span>
-            <span>
-              {activePhoto?.width}×{activePhoto?.height}
-            </span>
-            <span>·</span>
-            <span>{activePresetObj ? activePresetObj.name : 'Custom Raw Grade'}</span>
-            {loupeReadout && (
+        {/* Canvas Viewport (with Photoshop Transparency Checkerboard) */}
+        <div className="flex-1 min-h-0 overflow-auto studio-scroll flex items-center justify-center p-4 relative bg-[#0c0d11]">
+          {activePhoto ? (
+            <div
+              className="relative inline-flex items-center justify-center shadow-2xl border border-white/10"
+              style={{
+                backgroundImage:
+                  'linear-gradient(45deg, #1d2028 25%, transparent 25%), linear-gradient(-45deg, #1d2028 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1d2028 75%), linear-gradient(-45deg, transparent 75%, #1d2028 75%)',
+                backgroundSize: '18px 18px',
+                backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0px',
+                backgroundColor: '#14161c',
+              }}
+            >
+              <canvas
+                ref={displayCanvasRef}
+                data-testid="picture-editor-canvas"
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerCancel={handleCanvasPointerUp}
+                style={
+                  zoomPct === 'fit'
+                    ? { maxWidth: '100%', maxHeight: 'calc(100vh - 220px)', width: 'auto', height: 'auto' }
+                    : {
+                        width: `${Math.round((activePhoto.width * zoomPct) / 100)}px`,
+                        height: 'auto',
+                      }
+                }
+                className={`block select-none touch-none ${canvasCursorClass}`}
+              />
+            </div>
+          ) : (
+            <div className="text-[12px] text-[var(--studio-ink-muted)]">
+              Import a photo to begin editing.
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Studio Status & Export Bar */}
+        <div className="h-10 px-3 border-t border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+          <div className="flex items-center gap-3 text-[10.5px] font-mono tabular-nums text-[var(--studio-ink-secondary)] whitespace-nowrap">
+            {activePhoto && (
               <>
-                <span className="hidden lg:inline">·</span>
-                <span className="hidden lg:inline-flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-[2px] border border-white/25 inline-block"
-                    style={{ backgroundColor: loupeReadout.hex }}
-                  />
-                  <span>
-                    RGB({loupeReadout.r}, {loupeReadout.g}, {loupeReadout.b}) {loupeReadout.hex}
-                  </span>
+                <span data-testid="picture-active-dims" className="text-[var(--studio-ink)] font-semibold">
+                  {activePhoto.width} × {activePhoto.height} px
+                </span>
+                <span>
+                  Layers: {activePhoto.textLayers.length + activePhoto.shapeLayers.length + 1}
+                </span>
+                <span>
+                  Tool: <strong className="text-[var(--studio-ink)] uppercase">{activeTool}</strong>
                 </span>
               </>
+            )}
+            {loupeReadout && (
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="w-2.5 h-2.5 rounded-[2px] border border-white/25 inline-block"
+                  style={{ backgroundColor: loupeReadout.hex }}
+                />
+                <span>
+                  {loupeReadout.hex} ({loupeReadout.r},{loupeReadout.g},{loupeReadout.b})
+                </span>
+              </span>
             )}
           </div>
 
@@ -1609,7 +2773,7 @@ export function PictureEditorWorkspace({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
               >
                 <Wand2 className="w-3 h-3 text-[var(--studio-accent-strong)]" />
-                <span>Edit in AI Lab</span>
+                <span>AI Image Lab</span>
               </button>
             )}
             {onApplyToAudioStage && (
@@ -1620,31 +2784,31 @@ export function PictureEditorWorkspace({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/45 text-[var(--studio-ink)] transition-colors whitespace-nowrap"
               >
                 <Send className="w-3 h-3 text-[var(--studio-accent-strong)]" />
-                <span>Send to Audio Stage</span>
+                <span>Send to Stage</span>
               </button>
             )}
             <button
               type="button"
-              data-testid="picture-quick-export-btn"
-              onClick={() => void handleDownloadSingle()}
+              data-testid="picture-open-export-modal-btn"
+              onClick={openExportAsModal}
               className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
             >
               <Download className="w-3 h-3" />
-              <span>Export Photo</span>
+              <span>Export As…</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* RIGHT PANEL: Live RGB Histogram + 5-Tab Lightroom / Resolve Inspector */}
+      {/* RIGHT PANEL: Live RGB Histogram + 6-Tab Photoshop CC Inspector */}
       <aside
-        aria-label="Photo Develop and Color Grading Inspector"
+        aria-label="Photoshop CC Inspector"
         data-testid="picture-inspector-panel"
-        className="w-80 xl:w-[344px] shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
+        className="w-[320px] xl:w-[348px] shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
       >
-        {/* Pinned Live RGB + Luminance Scope Histogram */}
-        <div className="p-3 border-b border-[var(--studio-border)] bg-[var(--studio-bg)]/65 shrink-0">
-          <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[var(--studio-ink-muted)] mb-1.5">
+        {/* Pinned Live RGB Histogram */}
+        <div className="p-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)]/65 shrink-0">
+          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] mb-1">
             <span className="font-sans font-semibold text-[11px] text-[var(--studio-ink-secondary)]">
               RGB &amp; Luma Histogram
             </span>
@@ -1653,7 +2817,7 @@ export function PictureEditorWorkspace({
               {histogram.highlightClipPct}%
             </span>
           </div>
-          <div className="h-16 w-full rounded-[3px] bg-[#0d0f14] border border-[var(--studio-border)] overflow-hidden relative">
+          <div className="h-14 w-full rounded-[3px] bg-[#0d0f14] border border-[var(--studio-border)] overflow-hidden relative">
             <svg
               viewBox={`0 0 ${histogram.luma.length} 100`}
               preserveAspectRatio="none"
@@ -1683,19 +2847,20 @@ export function PictureEditorWorkspace({
           </div>
         </div>
 
-        {/* 5 Clean Inspector Mode Tabs */}
+        {/* 6 Clean Photoshop CC Inspector Tabs */}
         <div
           role="tablist"
-          aria-label="Photo Inspector Sections"
-          className="grid grid-cols-5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] shrink-0"
+          aria-label="Picture Studio Inspector Tabs"
+          className="grid grid-cols-6 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] shrink-0"
         >
           {(
             [
               { id: 'develop', label: 'Develop', icon: Sliders },
               { id: 'color', label: 'Color', icon: Sun },
               { id: 'fx', label: 'FX', icon: Sparkles },
-              { id: 'overlays', label: 'Frame', icon: Frame },
-              { id: 'presets', label: 'Looks', icon: Aperture },
+              { id: 'layers', label: 'Layers', icon: Layers },
+              { id: 'looks', label: 'Looks', icon: Aperture },
+              { id: 'resize', label: 'Size/AI', icon: Scaling },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -1708,14 +2873,14 @@ export function PictureEditorWorkspace({
                 aria-selected={active}
                 data-testid={`picture-tab-${tab.id}`}
                 onClick={() => setInspectorTab(tab.id)}
-                className={`relative py-2 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
+                className={`relative py-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
                   active
                     ? 'text-[var(--studio-ink)] bg-[var(--studio-panel)]'
                     : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
+                <span className="truncate">{tab.label}</span>
                 {active && (
                   <span className="absolute top-0 left-0 right-0 h-[2px] bg-[var(--studio-accent)]" />
                 )}
@@ -1733,13 +2898,27 @@ export function PictureEditorWorkspace({
                   <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
                     Light &amp; Exposure
                   </h3>
-                  <button
-                    type="button"
-                    onClick={handleAutoTone}
-                    className="text-[10.5px] text-[var(--studio-accent-strong)] hover:underline"
-                  >
-                    Auto Balance
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAutoTone}
+                      className="text-[10.5px] text-[var(--studio-accent-strong)] hover:underline"
+                    >
+                      Auto Tone
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateActiveSettings(
+                          { ...DEFAULT_PHOTO_DEVELOP_SETTINGS },
+                          'Reset Develop'
+                        )
+                      }
+                      className="text-[10.5px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]"
+                    >
+                      Reset
+                    </button>
+                  </div>
                 </div>
                 <SliderRow
                   label="Exposure"
@@ -1787,6 +2966,38 @@ export function PictureEditorWorkspace({
                 />
               </div>
 
+              {/* Photoshop Levels */}
+              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
+                <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                  Photoshop Levels (Input Range)
+                </h3>
+                <SliderRow
+                  label="Black Point"
+                  value={settings.levelsBlack ?? 0}
+                  min={0}
+                  max={120}
+                  defaultValue={0}
+                  onChange={(levelsBlack) => updateActiveSettings({ levelsBlack })}
+                />
+                <SliderRow
+                  label="Midtone Gamma"
+                  value={settings.levelsGamma ?? 1}
+                  min={0.25}
+                  max={3.0}
+                  step={0.05}
+                  defaultValue={1}
+                  onChange={(levelsGamma) => updateActiveSettings({ levelsGamma })}
+                />
+                <SliderRow
+                  label="White Point"
+                  value={settings.levelsWhite ?? 255}
+                  min={135}
+                  max={255}
+                  defaultValue={255}
+                  onChange={(levelsWhite) => updateActiveSettings({ levelsWhite })}
+                />
+              </div>
+
               <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
                 <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
                   White Balance &amp; Presence
@@ -1820,7 +3031,7 @@ export function PictureEditorWorkspace({
                   onChange={(saturation) => updateActiveSettings({ saturation })}
                 />
                 <SliderRow
-                  label="Clarity (Midtone Punch)"
+                  label="Clarity"
                   value={settings.clarity}
                   min={0}
                   max={100}
@@ -1842,15 +3053,15 @@ export function PictureEditorWorkspace({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                    Resolve Tone Curve
+                    Tone Curve &amp; Mode
                   </h3>
                   <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--studio-ink-secondary)] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={settings.bwMode}
-                      onChange={(e) => updateActiveSettings({ bwMode: e.target.checked })}
+                      onChange={(e) => updateActiveSettings({ bwMode: e.target.checked }, 'Toggle B&W')}
                     />
-                    <span>B&amp;W Monochrome</span>
+                    <span>B&amp;W</span>
                   </label>
                 </div>
 
@@ -1868,8 +3079,8 @@ export function PictureEditorWorkspace({
                     <button
                       key={curve.id}
                       type="button"
-                      onClick={() => updateActiveSettings({ toneCurve: curve.id })}
-                      className={`px-2.5 py-1.5 text-[11px] font-medium rounded-[3px] border text-left transition-colors ${
+                      onClick={() => updateActiveSettings({ toneCurve: curve.id }, `Curve ${curve.label}`)}
+                      className={`px-2 py-1.5 text-[11px] font-medium rounded-[3px] border text-left transition-colors ${
                         settings.toneCurve === curve.id
                           ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                           : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -1890,24 +3101,91 @@ export function PictureEditorWorkspace({
                 />
               </div>
 
-              <div className="pt-3 border-t border-[var(--studio-border)] space-y-3">
+              {/* RGB Color Balance */}
+              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
                 <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                  Split Toning (Shadows &amp; Highlights)
+                  RGB Channel Color Balance
                 </h3>
+                <SliderRow
+                  label="Cyan ↔ Red"
+                  value={settings.channelRed ?? 0}
+                  min={-100}
+                  max={100}
+                  onChange={(channelRed) => updateActiveSettings({ channelRed })}
+                />
+                <SliderRow
+                  label="Magenta ↔ Green"
+                  value={settings.channelGreen ?? 0}
+                  min={-100}
+                  max={100}
+                  onChange={(channelGreen) => updateActiveSettings({ channelGreen })}
+                />
+                <SliderRow
+                  label="Yellow ↔ Blue"
+                  value={settings.channelBlue ?? 0}
+                  min={-100}
+                  max={100}
+                  onChange={(channelBlue) => updateActiveSettings({ channelBlue })}
+                />
+              </div>
 
+              {/* Duotone Gradient Map */}
+              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                    Duotone Gradient Map
+                  </h3>
+                  <input
+                    type="checkbox"
+                    aria-label="Enable Duotone Gradient Map"
+                    checked={Boolean(settings.duotoneEnabled)}
+                    onChange={(e) =>
+                      updateActiveSettings({ duotoneEnabled: e.target.checked }, 'Toggle Duotone')
+                    }
+                  />
+                </div>
+                {settings.duotoneEnabled && (
+                  <div className="grid grid-cols-2 gap-2 text-[10.5px]">
+                    <label className="flex items-center justify-between px-2 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]">
+                      <span>Shadows</span>
+                      <input
+                        type="color"
+                        value={settings.duotoneDarkHex || '#0f172a'}
+                        onChange={(e) => updateActiveSettings({ duotoneDarkHex: e.target.value })}
+                        className="w-5 h-4 bg-transparent cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between px-2 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]">
+                      <span>Highlights</span>
+                      <input
+                        type="color"
+                        value={settings.duotoneLightHex || '#38bdf8'}
+                        onChange={(e) => updateActiveSettings({ duotoneLightHex: e.target.value })}
+                        className="w-5 h-4 bg-transparent cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Split Toning */}
+              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
+                <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                  Split Toning
+                </h3>
                 <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--studio-ink-secondary)]">Shadow Color Wheel</span>
+                    <span className="text-[var(--studio-ink-secondary)]">Shadow Tint</span>
                     <input
                       type="color"
                       aria-label="Shadow tint color"
                       value={settings.shadowTintHex}
                       onChange={(e) => updateActiveSettings({ shadowTintHex: e.target.value })}
-                      className="w-6 h-5 rounded bg-transparent cursor-pointer"
+                      className="w-6 h-5 bg-transparent cursor-pointer"
                     />
                   </div>
                   <SliderRow
-                    label="Shadow Tint Amount"
+                    label="Shadow Amount"
                     value={settings.shadowTintAmount}
                     min={0}
                     max={100}
@@ -1915,20 +3193,19 @@ export function PictureEditorWorkspace({
                     onChange={(shadowTintAmount) => updateActiveSettings({ shadowTintAmount })}
                   />
                 </div>
-
                 <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--studio-ink-secondary)]">Highlight Color Wheel</span>
+                    <span className="text-[var(--studio-ink-secondary)]">Highlight Tint</span>
                     <input
                       type="color"
                       aria-label="Highlight tint color"
                       value={settings.highlightTintHex}
                       onChange={(e) => updateActiveSettings({ highlightTintHex: e.target.value })}
-                      className="w-6 h-5 rounded bg-transparent cursor-pointer"
+                      className="w-6 h-5 bg-transparent cursor-pointer"
                     />
                   </div>
                   <SliderRow
-                    label="Highlight Tint Amount"
+                    label="Highlight Amount"
                     value={settings.highlightTintAmount}
                     min={0}
                     max={100}
@@ -1944,7 +3221,7 @@ export function PictureEditorWorkspace({
             <>
               <div className="space-y-2.5">
                 <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                  Detail, Optics &amp; Analog Film FX
+                  Detail, Blur &amp; Film Optics
                 </h3>
                 <SliderRow
                   label="Sharpen Detail"
@@ -1952,6 +3229,15 @@ export function PictureEditorWorkspace({
                   min={0}
                   max={100}
                   onChange={(sharpen) => updateActiveSettings({ sharpen })}
+                />
+                <SliderRow
+                  label="Gaussian Blur"
+                  value={settings.gaussianBlur ?? 0}
+                  min={0}
+                  max={25}
+                  step={0.5}
+                  unit=" px"
+                  onChange={(gaussianBlur) => updateActiveSettings({ gaussianBlur })}
                 />
                 <SliderRow
                   label="Luminance Denoise"
@@ -1975,7 +3261,7 @@ export function PictureEditorWorkspace({
                   onChange={(grain) => updateActiveSettings({ grain })}
                 />
                 <SliderRow
-                  label="CineStill Highlight Halation"
+                  label="Highlight Halation"
                   value={settings.halation}
                   min={0}
                   max={100}
@@ -1990,9 +3276,94 @@ export function PictureEditorWorkspace({
                 />
               </div>
 
+              {/* Photoshop Creative Filters */}
+              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                    Photoshop Creative Filters
+                  </h3>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--studio-ink-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(settings.invertColors)}
+                      onChange={(e) =>
+                        updateActiveSettings({ invertColors: e.target.checked }, 'Invert Colors')
+                      }
+                    />
+                    <span>Invert</span>
+                  </label>
+                </div>
+                <SliderRow
+                  label="Posterize (0 = Off)"
+                  value={settings.posterizeLevels ?? 0}
+                  min={0}
+                  max={16}
+                  onChange={(posterizeLevels) =>
+                    updateActiveSettings({ posterizeLevels: posterizeLevels < 2 ? 0 : posterizeLevels })
+                  }
+                />
+                <SliderRow
+                  label="B&W Threshold (0 = Off)"
+                  value={settings.thresholdLevel ?? 0}
+                  min={0}
+                  max={255}
+                  onChange={(thresholdLevel) => updateActiveSettings({ thresholdLevel })}
+                />
+              </div>
+
+              {/* Magic Chroma Background Cutout */}
+              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                    Magic Background Cutout (Alpha)
+                  </h3>
+                  <input
+                    type="checkbox"
+                    aria-label="Enable Magic Background Cutout"
+                    checked={Boolean(settings.bgCutoutEnabled)}
+                    onChange={(e) =>
+                      updateActiveSettings({ bgCutoutEnabled: e.target.checked }, 'Toggle BG Cutout')
+                    }
+                  />
+                </div>
+                <p className="text-[10px] text-[var(--studio-ink-muted)]">
+                  Select the Magic Cutout tool (W) and click the canvas to remove a background color with transparent alpha edges.
+                </p>
+                {settings.bgCutoutEnabled && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-[var(--studio-ink-secondary)]">Key Color</span>
+                      <input
+                        type="color"
+                        aria-label="Magic cutout key color"
+                        value={settings.bgCutoutColorHex || '#090d1a'}
+                        onChange={(e) => updateActiveSettings({ bgCutoutColorHex: e.target.value })}
+                        className="w-6 h-5 bg-transparent cursor-pointer"
+                      />
+                    </div>
+                    <SliderRow
+                      label="Tolerance"
+                      value={settings.bgCutoutTolerance ?? 22}
+                      min={1}
+                      max={100}
+                      defaultValue={22}
+                      onChange={(bgCutoutTolerance) => updateActiveSettings({ bgCutoutTolerance })}
+                    />
+                    <SliderRow
+                      label="Edge Feather Softness"
+                      value={settings.bgCutoutSoftness ?? 12}
+                      min={0}
+                      max={50}
+                      defaultValue={12}
+                      onChange={(bgCutoutSoftness) => updateActiveSettings({ bgCutoutSoftness })}
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
                 <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                  Geometry &amp; Reframe
+                  Straighten &amp; Crop Zoom
                 </h3>
                 <SliderRow
                   label="Straighten Horizon"
@@ -2017,178 +3388,88 @@ export function PictureEditorWorkspace({
             </>
           )}
 
-          {inspectorTab === 'overlays' && (
-            <>
-              {/* TRGVC Brand Emblem Stamp */}
-              <div className="p-3 rounded-[4px] bg-[var(--studio-bg)]/70 border border-[var(--studio-border)] space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                    TRGVC Brand Crest Stamp
-                  </span>
-                  <input
-                    type="checkbox"
-                    data-testid="picture-trgvc-watermark-toggle"
-                    checked={settings.trgvcWatermark}
-                    onChange={(e) => updateActiveSettings({ trgvcWatermark: e.target.checked })}
-                  />
-                </div>
-                <p className="text-[10.5px] text-[var(--studio-ink-muted)]">
-                  Stamps the crisp vector TRGVC V-Wing emblem onto cover art or promotional stills.
-                </p>
-                {settings.trgvcWatermark && (
-                  <>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {(
-                        [
-                          { id: 'bottom-right', label: 'Bottom Right' },
-                          { id: 'bottom-left', label: 'Bottom Left' },
-                          { id: 'top-right', label: 'Top Right' },
-                          { id: 'center-crest', label: 'Center Hero' },
-                        ] as Array<{ id: TrgvcWatermarkPosition; label: string }>
-                      ).map((pos) => (
-                        <button
-                          key={pos.id}
-                          type="button"
-                          onClick={() => updateActiveSettings({ trgvcWatermarkPosition: pos.id })}
-                          className={`px-2 py-1 text-[10.5px] rounded-[3px] border transition-colors ${
-                            settings.trgvcWatermarkPosition === pos.id
-                              ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
-                              : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
-                          }`}
-                        >
-                          {pos.label}
-                        </button>
-                      ))}
-                    </div>
-                    <SliderRow
-                      label="Crest Opacity"
-                      value={Math.round(settings.trgvcWatermarkOpacity * 100)}
-                      min={15}
-                      max={100}
-                      defaultValue={85}
-                      unit="%"
-                      onChange={(pct) =>
-                        updateActiveSettings({ trgvcWatermarkOpacity: pct / 100 })
-                      }
-                    />
-                  </>
-                )}
-              </div>
-
-              {/* Cover Art Typography */}
-              <div className="p-3 rounded-[4px] bg-[var(--studio-bg)]/70 border border-[var(--studio-border)] space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5">
-                    <Type className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
-                    <span>Cover Art Title Overlay</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={settings.textOverlay.enabled}
-                    onChange={(e) =>
-                      updateActiveSettings({
-                        textOverlay: { ...settings.textOverlay, enabled: e.target.checked },
-                      })
-                    }
-                  />
-                </div>
-                {settings.textOverlay.enabled && (
-                  <div className="space-y-2">
-                    <input
-                      type="text"
-                      aria-label="Overlay headline"
-                      value={settings.textOverlay.title}
-                      onChange={(e) =>
-                        updateActiveSettings({
-                          textOverlay: { ...settings.textOverlay, title: e.target.value },
-                        })
-                      }
-                      placeholder="Album or Thumbnail Title"
-                      className="w-full px-2.5 py-1.5 text-[11.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
-                    />
-                    <input
-                      type="text"
-                      aria-label="Overlay subtitle"
-                      value={settings.textOverlay.subtitle}
-                      onChange={(e) =>
-                        updateActiveSettings({
-                          textOverlay: { ...settings.textOverlay, subtitle: e.target.value },
-                        })
-                      }
-                      placeholder="Artist / Release Subtitle"
-                      className="w-full px-2.5 py-1.5 text-[11.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
-                    />
-                    <div className="grid grid-cols-3 gap-1">
-                      {(['bottom-left', 'center', 'top-left'] as const).map((pos) => (
-                        <button
-                          key={pos}
-                          type="button"
-                          onClick={() =>
-                            updateActiveSettings({
-                              textOverlay: { ...settings.textOverlay, position: pos },
-                            })
-                          }
-                          className={`py-1 text-[10.5px] rounded-[3px] border capitalize ${
-                            settings.textOverlay.position === pos
-                              ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
-                              : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
-                          }`}
-                        >
-                          {pos.replace('-', ' ')}
-                        </button>
-                      ))}
-                    </div>
-                    <SliderRow
-                      label="Title Scale"
-                      value={settings.textOverlay.sizePct}
-                      min={50}
-                      max={180}
-                      defaultValue={100}
-                      unit="%"
-                      onChange={(sizePct) =>
-                        updateActiveSettings({
-                          textOverlay: { ...settings.textOverlay, sizePct },
-                        })
-                      }
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Gallery & Cinema Frames */}
-              <div className="space-y-2">
-                <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                  Border &amp; Cinema Matte
-                </h3>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(
-                    [
-                      { id: 'none', label: 'No Border' },
-                      { id: 'cinema-letterbox', label: '2.39:1 Letterbox' },
-                      { id: 'gallery-white', label: 'Gallery White' },
-                      { id: 'vinyl-sleeve', label: 'Dark Vinyl Frame' },
-                      { id: 'keyline', label: 'Editorial Keyline' },
-                    ] as Array<{ id: PhotoFrameStyleId; label: string }>
-                  ).map((fr) => (
-                    <button
-                      key={fr.id}
-                      type="button"
-                      onClick={() => updateActiveSettings({ frameStyle: fr.id })}
-                      className={`px-2.5 py-1.5 text-[11px] rounded-[3px] border text-left transition-colors ${
-                        settings.frameStyle === fr.id
-                          ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
-                          : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
-                      }`}
-                    >
-                      {fr.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
+          {inspectorTab === 'layers' && activePhoto && (
+            <PictureLayersPanel
+              photoName={activePhoto.name}
+              width={activePhoto.width}
+              height={activePhoto.height}
+              textLayers={activePhoto.textLayers}
+              shapeLayers={activePhoto.shapeLayers}
+              selectedLayerRef={selectedLayerRef}
+              history={activePhoto.history}
+              onSelectLayer={setSelectedLayerRef}
+              onAddTextLayer={() => handleAddTextLayer(0.5, 0.5)}
+              onAddShapeLayer={(shape) => handleAddShapeLayer(shape, 0.5, 0.5)}
+              onUpdateTextLayer={(id, patch, commitHistory) =>
+                mutateActivePhoto(
+                  (p) => ({
+                    ...p,
+                    textLayers: p.textLayers.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+                  }),
+                  commitHistory ? 'Edit Text Layer' : undefined
+                )
+              }
+              onUpdateShapeLayer={(id, patch, commitHistory) =>
+                mutateActivePhoto(
+                  (p) => ({
+                    ...p,
+                    shapeLayers: p.shapeLayers.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+                  }),
+                  commitHistory ? 'Edit Shape Layer' : undefined
+                )
+              }
+              onDuplicateLayer={(kind, id) => {
+                mutateActivePhoto((p) => {
+                  if (kind === 'text') {
+                    const orig = p.textLayers.find((t) => t.id === id);
+                    if (!orig) return p;
+                    const dup: PhotoTextLayer = {
+                      ...orig,
+                      id: `txt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                      name: `${orig.name} Copy`,
+                      xNorm: Math.min(0.92, orig.xNorm + 0.04),
+                      yNorm: Math.min(0.92, orig.yNorm + 0.04),
+                    };
+                    setSelectedLayerRef({ kind: 'text', id: dup.id });
+                    return { ...p, textLayers: [...p.textLayers, dup] };
+                  }
+                  const orig = p.shapeLayers.find((s) => s.id === id);
+                  if (!orig) return p;
+                  const dup: PhotoShapeLayer = {
+                    ...orig,
+                    id: `shp-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                    name: `${orig.name} Copy`,
+                    xNorm: Math.min(0.92, orig.xNorm + 0.04),
+                    yNorm: Math.min(0.92, orig.yNorm + 0.04),
+                  };
+                  setSelectedLayerRef({ kind: 'shape', id: dup.id });
+                  return { ...p, shapeLayers: [...p.shapeLayers, dup] };
+                }, `Duplicate ${kind} Layer`);
+              }}
+              onDeleteLayer={handleDeleteLayer}
+              onMoveLayer={(kind, id, dir) => {
+                mutateActivePhoto((p) => {
+                  if (kind === 'text') {
+                    const arr = [...p.textLayers];
+                    const idx = arr.findIndex((t) => t.id === id);
+                    const nextIdx = idx + dir;
+                    if (idx < 0 || nextIdx < 0 || nextIdx >= arr.length) return p;
+                    [arr[idx], arr[nextIdx]] = [arr[nextIdx], arr[idx]];
+                    return { ...p, textLayers: arr };
+                  }
+                  const arr = [...p.shapeLayers];
+                  const idx = arr.findIndex((s) => s.id === id);
+                  const nextIdx = idx + dir;
+                  if (idx < 0 || nextIdx < 0 || nextIdx >= arr.length) return p;
+                  [arr[idx], arr[nextIdx]] = [arr[nextIdx], arr[idx]];
+                  return { ...p, shapeLayers: arr };
+                }, 'Reorder Layers');
+              }}
+              onJumpToHistoryIndex={handleJumpToHistory}
+            />
           )}
 
-          {inspectorTab === 'presets' && (
+          {inspectorTab === 'looks' && (
             <>
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -2200,14 +3481,13 @@ export function PictureEditorWorkspace({
                   </span>
                 </div>
 
-                {/* Category Filter */}
                 <div className="flex flex-wrap gap-1">
                   {PHOTO_PRESET_CATEGORIES.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
                       onClick={() => setPresetCategory(cat.id)}
-                      className={`px-2 py-0.5 text-[10.5px] rounded-[3px] border transition-colors ${
+                      className={`px-2 py-0.5 text-[10px] rounded-[3px] border transition-colors ${
                         presetCategory === cat.id
                           ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                           : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -2234,7 +3514,7 @@ export function PictureEditorWorkspace({
                   />
                 )}
 
-                <div className="grid grid-cols-2 gap-1.5 max-h-60 overflow-y-auto studio-scroll pr-0.5">
+                <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto studio-scroll pr-0.5">
                   {filteredPresets.map((preset) => {
                     const active = settings.activePresetId === preset.id;
                     return (
@@ -2243,8 +3523,10 @@ export function PictureEditorWorkspace({
                         type="button"
                         data-testid={`photo-preset-${preset.id}`}
                         onClick={() =>
-                          updateActiveSettings((cur) =>
-                            applyPhotoPresetWithStrength(cur, preset, cur.presetStrength || 100)
+                          updateActiveSettings(
+                            (cur) =>
+                              applyPhotoPresetWithStrength(cur, preset, cur.presetStrength || 100),
+                            `LUT: ${preset.name}`
                           )
                         }
                         className={`p-2 rounded-[4px] border text-left transition-colors ${
@@ -2254,7 +3536,7 @@ export function PictureEditorWorkspace({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-[11px] font-semibold text-[var(--studio-ink)] truncate">
+                          <span className="text-[10.5px] font-semibold text-[var(--studio-ink)] truncate">
                             {preset.name}
                           </span>
                           <span
@@ -2271,90 +3553,150 @@ export function PictureEditorWorkspace({
                 </div>
               </div>
 
-              {/* Multi-Format & Batch ZIP Export */}
+              {/* TRGVC Brand Crest & Frames */}
               <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
-                <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                  Deliver &amp; Batch Export
-                </h3>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1 text-[10.5px]">
-                    <span className="text-[var(--studio-ink-muted)]">Format</span>
-                    <select
-                      value={exportFormat}
-                      onChange={(e) => setExportFormat(e.target.value as ExportFormatId)}
-                      className="w-full px-2 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
-                    >
-                      <option value="image/png">PNG (Lossless)</option>
-                      <option value="image/jpeg">JPEG (Pro Photo)</option>
-                      <option value="image/webp">WebP (Studio Web)</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1 text-[10.5px]">
-                    <span className="text-[var(--studio-ink-muted)]">Output Size</span>
-                    <select
-                      value={exportSize}
-                      onChange={(e) => setExportSize(e.target.value as ExportTargetSizeId)}
-                      className="w-full px-2 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
-                    >
-                      <option value="original">Original Resolution</option>
-                      <option value="4k-uhd">4K UHD (3840px)</option>
-                      <option value="cover-1080">Album Cover (1080×1080)</option>
-                      <option value="thumb-720">YouTube Thumb (1280×720)</option>
-                    </select>
-                  </label>
-                </div>
-
-                {exportFormat !== 'image/png' && (
-                  <SliderRow
-                    label="Encoding Quality"
-                    value={exportQuality}
-                    min={60}
-                    max={100}
-                    defaultValue={92}
-                    unit="%"
-                    onChange={setExportQuality}
-                  />
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => void handleDownloadSingle()}
-                  className="w-full py-2 px-3 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Selected Photo</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isExportingBatch || photos.length === 0}
-                  onClick={() => void handleBatchExportZip()}
-                  className="w-full py-2 px-3 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-                >
-                  <FolderArchive className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
-                  <span>
-                    {isExportingBatch
-                      ? 'Packaging Batch ZIP...'
-                      : `Batch Export All (${photos.length}) as .ZIP`}
+                <div className="flex items-center justify-between">
+                  <span className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                    TRGVC Brand Crest Stamp
                   </span>
-                </button>
-
-                {onApplyToAudioStage && (
-                  <button
-                    type="button"
-                    onClick={() => void handleSendToAudioStage()}
-                    className="w-full py-1.5 px-3 rounded-[4px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] text-[11px] inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
-                    <span>Set as Audio Visualizer Backdrop</span>
-                  </button>
+                  <input
+                    type="checkbox"
+                    data-testid="picture-trgvc-watermark-toggle"
+                    checked={settings.trgvcWatermark}
+                    onChange={(e) =>
+                      updateActiveSettings(
+                        { trgvcWatermark: e.target.checked },
+                        'Toggle TRGVC Crest'
+                      )
+                    }
+                  />
+                </div>
+                {settings.trgvcWatermark && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { id: 'bottom-right', label: 'Bottom Right' },
+                          { id: 'bottom-left', label: 'Bottom Left' },
+                          { id: 'top-right', label: 'Top Right' },
+                          { id: 'center-crest', label: 'Center Hero' },
+                        ] as Array<{ id: TrgvcWatermarkPosition; label: string }>
+                      ).map((pos) => (
+                        <button
+                          key={pos.id}
+                          type="button"
+                          onClick={() => updateActiveSettings({ trgvcWatermarkPosition: pos.id })}
+                          className={`px-2 py-1 text-[10px] rounded-[3px] border ${
+                            settings.trgvcWatermarkPosition === pos.id
+                              ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
+                              : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
+                          }`}
+                        >
+                          {pos.label}
+                        </button>
+                      ))}
+                    </div>
+                    <SliderRow
+                      label="Crest Opacity"
+                      value={Math.round(settings.trgvcWatermarkOpacity * 100)}
+                      min={15}
+                      max={100}
+                      defaultValue={85}
+                      unit="%"
+                      onChange={(pct) =>
+                        updateActiveSettings({ trgvcWatermarkOpacity: pct / 100 })
+                      }
+                    />
+                  </div>
                 )}
+
+                <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)] pt-2">
+                  Border &amp; Cinema Matte
+                </h3>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: 'none', label: 'No Border' },
+                      { id: 'cinema-letterbox', label: '2.39:1 Letterbox' },
+                      { id: 'gallery-white', label: 'Gallery White' },
+                      { id: 'vinyl-sleeve', label: 'Dark Vinyl Frame' },
+                      { id: 'keyline', label: 'Editorial Keyline' },
+                    ] as Array<{ id: PhotoFrameStyleId; label: string }>
+                  ).map((fr) => (
+                    <button
+                      key={fr.id}
+                      type="button"
+                      onClick={() => updateActiveSettings({ frameStyle: fr.id }, `Frame ${fr.label}`)}
+                      className={`px-2 py-1.5 text-[10.5px] rounded-[3px] border text-left ${
+                        settings.frameStyle === fr.id
+                          ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                          : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
+                      }`}
+                    >
+                      {fr.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </>
           )}
+
+          {inspectorTab === 'resize' && activePhoto && (
+            <PictureResizeUpscalePanel
+              width={activePhoto.width}
+              height={activePhoto.height}
+              isAiUpscaling={isAiUpscaling}
+              aiUpscaleError={aiUpscaleError}
+              onApplyImageResize={handleApplyImageResize}
+              onApplyCanvasResize={handleApplyCanvasResize}
+              onRunLocalSuperRes={handleRunLocalSuperRes}
+              onRunGeminiAiUpscale={handleRunGeminiAiUpscale}
+            />
+          )}
+
+          {/* Pinned Quick Export CTA at bottom of inspector */}
+          <div className="pt-3 border-t border-[var(--studio-border)] space-y-1.5">
+            <button
+              type="button"
+              onClick={openExportAsModal}
+              className="w-full py-2 px-3 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export As… (7 Formats &amp; 13 Sizes)</span>
+            </button>
+            {onApplyToAudioStage && (
+              <button
+                type="button"
+                onClick={() => void handleSendToAudioStage()}
+                className="w-full py-1.5 px-3 rounded-[4px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] text-[11px] inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <ImagePlus className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
+                <span>Set as Audio Visualizer Backdrop</span>
+              </button>
+            )}
+          </div>
         </div>
       </aside>
+
+      {/* Multi-Format & Output Size Export Modal */}
+      {activePhoto && (
+        <PictureExportModal
+          open={exportModalOpen}
+          onClose={() => setExportModalOpen(false)}
+          photoName={activePhoto.name}
+          sourceWidth={activePhoto.width}
+          sourceHeight={activePhoto.height}
+          totalPhotosCount={photos.length}
+          previewDataUrl={exportModalPreviewUrl}
+          initialFormat={lastExportFormat}
+          initialQuality={lastExportQuality}
+          initialSizePreset={lastExportSize}
+          isExportingSingle={isExportingSingle}
+          isExportingBatch={isExportingBatch}
+          onExportSingle={handleExportSingleFromModal}
+          onExportBatchZip={handleExportBatchZipFromModal}
+        />
+      )}
     </section>
   );
 }

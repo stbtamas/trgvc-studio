@@ -34,26 +34,25 @@ export function getStreamChunkFrameCount(
   mode: 'mjpeg' | 'webcodecs'
 ): number {
   if (mode === 'webcodecs') {
-    return 60;
+    return 45;
   }
   const pixels = Math.max(1, Math.round(width) * Math.round(height));
   if (pixels >= 6_000_000) {
-    // 4K (~8.3 MP): 16 JPEG frames (~5–7 MB) flushes every ~0.4–0.6s to keep NVENC continuously fed
-    return 16;
+    // 4K (~8.3 MP): 10 JPEG frames (~3–4 MB) flushes rapidly so worker heap & VRAM never spike
+    return 10;
   }
   if (pixels >= 3_000_000) {
-    // 2K / 1440p (~3.7 MP): 24 JPEG frames (~5–7 MB)
-    return 24;
+    // 2K / 1440p (~3.7 MP): 16 JPEG frames (~3–4 MB)
+    return 16;
   }
-  // 1080p / 720p: 36 JPEG frames (~4–6 MB)
-  return 36;
+  // 1080p / 720p: 24 JPEG frames (~3–4 MB)
+  return 24;
 }
 
 /**
  * Recommends parallel GPU OffscreenCanvas worker count when live streaming is enabled.
- * Because frame chunks are flushed immediately (<20 MB RAM per worker), we can safely run
- * up to 6 GPU workers on 12+ thread systems in MJPEG mode to saturate GPU 3D rasterization
- * while workers overlap JPEG readbacks and live HTTP streaming to NVENC.
+ * Strictly capped by pixel tier so concurrent OffscreenCanvas + effect scratch textures
+ * remain well inside 8 GB VRAM budgets (even when OBS / DWM share the GPU on Windows).
  */
 export function getRecommendedStreamingWorkerCount(
   hardwareConcurrency?: number,
@@ -68,17 +67,27 @@ export function getRecommendedStreamingWorkerCount(
         ? Math.max(2, Math.floor(navigator.hardwareConcurrency))
         : 4;
 
+  const pixels = Math.max(1, Math.round(width) * Math.round(height));
+
   if (mode === 'webcodecs') {
-    // WebCodecs binds directly to hardware VideoEncoder sessions inside the browser
-    return Math.max(2, Math.min(4, Math.floor(cores / 2)));
+    // WebCodecs binds directly to hardware VideoEncoder sessions + D3D11 VideoFrame textures.
+    // Cap at 1 worker for 4K and 2 workers for <= 2K to prevent GPU process OOM / black screens.
+    if (pixels >= 6_000_000) {
+      return 1;
+    }
+    return Math.max(1, Math.min(2, Math.floor(cores / 4) || 1));
   }
 
-  const pixels = Math.max(1, Math.round(width) * Math.round(height));
   if (pixels >= 6_000_000) {
-    // At 4K, up to 6 workers overlap GPU 2D drawing with CPU JPEG compression + live NVENC piping
-    return Math.max(2, Math.min(6, Math.floor(cores / 2)));
+    // At 4K (~33 MB per RGBA surface), cap at 2 workers max so D3D11 / ANGLE stays rock-solid
+    return Math.max(1, Math.min(2, Math.floor(cores / 4) || 1));
   }
-  return Math.max(2, Math.min(4, Math.floor(cores / 2)));
+  if (pixels >= 3_000_000) {
+    // At 2K / 1440p, cap at 2 workers
+    return Math.max(1, Math.min(2, Math.floor(cores / 3) || 1));
+  }
+  // At 1080p / 720p, up to 3 workers balances speed and VRAM headroom
+  return Math.max(2, Math.min(3, Math.floor(cores / 2)));
 }
 
 /**

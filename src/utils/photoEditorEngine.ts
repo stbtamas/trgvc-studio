@@ -39,11 +39,75 @@ export interface SpotHealPoint {
   radiusNorm: number;
 }
 
+export type PhotoBlendMode =
+  | 'source-over'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'soft-light'
+  | 'hard-light'
+  | 'color-dodge'
+  | 'difference'
+  | 'luminosity';
+
+export interface PhotoTextLayer {
+  id: string;
+  name: string;
+  text: string;
+  xNorm: number; // 0..1 center X
+  yNorm: number; // 0..1 center Y
+  fontFamily: string;
+  fontSizePx: number; // relative to 1080p reference height
+  fontWeight: 400 | 600 | 700 | 800 | 900;
+  italic: boolean;
+  color: string;
+  strokeColor: string;
+  strokeWidth: number; // 0..16
+  shadowBlur: number; // 0..40
+  shadowColor: string;
+  letterSpacing: number; // -4..24
+  opacity: number; // 0.05..1
+  rotationDeg: number; // -180..180
+  align: 'left' | 'center' | 'right';
+  bgEnabled: boolean;
+  bgColor: string;
+  bgOpacity: number; // 0..1
+  blendMode: PhotoBlendMode;
+  visible: boolean;
+  locked: boolean;
+}
+
+export type PhotoShapeKind = 'rect' | 'ellipse' | 'line' | 'arrow';
+
+export interface PhotoShapeLayer {
+  id: string;
+  name: string;
+  shape: PhotoShapeKind;
+  xNorm: number; // 0..1 center X
+  yNorm: number; // 0..1 center Y
+  widthNorm: number; // 0.02..1
+  heightNorm: number; // 0.02..1
+  fillColor: string;
+  fillOpacity: number; // 0..1
+  strokeColor: string;
+  strokeWidth: number; // 0..24
+  cornerRadius: number; // 0..100
+  rotationDeg: number; // -180..180
+  opacity: number; // 0.05..1
+  blendMode: PhotoBlendMode;
+  visible: boolean;
+  locked: boolean;
+}
+
+export type BrushStrokeMode = 'brush' | 'eraser' | 'dodge' | 'burn';
+
 export interface BrushStrokeItem {
   id: string;
+  mode?: BrushStrokeMode;
   color: string;
   sizeNorm: number;
   opacity: number;
+  hardness?: number; // 0..1
   points: Array<{ xNorm: number; yNorm: number }>;
 }
 
@@ -56,6 +120,11 @@ export interface PhotoDevelopSettings {
   whites: number; // -100 .. +100
   blacks: number; // -100 .. +100
 
+  // Photoshop Levels
+  levelsBlack?: number; // 0 .. 120
+  levelsGamma?: number; // 0.25 .. 3.0
+  levelsWhite?: number; // 135 .. 255
+
   // Color & Presence
   temperature: number; // -100 .. +100
   tint: number; // -100 .. +100
@@ -65,6 +134,11 @@ export interface PhotoDevelopSettings {
   clarity: number; // 0 .. 100
   dehaze: number; // -50 .. +100
 
+  // RGB Color Balance
+  channelRed?: number; // -100 .. +100
+  channelGreen?: number; // -100 .. +100
+  channelBlue?: number; // -100 .. +100
+
   // Resolve Color Wheels & Curve
   toneCurve: PhotoToneCurveId;
   shadowTintHex: string;
@@ -72,6 +146,19 @@ export interface PhotoDevelopSettings {
   highlightTintHex: string;
   highlightTintAmount: number; // 0 .. 100
   bwMode: boolean;
+
+  // Photoshop Creative Filters & Cutout
+  duotoneEnabled?: boolean;
+  duotoneDarkHex?: string;
+  duotoneLightHex?: string;
+  invertColors?: boolean;
+  posterizeLevels?: number; // 0 = off, 2..16
+  thresholdLevel?: number; // 0 = off, 1..255
+  gaussianBlur?: number; // 0 .. 25
+  bgCutoutEnabled?: boolean;
+  bgCutoutColorHex?: string;
+  bgCutoutTolerance?: number; // 0 .. 100
+  bgCutoutSoftness?: number; // 0 .. 50
 
   // Detail & Optics FX
   sharpen: number; // 0 .. 100
@@ -135,6 +222,9 @@ export const DEFAULT_PHOTO_DEVELOP_SETTINGS: PhotoDevelopSettings = {
   shadows: 0,
   whites: 0,
   blacks: 0,
+  levelsBlack: 0,
+  levelsGamma: 1,
+  levelsWhite: 255,
   temperature: 0,
   tint: 0,
   vibrance: 0,
@@ -142,12 +232,26 @@ export const DEFAULT_PHOTO_DEVELOP_SETTINGS: PhotoDevelopSettings = {
   hueShiftDeg: 0,
   clarity: 0,
   dehaze: 0,
+  channelRed: 0,
+  channelGreen: 0,
+  channelBlue: 0,
   toneCurve: 'linear',
   shadowTintHex: '#1d3557',
   shadowTintAmount: 0,
   highlightTintHex: '#ffb703',
   highlightTintAmount: 0,
   bwMode: false,
+  duotoneEnabled: false,
+  duotoneDarkHex: '#0f172a',
+  duotoneLightHex: '#38bdf8',
+  invertColors: false,
+  posterizeLevels: 0,
+  thresholdLevel: 0,
+  gaussianBlur: 0,
+  bgCutoutEnabled: false,
+  bgCutoutColorHex: '#090d1a',
+  bgCutoutTolerance: 22,
+  bgCutoutSoftness: 12,
   sharpen: 0,
   denoise: 0,
   vignette: 0,
@@ -821,6 +925,9 @@ export function normalizePhotoDevelopSettings(
     shadows: clampRange(base.shadows, -100, 100),
     whites: clampRange(base.whites, -100, 100),
     blacks: clampRange(base.blacks, -100, 100),
+    levelsBlack: clampRange(base.levelsBlack ?? 0, 0, 120),
+    levelsGamma: Number(clampRange(base.levelsGamma ?? 1, 0.25, 3).toFixed(2)),
+    levelsWhite: clampRange(base.levelsWhite ?? 255, 135, 255),
     temperature: clampRange(base.temperature, -100, 100),
     tint: clampRange(base.tint, -100, 100),
     vibrance: clampRange(base.vibrance, -100, 100),
@@ -828,8 +935,22 @@ export function normalizePhotoDevelopSettings(
     hueShiftDeg: clampRange(base.hueShiftDeg, -180, 180),
     clarity: clampRange(base.clarity, 0, 100),
     dehaze: clampRange(base.dehaze, -50, 100),
+    channelRed: clampRange(base.channelRed ?? 0, -100, 100),
+    channelGreen: clampRange(base.channelGreen ?? 0, -100, 100),
+    channelBlue: clampRange(base.channelBlue ?? 0, -100, 100),
     shadowTintAmount: clampRange(base.shadowTintAmount, 0, 100),
     highlightTintAmount: clampRange(base.highlightTintAmount, 0, 100),
+    duotoneEnabled: Boolean(base.duotoneEnabled),
+    duotoneDarkHex: base.duotoneDarkHex || '#0f172a',
+    duotoneLightHex: base.duotoneLightHex || '#38bdf8',
+    invertColors: Boolean(base.invertColors),
+    posterizeLevels: base.posterizeLevels && base.posterizeLevels >= 2 ? Math.round(clampRange(base.posterizeLevels, 2, 16)) : 0,
+    thresholdLevel: base.thresholdLevel && base.thresholdLevel >= 1 ? Math.round(clampRange(base.thresholdLevel, 1, 255)) : 0,
+    gaussianBlur: clampRange(base.gaussianBlur ?? 0, 0, 25),
+    bgCutoutEnabled: Boolean(base.bgCutoutEnabled),
+    bgCutoutColorHex: base.bgCutoutColorHex || '#090d1a',
+    bgCutoutTolerance: clampRange(base.bgCutoutTolerance ?? 22, 0, 100),
+    bgCutoutSoftness: clampRange(base.bgCutoutSoftness ?? 12, 0, 50),
     sharpen: clampRange(base.sharpen, 0, 100),
     denoise: clampRange(base.denoise, 0, 100),
     vignette: clampRange(base.vignette, -100, 100),
@@ -859,6 +980,9 @@ export function isDefaultPhotoDevelopSettings(settings: PhotoDevelopSettings): b
     s.shadows === d.shadows &&
     s.whites === d.whites &&
     s.blacks === d.blacks &&
+    (s.levelsBlack ?? 0) === 0 &&
+    Math.abs((s.levelsGamma ?? 1) - 1) < 0.005 &&
+    (s.levelsWhite ?? 255) === 255 &&
     s.temperature === d.temperature &&
     s.tint === d.tint &&
     s.vibrance === d.vibrance &&
@@ -866,10 +990,19 @@ export function isDefaultPhotoDevelopSettings(settings: PhotoDevelopSettings): b
     s.hueShiftDeg === d.hueShiftDeg &&
     s.clarity === d.clarity &&
     s.dehaze === d.dehaze &&
+    (s.channelRed ?? 0) === 0 &&
+    (s.channelGreen ?? 0) === 0 &&
+    (s.channelBlue ?? 0) === 0 &&
     s.toneCurve === d.toneCurve &&
     s.shadowTintAmount === d.shadowTintAmount &&
     s.highlightTintAmount === d.highlightTintAmount &&
     s.bwMode === d.bwMode &&
+    !s.duotoneEnabled &&
+    !s.invertColors &&
+    (s.posterizeLevels ?? 0) === 0 &&
+    (s.thresholdLevel ?? 0) === 0 &&
+    (s.gaussianBlur ?? 0) === 0 &&
+    !s.bgCutoutEnabled &&
     s.sharpen === d.sharpen &&
     s.denoise === d.denoise &&
     s.vignette === d.vignette &&
@@ -1056,6 +1189,28 @@ export function processPhotoRgbaBuffer(
   const shAmt = (s.shadowTintAmount / 100) * 0.42;
   const hiAmt = (s.highlightTintAmount / 100) * 0.38;
 
+  const lvBlack = (s.levelsBlack ?? 0) / 255;
+  const lvWhite = Math.max(lvBlack + 0.05, (s.levelsWhite ?? 255) / 255);
+  const lvGammaInv = 1 / Math.max(0.25, s.levelsGamma ?? 1);
+  const hasLevels = lvBlack > 0.001 || lvWhite < 0.999 || Math.abs(lvGammaInv - 1) > 0.005;
+
+  const chR = (s.channelRed ?? 0) / 100;
+  const chG = (s.channelGreen ?? 0) / 100;
+  const chB = (s.channelBlue ?? 0) / 100;
+  const hasChannelBalance = chR !== 0 || chG !== 0 || chB !== 0;
+
+  const duotoneEnabled = Boolean(s.duotoneEnabled);
+  const [duoDarkR, duoDarkG, duoDarkB] = hexToRgbTuple(s.duotoneDarkHex || '#0f172a').map((x) => x / 255);
+  const [duoLightR, duoLightG, duoLightB] = hexToRgbTuple(s.duotoneLightHex || '#38bdf8').map((x) => x / 255);
+  const invertColors = Boolean(s.invertColors);
+  const posterizeSteps = s.posterizeLevels && s.posterizeLevels >= 2 ? s.posterizeLevels - 1 : 0;
+  const thresholdNorm = s.thresholdLevel && s.thresholdLevel >= 1 ? s.thresholdLevel / 255 : 0;
+
+  const cutoutEnabled = Boolean(s.bgCutoutEnabled);
+  const [keyR, keyG, keyB] = hexToRgbTuple(s.bgCutoutColorHex || '#090d1a');
+  const cutoutTol = ((s.bgCutoutTolerance ?? 22) / 100) * 442; // Max Euclidean RGB distance = sqrt(255^2 * 3) ~= 441.67
+  const cutoutSoft = Math.max(1, ((s.bgCutoutSoftness ?? 12) / 100) * 200);
+
   const vigNorm = s.vignette / 100;
   const grainNorm = (s.grain / 100) * 0.14;
   const chromaPx = Math.round((s.chromaticShift / 100) * Math.max(1, Math.round(width * 0.006)));
@@ -1074,7 +1229,21 @@ export function processPhotoRgbaBuffer(
       let rRaw = srcData[idx];
       const gRaw = srcData[idx + 1];
       let bRaw = srcData[idx + 2];
-      const aRaw = srcData[idx + 3];
+      let aRaw = srcData[idx + 3];
+
+      // Magic Chroma Background Cutout (alpha feathering)
+      if (cutoutEnabled && aRaw > 0) {
+        const dr = rRaw - keyR;
+        const dg = gRaw - keyG;
+        const db = bRaw - keyB;
+        const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+        if (dist <= cutoutTol) {
+          aRaw = 0;
+        } else if (dist < cutoutTol + cutoutSoft) {
+          const factor = (dist - cutoutTol) / cutoutSoft;
+          aRaw = Math.round(aRaw * factor);
+        }
+      }
 
       if (chromaPx > 0) {
         const xLeft = Math.max(0, x - chromaPx);
@@ -1092,6 +1261,20 @@ export function processPhotoRgbaBuffer(
       let g = lut[wbG];
       let b = lut[wbB];
 
+      // Photoshop Levels (Black point / Gamma / White point)
+      if (hasLevels) {
+        r = Math.pow(clampRange((r - lvBlack) / (lvWhite - lvBlack), 0, 1), lvGammaInv);
+        g = Math.pow(clampRange((g - lvBlack) / (lvWhite - lvBlack), 0, 1), lvGammaInv);
+        b = Math.pow(clampRange((b - lvBlack) / (lvWhite - lvBlack), 0, 1), lvGammaInv);
+      }
+
+      // RGB Channel Color Balance
+      if (hasChannelBalance) {
+        r = clampRange(r + chR * 0.25, 0, 1);
+        g = clampRange(g + chG * 0.25, 0, 1);
+        b = clampRange(b + chB * 0.25, 0, 1);
+      }
+
       // Hue rotation in YIQ-like luma-preserving matrix
       if (hasHueShift) {
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -1106,7 +1289,11 @@ export function processPhotoRgbaBuffer(
 
       const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-      if (s.bwMode) {
+      if (duotoneEnabled) {
+        r = duoDarkR + (duoLightR - duoDarkR) * luma;
+        g = duoDarkG + (duoLightG - duoDarkG) * luma;
+        b = duoDarkB + (duoLightB - duoDarkB) * luma;
+      } else if (s.bwMode) {
         r = luma;
         g = luma;
         b = luma;
@@ -1163,6 +1350,24 @@ export function processPhotoRgbaBuffer(
         r += delta;
         g += delta;
         b += delta;
+      }
+
+      // Photoshop Creative Filters: Posterize, Threshold, Invert
+      if (posterizeSteps > 0) {
+        r = Math.round(clampRange(r, 0, 1) * posterizeSteps) / posterizeSteps;
+        g = Math.round(clampRange(g, 0, 1) * posterizeSteps) / posterizeSteps;
+        b = Math.round(clampRange(b, 0, 1) * posterizeSteps) / posterizeSteps;
+      }
+      if (thresholdNorm > 0) {
+        const bw = (0.2126 * r + 0.7152 * g + 0.0722 * b) >= thresholdNorm ? 1 : 0;
+        r = bw;
+        g = bw;
+        b = bw;
+      }
+      if (invertColors) {
+        r = 1 - clampRange(r, 0, 1);
+        g = 1 - clampRange(g, 0, 1);
+        b = 1 - clampRange(b, 0, 1);
       }
 
       out[idx] = Math.round(clampRange(r, 0, 1) * 255);
@@ -1560,3 +1765,516 @@ export function createBrowserZipBytes(
   result.set(eocd, pos);
   return result;
 }
+
+// ============================================================================
+// PHOTOSHOP CC EXTENSIONS: RESIZE, CANVAS RESIZE, MULTI-FORMAT EXPORT & HISTORY
+// ============================================================================
+
+export type PhotoResampleMode = 'high' | 'medium' | 'pixelated';
+
+export type CanvasAnchor9 = 'tl' | 'tc' | 'tr' | 'ml' | 'mc' | 'mr' | 'bl' | 'bc' | 'br';
+
+export type PhotoExportFormatId =
+  | 'image/png'
+  | 'image/jpeg'
+  | 'image/webp'
+  | 'image/bmp'
+  | 'image/x-icon'
+  | 'image/avif'
+  | 'image/svg+xml';
+
+export type PhotoOutputSizePresetId =
+  | 'original'
+  | 'custom'
+  | '4k-uhd'
+  | '2k-qhd'
+  | 'fhd-1080'
+  | 'hd-720'
+  | 'album-3000'
+  | 'ig-square-1080'
+  | 'ig-portrait-1080'
+  | 'reels-1080x1920'
+  | 'yt-thumb-1280'
+  | 'print-4x6-300dpi'
+  | 'print-a4-300dpi';
+
+export interface PhotoExportFormatSpec {
+  id: PhotoExportFormatId;
+  label: string;
+  shortLabel: string;
+  extension: string;
+  supportsQuality: boolean;
+  supportsAlpha: boolean;
+  description: string;
+}
+
+export const PHOTO_EXPORT_FORMATS: ReadonlyArray<PhotoExportFormatSpec> = [
+  {
+    id: 'image/png',
+    label: 'PNG — Lossless Master',
+    shortLabel: 'PNG',
+    extension: 'png',
+    supportsQuality: false,
+    supportsAlpha: true,
+    description: 'Lossless 24/32-bit RGBA with full transparency support.',
+  },
+  {
+    id: 'image/jpeg',
+    label: 'JPEG — Pro Photography',
+    shortLabel: 'JPG',
+    extension: 'jpg',
+    supportsQuality: true,
+    supportsAlpha: false,
+    description: 'Universal photographic delivery with adjustable compression.',
+  },
+  {
+    id: 'image/webp',
+    label: 'WebP — Modern Web & Alpha',
+    shortLabel: 'WEBP',
+    extension: 'webp',
+    supportsQuality: true,
+    supportsAlpha: true,
+    description: 'Compact modern web format with transparency and sharp edges.',
+  },
+  {
+    id: 'image/bmp',
+    label: 'BMP — Uncompressed Bitmap',
+    shortLabel: 'BMP',
+    extension: 'bmp',
+    supportsQuality: false,
+    supportsAlpha: true,
+    description: 'Raw 32-bit uncompressed bitmap for legacy & print workflows.',
+  },
+  {
+    id: 'image/x-icon',
+    label: 'ICO — Windows & Favicon',
+    shortLabel: 'ICO',
+    extension: 'ico',
+    supportsQuality: false,
+    supportsAlpha: true,
+    description: 'App icon & website favicon container (auto-fit up to 256×256).',
+  },
+  {
+    id: 'image/avif',
+    label: 'AVIF — Next-Gen HDR Web',
+    shortLabel: 'AVIF',
+    extension: 'avif',
+    supportsQuality: true,
+    supportsAlpha: true,
+    description: 'Ultra-efficient next-gen codec (graceful WebP fallback if unsupported).',
+  },
+  {
+    id: 'image/svg+xml',
+    label: 'SVG — Scalable Container',
+    shortLabel: 'SVG',
+    extension: 'svg',
+    supportsQuality: false,
+    supportsAlpha: true,
+    description: 'Scalable SVG document wrapping crisp lossless artwork.',
+  },
+];
+
+export interface PhotoOutputSizePreset {
+  id: PhotoOutputSizePresetId;
+  label: string;
+  category: 'Standard' | 'Social' | 'Music & Web' | 'Print (300 DPI)';
+  width: number | null;
+  height: number | null;
+  detail: string;
+}
+
+export const PHOTO_OUTPUT_SIZE_PRESETS: ReadonlyArray<PhotoOutputSizePreset> = [
+  { id: 'original', label: 'Original Size', category: 'Standard', width: null, height: null, detail: 'Keep current canvas pixels' },
+  { id: '4k-uhd', label: '4K UHD (3840×2160)', category: 'Standard', width: 3840, height: 2160, detail: '16:9 Cinema / 4K Display' },
+  { id: '2k-qhd', label: '2K QHD (2560×1440)', category: 'Standard', width: 2560, height: 1440, detail: '16:9 High-Res Monitor' },
+  { id: 'fhd-1080', label: 'Full HD (1920×1080)', category: 'Standard', width: 1920, height: 1080, detail: '16:9 Broadcast / Web' },
+  { id: 'hd-720', label: 'HD (1280×720)', category: 'Standard', width: 1280, height: 720, detail: '16:9 Compact HD' },
+  { id: 'album-3000', label: 'Album Master (3000×3000)', category: 'Music & Web', width: 3000, height: 3000, detail: 'Spotify / Apple Music / Vinyl' },
+  { id: 'yt-thumb-1280', label: 'YouTube Thumb (1280×720)', category: 'Music & Web', width: 1280, height: 720, detail: '16:9 Thumbnail Master' },
+  { id: 'ig-square-1080', label: 'Instagram Square (1080×1080)', category: 'Social', width: 1080, height: 1080, detail: '1:1 Feed Post' },
+  { id: 'ig-portrait-1080', label: 'Instagram 4:5 (1080×1350)', category: 'Social', width: 1080, height: 1350, detail: '4:5 High-Engagement Post' },
+  { id: 'reels-1080x1920', label: 'Reels / Story (1080×1920)', category: 'Social', width: 1080, height: 1920, detail: '9:16 Vertical Fullscreen' },
+  { id: 'print-4x6-300dpi', label: '4×6" Print (1800×1200)', category: 'Print (300 DPI)', width: 1800, height: 1200, detail: '300 DPI Photo Print' },
+  { id: 'print-a4-300dpi', label: 'A4 Poster (2480×3508)', category: 'Print (300 DPI)', width: 2480, height: 3508, detail: '300 DPI ISO A4 Print' },
+  { id: 'custom', label: 'Custom Dimensions…', category: 'Standard', width: null, height: null, detail: 'Set exact width & height' },
+];
+
+export const PHOTOSHOP_FONT_FAMILIES: ReadonlyArray<{ id: string; label: string }> = [
+  { id: '"Plus Jakarta Sans", system-ui, sans-serif', label: 'Plus Jakarta Sans' },
+  { id: '"Inter", system-ui, sans-serif', label: 'Inter Clean' },
+  { id: 'Impact, "Arial Black", sans-serif', label: 'Impact Poster' },
+  { id: 'Georgia, "Times New Roman", serif', label: 'Georgia Editorial' },
+  { id: '"JetBrains Mono", Consolas, monospace', label: 'JetBrains Mono' },
+  { id: '"Trebuchet MS", Helvetica, sans-serif', label: 'Trebuchet Modern' },
+];
+
+export const PHOTOSHOP_BLEND_MODES: ReadonlyArray<{ id: PhotoBlendMode; label: string }> = [
+  { id: 'source-over', label: 'Normal' },
+  { id: 'multiply', label: 'Multiply' },
+  { id: 'screen', label: 'Screen' },
+  { id: 'overlay', label: 'Overlay' },
+  { id: 'soft-light', label: 'Soft Light' },
+  { id: 'hard-light', label: 'Hard Light' },
+  { id: 'color-dodge', label: 'Color Dodge' },
+  { id: 'difference', label: 'Difference' },
+  { id: 'luminosity', label: 'Luminosity' },
+];
+
+export function createDefaultTextLayer(index = 1, text = 'STUDIO TITLE'): PhotoTextLayer {
+  return {
+    id: `txt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: `Text Layer ${index}`,
+    text,
+    xNorm: 0.5,
+    yNorm: 0.5,
+    fontFamily: PHOTOSHOP_FONT_FAMILIES[0].id,
+    fontSizePx: 72,
+    fontWeight: 800,
+    italic: false,
+    color: '#ffffff',
+    strokeColor: '#000000',
+    strokeWidth: 0,
+    shadowBlur: 14,
+    shadowColor: 'rgba(0,0,0,0.75)',
+    letterSpacing: 2,
+    opacity: 1,
+    rotationDeg: 0,
+    align: 'center',
+    bgEnabled: false,
+    bgColor: '#000000',
+    bgOpacity: 0.55,
+    blendMode: 'source-over',
+    visible: true,
+    locked: false,
+  };
+}
+
+export function createDefaultShapeLayer(
+  shape: PhotoShapeKind = 'rect',
+  index = 1
+): PhotoShapeLayer {
+  return {
+    id: `shp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: `${shape.charAt(0).toUpperCase() + shape.slice(1)} ${index}`,
+    shape,
+    xNorm: 0.5,
+    yNorm: 0.5,
+    widthNorm: 0.28,
+    heightNorm: shape === 'line' || shape === 'arrow' ? 0.08 : 0.22,
+    fillColor: '#2680eb',
+    fillOpacity: shape === 'line' || shape === 'arrow' ? 0 : 0.35,
+    strokeColor: '#ffffff',
+    strokeWidth: 4,
+    cornerRadius: shape === 'rect' ? 8 : 0,
+    rotationDeg: 0,
+    opacity: 1,
+    blendMode: 'source-over',
+    visible: true,
+    locked: false,
+  };
+}
+
+export function computeResizedDimensions(
+  srcW: number,
+  srcH: number,
+  targetW: number,
+  targetH: number,
+  lockAspect: boolean,
+  changedAxis: 'width' | 'height'
+): { width: number; height: number } {
+  const safeSrcW = Math.max(1, Math.round(srcW));
+  const safeSrcH = Math.max(1, Math.round(srcH));
+  const aspect = safeSrcW / safeSrcH;
+
+  let nextW = Math.max(16, Math.min(8192, Math.round(Number.isFinite(targetW) ? targetW : safeSrcW)));
+  let nextH = Math.max(16, Math.min(8192, Math.round(Number.isFinite(targetH) ? targetH : safeSrcH)));
+
+  if (lockAspect) {
+    if (changedAxis === 'width') {
+      nextH = Math.max(16, Math.min(8192, Math.round(nextW / aspect)));
+    } else {
+      nextW = Math.max(16, Math.min(8192, Math.round(nextH * aspect)));
+    }
+  }
+  return { width: nextW, height: nextH };
+}
+
+export function resolveCanvasResizePlacement(
+  srcW: number,
+  srcH: number,
+  targetW: number,
+  targetH: number,
+  anchor: CanvasAnchor9
+): { dx: number; dy: number } {
+  const col = anchor[1]; // l, c, r
+  const row = anchor[0]; // t, m, b
+
+  const dx =
+    col === 'l'
+      ? 0
+      : col === 'r'
+        ? Math.round(targetW - srcW)
+        : Math.round((targetW - srcW) * 0.5);
+
+  const dy =
+    row === 't'
+      ? 0
+      : row === 'b'
+        ? Math.round(targetH - srcH)
+        : Math.round((targetH - srcH) * 0.5);
+
+  return { dx, dy };
+}
+
+export function resolveExportTargetDimensions(
+  srcW: number,
+  srcH: number,
+  presetId: PhotoOutputSizePresetId,
+  customW: number,
+  customH: number,
+  scalePct = 100
+): { width: number; height: number } {
+  const safeSrcW = Math.max(16, Math.round(srcW));
+  const safeSrcH = Math.max(16, Math.round(srcH));
+  const scaleFactor = clampRange(scalePct, 10, 400) / 100;
+
+  if (presetId === 'original') {
+    return {
+      width: Math.max(16, Math.min(8192, Math.round(safeSrcW * scaleFactor))),
+      height: Math.max(16, Math.min(8192, Math.round(safeSrcH * scaleFactor))),
+    };
+  }
+  if (presetId === 'custom') {
+    return {
+      width: Math.max(16, Math.min(8192, Math.round(customW || safeSrcW))),
+      height: Math.max(16, Math.min(8192, Math.round(customH || safeSrcH))),
+    };
+  }
+
+  const preset = PHOTO_OUTPUT_SIZE_PRESETS.find((p) => p.id === presetId);
+  if (preset && preset.width && preset.height) {
+    return { width: preset.width, height: preset.height };
+  }
+  return { width: safeSrcW, height: safeSrcH };
+}
+
+/**
+ * Pure client-side 32-bit BGRA Windows BMP encoder (zero dependencies, valid across all OS viewers).
+ */
+export function encodeRgbaToBmpBytes(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number
+): Uint8Array {
+  const safeW = Math.max(1, Math.round(width));
+  const safeH = Math.max(1, Math.round(height));
+  const pixelBytes = safeW * safeH * 4;
+  const headerSize = 54;
+  const out = new Uint8Array(headerSize + pixelBytes);
+  const view = new DataView(out.buffer);
+
+  // BITMAPFILEHEADER (14 bytes)
+  out[0] = 0x42; // 'B'
+  out[1] = 0x4d; // 'M'
+  view.setUint32(2, headerSize + pixelBytes, true);
+  view.setUint32(6, 0, true);
+  view.setUint32(10, headerSize, true);
+
+  // BITMAPINFOHEADER (40 bytes)
+  view.setUint32(14, 40, true);
+  view.setInt32(18, safeW, true);
+  view.setInt32(22, -safeH, true); // Top-down DIB
+  view.setUint16(26, 1, true); // planes
+  view.setUint16(28, 32, true); // 32 bpp BGRA
+  view.setUint32(30, 0, true); // BI_RGB
+  view.setUint32(34, pixelBytes, true);
+  view.setInt32(38, 11811, true); // 300 DPI X
+  view.setInt32(42, 11811, true); // 300 DPI Y
+  view.setUint32(46, 0, true);
+  view.setUint32(50, 0, true);
+
+  for (let i = 0; i < safeW * safeH; i += 1) {
+    const srcOff = i * 4;
+    const dstOff = headerSize + srcOff;
+    out[dstOff] = rgba[srcOff + 2]; // B
+    out[dstOff + 1] = rgba[srcOff + 1]; // G
+    out[dstOff + 2] = rgba[srcOff]; // R
+    out[dstOff + 3] = rgba[srcOff + 3]; // A
+  }
+
+  return out;
+}
+
+/**
+ * Wraps PNG bytes into a valid Windows/Favicon .ICO container (PNG-compressed ICONDIR + ICONDIRENTRY).
+ */
+export function encodePngBytesToIcoBytes(
+  pngBytes: Uint8Array,
+  width: number,
+  height: number
+): Uint8Array {
+  const headerLen = 6 + 16;
+  const out = new Uint8Array(headerLen + pngBytes.byteLength);
+  const view = new DataView(out.buffer);
+
+  // ICONDIR (6 bytes)
+  view.setUint16(0, 0, true); // reserved
+  view.setUint16(2, 1, true); // type 1 = ICO
+  view.setUint16(4, 1, true); // image count = 1
+
+  // ICONDIRENTRY (16 bytes)
+  out[6] = width >= 256 ? 0 : Math.max(1, Math.round(width));
+  out[7] = height >= 256 ? 0 : Math.max(1, Math.round(height));
+  out[8] = 0; // palette colors
+  out[9] = 0; // reserved
+  view.setUint16(10, 1, true); // color planes
+  view.setUint16(12, 32, true); // bits per pixel
+  view.setUint32(14, pngBytes.byteLength, true); // payload size
+  view.setUint32(18, headerLen, true); // payload offset
+
+  out.set(pngBytes, headerLen);
+  return out;
+}
+
+export function wrapPngDataUrlInSvg(pngDataUrl: string, width: number, height: number): string {
+  const safeW = Math.max(1, Math.round(width));
+  const safeH = Math.max(1, Math.round(height));
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${safeW}" height="${safeH}" viewBox="0 0 ${safeW} ${safeH}">`,
+    `  <image href="${pngDataUrl}" width="${safeW}" height="${safeH}" preserveAspectRatio="none" />`,
+    `</svg>`,
+  ].join('\n');
+}
+
+export function estimateExportFileSizeBytes(
+  width: number,
+  height: number,
+  format: PhotoExportFormatId,
+  qualityPct = 92
+): number {
+  const pixels = Math.max(1, Math.round(width) * Math.round(height));
+  const q = clampRange(qualityPct, 40, 100) / 100;
+  switch (format) {
+    case 'image/bmp':
+      return 54 + pixels * 4;
+    case 'image/png':
+      return Math.round(pixels * 1.45);
+    case 'image/svg+xml':
+      return Math.round(pixels * 1.95);
+    case 'image/x-icon': {
+      const icoPixels = Math.min(256, width) * Math.min(256, height);
+      return Math.round(icoPixels * 1.35 + 22);
+    }
+    case 'image/jpeg':
+      return Math.round(pixels * (0.12 + 0.58 * q * q));
+    case 'image/webp':
+      return Math.round(pixels * (0.08 + 0.36 * q * q));
+    case 'image/avif':
+      return Math.round(pixels * (0.05 + 0.24 * q * q));
+    default:
+      return Math.round(pixels * 0.8);
+  }
+}
+
+/**
+ * Edge-preserving local Unsharp Mask pass for instant offline 2× / 4× Super-Resolution sharpening.
+ */
+export function applyLocalSuperResSharpenRgba(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  strength = 0.62
+): Uint8ClampedArray {
+  if (width < 3 || height < 3) return new Uint8ClampedArray(rgba);
+  const out = new Uint8ClampedArray(rgba);
+  const k = clampRange(strength, 0, 1.5);
+
+  for (let y = 1; y < height - 1; y += 1) {
+    const row = y * width * 4;
+    const rowUp = (y - 1) * width * 4;
+    const rowDn = (y + 1) * width * 4;
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = row + x * 4;
+      for (let c = 0; c < 3; c += 1) {
+        const center = rgba[i + c];
+        const blur =
+          (rgba[rowUp + x * 4 + c] +
+            rgba[rowDn + x * 4 + c] +
+            rgba[row + (x - 1) * 4 + c] +
+            rgba[row + (x + 1) * 4 + c]) *
+          0.25;
+        const detail = center - blur;
+        // Soft-threshold tiny noise while crisping real edges
+        const edgeFactor = Math.abs(detail) > 2.5 ? k : k * 0.25;
+        out[i + c] = Math.round(clampRange(center + detail * edgeFactor, 0, 255));
+      }
+      out[i + 3] = rgba[i + 3];
+    }
+  }
+  return out;
+}
+
+export interface PhotoHistoryEntry<T> {
+  id: string;
+  label: string;
+  timestamp: number;
+  state: T;
+}
+
+export interface PhotoHistoryStack<T> {
+  entries: Array<PhotoHistoryEntry<T>>;
+  index: number;
+}
+
+export function createPhotoHistory<T>(initialState: T, label = 'Original'): PhotoHistoryStack<T> {
+  return {
+    entries: [{ id: 'hist-0', label, timestamp: Date.now(), state: initialState }],
+    index: 0,
+  };
+}
+
+export function pushPhotoHistory<T>(
+  stack: PhotoHistoryStack<T>,
+  nextState: T,
+  label: string,
+  maxEntries = 30
+): PhotoHistoryStack<T> {
+  const truncated = stack.entries.slice(0, stack.index + 1);
+  const nextEntry: PhotoHistoryEntry<T> = {
+    id: `hist-${Date.now()}-${truncated.length}`,
+    label,
+    timestamp: Date.now(),
+    state: nextState,
+  };
+  const combined = [...truncated, nextEntry];
+  const trimmed = combined.length > maxEntries ? combined.slice(combined.length - maxEntries) : combined;
+  return {
+    entries: trimmed,
+    index: trimmed.length - 1,
+  };
+}
+
+export function undoPhotoHistory<T>(stack: PhotoHistoryStack<T>): {
+  stack: PhotoHistoryStack<T>;
+  state: T | null;
+} {
+  if (stack.index <= 0) return { stack, state: null };
+  const nextIndex = stack.index - 1;
+  return {
+    stack: { ...stack, index: nextIndex },
+    state: stack.entries[nextIndex].state,
+  };
+}
+
+export function redoPhotoHistory<T>(stack: PhotoHistoryStack<T>): {
+  stack: PhotoHistoryStack<T>;
+  state: T | null;
+} {
+  if (stack.index >= stack.entries.length - 1) return { stack, state: null };
+  const nextIndex = stack.index + 1;
+  return {
+    stack: { ...stack, index: nextIndex },
+    state: stack.entries[nextIndex].state,
+  };
+}
+

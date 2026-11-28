@@ -8,6 +8,7 @@ import {
   Cloud,
   Cpu,
   Disc3,
+  Download,
   FileJson,
   FilePlus2,
   FileText,
@@ -96,6 +97,9 @@ interface TopHeaderProps {
   onOpenVideoEditor?: () => void;
   onOpenAlbumBatch?: () => void;
   onOpenApiKeySettings?: () => void;
+  onOpenUpdateCenter?: () => void;
+  updateAvailable?: boolean;
+  latestUpdateVersion?: string;
 }
 
 export function TopHeader({
@@ -138,8 +142,11 @@ export function TopHeader({
   onOpenProTools,
   onOpenAlbumBatch,
   onOpenApiKeySettings,
+  onOpenUpdateCenter,
+  updateAvailable = false,
+  latestUpdateVersion,
 }: TopHeaderProps) {
-  const { user, authBusy, cloudProjects, signInWithGoogle, signOutUser } = useFirebase();
+  const { user, authBusy, authError, cloudProjects, signInWithGoogle, signOutUser } = useFirebase();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const menuBarRef = useRef<HTMLDivElement | null>(null);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
@@ -380,6 +387,29 @@ export function TopHeader({
                     <span className="inline-flex items-center gap-2">
                       <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
                       <span>Gemini API Key...</span>
+                    </span>
+                  </button>
+                )}
+                {onOpenUpdateCenter && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-file-updates"
+                    onClick={() => runMenuAction(onOpenUpdateCenter)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Download
+                        className={`w-3.5 h-3.5 ${
+                          updateAvailable ? 'text-emerald-400' : 'text-[var(--studio-accent)]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {updateAvailable && latestUpdateVersion
+                          ? `Update Available (v${latestUpdateVersion})...`
+                          : 'Check for GitHub Updates...'}
+                      </span>
                     </span>
                   </button>
                 )}
@@ -1037,6 +1067,19 @@ export function TopHeader({
           </button>
         )}
 
+        {onOpenUpdateCenter && updateAvailable && (
+          <button
+            type="button"
+            data-testid="header-update-btn"
+            onClick={onOpenUpdateCenter}
+            title={`VEXORA v${latestUpdateVersion || 'new'} available on GitHub — click to update now`}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:text-white bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 rounded-[4px] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
+            <span>Update{latestUpdateVersion ? ` v${latestUpdateVersion}` : ''}</span>
+          </button>
+        )}
+
         <PWAInstallButton />
 
         {/* Cloud Auth / Google Sign-In */}
@@ -1110,11 +1153,15 @@ export function TopHeader({
               data-testid="header-signin-btn"
               disabled={authBusy}
               onClick={() => void signInWithGoogle()}
-              title="Sign in with Google to sync projects and AI history"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-[4px] transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              title={authError || 'Sign in with Google to sync projects and AI history'}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[4px] transition-colors whitespace-nowrap shrink-0 disabled:opacity-55 ${
+                authError
+                  ? 'text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45'
+                  : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]'
+              }`}
             >
               <LogIn className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-              <span className="hidden xl:inline">Sign In</span>
+              <span className="hidden sm:inline">{authBusy ? 'Signing in...' : 'Sign In'}</span>
             </button>
           )}
         </div>

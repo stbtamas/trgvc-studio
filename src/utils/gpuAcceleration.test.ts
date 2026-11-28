@@ -193,10 +193,10 @@ test('probeClientWebCodecsEncoder prefers constant bitrate (CBR) at full 50M 4K 
 });
 
 test('getExportRingBufferSize and getExportMjpegQuality tune 4K VRAM ring and 4:2:0 JPEG quality cleanly', () => {
-  assert.equal(getExportRingBufferSize(1080, 1920, 'webcodecs'), 4);
-  assert.equal(getExportRingBufferSize(3840, 2160, 'webcodecs'), 2);
-  assert.equal(getExportRingBufferSize(3840, 2160, 'mjpeg'), 2);
-  assert.equal(getExportRingBufferSize(1920, 1080, 'mjpeg'), 3);
+  assert.equal(getExportRingBufferSize(1080, 1920, 'webcodecs'), 2);
+  assert.equal(getExportRingBufferSize(3840, 2160, 'webcodecs'), 1);
+  assert.equal(getExportRingBufferSize(3840, 2160, 'mjpeg'), 1);
+  assert.equal(getExportRingBufferSize(1920, 1080, 'mjpeg'), 2);
   assert.equal(getExportMjpegQuality(1080, 1920), 0.94);
   assert.equal(getExportMjpegQuality(2560, 1440), 0.91);
   assert.equal(getExportMjpegQuality(3840, 2160), 0.88);

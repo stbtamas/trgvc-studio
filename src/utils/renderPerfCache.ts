@@ -420,7 +420,106 @@ export function getTrigLutInfo(): { entries: number; memoryKb: number } {
 }
 
 // ============================================================================
-// 7. SHARED LIVE STAGE FRAME PACER & UNIFIED ENGINE SNAPSHOT / FLUSH
+// 7. OFFSCREEN CANVAS TEXTURE REGISTRY (Manual GPU texture GC before export)
+// ============================================================================
+
+export interface TrackableCanvasTexture {
+  width: number;
+  height: number;
+  getContext?: (contextId: '2d') => { clearRect?: (x: number, y: number, w: number, h: number) => void } | null;
+}
+
+interface RegisteredTextureEntry {
+  surface: TrackableCanvasTexture;
+  label: string;
+}
+
+const MAX_REGISTERED_TEXTURES = 256;
+const offscreenTextureRegistry = new Map<TrackableCanvasTexture, RegisteredTextureEntry>();
+
+export function registerOffscreenTexture(
+  surface: TrackableCanvasTexture | null | undefined,
+  label = 'offscreen-texture'
+): void {
+  if (!surface || typeof surface !== 'object') return;
+  if (offscreenTextureRegistry.size >= MAX_REGISTERED_TEXTURES && !offscreenTextureRegistry.has(surface)) {
+    const oldest = offscreenTextureRegistry.keys().next().value;
+    if (oldest) offscreenTextureRegistry.delete(oldest);
+  }
+  offscreenTextureRegistry.set(surface, { surface, label });
+}
+
+export function unregisterOffscreenTexture(
+  surface: TrackableCanvasTexture | null | undefined
+): void {
+  if (!surface) return;
+  offscreenTextureRegistry.delete(surface);
+}
+
+export function getOffscreenTextureRegistryStats(): {
+  textureCount: number;
+  estimatedVramMb: number;
+} {
+  let totalBytes = 0;
+  offscreenTextureRegistry.forEach(({ surface }) => {
+    const w = Math.max(0, Number(surface.width) || 0);
+    const h = Math.max(0, Number(surface.height) || 0);
+    totalBytes += w * h * 4;
+  });
+  return {
+    textureCount: offscreenTextureRegistry.size,
+    estimatedVramMb: Number((totalBytes / (1024 * 1024)).toFixed(2)),
+  };
+}
+
+/**
+ * Forces immediate GPU backing-store deallocation on every offscreen canvas
+ * texture registered in renderPerfCache by clearing its 2D context and
+ * shrinking its backing dimensions to 0x0 (falling back to 1x1).
+ */
+export function purgeRenderPerfCacheTextures(): {
+  releasedTextures: number;
+  estimatedReclaimedVramMb: number;
+} {
+  let releasedTextures = 0;
+  let totalBytes = 0;
+
+  offscreenTextureRegistry.forEach(({ surface }) => {
+    const w = Math.max(0, Number(surface.width) || 0);
+    const h = Math.max(0, Number(surface.height) || 0);
+    totalBytes += w * h * 4;
+    try {
+      if (typeof surface.getContext === 'function' && w > 0 && h > 0) {
+        const ctx = surface.getContext('2d');
+        ctx?.clearRect?.(0, 0, w, h);
+      }
+    } catch {
+      // Ignore detached or cross-context surfaces
+    }
+    try {
+      surface.width = 0;
+      surface.height = 0;
+    } catch {
+      try {
+        surface.width = 1;
+        surface.height = 1;
+      } catch {
+        // Ignore read-only stub surfaces
+      }
+    }
+    releasedTextures += 1;
+  });
+
+  offscreenTextureRegistry.clear();
+
+  return {
+    releasedTextures,
+    estimatedReclaimedVramMb: Number((totalBytes / (1024 * 1024)).toFixed(2)),
+  };
+}
+
+// ============================================================================
+// 8. SHARED LIVE STAGE FRAME PACER & UNIFIED ENGINE SNAPSHOT / FLUSH
 // ============================================================================
 
 export const sharedStageFramePacer = new AdaptiveFramePacer(90, 60);
@@ -438,6 +537,8 @@ export interface StudioPerfSnapshot {
   p95FrameMs: number;
   estimatedFps: number;
   adaptiveQualityScale: number;
+  registeredTextures: number;
+  estimatedTextureVramMb: number;
 }
 
 export function getStudioPerfSnapshot(): StudioPerfSnapshot {
@@ -447,6 +548,7 @@ export function getStudioPerfSnapshot(): StudioPerfSnapshot {
   const pool = sharedFftScratchPool.stats();
   const trig = getTrigLutInfo();
   const pacer = sharedStageFramePacer.getStats();
+  const textures = getOffscreenTextureRegistryStats();
 
   return {
     colorRgbEntries: color.rgbEntries,
@@ -461,6 +563,8 @@ export function getStudioPerfSnapshot(): StudioPerfSnapshot {
     p95FrameMs: pacer.p95FrameMs,
     estimatedFps: pacer.estimatedFps,
     adaptiveQualityScale: pacer.qualityScale,
+    registeredTextures: textures.textureCount,
+    estimatedTextureVramMb: textures.estimatedVramMb,
   };
 }
 
@@ -468,9 +572,12 @@ export function flushAllRenderPerfCaches(): {
   clearedRgb: number;
   clearedRgba: number;
   clearedFftBuffers: number;
+  releasedTextures: number;
+  estimatedReclaimedVramMb: number;
 } {
   const color = getColorParseCacheStats();
   const pool = sharedFftScratchPool.stats();
+  const texturePurge = purgeRenderPerfCacheTextures();
   clearColorParseCache();
   sharedFftScratchPool.clear();
   sharedStageFramePacer.reset();
@@ -478,6 +585,9 @@ export function flushAllRenderPerfCaches(): {
     clearedRgb: color.rgbEntries,
     clearedRgba: color.rgbaEntries,
     clearedFftBuffers: pool.pooledBuffers,
+    releasedTextures: texturePurge.releasedTextures,
+    estimatedReclaimedVramMb: texturePurge.estimatedReclaimedVramMb,
   };
 }
+
 
