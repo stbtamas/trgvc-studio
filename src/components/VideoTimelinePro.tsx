@@ -1,10 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Check,
+  CheckSquare,
   Copy,
   Eye,
   EyeOff,
   Film,
   Flag,
+  GripVertical,
   Image as ImageIcon,
   Layers,
   Lock,
@@ -54,6 +57,16 @@ import {
   parseTransitionDragPayload,
   VIDEO_TRANSITION_DRAG_MIME,
 } from '../utils/videoTransitionsEngine';
+import {
+  computeMarqueeRect,
+  findItemsIntersectingMarquee,
+  MEDIA_BIN_DRAG_MIME,
+  parseMediaBinDragPayload,
+  type MarqueeRect,
+  type MediaBinDragPayload,
+  type MultiTrackSelectionIds,
+  type SelectableItemBox,
+} from '../utils/videoEditorTimelineActions';
 
 export interface VideoTimelineProProps {
   clips: VideoClipItem[];
@@ -62,6 +75,9 @@ export interface VideoTimelineProProps {
   playheadSec: number;
   selectedClipId: string;
   selectedClipIds: string[];
+  selectedOverlayIds?: string[];
+  selectedAudioIds?: string[];
+  multiSelectMode?: boolean;
   brollClips: BrollOverlayClip[];
   audioClips?: AudioTrackClip[];
   markers: TimelineMarker[];
@@ -103,14 +119,33 @@ export interface VideoTimelineProProps {
   onDropTransitionOnCut?: (clipId: string, transitionId: string) => void;
   onAddQuickBroll: (targetTrackId?: TimelineTrackId) => void;
   onAddPictureToTrack?: (targetTrackId: TimelineTrackId) => void;
-  onMoveOverlayClip?: (overlayId: string, nextStartSec: number) => void;
+  onMoveOverlayClip?: (
+    overlayId: string,
+    nextStartSec: number,
+    targetTrackId?: TimelineTrackId
+  ) => void;
   onTrimOverlayClip?: (overlayId: string, edge: 'in' | 'out', deltaSec: number) => void;
   onCycleBrollLayout: (brollId: string) => void;
   onRemoveBroll: (brollId: string) => void;
   onAddAudioToTrack?: (targetTrackId: TimelineTrackId) => void;
-  onMoveAudioClip?: (audioId: string, nextStartSec: number) => void;
+  onMoveAudioClip?: (
+    audioId: string,
+    nextStartSec: number,
+    targetTrackId?: TimelineTrackId
+  ) => void;
   onTrimAudioClip?: (audioId: string, edge: 'in' | 'out', deltaSec: number) => void;
   onRemoveAudioClip?: (audioId: string) => void;
+  onDropMediaBinOnTrack?: (
+    trackId: TimelineTrackId,
+    payload: MediaBinDragPayload,
+    dropTimeSec: number
+  ) => void;
+  onDropFilesOnTrack?: (
+    trackId: TimelineTrackId,
+    files: FileList,
+    dropTimeSec: number
+  ) => void;
+  onReorderTracks?: (sourceTrackId: TimelineTrackId, targetTrackId: TimelineTrackId) => void;
   onOpenTitlesTab: () => void;
   onToggleStudioAudio: () => void;
   onUndo: () => void;
@@ -118,6 +153,11 @@ export interface VideoTimelineProProps {
   onBatchTransitionSelected: (trId: string) => void;
   onBatchMuteSelected: () => void;
   onClearMultiSelection: () => void;
+  onToggleMultiSelectMode?: () => void;
+  onToggleOverlaySelection?: (overlayId: string, additive: boolean) => void;
+  onToggleAudioSelection?: (audioId: string, additive: boolean) => void;
+  onApplyMarqueeSelection?: (selection: MultiTrackSelectionIds) => void;
+  onSelectAllClips?: () => void;
 }
 
 const LAYOUT_SHORT: Record<BrollOverlayClip['layout'], string> = {
@@ -131,7 +171,7 @@ const LAYOUT_SHORT: Record<BrollOverlayClip['layout'], string> = {
   'full-blend': 'Blend',
 };
 
-const TRACK_HEADER_W = 136;
+const TRACK_HEADER_W = 154;
 
 export function VideoTimelinePro({
   clips,
@@ -140,6 +180,9 @@ export function VideoTimelinePro({
   playheadSec,
   selectedClipId,
   selectedClipIds,
+  selectedOverlayIds = [],
+  selectedAudioIds = [],
+  multiSelectMode = false,
   brollClips,
   audioClips = [],
   markers,
@@ -189,6 +232,9 @@ export function VideoTimelinePro({
   onMoveAudioClip,
   onTrimAudioClip,
   onRemoveAudioClip,
+  onDropMediaBinOnTrack,
+  onDropFilesOnTrack,
+  onReorderTracks,
   onOpenTitlesTab,
   onToggleStudioAudio,
   onUndo,
@@ -196,13 +242,34 @@ export function VideoTimelinePro({
   onBatchTransitionSelected,
   onBatchMuteSelected,
   onClearMultiSelection,
+  onToggleMultiSelectMode,
+  onToggleOverlaySelection,
+  onToggleAudioSelection,
+  onApplyMarqueeSelection,
+  onSelectAllClips,
 }: VideoTimelineProProps) {
   const rulerLaneRef = useRef<HTMLDivElement | null>(null);
+  const trackGridRef = useRef<HTMLDivElement | null>(null);
+  const marqueeJustFinishedRef = useRef(false);
+  const draggingTrackIdRef = useRef<TimelineTrackId | null>(null);
   const [draggingClipId, setDraggingClipId] = useState<string | null>(null);
   const [dropTargetClipId, setDropTargetClipId] = useState<string | null>(null);
   const [dropTransitionClipId, setDropTransitionClipId] = useState<string | null>(null);
+  const [dropTrackHighlight, setDropTrackHighlight] = useState<{
+    trackId: TimelineTrackId;
+    timeSec: number;
+    label: string;
+  } | null>(null);
+  const [draggingTrackId, setDraggingTrackId] = useState<TimelineTrackId | null>(null);
+  const [dropReorderTrackId, setDropReorderTrackId] = useState<TimelineTrackId | null>(null);
+  const [pointerHoverTrackId, setPointerHoverTrackId] = useState<TimelineTrackId | null>(null);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [isExpandedHeight, setIsExpandedHeight] = useState(false);
+  const [marqueeBox, setMarqueeBox] = useState<MarqueeRect | null>(null);
+
+  const totalSelectedCount =
+    selectedClipIds.length + selectedOverlayIds.length + selectedAudioIds.length;
+  const totalTimelineItemCount = clips.length + brollClips.length + audioClips.length;
 
   const safeTotal = Math.max(0.5, totalDurationSec);
   const ticks = useMemo(
@@ -253,6 +320,86 @@ export function VideoTimelinePro({
     setIsScrubbing(false);
   };
 
+  // Shift + Drag Marquee Box Selection (or Drag Marquee while in Multi-Select Mode)
+  const handleTrackGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !onApplyMarqueeSelection) return;
+    const gridEl = trackGridRef.current;
+    if (!gridEl) return;
+
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest('[data-testid="timeline-ruler"]')) return;
+    if (target.closest('button, input, select')) return;
+
+    const gridRect = gridEl.getBoundingClientRect();
+    const clickOffsetX = e.clientX - gridRect.left;
+    // Ignore pointer downs inside the sticky left track header column
+    if (clickOffsetX < TRACK_HEADER_W) return;
+
+    const shouldStartMarquee = e.shiftKey || multiSelectMode;
+    if (!shouldStartMarquee) return;
+
+    // Prevent HTML5 drag or text selection from hijacking Shift+drag marquee
+    if (e.shiftKey) {
+      e.preventDefault();
+    }
+
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const startRelX = e.clientX - gridRect.left + gridEl.scrollLeft;
+    const startRelY = e.clientY - gridRect.top + gridEl.scrollTop;
+    let didDrag = false;
+
+    const collectAndApplyHits = (curClientX: number, curClientY: number) => {
+      const liveRect = gridEl.getBoundingClientRect();
+      const curRelX = curClientX - liveRect.left + gridEl.scrollLeft;
+      const curRelY = curClientY - liveRect.top + gridEl.scrollTop;
+      const box = computeMarqueeRect(startRelX, startRelY, curRelX, curRelY);
+      setMarqueeBox(box);
+
+      const viewportMarquee = computeMarqueeRect(
+        startClientX,
+        startClientY,
+        curClientX,
+        curClientY
+      );
+      const itemNodes = gridEl.querySelectorAll<HTMLElement>('[data-selectable-clip-id]');
+      const boxes: SelectableItemBox[] = [];
+      itemNodes.forEach((node) => {
+        const id = node.dataset.selectableClipId;
+        const kind = node.dataset.selectableClipKind as 'v1' | 'overlay' | 'audio' | undefined;
+        if (!id || !kind) return;
+        const r = node.getBoundingClientRect();
+        boxes.push({ id, kind, left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+      });
+      const hits = findItemsIntersectingMarquee(viewportMarquee, boxes);
+      onApplyMarqueeSelection(hits);
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const dist = Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY);
+      if (!didDrag && dist < 5) return;
+      didDrag = true;
+      collectAndApplyHits(ev.clientX, ev.clientY);
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (didDrag) {
+        collectAndApplyHits(ev.clientX, ev.clientY);
+        marqueeJustFinishedRef.current = true;
+        window.setTimeout(() => {
+          marqueeJustFinishedRef.current = false;
+        }, 80);
+      }
+      setMarqueeBox(null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const startEdgeTrimDrag = (
     e: React.PointerEvent<HTMLDivElement>,
     clipId: string,
@@ -282,7 +429,8 @@ export function VideoTimelinePro({
     e: React.PointerEvent<HTMLDivElement>,
     initialStartSec: number,
     locked: boolean,
-    onUpdateStart: (nextStartSec: number) => void
+    compatibleGroup: 'visual' | 'audio',
+    onUpdateStart: (nextStartSec: number, targetTrackId?: TimelineTrackId) => void
   ) => {
     if (locked || e.button !== 0) return;
     const targetTag = (e.target as HTMLElement | null)?.tagName;
@@ -291,17 +439,50 @@ export function VideoTimelinePro({
     const laneWidth = rulerLaneRef.current?.getBoundingClientRect().width ?? 600;
     const secPerPx = safeTotal / Math.max(200, laneWidth);
     const originX = e.clientX;
+    const originY = e.clientY;
+    let activeTargetTrackId: TimelineTrackId | undefined;
+
+    const resolveCompatibleTrackAtPoint = (
+      clientX: number,
+      clientY: number
+    ): TimelineTrackId | undefined => {
+      if (typeof document.elementsFromPoint !== 'function') return undefined;
+      const els = document.elementsFromPoint(clientX, clientY);
+      for (const el of els) {
+        const lane = (el as HTMLElement).closest?.('[data-track-lane-id]') as HTMLElement | null;
+        if (!lane) continue;
+        if (lane.dataset.trackLocked === 'true') return undefined;
+        const laneId = lane.dataset.trackLaneId as TimelineTrackId | undefined;
+        const laneKind = lane.dataset.trackLaneKind;
+        if (!laneId || !laneKind) continue;
+        if (compatibleGroup === 'visual' && (laneKind === 'overlay-video' || laneKind === 'picture')) {
+          return laneId;
+        }
+        if (compatibleGroup === 'audio' && laneKind === 'audio') {
+          return laneId;
+        }
+      }
+      return undefined;
+    };
 
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - originX;
-      if (Math.abs(dx) < 2) return;
+      const dy = ev.clientY - originY;
+      if (Math.abs(dx) < 2 && Math.abs(dy) < 4) return;
       const rawNext = Math.max(0, initialStartSec + dx * secPerPx);
       const snapped = snapEnabled
         ? snapTimeToTargets(rawNext, snapTargets, true, Math.max(0.12, safeTotal * 0.015))
         : Number(rawNext.toFixed(2));
-      onUpdateStart(snapped);
+      const hoveredTrack = resolveCompatibleTrackAtPoint(ev.clientX, ev.clientY);
+      activeTargetTrackId = hoveredTrack;
+      setPointerHoverTrackId(hoveredTrack ?? null);
+      onUpdateStart(snapped, hoveredTrack);
     };
     const onUp = () => {
+      setPointerHoverTrackId(null);
+      if (activeTargetTrackId) {
+        activeTargetTrackId = undefined;
+      }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -344,9 +525,71 @@ export function VideoTimelinePro({
     );
   };
 
+  const extractMediaBinPayload = (e: React.DragEvent): MediaBinDragPayload | null => {
+    const customPayload = e.dataTransfer.getData(MEDIA_BIN_DRAG_MIME);
+    const plainPayload = e.dataTransfer.getData('text/plain');
+    return (
+      parseMediaBinDragPayload(customPayload) ??
+      parseMediaBinDragPayload(plainPayload)
+    );
+  };
+
   const isTransitionDragEvent = (e: React.DragEvent): boolean => {
     const types = Array.from(e.dataTransfer.types || []);
-    return types.includes(VIDEO_TRANSITION_DRAG_MIME) || !draggingClipId;
+    return types.includes(VIDEO_TRANSITION_DRAG_MIME);
+  };
+
+  const isMediaBinOrFileDragEvent = (e: React.DragEvent): boolean => {
+    if (draggingClipId || draggingTrackId) return false;
+    const types = Array.from(e.dataTransfer.types || []);
+    if (types.includes(VIDEO_TRANSITION_DRAG_MIME)) return false;
+    return (
+      types.includes(MEDIA_BIN_DRAG_MIME) ||
+      types.includes('Files') ||
+      types.includes('text/plain')
+    );
+  };
+
+  const handleTrackLaneDragOver = (
+    e: React.DragEvent<HTMLDivElement>,
+    track: TimelineTrackState,
+    shortCode: string
+  ) => {
+    if (track.locked || !isMediaBinOrFileDragEvent(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const dropSec = clientXToTimeSec(e.clientX, true);
+    setDropTrackHighlight({ trackId: track.id, timeSec: dropSec, label: shortCode });
+  };
+
+  const handleTrackLaneDragLeave = (
+    e: React.DragEvent<HTMLDivElement>,
+    trackId: TimelineTrackId
+  ) => {
+    const related = e.relatedTarget as Node | null;
+    if (related && e.currentTarget.contains(related)) return;
+    setDropTrackHighlight((prev) => (prev?.trackId === trackId ? null : prev));
+  };
+
+  const handleTrackLaneDrop = (
+    e: React.DragEvent<HTMLDivElement>,
+    track: TimelineTrackState
+  ) => {
+    setDropTrackHighlight(null);
+    if (track.locked || draggingClipId || draggingTrackId) return;
+    const dropSec = clientXToTimeSec(e.clientX, true);
+    const binPayload = extractMediaBinPayload(e);
+    if (binPayload && onDropMediaBinOnTrack) {
+      e.preventDefault();
+      e.stopPropagation();
+      onDropMediaBinOnTrack(track.id, binPayload, dropSec);
+      return;
+    }
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0 && onDropFilesOnTrack) {
+      e.preventDefault();
+      e.stopPropagation();
+      onDropFilesOnTrack(track.id, e.dataTransfer.files, dropSec);
+    }
   };
 
   const playheadPct = Math.max(0, Math.min(100, (playheadSec / safeTotal) * 100));
@@ -364,7 +607,7 @@ export function VideoTimelinePro({
       {/* Premiere Pro CC Sequence Timeline Action, Multi-Track & Zoom Bar */}
       <div className="h-8 px-2.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
         <div className="flex items-center gap-1 shrink-0">
-          {/* Select vs Razor Tool Toggle */}
+          {/* Select / Multi-Select / Razor Tool Toggle */}
           <div
             role="group"
             aria-label="Timeline editing tool"
@@ -373,11 +616,14 @@ export function VideoTimelinePro({
             <button
               type="button"
               data-testid="timeline-tool-select"
-              aria-pressed={toolMode === 'select'}
-              onClick={() => onSetToolMode('select')}
+              aria-pressed={toolMode === 'select' && !multiSelectMode}
+              onClick={() => {
+                onSetToolMode('select');
+                if (multiSelectMode && onToggleMultiSelectMode) onToggleMultiSelectMode();
+              }}
               title="Select & Trim Tool (V)"
               className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] transition-colors whitespace-nowrap ${
-                toolMode === 'select'
+                toolMode === 'select' && !multiSelectMode
                   ? 'bg-[var(--studio-accent)] text-white'
                   : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
@@ -385,11 +631,34 @@ export function VideoTimelinePro({
               <MousePointer2 className="w-3 h-3" />
               <span>Select</span>
             </button>
+            {onToggleMultiSelectMode && (
+              <button
+                type="button"
+                data-testid="timeline-tool-multiselect"
+                aria-pressed={multiSelectMode}
+                onClick={() => {
+                  if (toolMode === 'razor') onSetToolMode('select');
+                  onToggleMultiSelectMode();
+                }}
+                title="Multi-Select Mode — click multiple clips or Shift+drag marquee box to select & delete together"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] transition-colors whitespace-nowrap ${
+                  multiSelectMode
+                    ? 'bg-[#2d8ceb] text-white font-semibold'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                <CheckSquare className="w-3 h-3" />
+                <span>Multi</span>
+              </button>
+            )}
             <button
               type="button"
               data-testid="timeline-tool-razor"
               aria-pressed={toolMode === 'razor'}
-              onClick={() => onSetToolMode('razor')}
+              onClick={() => {
+                if (multiSelectMode && onToggleMultiSelectMode) onToggleMultiSelectMode();
+                onSetToolMode('razor');
+              }}
               title="Razor Split Tool (C) — click any clip to cut"
               className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] transition-colors whitespace-nowrap ${
                 toolMode === 'razor'
@@ -555,17 +824,29 @@ export function VideoTimelinePro({
           <button
             type="button"
             data-testid="timeline-delete-selected-btn"
-            disabled={clips.length === 0 || v1Locked}
+            disabled={(totalSelectedCount === 0 && clips.length === 0) || v1Locked}
             onClick={onDeleteSelectedClip}
-            title="Delete selected clip from timeline (Delete / Backspace)"
-            aria-label="Delete selected clip from timeline"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-red-500/20 border border-[var(--studio-border)] hover:border-red-400/50 text-[10.5px] font-medium text-[var(--studio-ink-secondary)] hover:text-red-200 disabled:opacity-30 whitespace-nowrap"
+            title={
+              totalSelectedCount > 1
+                ? `Delete all ${totalSelectedCount} selected items simultaneously (Delete / Backspace)`
+                : 'Delete selected clip from timeline (Delete / Backspace)'
+            }
+            aria-label={
+              totalSelectedCount > 1
+                ? `Delete ${totalSelectedCount} selected clips`
+                : 'Delete selected clip from timeline'
+            }
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border text-[10.5px] font-medium transition-colors disabled:opacity-30 whitespace-nowrap ${
+              totalSelectedCount > 1
+                ? 'bg-red-500/20 border-red-400/60 text-red-100 hover:bg-red-500/35 font-semibold'
+                : 'bg-[var(--studio-elevated)] hover:bg-red-500/20 border-[var(--studio-border)] hover:border-red-400/50 text-[var(--studio-ink-secondary)] hover:text-red-200'
+            }`}
           >
             <Trash2 className="w-3 h-3" />
-            <span>Delete</span>
+            <span>{totalSelectedCount > 1 ? `Delete (${totalSelectedCount})` : 'Delete'}</span>
           </button>
 
-          {onClearTimeline && clips.length > 0 && (
+          {onClearTimeline && totalTimelineItemCount > 0 && (
             <button
               type="button"
               data-testid="timeline-clear-all-btn"
@@ -654,51 +935,75 @@ export function VideoTimelinePro({
         </div>
       </div>
 
-      {/* Contextual Multi-Clip Batch Strip (only visible when 2+ clips are Shift-selected) */}
-      {selectedClipIds.length > 1 && (
+      {/* Contextual Multi-Select Action Strip (visible in Multi-Select Mode OR whenever 2+ items are selected) */}
+      {(multiSelectMode || totalSelectedCount > 1) && (
         <div
           data-testid="timeline-multiclip-bar"
-          className="h-7 px-3 border-b border-[var(--studio-accent)]/35 bg-[#122236] flex items-center justify-between gap-2 text-[10.5px] shrink-0"
+          className="h-7 px-3 border-b border-[#2d8ceb]/45 bg-[#122236] flex items-center justify-between gap-2 text-[10.5px] shrink-0 overflow-x-auto"
         >
-          <span className="font-medium text-[#b9deff]">
-            {selectedClipIds.length} clips selected (Shift+Click to add/remove)
+          <span
+            data-testid="timeline-multiselect-count"
+            className="font-medium text-[#b9deff] whitespace-nowrap"
+          >
+            {totalSelectedCount > 0
+              ? `${totalSelectedCount} ${totalSelectedCount === 1 ? 'item' : 'items'} selected`
+              : 'Multi-Select Mode'}
+            <span className="hidden sm:inline text-[#7fb2e6] font-normal">
+              {' '}· Click clips or Shift+drag marquee box
+            </span>
           </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onBatchTransitionSelected('tr-wave')}
-              className="px-2 py-0.5 rounded bg-[var(--studio-accent)]/30 hover:bg-[var(--studio-accent)]/45 text-white font-medium"
-            >
-              Add Wave
-            </button>
-            <button
-              type="button"
-              onClick={() => onBatchTransitionSelected('tr-dip-black')}
-              className="px-2 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 font-medium"
-            >
-              Dip to Black
-            </button>
-            <button
-              type="button"
-              onClick={onBatchMuteSelected}
-              className="px-2 py-0.5 rounded bg-[var(--studio-bg)]/70 hover:bg-[var(--studio-bg)] text-[var(--studio-ink)]"
-            >
-              Toggle Mute
-            </button>
-            {onBatchDeleteSelected && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onSelectAllClips && totalTimelineItemCount > 0 && (
+              <button
+                type="button"
+                data-testid="timeline-select-all-btn"
+                onClick={onSelectAllClips}
+                className="px-2 py-0.5 rounded bg-[#1d2d44] hover:bg-[#243957] border border-[#2d8ceb]/40 text-[#d7ebff] font-medium whitespace-nowrap"
+              >
+                Select All ({totalTimelineItemCount})
+              </button>
+            )}
+            {selectedClipIds.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onBatchTransitionSelected('tr-wave')}
+                  className="px-2 py-0.5 rounded bg-[var(--studio-accent)]/30 hover:bg-[var(--studio-accent)]/45 text-white font-medium whitespace-nowrap"
+                >
+                  Add Wave
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onBatchTransitionSelected('tr-dip-black')}
+                  className="px-2 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 font-medium whitespace-nowrap"
+                >
+                  Dip to Black
+                </button>
+                <button
+                  type="button"
+                  onClick={onBatchMuteSelected}
+                  className="px-2 py-0.5 rounded bg-[var(--studio-bg)]/70 hover:bg-[var(--studio-bg)] text-[var(--studio-ink)] whitespace-nowrap"
+                >
+                  Toggle Mute
+                </button>
+              </>
+            )}
+            {onBatchDeleteSelected && totalSelectedCount > 0 && (
               <button
                 type="button"
                 data-testid="timeline-batch-delete-btn"
                 onClick={onBatchDeleteSelected}
-                className="px-2 py-0.5 rounded bg-red-500/25 hover:bg-red-500/40 text-red-100 font-semibold"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/30 hover:bg-red-500/50 border border-red-400/55 text-red-50 font-semibold whitespace-nowrap"
               >
-                Delete ({selectedClipIds.length})
+                <Trash2 className="w-3 h-3" />
+                <span>Delete Selected ({totalSelectedCount})</span>
               </button>
             )}
             <button
               type="button"
+              data-testid="timeline-multiselect-done-btn"
               onClick={onClearMultiSelection}
-              className="px-1.5 py-0.5 text-[var(--studio-ink-muted)] hover:text-white"
+              className="px-1.5 py-0.5 text-[var(--studio-ink-muted)] hover:text-white whitespace-nowrap"
             >
               Done
             </button>
@@ -706,8 +1011,27 @@ export function VideoTimelinePro({
         </div>
       )}
 
-      {/* Unified Premiere-Style Multi-Track Grid (Sticky Left Track Headers + Sticky Top Ruler) */}
-      <div className="flex-1 overflow-auto bg-[#0a0d14] relative">
+      {/* Unified Premiere-Style Multi-Track Grid (Sticky Left Track Headers + Sticky Top Ruler + Shift Marquee Selection) */}
+      <div
+        ref={trackGridRef}
+        data-testid="timeline-track-grid"
+        onPointerDown={handleTrackGridPointerDown}
+        className={`flex-1 overflow-auto bg-[#0a0d14] relative ${
+          multiSelectMode ? 'cursor-crosshair' : ''
+        }`}
+      >
+        {marqueeBox && (
+          <div
+            data-testid="timeline-marquee-box"
+            style={{
+              left: marqueeBox.left,
+              top: marqueeBox.top,
+              width: marqueeBox.width,
+              height: marqueeBox.height,
+            }}
+            className="absolute pointer-events-none z-50 border border-[#2d8ceb] bg-[#2d8ceb]/20 shadow-[0_0_0_1px_rgba(45,140,235,0.35)]"
+          />
+        )}
         <div
           style={{
             width: zoomPct <= 100 ? '100%' : `${zoomPct}%`,
@@ -841,18 +1165,88 @@ export function VideoTimelinePro({
                   ? audioClips.filter((ac) => ac.trackId === track.id)
                   : [];
 
+              const isLaneDropActive = dropTrackHighlight?.trackId === track.id;
+              const isPointerCrossTrackTarget = pointerHoverTrackId === track.id;
+              const isTrackReorderTarget =
+                dropReorderTrackId === track.id && draggingTrackId !== track.id;
+              const canReorderHeader = Boolean(onReorderTracks) && !isT1;
+
               return (
                 <div
                   key={track.id}
                   data-testid={`timeline-row-${track.id}`}
-                  className={`flex ${rowHeightClass} shrink-0`}
+                  className={`flex ${rowHeightClass} shrink-0 ${
+                    isTrackReorderTarget ? 'border-t-2 border-t-[#2d8ceb]' : ''
+                  }`}
                 >
-                  {/* Sticky Left Track Header */}
+                  {/* Sticky Left Track Header (Draggable within Visual / Audio groups to reorder tracks) */}
                   <div
+                    data-testid={`timeline-track-header-${track.id}`}
+                    draggable={canReorderHeader}
+                    onDragStart={(e) => {
+                      if (!canReorderHeader) return;
+                      draggingTrackIdRef.current = track.id;
+                      setDraggingTrackId(track.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('application/x-vexora-track-reorder', track.id);
+                    }}
+                    onDragOver={(e) => {
+                      const activeSrc =
+                        draggingTrackIdRef.current ||
+                        draggingTrackId ||
+                        (e.dataTransfer.types.includes('application/x-vexora-track-reorder')
+                          ? (e.dataTransfer.getData('application/x-vexora-track-reorder') as TimelineTrackId)
+                          : null);
+                      if (!activeSrc || activeSrc === track.id || isT1) return;
+                      const srcObj = tracks.find((t) => t.id === activeSrc);
+                      if (!srcObj) return;
+                      const srcIsAudio = srcObj.kind === 'audio' || srcObj.id.startsWith('a');
+                      if (srcIsAudio !== isAudio) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      setDropReorderTrackId(track.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dropReorderTrackId === track.id) setDropReorderTrackId(null);
+                    }}
+                    onDrop={(e) => {
+                      const activeSrc =
+                        draggingTrackIdRef.current ||
+                        draggingTrackId ||
+                        (e.dataTransfer.getData('application/x-vexora-track-reorder') as TimelineTrackId);
+                      if (!activeSrc || activeSrc === track.id || isT1 || !onReorderTracks) return;
+                      const srcObj = tracks.find((t) => t.id === activeSrc);
+                      if (!srcObj) return;
+                      const srcIsAudio = srcObj.kind === 'audio' || srcObj.id.startsWith('a');
+                      if (srcIsAudio !== isAudio) return;
+                      e.preventDefault();
+                      onReorderTracks(activeSrc, track.id);
+                      draggingTrackIdRef.current = null;
+                      setDraggingTrackId(null);
+                      setDropReorderTrackId(null);
+                    }}
+                    onDragEnd={() => {
+                      draggingTrackIdRef.current = null;
+                      setDraggingTrackId(null);
+                      setDropReorderTrackId(null);
+                    }}
                     style={{ width: TRACK_HEADER_W }}
-                    className="shrink-0 sticky left-0 z-20 px-2 border-r border-b border-[var(--studio-border)]/70 bg-[var(--studio-bg)] flex items-center justify-between gap-1"
+                    title={
+                      canReorderHeader
+                        ? `Drag ${shortCode} header vertically to reorder track stacking`
+                        : undefined
+                    }
+                    className={`shrink-0 sticky left-0 z-20 px-1.5 border-r border-b border-[var(--studio-border)]/70 bg-[var(--studio-bg)] flex items-center justify-between gap-1 ${
+                      canReorderHeader ? 'cursor-grab active:cursor-grabbing' : ''
+                    } ${draggingTrackId === track.id ? 'opacity-50' : ''}`}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center gap-1 min-w-0">
+                      {canReorderHeader && (
+                        <GripVertical
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 text-[#5c5c5c] shrink-0"
+                        />
+                      )}
                       {isV1 ? (
                         <Film className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0" />
                       ) : isPicture ? (
@@ -977,20 +1371,40 @@ export function VideoTimelinePro({
                   </div>
 
                   {/* Track Lane Content */}
-                  {/* A) V1 MAIN VIDEO LANE WITH CLICKABLE & DROPPABLE TRANSITION JUNCTIONS */}
+                  {/* A) V1 MAIN VIDEO LANE WITH CLICKABLE & DROPPABLE TRANSITION JUNCTIONS + MEDIA BIN DROP */}
                   {isV1 && (
                     <div
                       data-testid="timeline-track-v1"
-                      className={`flex-1 border-b border-[var(--studio-border)]/70 relative overflow-visible ${
+                      data-track-lane-id="v1"
+                      data-track-lane-kind="v1"
+                      data-track-locked={track.locked ? 'true' : 'false'}
+                      onDragOver={(e) => handleTrackLaneDragOver(e, track, shortCode)}
+                      onDragLeave={(e) => handleTrackLaneDragLeave(e, track.id)}
+                      onDrop={(e) => handleTrackLaneDrop(e, track)}
+                      className={`flex-1 border-b border-[var(--studio-border)]/70 relative overflow-visible transition-colors ${
                         track.visible ? '' : 'opacity-40'
-                      } ${toolMode === 'razor' ? 'cursor-crosshair' : ''}`}
+                      } ${toolMode === 'razor' ? 'cursor-crosshair' : ''} ${
+                        isLaneDropActive ? 'bg-[#17304f]/70 ring-1 ring-inset ring-[#2d8ceb]' : ''
+                      }`}
                     >
+                      {isLaneDropActive && dropTrackHighlight && (
+                        <div
+                          style={{
+                            left: `${Math.max(0, Math.min(98, (dropTrackHighlight.timeSec / safeTotal) * 100))}%`,
+                          }}
+                          className="absolute top-0 bottom-0 w-0.5 bg-[#2d8ceb] pointer-events-none z-30"
+                        >
+                          <span className="absolute top-1 left-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
+                            Drop on {shortCode} · {dropTrackHighlight.timeSec.toFixed(1)}s
+                          </span>
+                        </div>
+                      )}
                       {timelineSlots.length === 0 ? (
                         <div
                           data-testid="timeline-v1-empty"
                           className="h-full w-full flex items-center justify-center px-3 text-[10.5px] text-[var(--studio-ink-muted)] italic"
                         >
-                          V1 Timeline is empty — click + Add V1 in Project Bin or drag video files here
+                          V1 Timeline is empty — drag video from Project Bin or drop files here
                         </div>
                       ) : timelineSlots.map((slot, slotIdx) => {
                         const isPrimary = slot.clip.id === selectedClipId;
@@ -1013,9 +1427,15 @@ export function VideoTimelinePro({
                           <React.Fragment key={slot.clip.id}>
                             <div
                               data-testid={`video-clip-${slot.clip.id}`}
-                              draggable={toolMode === 'select' && !v1Locked}
+                              data-selectable-clip-kind="v1"
+                              data-selectable-clip-id={slot.clip.id}
+                              data-selected={isMultiSelected ? 'true' : 'false'}
+                              draggable={toolMode === 'select' && !multiSelectMode && !v1Locked}
                               onDragStart={(e) => {
-                                if (toolMode !== 'select' || v1Locked) return;
+                                if (toolMode !== 'select' || multiSelectMode || e.shiftKey || v1Locked) {
+                                  e.preventDefault();
+                                  return;
+                                }
                                 setDraggingClipId(slot.clip.id);
                                 e.dataTransfer.effectAllowed = 'move';
                                 e.dataTransfer.setData('text/plain', slot.clip.id);
@@ -1036,20 +1456,32 @@ export function VideoTimelinePro({
                                   setDropTransitionClipId(null);
                               }}
                               onDrop={(e) => {
-                                e.preventDefault();
                                 const droppedTrId = extractDroppedTransitionId(e);
                                 if (droppedTrId && slotIdx > 0 && onDropTransitionOnCut) {
+                                  e.preventDefault();
+                                  e.stopPropagation();
                                   onDropTransitionOnCut(slot.clip.id, droppedTrId);
+                                } else if (draggingClipId && draggingClipId !== slot.clip.id) {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onReorderClips(draggingClipId, slot.clip.id);
                                 } else {
-                                  const src =
-                                    draggingClipId || e.dataTransfer.getData('text/plain');
-                                  if (src && src !== slot.clip.id) {
-                                    onReorderClips(src, slot.clip.id);
+                                  // Allow Media Bin or file drop to bubble to V1 track lane handler
+                                  const binPayload = extractMediaBinPayload(e);
+                                  if (binPayload && onDropMediaBinOnTrack) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    onDropMediaBinOnTrack(
+                                      track.id,
+                                      binPayload,
+                                      clientXToTimeSec(e.clientX, true)
+                                    );
                                   }
                                 }
                                 setDraggingClipId(null);
                                 setDropTargetClipId(null);
                                 setDropTransitionClipId(null);
+                                setDropTrackHighlight(null);
                               }}
                               onDragEnd={() => {
                                 setDraggingClipId(null);
@@ -1057,14 +1489,18 @@ export function VideoTimelinePro({
                                 setDropTransitionClipId(null);
                               }}
                               onClick={(e) => {
+                                if (marqueeJustFinishedRef.current) return;
                                 if (toolMode === 'razor' && !v1Locked) {
                                   const clickSec = clientXToTimeSec(e.clientX, false);
                                   onSeek(clickSec);
                                   onSplitAtTime(clickSec);
                                   return;
                                 }
-                                onSelectClip(slot.clip.id, e.shiftKey);
-                                onSeek(slot.timelineStartSec);
+                                const additive = multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey;
+                                onSelectClip(slot.clip.id, additive);
+                                if (!additive) {
+                                  onSeek(slot.timelineStartSec);
+                                }
                               }}
                               style={{
                                 left: `calc(${leftPct}% + 1px)`,
@@ -1072,10 +1508,10 @@ export function VideoTimelinePro({
                                 borderTopColor: slot.clip.colorTag,
                               }}
                               className={`absolute top-1 bottom-1 rounded-[4px] border border-t-[3px] flex flex-col justify-between px-2.5 py-1 transition-colors overflow-hidden ${
-                                isPrimary
-                                  ? 'bg-[#162d47] border-[#31a8ff] text-white'
-                                  : isMultiSelected
-                                    ? 'bg-[#1a2840] border-sky-400/75 text-white'
+                                isMultiSelected && (multiSelectMode || totalSelectedCount > 1)
+                                  ? 'bg-[#1a3354] border-[#2d8ceb] ring-1 ring-[#2d8ceb]/70 text-white'
+                                  : isPrimary
+                                    ? 'bg-[#162d47] border-[#31a8ff] text-white'
                                     : 'bg-[#141a26] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:border-[var(--studio-border-strong)]'
                               } ${
                                 isDropTarget || isTrDropTarget
@@ -1084,7 +1520,7 @@ export function VideoTimelinePro({
                               }`}
                             >
                               {/* Left Trim Handle */}
-                              {toolMode === 'select' && !v1Locked && (
+                              {toolMode === 'select' && !multiSelectMode && !v1Locked && (
                                 <div
                                   data-testid={`clip-trim-in-${slot.clip.id}`}
                                   onPointerDown={(e) =>
@@ -1096,7 +1532,7 @@ export function VideoTimelinePro({
                               )}
 
                               {/* Right Trim Handle */}
-                              {toolMode === 'select' && !v1Locked && (
+                              {toolMode === 'select' && !multiSelectMode && !v1Locked && (
                                 <div
                                   data-testid={`clip-trim-out-${slot.clip.id}`}
                                   onPointerDown={(e) =>
@@ -1107,11 +1543,25 @@ export function VideoTimelinePro({
                                 />
                               )}
 
-                              {/* Top row: Clip Name + Duration + 1-Click Delete */}
+                              {/* Top row: Optional Multi-Select Check + Clip Name + Duration + 1-Click Delete */}
                               <div className="flex items-center justify-between gap-1 min-w-0">
-                                <span className="text-[11px] font-semibold truncate">
-                                  {slotIdx + 1}. {slot.clip.name}
-                                </span>
+                                <div className="flex items-center gap-1 min-w-0">
+                                  {(multiSelectMode || totalSelectedCount > 1) && (
+                                    <span
+                                      aria-hidden="true"
+                                      className={`w-3.5 h-3.5 rounded-[2px] border flex items-center justify-center shrink-0 ${
+                                        isMultiSelected
+                                          ? 'bg-[#2d8ceb] border-[#2d8ceb] text-white'
+                                          : 'bg-[#0e1420] border-[#4b5b76] text-transparent'
+                                      }`}
+                                    >
+                                      <Check className="w-2.5 h-2.5" />
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] font-semibold truncate">
+                                    {slotIdx + 1}. {slot.clip.name}
+                                  </span>
+                                </div>
                                 <div className="flex items-center gap-1 shrink-0">
                                   <span className="text-[9.5px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
                                     {slot.effectiveDurationSec.toFixed(1)}s
@@ -1249,10 +1699,32 @@ export function VideoTimelinePro({
                   {(isOverlayVideo || isPicture) && (
                     <div
                       data-testid={`timeline-track-${track.id}`}
-                      className={`flex-1 border-b border-[var(--studio-border)]/70 relative flex items-center px-1 ${
+                      data-track-lane-id={track.id}
+                      data-track-lane-kind={isPicture ? 'picture' : 'overlay-video'}
+                      data-track-locked={track.locked ? 'true' : 'false'}
+                      onDragOver={(e) => handleTrackLaneDragOver(e, track, shortCode)}
+                      onDragLeave={(e) => handleTrackLaneDragLeave(e, track.id)}
+                      onDrop={(e) => handleTrackLaneDrop(e, track)}
+                      className={`flex-1 border-b border-[var(--studio-border)]/70 relative flex items-center px-1 transition-colors ${
                         track.visible ? '' : 'opacity-40'
+                      } ${
+                        isLaneDropActive || isPointerCrossTrackTarget
+                          ? 'bg-[#17304f]/70 ring-1 ring-inset ring-[#2d8ceb]'
+                          : ''
                       }`}
                     >
+                      {isLaneDropActive && dropTrackHighlight && (
+                        <div
+                          style={{
+                            left: `${Math.max(0, Math.min(98, (dropTrackHighlight.timeSec / safeTotal) * 100))}%`,
+                          }}
+                          className="absolute top-0 bottom-0 w-0.5 bg-[#2d8ceb] pointer-events-none z-30"
+                        >
+                          <span className="absolute top-0.5 left-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
+                            Drop on {shortCode} · {dropTrackHighlight.timeSec.toFixed(1)}s
+                          </span>
+                        </div>
+                      )}
                       {trackOverlays.length === 0 ? (
                         <button
                           type="button"
@@ -1276,8 +1748,8 @@ export function VideoTimelinePro({
                           <Plus className="w-3 h-3" />
                           <span>
                             {isPicture
-                              ? `Add Picture / Graphic overlay (${shortCode})`
-                              : `Add B-Roll / Picture-in-Picture overlay (${shortCode})`}
+                              ? `Drop Picture here or click to add (${shortCode})`
+                              : `Drop Video/B-Roll here or click to add (${shortCode})`}
                           </span>
                         </button>
                       ) : (
@@ -1291,26 +1763,48 @@ export function VideoTimelinePro({
                             Math.min(100 - leftPct, (ov.durationSec / safeTotal) * 100)
                           );
                           const isPicItem = ov.mediaKind === 'picture' || isPicture;
+                          const isOvSelected = selectedOverlayIds.includes(ov.id);
                           return (
                             <div
                               key={ov.id}
                               data-testid={`timeline-broll-${ov.id}`}
+                              data-selectable-clip-kind="overlay"
+                              data-selectable-clip-id={ov.id}
+                              data-selected={isOvSelected ? 'true' : 'false'}
                               onPointerDown={(e) => {
-                                if (!onMoveOverlayClip) return;
+                                if (multiSelectMode || e.shiftKey || !onMoveOverlayClip) return;
                                 startPositionedItemDrag(
                                   e,
                                   ov.startSec,
                                   track.locked,
-                                  (nextSec) => onMoveOverlayClip(ov.id, nextSec)
+                                  'visual',
+                                  (nextSec, targetTrackId) =>
+                                    onMoveOverlayClip(ov.id, nextSec, targetTrackId)
                                 );
+                              }}
+                              onClick={(e) => {
+                                if (marqueeJustFinishedRef.current) return;
+                                if (
+                                  onToggleOverlaySelection &&
+                                  (multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey)
+                                ) {
+                                  e.stopPropagation();
+                                  onToggleOverlaySelection(ov.id, true);
+                                }
                               }}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                               className={`absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
-                                track.locked ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'
+                                track.locked
+                                  ? 'cursor-not-allowed'
+                                  : multiSelectMode
+                                    ? 'cursor-pointer'
+                                    : 'cursor-grab active:cursor-grabbing'
                               } ${
-                                isPicItem
-                                  ? 'bg-violet-950/80 border-violet-400/60'
-                                  : 'bg-purple-950/75 border-purple-400/55'
+                                isOvSelected
+                                  ? 'bg-[#1a3354] border-[#2d8ceb] ring-1 ring-[#2d8ceb]/75'
+                                  : isPicItem
+                                    ? 'bg-violet-950/80 border-violet-400/60'
+                                    : 'bg-purple-950/75 border-purple-400/55'
                               }`}
                             >
                               {!track.locked && onTrimOverlayClip && (
@@ -1344,12 +1838,27 @@ export function VideoTimelinePro({
                               <button
                                 type="button"
                                 onClick={(e) => {
+                                  if (multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey) {
+                                    return;
+                                  }
                                   e.stopPropagation();
                                   onCycleBrollLayout(ov.id);
                                 }}
-                                title="Click to cycle layout (PiP corners, Split-Screen, Full Fit, Blend)"
+                                title="Drag horizontally or across V2/V3/P1 tracks · Click to cycle PiP / Split / Blend layout"
                                 className="min-w-0 text-left flex items-center gap-1.5 text-[10px] text-purple-100 hover:text-white truncate"
                               >
+                                {(multiSelectMode || totalSelectedCount > 1) && (
+                                  <span
+                                    aria-hidden="true"
+                                    className={`w-3 h-3 rounded-[2px] border flex items-center justify-center shrink-0 ${
+                                      isOvSelected
+                                        ? 'bg-[#2d8ceb] border-[#2d8ceb] text-white'
+                                        : 'bg-[#0e1420] border-[#4b5b76] text-transparent'
+                                    }`}
+                                  >
+                                    <Check className="w-2 h-2" />
+                                  </span>
+                                )}
                                 <span className="font-semibold truncate">{ov.name}</span>
                                 <span className="font-mono text-[9px] text-purple-300 shrink-0">
                                   {LAYOUT_SHORT[ov.layout]} · {ov.durationSec.toFixed(1)}s
@@ -1457,10 +1966,32 @@ export function VideoTimelinePro({
                   {isAudio && !isA1 && (
                     <div
                       data-testid={`timeline-track-${track.id}`}
-                      className={`flex-1 border-b border-[var(--studio-border)]/70 relative flex items-center px-1 ${
+                      data-track-lane-id={track.id}
+                      data-track-lane-kind="audio"
+                      data-track-locked={track.locked ? 'true' : 'false'}
+                      onDragOver={(e) => handleTrackLaneDragOver(e, track, shortCode)}
+                      onDragLeave={(e) => handleTrackLaneDragLeave(e, track.id)}
+                      onDrop={(e) => handleTrackLaneDrop(e, track)}
+                      className={`flex-1 border-b border-[var(--studio-border)]/70 relative flex items-center px-1 transition-colors ${
                         track.muted ? 'opacity-45' : ''
+                      } ${
+                        isLaneDropActive || isPointerCrossTrackTarget
+                          ? 'bg-emerald-950/65 ring-1 ring-inset ring-[#2d8ceb]'
+                          : ''
                       }`}
                     >
+                      {isLaneDropActive && dropTrackHighlight && (
+                        <div
+                          style={{
+                            left: `${Math.max(0, Math.min(98, (dropTrackHighlight.timeSec / safeTotal) * 100))}%`,
+                          }}
+                          className="absolute top-0 bottom-0 w-0.5 bg-[#2d8ceb] pointer-events-none z-30"
+                        >
+                          <span className="absolute top-0.5 left-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
+                            Drop on {shortCode} · {dropTrackHighlight.timeSec.toFixed(1)}s
+                          </span>
+                        </div>
+                      )}
                       {trackAudioClips.length === 0 ? (
                         <button
                           type="button"
@@ -1470,7 +2001,7 @@ export function VideoTimelinePro({
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] text-[var(--studio-ink-muted)] hover:text-emerald-300 hover:bg-emerald-500/10 transition-colors disabled:opacity-35"
                         >
                           <Plus className="w-3 h-3" />
-                          <span>Add Audio / Music / SFX clip ({shortCode})</span>
+                          <span>Drop Audio / Music / SFX here or click to add ({shortCode})</span>
                         </button>
                       ) : (
                         trackAudioClips.map((ac) => {
@@ -1483,24 +2014,46 @@ export function VideoTimelinePro({
                             Math.min(100 - leftPct, (ac.durationSec / safeTotal) * 100)
                           );
                           const bars = buildDeterministicWaveformBars(ac.id, 32);
+                          const isAudSelected = selectedAudioIds.includes(ac.id);
                           return (
                             <div
                               key={ac.id}
                               data-testid={`timeline-audio-${ac.id}`}
+                              data-selectable-clip-kind="audio"
+                              data-selectable-clip-id={ac.id}
+                              data-selected={isAudSelected ? 'true' : 'false'}
                               onPointerDown={(e) => {
-                                if (!onMoveAudioClip) return;
+                                if (multiSelectMode || e.shiftKey || !onMoveAudioClip) return;
                                 startPositionedItemDrag(
                                   e,
                                   ac.startSec,
                                   track.locked,
-                                  (nextSec) => onMoveAudioClip(ac.id, nextSec)
+                                  'audio',
+                                  (nextSec, targetTrackId) =>
+                                    onMoveAudioClip(ac.id, nextSec, targetTrackId)
                                 );
                               }}
+                              onClick={(e) => {
+                                if (marqueeJustFinishedRef.current) return;
+                                if (
+                                  onToggleAudioSelection &&
+                                  (multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey)
+                                ) {
+                                  e.stopPropagation();
+                                  onToggleAudioSelection(ac.id, true);
+                                }
+                              }}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                              className={`absolute top-1 bottom-1 rounded-[3px] bg-emerald-950/80 border border-emerald-500/50 px-2 flex items-center justify-between gap-1 overflow-hidden ${
+                              className={`absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
                                 track.locked
                                   ? 'cursor-not-allowed'
-                                  : 'cursor-grab active:cursor-grabbing'
+                                  : multiSelectMode
+                                    ? 'cursor-pointer'
+                                    : 'cursor-grab active:cursor-grabbing'
+                              } ${
+                                isAudSelected
+                                  ? 'bg-[#1a3354] border-[#2d8ceb] ring-1 ring-[#2d8ceb]/75'
+                                  : 'bg-emerald-950/80 border-emerald-500/50'
                               }`}
                             >
                               {/* Mini Waveform Background */}
@@ -1546,10 +2099,24 @@ export function VideoTimelinePro({
                                 </>
                               )}
 
-                              <span className="relative z-10 text-[10px] font-medium text-emerald-100 truncate">
-                                {ac.name} ·{' '}
-                                <span className="font-mono text-emerald-300">
-                                  {ac.durationSec.toFixed(1)}s
+                              <span className="relative z-10 flex items-center gap-1.5 text-[10px] font-medium text-emerald-100 truncate">
+                                {(multiSelectMode || totalSelectedCount > 1) && (
+                                  <span
+                                    aria-hidden="true"
+                                    className={`w-3 h-3 rounded-[2px] border flex items-center justify-center shrink-0 ${
+                                      isAudSelected
+                                        ? 'bg-[#2d8ceb] border-[#2d8ceb] text-white'
+                                        : 'bg-[#0e1420] border-[#4b5b76] text-transparent'
+                                    }`}
+                                  >
+                                    <Check className="w-2 h-2" />
+                                  </span>
+                                )}
+                                <span className="truncate">
+                                  {ac.name} ·{' '}
+                                  <span className="font-mono text-emerald-300">
+                                    {ac.durationSec.toFixed(1)}s
+                                  </span>
                                 </span>
                               </span>
                               <button

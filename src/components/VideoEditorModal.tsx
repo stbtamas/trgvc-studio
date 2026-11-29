@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  CheckSquare,
   Clapperboard,
   Clock,
   Copy,
@@ -29,6 +30,7 @@ import {
   SkipForward,
   Sliders,
   Sparkles,
+  Trash2,
   Type,
   Upload,
   Volume2,
@@ -93,11 +95,15 @@ import {
 } from '../utils/videoEditorMaster500';
 import {
   clampTransitionDurationSec,
-  removeClipsFromTimeline,
+  removeMultiTrackSelection,
+  reorderTimelineTracks,
   resolveMonitorCanvasDimensions,
+  toggleMultiSelectionId,
   TRANSITION_DURATION_MAX_SEC,
   TRANSITION_DURATION_MIN_SEC,
   TRANSITION_DURATION_STEP_SEC,
+  type MediaBinDragPayload,
+  type MultiTrackSelectionIds,
 } from '../utils/videoEditorTimelineActions';
 import {
   computeOverlayRect,
@@ -697,7 +703,10 @@ export function VideoEditorModal({
 
   // Pro Multi-Track Timeline & Media Bin State
   const [showMediaBin, setShowMediaBin] = useState<boolean>(true);
+  const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>(['clip-demo-1']);
+  const [selectedOverlayIds, setSelectedOverlayIds] = useState<string[]>([]);
+  const [selectedAudioIds, setSelectedAudioIds] = useState<string[]>([]);
   const [brollClips, setBrollClips] = useState<BrollOverlayClip[]>([]);
   const [audioClips, setAudioClips] = useState<AudioTrackClip[]>([]);
   const [pictureAssets, setPictureAssets] = useState<MediaBinAssetItem[]>([]);
@@ -1072,32 +1081,61 @@ export function VideoEditorModal({
     );
   }, []);
 
-  const handleDeleteClipsByIds = useCallback(
-    (clipIds: string[]) => {
-      if (clipIds.length === 0 || clips.length === 0) return;
+  const handleDeleteMultiTrackSelection = useCallback(
+    (v1Ids: readonly string[], overlayIds: readonly string[], audioIds: readonly string[]) => {
       const v1Track = tracks.find((t) => t.id === 'v1');
-      if (v1Track?.locked) {
-        showNotice('Unlock Track V1 to delete clips');
+      const allowedV1Ids = v1Track?.locked ? [] : v1Ids;
+      const res = removeMultiTrackSelection({
+        clips,
+        brollClips,
+        audioClips,
+        v1Ids: allowedV1Ids,
+        overlayIds,
+        audioIds,
+        currentSelectedV1Id: selectedClipId,
+      });
+      if (res.removedCount === 0) {
+        if (v1Track?.locked && v1Ids.length > 0) {
+          showNotice('Unlock Track V1 to delete V1 clips');
+        }
         return;
       }
-      const res = removeClipsFromTimeline(clips, clipIds, selectedClipId);
-      if (res.removedClips.length === 0) return;
       pushTimelineHistory();
       setClips(res.clips);
-      setSelectedClipId(res.nextSelectedClipId);
-      setSelectedClipIds(res.nextSelectedClipId ? [res.nextSelectedClipId] : []);
+      setBrollClips(res.brollClips);
+      setAudioClips(res.audioClips);
+      setSelectedClipId(res.nextSelectedV1Id);
+      setSelectedClipIds(res.nextSelectedV1Id ? [res.nextSelectedV1Id] : []);
+      setSelectedOverlayIds([]);
+      setSelectedAudioIds([]);
       if (res.clips.length === 0) {
         setIsPlaying(false);
         setPlayheadSec(0);
       }
       showNotice(
-        res.removedClips.length === 1
-          ? `Deleted "${res.removedClips[0].name}" from timeline (Ctrl+Z to undo)`
-          : `Deleted ${res.removedClips.length} clips from timeline (Ctrl+Z to undo)`
+        res.removedCount === 1
+          ? 'Deleted 1 selected item from timeline (Ctrl+Z to undo)'
+          : `Deleted ${res.removedCount} selected items simultaneously (Ctrl+Z to undo)`
       );
     },
-    [clips, pushTimelineHistory, selectedClipId, showNotice, tracks]
+    [audioClips, brollClips, clips, pushTimelineHistory, selectedClipId, showNotice, tracks]
   );
+
+  const handleDeleteCurrentSelection = useCallback(() => {
+    const v1Ids =
+      selectedClipIds.length > 0
+        ? selectedClipIds
+        : selectedOverlayIds.length === 0 && selectedAudioIds.length === 0 && selectedClip
+          ? [selectedClip.id]
+          : [];
+    handleDeleteMultiTrackSelection(v1Ids, selectedOverlayIds, selectedAudioIds);
+  }, [
+    handleDeleteMultiTrackSelection,
+    selectedAudioIds,
+    selectedClip,
+    selectedClipIds,
+    selectedOverlayIds,
+  ]);
 
   const handleClearTimeline = useCallback(() => {
     if (clips.length === 0 && brollClips.length === 0 && audioClips.length === 0) return;
@@ -1107,6 +1145,9 @@ export function VideoEditorModal({
     setAudioClips([]);
     setSelectedClipId('');
     setSelectedClipIds([]);
+    setSelectedOverlayIds([]);
+    setSelectedAudioIds([]);
+    setMultiSelectMode(false);
     setIsPlaying(false);
     setPlayheadSec(0);
     showNotice('Cleared timeline (Ctrl+Z to undo)');
@@ -1125,16 +1166,18 @@ export function VideoEditorModal({
         else handleUndoTimeline();
         return;
       }
+      if (e.key === 'Escape' && (multiSelectMode || selectedClipIds.length > 1 || selectedOverlayIds.length > 0 || selectedAudioIds.length > 0)) {
+        e.preventDefault();
+        setMultiSelectMode(false);
+        setSelectedOverlayIds([]);
+        setSelectedAudioIds([]);
+        setSelectedClipIds(selectedClip ? [selectedClip.id] : []);
+        return;
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (clips.length > 0) {
+        if (clips.length > 0 || selectedOverlayIds.length > 0 || selectedAudioIds.length > 0) {
           e.preventDefault();
-          const idsToDelete =
-            selectedClipIds.length > 0
-              ? selectedClipIds
-              : selectedClip
-                ? [selectedClip.id]
-                : [];
-          handleDeleteClipsByIds(idsToDelete);
+          handleDeleteCurrentSelection();
         }
         return;
       }
@@ -1143,8 +1186,10 @@ export function VideoEditorModal({
         setIsPlaying((p) => !p);
       } else if (e.key.toLowerCase() === 'v') {
         setToolMode('select');
+        setMultiSelectMode(false);
       } else if (e.key.toLowerCase() === 'c') {
         setToolMode('razor');
+        setMultiSelectMode(false);
       } else if (e.key.toLowerCase() === 'm') {
         pushTimelineHistory();
         setMarkers((prev) => [
@@ -1167,13 +1212,16 @@ export function VideoEditorModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     clips.length,
-    handleDeleteClipsByIds,
+    handleDeleteCurrentSelection,
     handleRedoTimeline,
     handleUndoTimeline,
     isOpen,
+    multiSelectMode,
     pushTimelineHistory,
+    selectedAudioIds.length,
     selectedClip,
-    selectedClipIds,
+    selectedClipIds.length,
+    selectedOverlayIds.length,
     showNotice,
   ]);
 
@@ -2329,7 +2377,8 @@ export function VideoEditorModal({
 
   const handleAddMediaBinToV2 = (
     item: MediaBinAssetItem,
-    targetTrackId?: TimelineTrackId
+    targetTrackId?: TimelineTrackId,
+    explicitStartSec?: number
   ) => {
     pushTimelineHistory();
     const resolvedTrackId =
@@ -2338,6 +2387,10 @@ export function VideoEditorModal({
         (t) => (t.kind ?? inferTrackKind(t)) === 'video' && t.id !== 'v1'
       )?.id ??
       'v2';
+    const startSec =
+      typeof explicitStartSec === 'number' && Number.isFinite(explicitStartSec)
+        ? Math.max(0, Number(explicitStartSec.toFixed(2)))
+        : Number(playheadSec.toFixed(2));
     const id = `broll-${Date.now()}-${brollClips.length}`;
     const newOverlay: BrollOverlayClip = {
       id,
@@ -2346,7 +2399,7 @@ export function VideoEditorModal({
       name: item.name,
       sourceKind: item.sourceKind,
       fileIndex: item.fileIndex,
-      startSec: Number(playheadSec.toFixed(2)),
+      startSec,
       durationSec: Math.min(8, Math.max(2, item.durationSec)),
       layout: 'pip-br',
       opacityPct: 96,
@@ -2355,7 +2408,7 @@ export function VideoEditorModal({
     };
     setBrollClips((prev) => [...prev, newOverlay]);
     showNotice(
-      `Added "${item.name}" as Picture-in-Picture on Track ${resolvedTrackId.toUpperCase()}`
+      `Placed "${item.name}" on Track ${resolvedTrackId.toUpperCase()} at ${startSec.toFixed(1)}s`
     );
   };
 
@@ -2377,9 +2430,17 @@ export function VideoEditorModal({
   );
 
   const handleAddPictureToTrack = useCallback(
-    (item: MediaBinAssetItem, explicitTrackId?: TimelineTrackId) => {
+    (
+      item: MediaBinAssetItem,
+      explicitTrackId?: TimelineTrackId,
+      explicitStartSec?: number
+    ) => {
       pushTimelineHistory();
       const targetTrackId = explicitTrackId ?? ensureTrackForKind('picture');
+      const startSec =
+        typeof explicitStartSec === 'number' && Number.isFinite(explicitStartSec)
+          ? Math.max(0, Number(explicitStartSec.toFixed(2)))
+          : Number(playheadSec.toFixed(2));
       const id = `pic-${Date.now()}-${brollClips.length}`;
       const newPic: BrollOverlayClip = {
         id,
@@ -2390,7 +2451,7 @@ export function VideoEditorModal({
         fileIndex: item.fileIndex,
         imageUrl: item.previewUrl,
         demoPictureStyle: item.demoPictureStyle ?? 'sunset-card',
-        startSec: Number(playheadSec.toFixed(2)),
+        startSec,
         durationSec: Math.max(2, Math.min(12, item.durationSec || 5)),
         layout: 'pip-tr',
         opacityPct: 100,
@@ -2399,16 +2460,24 @@ export function VideoEditorModal({
       };
       setBrollClips((prev) => [...prev, newPic]);
       showNotice(
-        `Placed picture "${item.name}" on Track ${targetTrackId.toUpperCase()}`
+        `Placed picture "${item.name}" on Track ${targetTrackId.toUpperCase()} at ${startSec.toFixed(1)}s`
       );
     },
     [brollClips.length, ensureTrackForKind, playheadSec, pushTimelineHistory, showNotice]
   );
 
   const handleAddAudioToTrack = useCallback(
-    (item: MediaBinAssetItem, explicitTrackId?: TimelineTrackId) => {
+    (
+      item: MediaBinAssetItem,
+      explicitTrackId?: TimelineTrackId,
+      explicitStartSec?: number
+    ) => {
       pushTimelineHistory();
       const targetTrackId = explicitTrackId ?? ensureTrackForKind('audio');
+      const startSec =
+        typeof explicitStartSec === 'number' && Number.isFinite(explicitStartSec)
+          ? Math.max(0, Number(explicitStartSec.toFixed(2)))
+          : Number(playheadSec.toFixed(2));
       const id = `aud-${Date.now()}-${audioClips.length}`;
       const nextAudio: AudioTrackClip = {
         id,
@@ -2416,7 +2485,7 @@ export function VideoEditorModal({
         name: item.name,
         sourceKind: item.sourceKind,
         audioUrl: item.previewUrl,
-        startSec: Number(playheadSec.toFixed(2)),
+        startSec,
         durationSec: Math.max(1.5, item.durationSec || 6),
         volumePct: 100,
         muted: false,
@@ -2424,10 +2493,102 @@ export function VideoEditorModal({
       };
       setAudioClips((prev) => [...prev, nextAudio]);
       showNotice(
-        `Added audio "${item.name}" to Track ${targetTrackId.toUpperCase()}`
+        `Placed audio "${item.name}" on Track ${targetTrackId.toUpperCase()} at ${startSec.toFixed(1)}s`
       );
     },
     [audioClips.length, ensureTrackForKind, playheadSec, pushTimelineHistory, showNotice]
+  );
+
+  const handleDropMediaBinOnTrack = useCallback(
+    (trackId: TimelineTrackId, payload: MediaBinDragPayload, dropTimeSec: number) => {
+      const targetTrack = tracks.find((t) => t.id === trackId);
+      const trackKind = targetTrack ? (targetTrack.kind ?? inferTrackKind(targetTrack)) : 'video';
+      const picStyle: MediaBinAssetItem['demoPictureStyle'] =
+        payload.demoPictureStyle === 'studio-badge' || payload.demoPictureStyle === 'neon-frame'
+          ? payload.demoPictureStyle
+          : 'sunset-card';
+      const assetItem: MediaBinAssetItem = {
+        id: payload.id,
+        mediaKind: payload.mediaKind,
+        name: payload.name,
+        sourceKind: payload.sourceKind,
+        fileIndex: payload.fileIndex,
+        durationSec: payload.durationSec,
+        width: payload.mediaKind === 'audio' ? 0 : 1920,
+        height: payload.mediaKind === 'audio' ? 0 : 1080,
+        codecLabel: payload.mediaKind.toUpperCase(),
+        previewUrl: payload.previewUrl,
+        demoPictureStyle: picStyle,
+      };
+
+      // Dropped onto Main Video Track V1
+      if (trackId === 'v1' && payload.mediaKind === 'video') {
+        pushTimelineHistory();
+        const id = `clip-bin-${clipCounterRef.current++}`;
+        const nextClip = createVideoClip({
+          id,
+          name: assetItem.name,
+          sourceKind: assetItem.sourceKind,
+          fileIndex: assetItem.fileIndex,
+          durationSec: assetItem.durationSec,
+          colorIndex: clips.length,
+        });
+        const insertIdx = timelineSlots.findIndex(
+          (slot) => dropTimeSec < slot.timelineStartSec + slot.effectiveDurationSec * 0.5
+        );
+        setClips((prev) => {
+          if (insertIdx < 0 || insertIdx >= prev.length) return [...prev, nextClip];
+          const copy = [...prev];
+          copy.splice(insertIdx, 0, nextClip);
+          return copy;
+        });
+        setSelectedClipId(id);
+        setSelectedClipIds([id]);
+        showNotice(`Dropped "${assetItem.name}" onto Track V1`);
+        return;
+      }
+
+      // Dropped onto an Audio track (A2, A3+) or dragging an Audio asset
+      if (trackKind === 'audio' || payload.mediaKind === 'audio') {
+        const audioTrackId =
+          trackKind === 'audio' && trackId !== 'a1' ? trackId : ensureTrackForKind('audio');
+        handleAddAudioToTrack(assetItem, audioTrackId, dropTimeSec);
+        return;
+      }
+
+      // Dropped Picture asset or dropped onto a Picture track (P1+)
+      if (payload.mediaKind === 'picture' || trackKind === 'picture') {
+        const picTrackId = trackId === 'v1' ? ensureTrackForKind('picture') : trackId;
+        handleAddPictureToTrack(assetItem, picTrackId, dropTimeSec);
+        return;
+      }
+
+      // Video asset dropped onto V2 / V3+ overlay track
+      handleAddMediaBinToV2(assetItem, trackId, dropTimeSec);
+    },
+    [
+      clips.length,
+      ensureTrackForKind,
+      handleAddAudioToTrack,
+      handleAddMediaBinToV2,
+      handleAddPictureToTrack,
+      pushTimelineHistory,
+      showNotice,
+      timelineSlots,
+      tracks,
+    ]
+  );
+
+  const handleReorderTracks = useCallback(
+    (sourceTrackId: TimelineTrackId, targetTrackId: TimelineTrackId) => {
+      if (sourceTrackId === targetTrackId) return;
+      pushTimelineHistory();
+      setTracks((prev) => reorderTimelineTracks(prev, sourceTrackId, targetTrackId));
+      showNotice(
+        `Reordered Track ${sourceTrackId.toUpperCase()} → ${targetTrackId.toUpperCase()}`
+      );
+    },
+    [pushTimelineHistory, showNotice]
   );
 
   const handleImportPictureFiles = async (fileList: FileList | File[]) => {
@@ -3719,11 +3880,14 @@ export function VideoEditorModal({
             >
               <button
                 type="button"
-                aria-pressed={toolMode === 'select'}
-                onClick={() => setToolMode('select')}
+                aria-pressed={toolMode === 'select' && !multiSelectMode}
+                onClick={() => {
+                  setToolMode('select');
+                  setMultiSelectMode(false);
+                }}
                 title="Selection Tool (V)"
                 className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
-                  toolMode === 'select'
+                  toolMode === 'select' && !multiSelectMode
                     ? 'bg-[#2d8ceb] text-white'
                     : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
                 }`}
@@ -3732,8 +3896,29 @@ export function VideoEditorModal({
               </button>
               <button
                 type="button"
+                data-testid="premiere-vertical-multiselect-btn"
+                aria-pressed={multiSelectMode}
+                onClick={() => {
+                  setToolMode('select');
+                  setMultiSelectMode((m) => !m);
+                }}
+                title="Multi-Select Mode (Click clips or Shift+drag marquee)"
+                aria-label="Multi-Select Mode"
+                className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
+                  multiSelectMode
+                    ? 'bg-[#2d8ceb] text-white'
+                    : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
                 aria-pressed={toolMode === 'razor'}
-                onClick={() => setToolMode('razor')}
+                onClick={() => {
+                  setToolMode('razor');
+                  setMultiSelectMode(false);
+                }}
                 title="Razor Tool (C)"
                 className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
                   toolMode === 'razor'
@@ -3783,6 +3968,21 @@ export function VideoEditorModal({
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
+              <button
+                type="button"
+                data-testid="premiere-vertical-trash-btn"
+                disabled={
+                  clips.length === 0 &&
+                  selectedOverlayIds.length === 0 &&
+                  selectedAudioIds.length === 0
+                }
+                onClick={handleDeleteCurrentSelection}
+                title="Delete Selected Timeline Items (Delete / Backspace)"
+                aria-label="Delete Selected Timeline Items"
+                className="w-7 h-7 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-red-300 hover:bg-red-500/20 disabled:opacity-30 transition-colors mt-auto"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
             </div>
 
             {/* Pro Multi-Track NLE Timeline (Premiere Pro CC style: V1/V2/V3+, P1+, T1, A1/A2/A3+) */}
@@ -3793,6 +3993,9 @@ export function VideoEditorModal({
               playheadSec={playheadSec}
               selectedClipId={selectedClip?.id ?? selectedClipId}
               selectedClipIds={selectedClipIds}
+              selectedOverlayIds={selectedOverlayIds}
+              selectedAudioIds={selectedAudioIds}
+              multiSelectMode={multiSelectMode}
               brollClips={brollClips}
               audioClips={audioClips}
               markers={markers}
@@ -3808,19 +4011,56 @@ export function VideoEditorModal({
               studioTrackTitle={studioTrackTitle}
               hasStudioAudio={Boolean(studioAudioBlob)}
               onSeek={(sec) => setPlayheadSec(sec)}
-              onSelectClip={(clipId, shiftKey) => {
+              onToggleMultiSelectMode={() => {
+                const next = !multiSelectMode;
+                setMultiSelectMode(next);
+                showNotice(
+                  next
+                    ? 'Multi-Select Mode ON — click clips or drag to marquee select, then press Delete'
+                    : 'Multi-Select Mode OFF'
+                );
+              }}
+              onSelectClip={(clipId, additive) => {
                 setSelectedClipId(clipId);
-                if (shiftKey) {
-                  setSelectedClipIds((prev) =>
-                    prev.includes(clipId)
-                      ? prev.length > 1
-                        ? prev.filter((id) => id !== clipId)
-                        : prev
-                      : [...prev, clipId]
-                  );
+                if (additive) {
+                  setSelectedClipIds((prev) => toggleMultiSelectionId(prev, clipId));
                 } else {
                   setSelectedClipIds([clipId]);
+                  setSelectedOverlayIds([]);
+                  setSelectedAudioIds([]);
                 }
+              }}
+              onToggleOverlaySelection={(overlayId, additive) => {
+                if (additive) {
+                  setSelectedOverlayIds((prev) => toggleMultiSelectionId(prev, overlayId));
+                } else {
+                  setSelectedClipIds([]);
+                  setSelectedAudioIds([]);
+                  setSelectedOverlayIds([overlayId]);
+                }
+              }}
+              onToggleAudioSelection={(audioId, additive) => {
+                if (additive) {
+                  setSelectedAudioIds((prev) => toggleMultiSelectionId(prev, audioId));
+                } else {
+                  setSelectedClipIds([]);
+                  setSelectedOverlayIds([]);
+                  setSelectedAudioIds([audioId]);
+                }
+              }}
+              onApplyMarqueeSelection={(sel: MultiTrackSelectionIds) => {
+                setSelectedClipIds(sel.v1Ids);
+                setSelectedOverlayIds(sel.overlayIds);
+                setSelectedAudioIds(sel.audioIds);
+                if (sel.v1Ids.length > 0) {
+                  setSelectedClipId(sel.v1Ids[0]);
+                }
+              }}
+              onSelectAllClips={() => {
+                setSelectedClipIds(clips.map((c) => c.id));
+                setSelectedOverlayIds(brollClips.map((b) => b.id));
+                setSelectedAudioIds(audioClips.map((a) => a.id));
+                if (clips.length > 0) setSelectedClipId(clips[0].id);
               }}
               onSplitAtTime={(sec) => {
                 pushTimelineHistory();
@@ -3850,21 +4090,11 @@ export function VideoEditorModal({
                 pushTimelineHistory();
                 runNleAction('nle-duplicate-clip');
               }}
-              onDeleteSelectedClip={() => {
-                const ids =
-                  selectedClipIds.length > 0
-                    ? selectedClipIds
-                    : selectedClip
-                      ? [selectedClip.id]
-                      : [];
-                handleDeleteClipsByIds(ids);
-              }}
+              onDeleteSelectedClip={handleDeleteCurrentSelection}
               onDeleteClipById={(clipId) => {
-                handleDeleteClipsByIds([clipId]);
+                handleDeleteMultiTrackSelection([clipId], [], []);
               }}
-              onBatchDeleteSelected={() => {
-                handleDeleteClipsByIds(selectedClipIds);
-              }}
+              onBatchDeleteSelected={handleDeleteCurrentSelection}
               onClearTimeline={handleClearTimeline}
               onMoveSelectedClip={(dir) => {
                 pushTimelineHistory();
@@ -3979,8 +4209,10 @@ export function VideoEditorModal({
                   );
                 }
               }}
-              onMoveOverlayClip={(overlayId, nextStartSec) => {
-                setBrollClips((prev) => moveOverlayClip(prev, overlayId, nextStartSec));
+              onMoveOverlayClip={(overlayId, nextStartSec, targetTrackId) => {
+                setBrollClips((prev) =>
+                  moveOverlayClip(prev, overlayId, nextStartSec, targetTrackId)
+                );
               }}
               onTrimOverlayClip={(overlayId, edge, deltaSec) => {
                 setBrollClips((prev) => trimOverlayClip(prev, overlayId, edge, deltaSec));
@@ -4035,8 +4267,10 @@ export function VideoEditorModal({
                   );
                 }
               }}
-              onMoveAudioClip={(audioId, nextStartSec) => {
-                setAudioClips((prev) => moveAudioClip(prev, audioId, nextStartSec));
+              onMoveAudioClip={(audioId, nextStartSec, targetTrackId) => {
+                setAudioClips((prev) =>
+                  moveAudioClip(prev, audioId, nextStartSec, targetTrackId)
+                );
               }}
               onTrimAudioClip={(audioId, edge, deltaSec) => {
                 setAudioClips((prev) => trimAudioClip(prev, audioId, edge, deltaSec));
@@ -4046,6 +4280,11 @@ export function VideoEditorModal({
                 setAudioClips((prev) => prev.filter((ac) => ac.id !== audioId));
                 showNotice('Removed audio track clip');
               }}
+              onDropMediaBinOnTrack={handleDropMediaBinOnTrack}
+              onDropFilesOnTrack={(_trackId, files) => {
+                void handleSmartDropFiles(files);
+              }}
+              onReorderTracks={handleReorderTracks}
               onOpenTitlesTab={() => setActiveTab('titles')}
               onToggleStudioAudio={() => runNleAction('nle-sync-studio-audio')}
               onUndo={handleUndoTimeline}
@@ -4075,7 +4314,12 @@ export function VideoEditorModal({
                 );
                 showNotice(`Toggled mute on ${selectedClipIds.length} selected clips`);
               }}
-              onClearMultiSelection={() => setSelectedClipIds(selectedClip ? [selectedClip.id] : [])}
+              onClearMultiSelection={() => {
+                setMultiSelectMode(false);
+                setSelectedClipIds(selectedClip ? [selectedClip.id] : []);
+                setSelectedOverlayIds([]);
+                setSelectedAudioIds([]);
+              }}
             />
           </div>
 

@@ -163,3 +163,223 @@ export function removeClipsFromTimeline(
     nextSelectedClipId,
   };
 }
+
+export interface MarqueeRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export interface SelectableItemBox {
+  id: string;
+  kind: 'v1' | 'overlay' | 'audio';
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface MultiTrackSelectionIds {
+  v1Ids: string[];
+  overlayIds: string[];
+  audioIds: string[];
+}
+
+export function computeMarqueeRect(
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number
+): MarqueeRect {
+  const left = Math.min(startX, currentX);
+  const top = Math.min(startY, currentY);
+  const right = Math.max(startX, currentX);
+  const bottom = Math.max(startY, currentY);
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width: right - left,
+    height: bottom - top,
+  };
+}
+
+export function findItemsIntersectingMarquee(
+  marquee: MarqueeRect,
+  items: readonly SelectableItemBox[]
+): MultiTrackSelectionIds {
+  const v1Ids: string[] = [];
+  const overlayIds: string[] = [];
+  const audioIds: string[] = [];
+
+  for (const item of items) {
+    const intersects =
+      item.left <= marquee.right &&
+      item.right >= marquee.left &&
+      item.top <= marquee.bottom &&
+      item.bottom >= marquee.top;
+    if (!intersects) continue;
+    if (item.kind === 'v1') v1Ids.push(item.id);
+    else if (item.kind === 'overlay') overlayIds.push(item.id);
+    else if (item.kind === 'audio') audioIds.push(item.id);
+  }
+
+  return { v1Ids, overlayIds, audioIds };
+}
+
+export function toggleMultiSelectionId(currentIds: readonly string[], targetId: string): string[] {
+  if (!targetId) return [...currentIds];
+  if (currentIds.includes(targetId)) {
+    return currentIds.filter((id) => id !== targetId);
+  }
+  return [...currentIds, targetId];
+}
+
+export interface RemoveMultiTrackInput<TOverlay extends { id: string }, TAudio extends { id: string }> {
+  clips: VideoClipItem[];
+  brollClips: TOverlay[];
+  audioClips: TAudio[];
+  v1Ids: readonly string[];
+  overlayIds: readonly string[];
+  audioIds: readonly string[];
+  currentSelectedV1Id: string;
+}
+
+export interface RemoveMultiTrackResult<TOverlay extends { id: string }, TAudio extends { id: string }> {
+  clips: VideoClipItem[];
+  brollClips: TOverlay[];
+  audioClips: TAudio[];
+  nextSelectedV1Id: string;
+  removedCount: number;
+  removedV1Count: number;
+  removedOverlayCount: number;
+  removedAudioCount: number;
+}
+
+/**
+ * Atomically removes all selected items across V1 clips, V2/Picture overlays,
+ * and Audio track clips in one operation.
+ */
+export function removeMultiTrackSelection<
+  TOverlay extends { id: string },
+  TAudio extends { id: string },
+>(input: RemoveMultiTrackInput<TOverlay, TAudio>): RemoveMultiTrackResult<TOverlay, TAudio> {
+  const v1Res = removeClipsFromTimeline(
+    input.clips,
+    [...input.v1Ids],
+    input.currentSelectedV1Id
+  );
+
+  const overlaySet = new Set(input.overlayIds);
+  const nextBroll =
+    overlaySet.size > 0
+      ? input.brollClips.filter((item) => !overlaySet.has(item.id))
+      : input.brollClips;
+  const removedOverlayCount = input.brollClips.length - nextBroll.length;
+
+  const audioSet = new Set(input.audioIds);
+  const nextAudio =
+    audioSet.size > 0
+      ? input.audioClips.filter((item) => !audioSet.has(item.id))
+      : input.audioClips;
+  const removedAudioCount = input.audioClips.length - nextAudio.length;
+
+  const removedV1Count = v1Res.removedClips.length;
+  const removedCount = removedV1Count + removedOverlayCount + removedAudioCount;
+
+  return {
+    clips: v1Res.clips,
+    brollClips: nextBroll,
+    audioClips: nextAudio,
+    nextSelectedV1Id: v1Res.nextSelectedClipId,
+    removedCount,
+    removedV1Count,
+    removedOverlayCount,
+    removedAudioCount,
+  };
+}
+
+export const MEDIA_BIN_DRAG_MIME = 'application/x-vexora-media-bin-item';
+
+export interface MediaBinDragPayload {
+  id: string;
+  name: string;
+  mediaKind: 'video' | 'picture' | 'audio';
+  sourceKind: 'demo' | 'upload';
+  fileIndex: number;
+  durationSec: number;
+  previewUrl?: string;
+  demoPictureStyle?:
+    | 'sunset-card'
+    | 'studio-badge'
+    | 'neon-frame'
+    | 'poster'
+    | 'logo'
+    | 'frame'
+    | 'lower-third';
+  demoAudioStyle?: 'synth-bed' | 'drums' | 'ambient' | 'sfx-riser';
+}
+
+export function serializeMediaBinDragPayload(payload: MediaBinDragPayload): string {
+  return JSON.stringify({
+    v: 1,
+    kind: 'media-bin-item',
+    ...payload,
+  });
+}
+
+export function parseMediaBinDragPayload(raw: string | null | undefined): MediaBinDragPayload | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<MediaBinDragPayload> & { kind?: string };
+    if (parsed.kind !== 'media-bin-item') return null;
+    if (!parsed.id || !parsed.name || !parsed.mediaKind) return null;
+    if (parsed.mediaKind !== 'video' && parsed.mediaKind !== 'picture' && parsed.mediaKind !== 'audio') {
+      return null;
+    }
+    return {
+      id: parsed.id,
+      name: parsed.name,
+      mediaKind: parsed.mediaKind,
+      sourceKind: parsed.sourceKind === 'upload' ? 'upload' : 'demo',
+      fileIndex: typeof parsed.fileIndex === 'number' ? parsed.fileIndex : 0,
+      durationSec: typeof parsed.durationSec === 'number' && parsed.durationSec > 0 ? parsed.durationSec : 5,
+      previewUrl: typeof parsed.previewUrl === 'string' ? parsed.previewUrl : undefined,
+      demoPictureStyle: parsed.demoPictureStyle,
+      demoAudioStyle: parsed.demoAudioStyle,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reorders timeline tracks within their Premiere lane group (visual tracks stay above
+ * title/audio tracks; audio tracks stay within the audio group).
+ */
+export function reorderTimelineTracks<TTrack extends { id: string; kind?: string }>(
+  tracks: readonly TTrack[],
+  sourceTrackId: string,
+  targetTrackId: string
+): TTrack[] {
+  if (sourceTrackId === targetTrackId) return [...tracks];
+  const srcIdx = tracks.findIndex((t) => t.id === sourceTrackId);
+  const dstIdx = tracks.findIndex((t) => t.id === targetTrackId);
+  if (srcIdx < 0 || dstIdx < 0) return [...tracks];
+
+  const isAudioGroup = (t: TTrack) => t.kind === 'audio' || t.id.startsWith('a');
+  const isTitle = (t: TTrack) => t.kind === 'title' || t.id === 't1';
+  if (isTitle(tracks[srcIdx]) || isTitle(tracks[dstIdx])) return [...tracks];
+  if (isAudioGroup(tracks[srcIdx]) !== isAudioGroup(tracks[dstIdx])) return [...tracks];
+
+  const next = [...tracks];
+  const [moved] = next.splice(srcIdx, 1);
+  next.splice(dstIdx, 0, moved);
+  return next;
+}
+
+

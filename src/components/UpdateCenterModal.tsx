@@ -95,6 +95,24 @@ export function UpdateCenterModal({
     }
   };
 
+  const handleCheckClick = async () => {
+    setSavedNotice(null);
+    const trimmedInput = repoInput.trim();
+    const currentRepo = (serverUpdate.githubRepo || '').trim();
+    if (trimmedInput && trimmedInput !== currentRepo) {
+      const res = await onSaveGithubConfig(trimmedInput, autoCheckInput);
+      if (res.ok) {
+        setSavedNotice(`Connected to GitHub (${trimmedInput}) and checked latest release.`);
+      }
+      return;
+    }
+    onCheckForUpdates();
+  };
+
+  const hasDownloadableRelease = Boolean(
+    serverUpdate.installerUrl || serverUpdate.downloadUrl || serverUpdate.zipDownloadUrl
+  );
+
   return (
     <div
       role="dialog"
@@ -173,15 +191,15 @@ export function UpdateCenterModal({
               <button
                 type="button"
                 data-testid="update-center-check-btn"
-                disabled={isChecking || isInstalling}
-                onClick={onCheckForUpdates}
+                disabled={isChecking || isInstalling || isSavingConfig}
+                onClick={() => void handleCheckClick()}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-[#e4e9f5] disabled:opacity-50 transition-colors shrink-0"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${isChecking ? 'animate-spin text-[#00d8ff]' : ''}`}
+                  className={`w-3.5 h-3.5 ${isChecking || isSavingConfig ? 'animate-spin text-[#00d8ff]' : ''}`}
                   aria-hidden="true"
                 />
-                <span>{isChecking ? 'Checking...' : 'Check GitHub'}</span>
+                <span>{isChecking || isSavingConfig ? 'Checking...' : 'Check GitHub'}</span>
               </button>
             </div>
 
@@ -257,6 +275,32 @@ export function UpdateCenterModal({
               </div>
             )}
 
+            {!hasGithubUpdate && !swUpdateReady && hasDownloadableRelease && (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  data-testid="update-center-reinstall-btn"
+                  disabled={isInstalling}
+                  onClick={() => void onInstallUpdate()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-[#e4e9f5] disabled:opacity-50 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                  <span>Re-download / Reinstall v{serverUpdate.latestVersion}</span>
+                </button>
+                {serverUpdate.changelogUrl && (
+                  <a
+                    href={serverUpdate.changelogUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-[#cbd3e3] transition-colors"
+                  >
+                    <span>GitHub Releases</span>
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            )}
+
             {/* Live Install Progress */}
             {installProgress.status !== 'idle' && (
               <div
@@ -286,6 +330,29 @@ export function UpdateCenterModal({
                     </span>
                   )}
                 </div>
+                {installProgress.status === 'error' && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void onInstallUpdate()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white transition-colors"
+                    >
+                      <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                      <span>Retry Update</span>
+                    </button>
+                    {serverUpdate.changelogUrl && (
+                      <a
+                        href={serverUpdate.changelogUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-[11px] text-[#e4e9f5] transition-colors"
+                      >
+                        <span>Download Directly on GitHub</span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                )}
                 {installProgress.status !== 'error' && (
                   <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
                     <div

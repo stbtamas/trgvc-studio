@@ -10,6 +10,7 @@ const desktopSecurity = require('../../electron/desktopSecurity.cjs') as {
   isAllowedAuthPopupInitialUrl: (url: string) => boolean;
   sanitizeElectronUserAgentForGoogleAuth: (ua: string) => string;
   isAllowedGithubUpdateUrl: (url: string) => boolean;
+  shouldSendGithubAuthHeader: (url: string) => boolean;
   isSafeExternalUrl: (url: string) => boolean;
   sanitizeSaveFilename: (name: string, fallback?: string) => string;
   resolveAllowedAppFolder: (folderKey: string, installDir: string) => string | null;
@@ -60,7 +61,7 @@ test('sanitizeElectronUserAgentForGoogleAuth removes Electron token to prevent G
   assert.match(cleaned, /Safari\/537\.36/);
 });
 
-test('isAllowedGithubUpdateUrl permits strictly HTTPS GitHub hosts', () => {
+test('isAllowedGithubUpdateUrl and shouldSendGithubAuthHeader permit GitHub CDN redirects safely without leaking tokens', () => {
   assert.equal(
     desktopSecurity.isAllowedGithubUpdateUrl('https://github.com/TRGVC/vexora-studio/releases/download/v2.1.0/setup.exe'),
     true
@@ -69,8 +70,22 @@ test('isAllowedGithubUpdateUrl permits strictly HTTPS GitHub hosts', () => {
     desktopSecurity.isAllowedGithubUpdateUrl('https://objects.githubusercontent.com/asset/123'),
     true
   );
+  assert.equal(
+    desktopSecurity.isAllowedGithubUpdateUrl('https://github-releases.githubusercontent.com/asset/123'),
+    true
+  );
+  assert.equal(
+    desktopSecurity.isAllowedGithubUpdateUrl('https://release-assets.githubusercontent.com/asset/123'),
+    true
+  );
+  assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('https://evil-githubusercontent.com/setup.exe'), false);
   assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('http://github.com/TRGVC/vexora'), false);
   assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('https://evil.example.com/setup.exe'), false);
+
+  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://github.com/TRGVC/vexora/releases/download/v2.1.0/setup.exe'), true);
+  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://api.github.com/repos/TRGVC/vexora/releases/latest'), true);
+  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://release-assets.githubusercontent.com/asset/123'), false);
+  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://objects.githubusercontent.com/asset/123'), false);
 });
 
 test('isSafeExternalUrl permits strictly HTTPS URLs and blocks dangerous schemes', () => {

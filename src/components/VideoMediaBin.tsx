@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Film,
   FolderOpen,
+  GripVertical,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -11,6 +12,10 @@ import {
   Upload,
 } from 'lucide-react';
 import { formatMediaFileSize } from '../utils/mediaIngestEngine';
+import {
+  MEDIA_BIN_DRAG_MIME,
+  serializeMediaBinDragPayload,
+} from '../utils/videoEditorTimelineActions';
 
 export type MediaBinKind = 'video' | 'picture' | 'audio';
 
@@ -344,9 +349,32 @@ export function VideoMediaBin({
             <div
               key={item.id}
               data-testid={`media-bin-item-${item.id}`}
-              className="p-2 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] space-y-1.5 transition-colors"
+              draggable
+              onDragStart={(e) => {
+                const payload = serializeMediaBinDragPayload({
+                  id: item.id,
+                  name: item.name,
+                  mediaKind: kind,
+                  sourceKind: item.sourceKind,
+                  fileIndex: item.fileIndex,
+                  durationSec: item.durationSec,
+                  previewUrl: item.previewUrl,
+                  demoPictureStyle: item.demoPictureStyle,
+                });
+                e.dataTransfer.effectAllowed = 'copy';
+                e.dataTransfer.setData(MEDIA_BIN_DRAG_MIME, payload);
+                e.dataTransfer.setData('text/plain', payload);
+              }}
+              title={`Drag "${item.name}" onto any timeline track (${
+                kind === 'audio' ? 'A2, A3+' : kind === 'picture' ? 'P1+, V2+' : 'V1, V2+, V3+'
+              })`}
+              className="p-2 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] hover:border-[#2d8ceb]/75 space-y-1.5 transition-colors cursor-grab active:cursor-grabbing"
             >
               <div className="flex items-start gap-1.5 min-w-0">
+                <GripVertical
+                  aria-hidden="true"
+                  className="w-3 h-3 text-[#666666] mt-0.5 -ml-0.5 shrink-0"
+                />
                 {kind === 'picture' ? (
                   item.previewUrl ? (
                     <img
@@ -458,7 +486,7 @@ export function VideoMediaBin({
 
       {/* Concise Workflow Footer */}
       <div className="px-2.5 py-1 border-t border-[#2f2f2f] bg-[#161616] text-[9.5px] text-[#858585] truncate shrink-0">
-        Instant zero-CPU import · Drop 50GB+ Video, Picture, or Audio
+        Drag media onto any track · Drop 50GB+ Video, Picture, or Audio
       </div>
     </aside>
   );

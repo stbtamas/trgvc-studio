@@ -45,7 +45,7 @@
         "name": "VEXORA Studio by TRGVC",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Windows 10, Windows 11, Web Browser",
-        "description": "Unified production workstation combining a beat-reactive audio visualizer and synced lyric editor, multi-track video NLE, Photoshop-grade photo darkroom with custom text overlays, AI Creative Lab, and full-quality 4K export with RAM and GPU memory protection.",
+        "description": "Unified production workstation combining a beat-reactive audio visualizer and synced lyric editor with sub-0.5s smart cue merging, Premiere-style multi-track video NLE with Wave and Dip-to-Black transitions and marquee multi-select, Photoshop-grade photo darkroom with drag-and-drop Quick Filters, AI Creative Lab, direct GitHub in-app updates, and full-quality 4K GPU export with configurable RAM and GPU memory protection.",
         "author": {
           "@type": "Organization",
           "name": "TRGVC"
@@ -58,12 +58,13 @@
           "/promo/screen-ai-studio.png"
         ],
         "featureList": [
-          "18+ beat-reactive audio visualizer templates with dynamic outer glow and motion blur",
-          "Synced lyric timeline with beat-grid snapping, SRT/LRC export, and rhythm alignment",
-          "Multi-track Video NLE supporting HEVC/H.265, ProRes, MKV, and large raw files",
-          "Picture Darkroom with RGB histogram, exposure and levels, layers, text overlay tool, and multi-format export",
-          "AI Creative Lab featuring music generation, 4K keyframe upscaling, video synthesis, and transcription",
-          "Wide 3-column Export Media Studio up to 4K UHD 60fps with automatic RAM and GPU Memory Guard"
+          "18+ beat-reactive audio visualizer templates with Cinema FX, dynamic outer glow, and motion blur",
+          "Essential Lyrics studio with AI transcription, Flow Mode, SRT/LRC export, and intelligent <0.5s adjacent cue merging",
+          "Premiere-style Multi-Track Video NLE with instant zero-CPU 50GB+ import, V1/V2/P1/T1/A1 drag-and-drop, Wave and Dip-to-Black transitions with duration slider, and Shift+drag marquee multi-select delete",
+          "Picture Darkroom with drag-and-drop Quick Filters, RGB histogram, Exposure and Levels, text overlay tool, and multi-format export",
+          "AI Creative Lab featuring Lyria 3 music generation, 4K keyframe upscaling, video synthesis, and transcription",
+          "Wide 3-column Export Media Studio up to 4K UHD 60fps with 100% GPU encoding and configurable Aggressive/Standard/Relaxed RAM and GPU Memory Guard",
+          "Native Windows setup.exe desktop installer and direct in-app GitHub Release auto-updates"
         ],
         "offers": {
           "@type": "Offer",
@@ -607,6 +608,188 @@
         color: var(--vp-ink);
       }
 
+      /* Tutorial Section: Install & Studio Walkthroughs */
+      .vp-tutorial-install-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 24px;
+        margin-bottom: 32px;
+      }
+
+      .vp-guide-card {
+        padding: 24px;
+        border-radius: 10px;
+        border: 1px solid var(--vp-border);
+        background: var(--vp-surface);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .vp-guide-step-num {
+        font-family: var(--vp-mono);
+        font-size: 12px;
+        color: var(--vp-accent-hover);
+        letter-spacing: 0.04em;
+      }
+
+      .vp-guide-card h3 {
+        margin: 0;
+        font-family: var(--vp-display);
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        color: var(--vp-ink);
+      }
+
+      .vp-guide-card p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--vp-ink-secondary);
+        line-height: 1.55;
+      }
+
+      .vp-guide-steps {
+        margin: 4px 0 0;
+        padding-left: 20px;
+        list-style: decimal;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 13.5px;
+        color: var(--vp-ink-secondary);
+      }
+
+      .vp-guide-steps strong {
+        color: var(--vp-ink);
+        font-weight: 600;
+      }
+
+      .vp-code-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 20px;
+        border-radius: 8px;
+        border: 1px solid var(--vp-border);
+        background: #0d1017;
+        margin-bottom: 56px;
+      }
+
+      .vp-code-bar-label {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--vp-ink);
+      }
+
+      .vp-code-bar code {
+        font-family: var(--vp-mono);
+        font-size: 12.5px;
+        color: #8cc4ff;
+        background: rgba(38, 128, 235, 0.08);
+        border: 1px solid rgba(38, 128, 235, 0.22);
+        padding: 6px 12px;
+        border-radius: 6px;
+      }
+
+      .vp-walkthrough-shell {
+        border-radius: 12px;
+        border: 1px solid var(--vp-border-strong);
+        background: var(--vp-surface);
+        padding: 28px;
+      }
+
+      .vp-walkthrough-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 24px;
+        padding-bottom: 20px;
+        border-bottom: 1px solid var(--vp-border);
+      }
+
+      .vp-walkthrough-header h3 {
+        margin: 0 0 4px;
+        font-family: var(--vp-display);
+        font-size: 19px;
+        font-weight: 700;
+      }
+
+      .vp-walkthrough-header p {
+        margin: 0;
+        font-size: 14px;
+        color: var(--vp-ink-secondary);
+      }
+
+      .vp-step-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px;
+      }
+
+      .vp-step-item {
+        padding: 18px 20px;
+        border-radius: 8px;
+        border: 1px solid var(--vp-border);
+        background: rgba(10, 12, 16, 0.55);
+      }
+
+      .vp-step-item-head {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin-bottom: 6px;
+      }
+
+      .vp-step-item-head span {
+        font-family: var(--vp-mono);
+        font-size: 12px;
+        color: var(--vp-accent-hover);
+      }
+
+      .vp-step-item-head h4 {
+        margin: 0;
+        font-family: var(--vp-display);
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--vp-ink);
+      }
+
+      .vp-step-item p {
+        margin: 0;
+        font-size: 13.5px;
+        color: var(--vp-ink-secondary);
+        line-height: 1.55;
+      }
+
+      .vp-walkthrough-footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-top: 22px;
+        padding-top: 18px;
+        border-top: 1px solid var(--vp-border);
+        font-size: 13px;
+        color: var(--vp-ink-muted);
+      }
+
+      .vp-kbd {
+        display: inline-block;
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid var(--vp-border-strong);
+        background: var(--vp-surface-alt);
+        font-family: var(--vp-mono);
+        font-size: 11.5px;
+        color: var(--vp-ink);
+      }
+
       /* Desktop & Conversion Band */
       .vp-cta-band {
         padding: 88px 0;
@@ -776,9 +959,11 @@
         .vp-workspace-row,
         .vp-workspace-row.vp-reverse,
         .vp-export-grid,
-        .vp-cta-grid {
+        .vp-cta-grid,
+        .vp-tutorial-install-grid,
+        .vp-step-grid {
           grid-template-columns: 1fr;
-          gap: 28px;
+          gap: 24px;
         }
         .vp-workspace-row.vp-reverse .vp-workspace-media,
         .vp-workspace-row.vp-reverse .vp-workspace-text {
@@ -822,6 +1007,7 @@
             <a href="#workspaces">Workspaces</a>
             <a href="#showcase">Showcase</a>
             <a href="#export">Export</a>
+            <a href="#tutorial">Tutorial</a>
             <a href="#desktop">Desktop</a>
           </nav>
 
@@ -846,7 +1032,7 @@
                 <span class="vp-sep" aria-hidden="true">&middot;</span>
                 <span>Audio</span>
                 <span class="vp-sep" aria-hidden="true">&middot;</span>
-                <span>Video</span>
+                <span>Video NLE</span>
                 <span class="vp-sep" aria-hidden="true">&middot;</span>
                 <span>Picture</span>
                 <span class="vp-sep" aria-hidden="true">&middot;</span>
@@ -856,9 +1042,10 @@
               <h1>Four creative studios, unified in one desktop-class suite.</h1>
 
               <p class="vp-hero-lead">
-                VEXORA Studio by TRGVC brings beat-reactive audio visualizers, synced lyric editing,
-                multi-track video sequencing, a Photoshop-style photo darkroom, and AI generation
-                together inside one workspace—built for full 4K delivery without memory crashes.
+                VEXORA Studio by TRGVC brings beat-reactive audio visualizers, smart &lt;0.5s lyric
+                cue merging, a Premiere-style multi-track video NLE with zero-CPU 50GB+ import and
+                Wave transitions, a drag-and-drop Quick Filter photo darkroom, and 100% GPU 4K
+                exports with configurable RAM protection into one workspace.
               </p>
 
               <div class="vp-hero-actions">
@@ -870,6 +1057,7 @@
                 >
                   Launch VEXORA Studio
                 </button>
+                <a href="#tutorial" class="vp-btn-secondary">Install &amp; Usage Tutorial</a>
                 <a href="#showcase" class="vp-btn-secondary">Explore Screenshots</a>
               </div>
             </div>
@@ -904,15 +1092,15 @@
               </div>
               <div>
                 <div class="vp-metric-val">18+ Templates</div>
-                <div class="vp-metric-label">Beat-reactive visualizers with bloom &amp; motion blur</div>
+                <div class="vp-metric-label">Beat-reactive visualizers &amp; &lt;0.5s smart lyric merge</div>
               </div>
               <div>
                 <div class="vp-metric-val">4K UHD 60fps</div>
-                <div class="vp-metric-label">HEVC, H.264, ProRes 422, VP9, MKV &amp; lossless audio</div>
+                <div class="vp-metric-label">100% GPU NVENC/AMF/QSV &amp; selectable Memory Guard</div>
               </div>
               <div>
-                <div class="vp-metric-val">1 TB Media</div>
-                <div class="vp-metric-label">Multi-file video ingest with automatic H.264 proxies</div>
+                <div class="vp-metric-val">Zero-CPU 1 TB</div>
+                <div class="vp-metric-label">Instant 50GB+ import &amp; multi-track Premiere NLE</div>
               </div>
             </div>
           </div>
@@ -937,13 +1125,14 @@
                   <h3>01. Audio &amp; Synced Lyric Studio</h3>
                   <p>
                     Design music visualizers that breathe with every kick and snare. Pair 18+
-                    customizable templates with dynamic outer glow, additive bloom, silky trail
-                    motion blur, and a beat-snapped lyric timeline with instant SRT and LRC export.
+                    customizable templates with dynamic outer glow, Cinema FX, beat-snapped lyrics,
+                    and intelligent &lt;0.5s adjacent lyric cue merging for effortless smooth
+                    playback and SRT/LRC export.
                   </p>
                   <ul class="vp-spec-list">
                     <li><strong>Visualizers</strong><span>18+ templates &middot; 64-band EQ &middot; A/B compare</span></li>
-                    <li><strong>Lyrics</strong><span>AI transcription &middot; Rhythm peak align &middot; Flow drag</span></li>
-                    <li><strong>Mastering</strong><span>Multi-band EQ &middot; Compressor &middot; BPM &amp; Key detection</span></li>
+                    <li><strong>Smart Lyrics</strong><span>&lt;0.5s auto-merge &middot; AI transcribe &middot; Flow drag</span></li>
+                    <li><strong>Mastering</strong><span>3-band EQ &middot; Compressor &middot; BPM &amp; Key detection</span></li>
                   </ul>
                   <button
                     type="button"
@@ -978,16 +1167,17 @@
               <!-- 02. Video NLE -->
               <article class="vp-workspace-row vp-reverse">
                 <div class="vp-workspace-text">
-                  <h3>02. Multi-Track Video NLE</h3>
+                  <h3>02. Premiere-Style Multi-Track Video NLE</h3>
                   <p>
-                    Import multi-gigabyte HEVC/H.265, ProRes, MKV, and RAW clips without playback
-                    stuttering. VEXORA automatically builds smooth H.264 editing proxies while
-                    preserving full-resolution masters for final multi-track V1/V2/T1/A1 assembly.
+                    Import 50GB+ HEVC/H.265, ProRes, MKV, and RAW clips instantly with zero CPU
+                    blocking and preview at native full quality. Sequence across V1/V2/P1/T1/A1
+                    tracks with Wave and Dip-to-Black transitions, a precision duration slider,
+                    Shift+drag marquee multi-select deletion, and 100% GPU export.
                   </p>
                   <ul class="vp-spec-list">
-                    <li><strong>Ingest</strong><span>Up to 200 clips &amp; 1 TB raw masters &middot; Auto proxies</span></li>
-                    <li><strong>Timeline</strong><span>V1/V2 overlay &middot; Razor split &middot; Speed remap</span></li>
-                    <li><strong>Framing</strong><span>24 Smart Reframe presets &middot; Rec.709 LUTs &amp; titles</span></li>
+                    <li><strong>Instant Ingest</strong><span>Zero-CPU 50GB+ / 1 TB import &middot; Native HQ preview</span></li>
+                    <li><strong>Multi-Track NLE</strong><span>V1/V2/P1/T1/A1 DnD &middot; Multi-select &amp; Shift marquee</span></li>
+                    <li><strong>Transitions &amp; GPU</strong><span>Wave &amp; Dip-to-Black (0.15&ndash;4.0s) &middot; 100% GPU export</span></li>
                   </ul>
                   <button
                     type="button"
@@ -1003,13 +1193,13 @@
                     type="button"
                     class="vp-shot-trigger"
                     data-lightbox-src="/promo/screen-video-studio.png"
-                    data-lightbox-title="02. Multi-Track Video NLE"
+                    data-lightbox-title="02. Premiere-Style Multi-Track Video NLE"
                     aria-label="Zoom Multi-Track Video NLE screenshot"
                   >
                     <img
                       class="vp-shot-img"
                       src="/promo/screen-video-studio.png"
-                      alt="TRGVC Video NLE workspace with multi-track sequence timeline, program monitor, speed remap, and transform controls"
+                      alt="TRGVC Video NLE workspace with multi-track sequence timeline, program monitor, transitions, and transform controls"
                       width="1440"
                       height="900"
                       loading="lazy"
@@ -1022,15 +1212,16 @@
               <!-- 03. Picture Darkroom -->
               <article class="vp-workspace-row">
                 <div class="vp-workspace-text">
-                  <h3>03. Picture Darkroom &amp; Typography</h3>
+                  <h3>03. Picture Darkroom &amp; Quick Filters</h3>
                   <p>
-                    Grade cover art, thumbnails, and backdrops inside a full darkroom workflow.
-                    Adjust exposure, levels, and color with a live RGB histogram, drag custom text
-                    layers directly onto the canvas, upscale with AI, and export in multiple formats.
+                    Grade cover art, thumbnails, and backdrops inside a darkroom workflow. Drag
+                    Quick Filter presets like Vintage Film, B&amp;W Contrast, and Vivid HDR directly
+                    onto the image canvas, fine-tune with a live RGB histogram and Levels, add
+                    draggable typography, upscale with AI, and export cleanly.
                   </p>
                   <ul class="vp-spec-list">
-                    <li><strong>Develop</strong><span>Live RGB histogram &middot; Exposure &middot; Photoshop Levels</span></li>
-                    <li><strong>Text Tool</strong><span>Custom fonts, colors, outlines &amp; direct canvas drag</span></li>
+                    <li><strong>Quick Filters</strong><span>Drag-and-drop presets (Vintage Film, B&amp;W, Vivid HDR)</span></li>
+                    <li><strong>Develop &amp; Text</strong><span>Live RGB histogram &middot; Levels &middot; Direct canvas typography</span></li>
                     <li><strong>Output</strong><span>PNG, JPEG, WebP, AVIF &middot; Exact pixel resize &amp; AI upscale</span></li>
                   </ul>
                   <button
@@ -1047,13 +1238,13 @@
                     type="button"
                     class="vp-shot-trigger"
                     data-lightbox-src="/promo/screen-picture-studio.png"
-                    data-lightbox-title="03. Picture Darkroom & Typography"
+                    data-lightbox-title="03. Picture Darkroom & Quick Filters"
                     aria-label="Zoom Picture Darkroom screenshot"
                   >
                     <img
                       class="vp-shot-img"
                       src="/promo/screen-picture-studio.png"
-                      alt="Picture Darkroom Studio with RGB histogram, Exposure and Levels sliders, tool rail, and multi-format export controls"
+                      alt="Picture Darkroom Studio with Quick Filters, RGB histogram, Exposure and Levels sliders, and multi-format export controls"
                       width="1440"
                       height="900"
                       loading="lazy"
@@ -1269,18 +1460,255 @@
                     </tr>
                     <tr>
                       <th scope="row">Memory Guard</th>
-                      <td>Bounded chunk streaming, pre-flight GPU texture GC, and optional Low-RAM pacing without quality loss</td>
+                      <td>Configurable <strong>Aggressive / Standard / Relaxed</strong> RAM &amp; GPU Memory Guard with bounded streaming chunks and texture GC</td>
                     </tr>
                     <tr>
-                      <th scope="row">Hardware Tuning</th>
-                      <td>Automatic CPU, RAM, and GPU scan on startup plus categorized Studio Look presets</td>
+                      <th scope="row">GPU Acceleration</th>
+                      <td>Max GPU Turbo (up to 100% NVENC, AMF, QSV, VideoToolbox &amp; VAAPI) for Audio Studio and Video NLE exports</td>
                     </tr>
                     <tr>
-                      <th scope="row">Cloud &amp; Recovery</th>
-                      <td>Firebase project sync, IndexedDB crash recovery checkpoints, and GitHub auto-updates</td>
+                      <th scope="row">Cloud &amp; Updates</th>
+                      <td>Firebase project sync, IndexedDB crash recovery, and verified direct in-app GitHub Release auto-updates</td>
                     </tr>
                   </tbody>
                 </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- How to Install & Use Tutorial Section -->
+        <section id="tutorial" class="vp-section" data-testid="promo-tutorial-section">
+          <div class="vp-container">
+            <div class="vp-section-header">
+              <p class="vp-kicker">Step-by-Step Guide</p>
+              <h2>How to install, update, and use VEXORA Studio.</h2>
+              <p>
+                Get up and running in under a minute on Windows or in your browser, keep updated
+                directly from GitHub inside the app, and follow the quick-start walkthrough for
+                each studio.
+              </p>
+            </div>
+
+            <!-- Part 1: Install & In-App Update Paths -->
+            <div class="vp-tutorial-install-grid">
+              <article class="vp-guide-card">
+                <span class="vp-guide-step-num">01 / BROWSER &amp; PWA</span>
+                <h3>Instant Web Launch</h3>
+                <p>No installer required—ideal for fast sessions on Chrome or Microsoft Edge.</p>
+                <ol class="vp-guide-steps">
+                  <li>Click <strong>Launch VEXORA Studio</strong> to open the full workstation with demo media.</li>
+                  <li>Use Chrome or Edge for full <strong>WebCodecs GPU</strong> &amp; OffscreenCanvas speed.</li>
+                  <li>Click the address-bar <strong>Install</strong> icon to save as an offline desktop PWA.</li>
+                </ol>
+              </article>
+
+              <article class="vp-guide-card">
+                <span class="vp-guide-step-num">02 / WINDOWS DESKTOP</span>
+                <h3>Native Windows setup.exe</h3>
+                <p>Self-contained Windows 10/11 x64 app—zero Node.js or browser dependencies.</p>
+                <ol class="vp-guide-steps">
+                  <li>Download <strong>setup.exe</strong> from GitHub Releases or <strong>File &rarr; Windows Desktop setup.exe</strong>.</li>
+                  <li>Run the NSIS wizard (per-user install, Desktop &amp; Start Menu shortcuts included).</li>
+                  <li>Optional: add your Gemini key anytime via <strong>Settings &rarr; Gemini API Key</strong>.</li>
+                </ol>
+              </article>
+
+              <article class="vp-guide-card">
+                <span class="vp-guide-step-num">03 / DIRECT UPDATES</span>
+                <h3>In-App GitHub Auto-Update</h3>
+                <p>Upgrade straight from inside VEXORA Studio without manual uninstalling.</p>
+                <ol class="vp-guide-steps">
+                  <li>Open <strong>Help &rarr; Check for GitHub Updates</strong> (or the top-bar Updates button).</li>
+                  <li>Enter your GitHub repo (<span class="vp-mono">owner/repo</span>) and click <strong>Save &amp; Check</strong>.</li>
+                  <li>Click <strong>Update Now</strong>—VEXORA verifies the release package and installs automatically.</li>
+                </ol>
+              </article>
+            </div>
+
+            <div class="vp-code-bar" aria-label="Local developer quick start">
+              <span class="vp-code-bar-label">Running locally from source (Node.js 20+ &amp; FFmpeg):</span>
+              <code>npm install &amp;&amp; npm run dev</code>
+              <span style="font-size: 13px; color: var(--vp-ink-muted)">Build Windows installer: <strong style="color: var(--vp-ink)" class="vp-mono">npm run build:setup-exe</strong></span>
+            </div>
+
+            <!-- Part 2: Interactive Studio Walkthrough Tabs -->
+            <div class="vp-tabs" role="tablist" aria-label="Studio tutorial walkthrough selector">
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="true"
+                data-testid="promo-tutorial-tab-audio"
+                data-tutorial-tab="audio"
+              >
+                1. Audio &amp; Lyrics
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="false"
+                data-testid="promo-tutorial-tab-video"
+                data-tutorial-tab="video"
+              >
+                2. Video NLE
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="false"
+                data-testid="promo-tutorial-tab-picture"
+                data-tutorial-tab="picture"
+              >
+                3. Picture Darkroom
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="vp-tab-btn"
+                aria-selected="false"
+                data-testid="promo-tutorial-tab-export"
+                data-tutorial-tab="export"
+              >
+                4. 4K GPU Export
+              </button>
+            </div>
+
+            <!-- Tutorial Panel: Audio & Lyrics -->
+            <div class="vp-walkthrough-shell" data-tutorial-panel="audio" data-testid="promo-tutorial-panel-audio">
+              <div class="vp-walkthrough-header">
+                <div>
+                  <h3>Audio Visualizer &amp; Synced Lyrics Workflow</h3>
+                  <p>From raw audio file to mastered, beat-reactive lyric video in four steps.</p>
+                </div>
+                <button type="button" class="vp-btn-secondary" data-launch-studio="audio">
+                  Try Audio Studio &rarr;
+                </button>
+              </div>
+              <div class="vp-step-grid">
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 01</span><h4>Drop Audio &amp; Cover Art</h4></div>
+                  <p>Drag MP3, WAV, FLAC, or M4A onto the stage. BPM, Musical Key, and matching color palettes sync automatically.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 02</span><h4>Style Visualizer &amp; Cinema FX</h4></div>
+                  <p>Choose from 18+ templates, layer a waveform style, and dial in bloom, 35mm film grain, beat camera punch, and transitions.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 03</span><h4>Sync &amp; Merge &lt;0.5s Lyrics</h4></div>
+                  <p>Transcribe with AI or import LRC/SRT, then click <strong>Merge &lt;0.5s</strong> (or toggle <strong>Auto</strong>) to combine rapid adjacent cues smoothly with 1-click Undo.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 04</span><h4>Master &amp; Export</h4></div>
+                  <p>Shape tone with the 3-band EQ, compressor, and -14 LUFS normalizer, then click <strong>Export Media</strong> for 4K 60fps delivery.</p>
+                </div>
+              </div>
+              <div class="vp-walkthrough-footer">
+                <span>Shortcuts: <kbd class="vp-kbd">Space</kbd> Play/Pause &middot; <kbd class="vp-kbd">S</kbd> Split Lyric &middot; <kbd class="vp-kbd">Ctrl+K</kbd> Command Palette &middot; <kbd class="vp-kbd">Ctrl+Z</kbd> Undo</span>
+              </div>
+            </div>
+
+            <!-- Tutorial Panel: Video NLE -->
+            <div class="vp-walkthrough-shell" data-tutorial-panel="video" data-testid="promo-tutorial-panel-video" hidden>
+              <div class="vp-walkthrough-header">
+                <div>
+                  <h3>Premiere-Style Multi-Track Video NLE Workflow</h3>
+                  <p>Zero-CPU large media ingest, precision transitions, and marquee timeline editing.</p>
+                </div>
+                <button type="button" class="vp-btn-secondary" data-launch-studio="video">
+                  Try Video NLE &rarr;
+                </button>
+              </div>
+              <div class="vp-step-grid">
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 01</span><h4>Instant Zero-CPU Media Import</h4></div>
+                  <p>Import 50GB+ HEVC, ProRes, MKV, or MP4 footage instantly without waiting for CPU transcodes, with native full-quality preview.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 02</span><h4>Drag onto Multi-Track Timeline</h4></div>
+                  <p>Drop videos, pictures, titles, and audio onto <strong>V1/V2/P1/T1/A1</strong> tracks at exact timecodes and reorder layers anytime.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 03</span><h4>Apply Wave &amp; Dip-to-Black Transitions</h4></div>
+                  <p>Click between any two clips to add <strong>Wave</strong>, <strong>Dip to Black</strong>, or dissolve effects and drag the <strong>Transition Duration</strong> slider (0.15s&ndash;4.00s).</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 04</span><h4>Multi-Select, Delete &amp; GPU Export</h4></div>
+                  <p>Use <strong>Multi</strong> mode or hold <kbd class="vp-kbd">Shift</kbd> + drag to marquee-select clips and press <kbd class="vp-kbd">Delete</kbd>. Send the edit straight to Export Media Studio for 100% GPU encoding.</p>
+                </div>
+              </div>
+              <div class="vp-walkthrough-footer">
+                <span>Shortcuts: <kbd class="vp-kbd">Shift+Drag</kbd> Marquee Select &middot; <kbd class="vp-kbd">Delete</kbd> Remove Selected &middot; <kbd class="vp-kbd">Ctrl+Z</kbd> Undo</span>
+              </div>
+            </div>
+
+            <!-- Tutorial Panel: Picture Darkroom -->
+            <div class="vp-walkthrough-shell" data-tutorial-panel="picture" data-testid="promo-tutorial-panel-picture" hidden>
+              <div class="vp-walkthrough-header">
+                <div>
+                  <h3>Picture Darkroom &amp; Quick Filters Workflow</h3>
+                  <p>Fast cover art, thumbnails, and social graphics with drag-and-drop looks.</p>
+                </div>
+                <button type="button" class="vp-btn-secondary" data-launch-studio="picture">
+                  Try Picture Darkroom &rarr;
+                </button>
+              </div>
+              <div class="vp-step-grid">
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 01</span><h4>Load Artwork or Photography</h4></div>
+                  <p>Open any PNG, JPEG, WebP, or AVIF image—or pull artwork straight from your active Audio or AI Lab session.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 02</span><h4>Drag Quick Filters onto Canvas</h4></div>
+                  <p>Grab preset looks like <strong>Vintage Film</strong>, <strong>B&amp;W Contrast</strong>, or <strong>Vivid HDR</strong> from the Quick Filter panel and drop them directly on the image.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 03</span><h4>Refine Levels &amp; Add Text Layers</h4></div>
+                  <p>Balance highlights and shadows against the live RGB histogram and drag custom typography layers anywhere on canvas.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 04</span><h4>AI Upscale &amp; Multi-Format Save</h4></div>
+                  <p>Resize to exact pixel dimensions, run AI upscaling if needed, and export crisp PNG, JPEG, WebP, or AVIF masters.</p>
+                </div>
+              </div>
+              <div class="vp-walkthrough-footer">
+                <span>Tip: Drag any Quick Filter directly onto the canvas to preview and apply instantly—undo anytime with <kbd class="vp-kbd">Ctrl+Z</kbd>.</span>
+              </div>
+            </div>
+
+            <!-- Tutorial Panel: 4K GPU Export -->
+            <div class="vp-walkthrough-shell" data-tutorial-panel="export" data-testid="promo-tutorial-panel-export" hidden>
+              <div class="vp-walkthrough-header">
+                <div>
+                  <h3>4K GPU Export Media Studio &amp; Memory Guard</h3>
+                  <p>Deliver full 4K 60fps masters at full GPU speed without out-of-RAM crashes.</p>
+                </div>
+                <button type="button" class="vp-btn-secondary" data-launch-studio="audio">
+                  Open Studio &rarr;
+                </button>
+              </div>
+              <div class="vp-step-grid">
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 01</span><h4>Select Format, Aspect &amp; Resolution</h4></div>
+                  <p>Pick MP4 H.265/H.264, ProRes 422, WebM VP9, MKV, or lossless WAV/FLAC at 720p, 1080p, 2K, or 4K UHD @ 30/60 fps.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 02</span><h4>Enable 100% GPU Hardware Encoding</h4></div>
+                  <p>Use NVIDIA NVENC, AMD AMF, Intel QSV, Apple VideoToolbox, or VAAPI with Max GPU Turbo for fast hardware-accelerated renders.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 03</span><h4>Set RAM &amp; GPU Memory Guard</h4></div>
+                  <p>Pick <strong>Aggressive</strong> (low-RAM/long 4K), <strong>Standard</strong> (balanced), or <strong>Relaxed</strong> (high-RAM workstations) to cap memory cleanly at full output quality.</p>
+                </div>
+                <div class="vp-step-item">
+                  <div class="vp-step-item-head"><span>STEP 04</span><h4>5-Second Preview &amp; Full Render</h4></div>
+                  <p>Verify sync on a 5-second test buffer first, then export with live ETA, diagnostics, and automatic crash recovery.</p>
+                </div>
+              </div>
+              <div class="vp-walkthrough-footer">
+                <span>Memory Guard runs at 100% requested resolution and bitrate—never silently downgrades your video quality.</span>
               </div>
             </div>
           </div>
@@ -1293,17 +1721,18 @@
               <p class="vp-kicker">Windows Desktop &amp; Browser Studio</p>
               <h2>Start producing immediately in your browser or install natively on Windows.</h2>
               <p>
-                Run VEXORA Studio right now with the built-in demo session, or build and install the
-                native Windows 10/11 x64 desktop application packaged with Electron Builder NSIS and
-                in-app GitHub release updates.
+                Run VEXORA Studio right now with the built-in demo session, or install the native
+                Windows 10/11 x64 desktop application packaged with Electron Builder NSIS and
+                verified direct in-app GitHub Release updates.
               </p>
             </div>
 
             <div class="vp-cta-panel">
               <h3>Ready to open the studio?</h3>
               <p>
-                Launch directly into Audio, Video, Picture, or AI Lab with zero setup required. Your
-                workspace state and crash-recovery checkpoints are preserved automatically.
+                Launch directly into Audio, Video NLE, Picture Darkroom, or AI Lab with zero setup
+                required. Your workspace state and crash-recovery checkpoints are preserved
+                automatically.
               </p>
               <button
                 type="button"
@@ -1331,6 +1760,7 @@
             <a href="#workspaces">Workspaces</a>
             <a href="#showcase">Showcase</a>
             <a href="#export">Export Engine</a>
+            <a href="#tutorial">Tutorial</a>
             <a href="#studio" data-launch-studio="audio">Open App</a>
           </div>
         </div>
@@ -1378,28 +1808,28 @@
             src: '/promo/screen-audio-studio.png',
             alt: 'Audio Visualizer and Synced Lyric Studio workspace',
             title: 'Audio Visualizer & Synced Lyric Studio',
-            desc: 'Effect Controls, 18+ reactive visualizer styles, live BPM and key analysis, multi-track beat-grid timeline, and Essential Lyrics editor in one frame.',
+            desc: 'Effect Controls, 18+ reactive visualizer styles, live BPM and key analysis, multi-track beat-grid timeline, and Essential Lyrics with <0.5s smart cue merging.',
             section: 'audio',
           },
           video: {
             src: '/promo/screen-video-studio.png',
-            alt: 'Multi-Track Video NLE workspace with sequence timeline and program monitor',
-            title: 'Multi-Track Video NLE & Proxy Timeline',
-            desc: 'Edit HEVC/H.265, ProRes, MKV, and large raw video files across V1/V2/T1/A1 tracks with automatic smooth proxies, speed remap, and smart reframe presets.',
+            alt: 'Premiere-style Multi-Track Video NLE workspace with sequence timeline and program monitor',
+            title: 'Premiere-Style Multi-Track Video NLE',
+            desc: 'Instant zero-CPU 50GB+ import, V1/V2/P1/T1/A1 drag-and-drop tracks, Wave and Dip-to-Black transitions with duration slider, Shift+drag marquee multi-select delete, and 100% GPU export.',
             section: 'video',
           },
           picture: {
             src: '/promo/screen-picture-studio.png',
-            alt: 'Picture Darkroom Studio with RGB histogram, exposure sliders, and canvas tools',
-            title: 'Picture Darkroom & Canvas Typography',
-            desc: 'Live RGB histogram, Photoshop-style Exposure and Levels, layer stack, interactive on-canvas Text Overlay tool, AI upscale, and multi-format export.',
+            alt: 'Picture Darkroom Studio with drag-and-drop Quick Filters, RGB histogram, and canvas tools',
+            title: 'Picture Darkroom & Quick Filters',
+            desc: 'Drag Quick Filter presets (Vintage Film, B&W Contrast, Vivid HDR) onto the canvas, refine with live RGB histogram and Levels, add draggable text overlays, and export in multiple formats.',
             section: 'picture',
           },
           export: {
             src: '/promo/screen-export-studio.png',
-            alt: 'Wide 3-column Export Media Studio showing 4K UHD and RAM and GPU Memory Guard',
-            title: 'Wide Export Media Studio & Memory Guard',
-            desc: 'No-scroll 3-column delivery console supporting 4K UHD 60fps across 8 video and 4 audio formats with bounded streaming RAM protection and GPU cache cleanup.',
+            alt: 'Wide 3-column Export Media Studio showing 4K UHD and configurable RAM and GPU Memory Guard',
+            title: 'Wide 4K Export Studio & Memory Guard',
+            desc: 'No-scroll 3-column delivery console supporting 4K UHD 60fps with 100% GPU encoding and user-selectable Aggressive, Standard, or Relaxed RAM & GPU Memory Guard.',
             section: 'audio',
           },
           ai: {
@@ -1454,6 +1884,26 @@
             if (showcaseLaunch) {
               showcaseLaunch.setAttribute('data-launch-studio', item.section);
             }
+          });
+        });
+
+        // Interactive Tutorial Walkthrough Tabs
+        var tutorialButtons = document.querySelectorAll('[data-tutorial-tab]');
+        var tutorialPanels = document.querySelectorAll('[data-tutorial-panel]');
+        tutorialButtons.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var key = btn.getAttribute('data-tutorial-tab');
+            if (!key) return;
+            tutorialButtons.forEach(function (b) {
+              b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+            });
+            tutorialPanels.forEach(function (panel) {
+              if (panel.getAttribute('data-tutorial-panel') === key) {
+                panel.removeAttribute('hidden');
+              } else {
+                panel.setAttribute('hidden', '');
+              }
+            });
           });
         });
 

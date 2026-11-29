@@ -12,6 +12,7 @@ const {
   isAllowedAuthPopupInitialUrl,
   sanitizeElectronUserAgentForGoogleAuth,
   isAllowedGithubUpdateUrl,
+  shouldSendGithubAuthHeader,
   isAllowedWindowAction,
   isSafeExternalUrl,
   resolveAllowedAppFolder,
@@ -888,55 +889,90 @@ function registerIpcHandlers() {
 
   ipcMain.handle('vexora:install-github-update', async (event, payload) => {
     assertTrustedSender(event);
-    if (!payload || typeof payload !== 'object') {
-      throw new Error('Invalid update payload.');
-    }
-    const downloadUrl = typeof payload.downloadUrl === 'string' ? payload.downloadUrl.trim() : '';
-    const version = typeof payload.version === 'string' ? payload.version.replace(/[^0-9a-zA-Z._-]/g, '') : 'latest';
-    if (!isAllowedGithubUpdateUrl(downloadUrl)) {
-      throw new Error('Blocked update download URL outside GitHub.');
-    }
-
     const sendProgress = (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('vexora:update-progress', state);
+        const normalizedStatus = state.status || state.phase || 'downloading';
+        mainWindow.webContents.send('vexora:update-progress', {
+          ...state,
+          status: normalizedStatus,
+          phase: normalizedStatus,
+        });
       }
     };
 
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-gh-update-'));
-    const lowerUrl = downloadUrl.toLowerCase();
-    const isExe = lowerUrl.endsWith('.exe') || String(payload.assetName || '').toLowerCase().endsWith('.exe');
-    const filename = sanitizeSaveFilename(
-      payload.assetName || (isExe ? `VEXORA-Setup-${version}.exe` : `VEXORA-Update-${version}.zip`),
-      isExe ? 'setup.exe' : 'update.zip'
-    );
-    const destPath = path.resolve(tempRoot, filename);
-    if (!destPath.startsWith(tempRoot + path.sep)) {
-      throw new Error('Unsafe update file path.');
-    }
+    try {
+      if (!payload || typeof payload !== 'object') {
+        throw new Error('Invalid update payload.');
+      }
+      const downloadUrl = typeof payload.downloadUrl === 'string' ? payload.downloadUrl.trim() : '';
+      const version =
+        typeof payload.version === 'string'
+          ? payload.version.replace(/[^0-9a-zA-Z._-]/g, '')
+          : 'latest';
+      if (!isAllowedGithubUpdateUrl(downloadUrl)) {
+        throw new Error('Blocked update download URL outside GitHub.');
+      }
 
-    const downloadWithRedirects = (targetUrl, redirectDepth = 0) =>
-      new Promise((resolve, reject) => {
-        if (redirectDepth > 5) {
-          reject(new Error('Too many redirects while downloading update.'));
-          return;
-        }
-        if (!isAllowedGithubUpdateUrl(targetUrl)) {
-          reject(new Error('Redirected to an unapproved host outside GitHub.'));
-          return;
-        }
-        const req = https.get(
-          targetUrl,
-          {
-            headers: {
-              'User-Agent': 'VEXORA-Studio-by-TRGVC-Updater',
-              Accept: 'application/octet-stream',
-            },
-          },
-          (res) => {
-            if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-gh-update-'));
+      let urlPathname = '';
+      try {
+        urlPathname = new URL(downloadUrl).pathname.toLowerCase();
+      } catch {
+        urlPathname = downloadUrl.split('?')[0].toLowerCase();
+      }
+      const assetNameRaw = String(payload.assetName || '').trim();
+      const isExe =
+        assetNameRaw.toLowerCase().endsWith('.exe') || urlPathname.endsWith('.exe');
+      const isZip =
+        !isExe &&
+        (assetNameRaw.toLowerCase().endsWith('.zip') ||
+          urlPathname.endsWith('.zip') ||
+          urlPathname.includes('/zipball/'));
+      const filename = sanitizeSaveFilename(
+        assetNameRaw || (isExe ? `VEXORA-Setup-${version}.exe` : `VEXORA-Update-${version}.zip`),
+        isExe ? 'setup.exe' : 'update.zip'
+      );
+      const destPath = path.resolve(tempRoot, filename);
+      if (!destPath.startsWith(tempRoot + path.sep)) {
+        throw new Error('Unsafe update file path.');
+      }
+
+      const downloadWithRedirects = (targetUrl, redirectDepth = 0) =>
+        new Promise((resolve, reject) => {
+          if (redirectDepth > 8) {
+            reject(new Error('Too many redirects while downloading update.'));
+            return;
+          }
+          if (!isAllowedGithubUpdateUrl(targetUrl)) {
+            reject(new Error('Redirected to an unapproved host outside GitHub.'));
+            return;
+          }
+
+          const reqHeaders = {
+            'User-Agent': 'VEXORA-Studio-by-TRGVC-Updater',
+            Accept: 'application/octet-stream',
+          };
+          const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+          if (ghToken && shouldSendGithubAuthHeader(targetUrl)) {
+            reqHeaders.Authorization = `Bearer ${ghToken}`;
+          }
+
+          const req = https.get(targetUrl, { headers: reqHeaders }, (res) => {
+            if (
+              res.statusCode &&
+              res.statusCode >= 300 &&
+              res.statusCode < 400 &&
+              res.headers.location
+            ) {
               res.resume();
-              resolve(downloadWithRedirects(res.headers.location, redirectDepth + 1));
+              let nextUrl = '';
+              try {
+                nextUrl = new URL(res.headers.location, targetUrl).toString();
+              } catch {
+                reject(new Error('Invalid redirect location received from GitHub.'));
+                return;
+              }
+              resolve(downloadWithRedirects(nextUrl, redirectDepth + 1));
               return;
             }
             if (res.statusCode !== 200) {
@@ -946,82 +982,171 @@ function registerIpcHandlers() {
             }
             const totalBytes = Number(res.headers['content-length'] || 0);
             let receivedBytes = 0;
+            let lastEmitTs = 0;
             const out = fs.createWriteStream(destPath);
             res.on('data', (chunk) => {
               receivedBytes += chunk.length;
-              const percent = totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 50;
-              sendProgress({
-                phase: 'downloading',
-                percent,
-                receivedBytes,
-                totalBytes,
-                message: `Downloading v${version} (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB)...`,
-              });
+              // Reset inactivity timer as chunks arrive
+              req.setTimeout(300000);
+              const now = Date.now();
+              if (now - lastEmitTs >= 180 || (totalBytes > 0 && receivedBytes >= totalBytes)) {
+                lastEmitTs = now;
+                const percent =
+                  totalBytes > 0
+                    ? Math.min(96, Math.max(6, Math.round((receivedBytes / totalBytes) * 96)))
+                    : 50;
+                sendProgress({
+                  status: 'downloading',
+                  percent,
+                  receivedBytes,
+                  totalBytes,
+                  message: `Downloading v${version} (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB${
+                    totalBytes > 0 ? ` / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB` : ''
+                  })...`,
+                });
+              }
             });
             res.pipe(out);
+            res.on('error', (err) => {
+              out.destroy();
+              reject(err);
+            });
             out.on('finish', () => {
               out.close(() => resolve({ bytes: receivedBytes }));
             });
             out.on('error', reject);
-          }
-        );
-        req.on('error', reject);
-        req.setTimeout(120000, () => {
-          req.destroy(new Error('Timed out downloading GitHub update.'));
+          });
+          req.on('error', reject);
+          req.setTimeout(300000, () => {
+            req.destroy(new Error('Timed out downloading GitHub update.'));
+          });
         });
+
+      sendProgress({
+        status: 'downloading',
+        percent: 5,
+        receivedBytes: 0,
+        totalBytes: 0,
+        message: `Connecting to GitHub release v${version}...`,
       });
 
-    sendProgress({
-      phase: 'downloading',
-      percent: 5,
-      receivedBytes: 0,
-      totalBytes: 0,
-      message: `Connecting to GitHub release v${version}...`,
-    });
-
-    await downloadWithRedirects(downloadUrl);
-
-    // Verify executable or ZIP magic bytes before launching
-    const fd = fs.openSync(destPath, 'r');
-    const header = Buffer.alloc(4);
-    try {
-      fs.readSync(fd, header, 0, 4, 0);
-    } finally {
-      fs.closeSync(fd);
-    }
-
-    if (isExe) {
-      if (header[0] !== 0x4d || header[1] !== 0x5a) {
-        throw new Error('Downloaded update file is not a valid Windows executable.');
+      const { bytes } = await downloadWithRedirects(downloadUrl);
+      if (!bytes || bytes < 64) {
+        throw new Error('Downloaded update file was empty or incomplete.');
       }
-      if (process.platform === 'win32') {
-        sendProgress({
-          phase: 'installing',
-          percent: 100,
-          message: `Launching VEXORA v${version} installer — studio will close and reopen automatically...`,
-        });
-        spawn(destPath, [], {
-          cwd: tempRoot,
-          detached: true,
-          stdio: 'ignore',
-          shell: false,
-        }).unref();
-        setTimeout(() => {
-          isShuttingDown = true;
+
+      // Verify executable or ZIP magic bytes before launching
+      const fd = fs.openSync(destPath, 'r');
+      const header = Buffer.alloc(4);
+      try {
+        fs.readSync(fd, header, 0, 4, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+
+      if (isExe) {
+        if (header[0] !== 0x4d || header[1] !== 0x5a) {
+          try {
+            fs.unlinkSync(destPath);
+          } catch {
+            // ignore
+          }
+          throw new Error('Downloaded update file is not a valid Windows executable.');
+        }
+
+        if (process.platform === 'win32') {
+          sendProgress({
+            status: 'installing',
+            percent: 98,
+            message: `Preparing VEXORA v${version} installer...`,
+          });
+
+          // Brief pause so Windows Defender finishes scanning the newly downloaded .exe
+          await new Promise((r) => setTimeout(r, 350));
+
+          // Stop embedded server before launching installer so install folder files are unlocked
           stopEmbeddedBackend();
-          app.quit();
-        }, 1200);
-        return { ok: true, launched: true, mode: 'installer', filePath: destPath };
-      }
-    }
 
-    sendProgress({
-      phase: 'ready',
-      percent: 100,
-      message: `Downloaded v${version} to ${destPath}.`,
-    });
-    void shell.showItemInFolder(destPath);
-    return { ok: true, launched: false, mode: 'downloaded', filePath: destPath };
+          // Prefer shell.openPath (ShellExecuteW) so UAC / SmartScreen prompts work natively on Windows
+          const openErr = await shell.openPath(destPath);
+          if (openErr) {
+            await new Promise((resolve, reject) => {
+              const child = spawn(destPath, [], {
+                cwd: tempRoot,
+                detached: true,
+                stdio: 'ignore',
+                shell: false,
+              });
+              let settled = false;
+              child.once('error', (err) => {
+                if (!settled) {
+                  settled = true;
+                  reject(new Error(`Unable to start installer: ${err.message}`));
+                }
+              });
+              child.once('spawn', () => {
+                if (!settled) {
+                  settled = true;
+                  child.unref();
+                  resolve();
+                }
+              });
+            });
+          }
+
+          const launchMessage = `VEXORA v${version} installer launched — studio will close so the upgrade can complete.`;
+          sendProgress({
+            status: 'ready',
+            percent: 100,
+            filePath: destPath,
+            message: launchMessage,
+          });
+          setTimeout(() => {
+            isShuttingDown = true;
+            stopEmbeddedBackend();
+            app.quit();
+          }, 1200);
+          return {
+            ok: true,
+            launched: true,
+            mode: 'installer',
+            filePath: destPath,
+            message: launchMessage,
+          };
+        }
+      } else if (isZip && (header[0] !== 0x50 || header[1] !== 0x4b)) {
+        try {
+          fs.unlinkSync(destPath);
+        } catch {
+          // ignore
+        }
+        throw new Error('Downloaded update package is not a valid ZIP archive.');
+      }
+
+      const readyMessage = `Downloaded v${version} (${(bytes / (1024 * 1024)).toFixed(1)} MB) to ${destPath}.`;
+      sendProgress({
+        status: 'ready',
+        percent: 100,
+        filePath: destPath,
+        message: readyMessage,
+      });
+      void shell.showItemInFolder(destPath);
+      return {
+        ok: true,
+        launched: false,
+        mode: 'downloaded',
+        filePath: destPath,
+        message: readyMessage,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'GitHub update installation failed.';
+      sendProgress({
+        status: 'error',
+        percent: 0,
+        message: msg,
+      });
+      return { ok: false, error: msg };
+    }
   });
 }
 

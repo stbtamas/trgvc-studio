@@ -23,6 +23,7 @@ import {
   Check,
   ArrowDownToLine,
   Search,
+  GitMerge,
 } from 'lucide-react';
 import type { AudioMetrics, LyricCue } from '../types';
 import type { LyricAutoSyncAnalysis } from '../utils/lyricAutoSync';
@@ -71,12 +72,17 @@ import {
   fixOverlappingLyricCues,
   formatPlainTranscript,
   formatWebVtt,
-  mergeShortAdjacentCues,
   normalizeLyricPunctuation,
   smartCleanLyricCues,
   splitLongLyricCues,
   stripBracketedAnnotations,
 } from '../utils/studioToolkit2026';
+import {
+  analyzeAdjacentLyricGaps,
+  DEFAULT_SMART_MERGE_GAP_SEC,
+  mergeSingleAdjacentPair,
+  smartMergeAdjacentCues,
+} from '../utils/lyricSmartMerge';
 import { createSectionEntryVariants, STUDIO_EASE } from '../utils/motionPresets';
 import type {
   LyricRhythmCorrectionPlan,
@@ -192,9 +198,22 @@ export function LyricsPanel({
   const [localGridDivision, setLocalGridDivision] = useState<LyricGridDivision>('beat');
   const [gridSnapFeedback, setGridSnapFeedback] = useState<string | null>(null);
   const [flowMode, setFlowMode] = useState(false);
+  const [autoSmoothMerge, setAutoSmoothMerge] = useState(false);
+  const [mergeUndoSnapshot, setMergeUndoSnapshot] = useState<LyricCue[] | null>(null);
 
   const readabilityAudit = useMemo(() => auditLyricReadability(cues), [cues]);
   const lyricStats = useMemo(() => computeLyricStats(cues), [cues]);
+  const smartMergeAnalysis = useMemo(
+    () => analyzeAdjacentLyricGaps(cues, { maxGapSec: DEFAULT_SMART_MERGE_GAP_SEC }),
+    [cues]
+  );
+  const tightGapCandidateByPrevId = useMemo(() => {
+    const map = new Map<string, (typeof smartMergeAnalysis.candidates)[number]>();
+    for (const candidate of smartMergeAnalysis.candidates) {
+      map.set(candidate.prevId, candidate);
+    }
+    return map;
+  }, [smartMergeAnalysis]);
   const [flowSelectedIds, setFlowSelectedIds] = useState<string[]>([]);
   const [flowAnchorId, setFlowAnchorId] = useState<string | null>(null);
   const [flowUndoSnapshot, setFlowUndoSnapshot] = useState<LyricCue[] | null>(null);
@@ -250,6 +269,21 @@ export function LyricsPanel({
       snapFeedbackTimerRef.current = null;
     }, 3600);
   };
+
+  useEffect(() => {
+    if (!autoSmoothMerge || smartMergeAnalysis.mergeablePairCount === 0) return;
+    const result = smartMergeAdjacentCues(cues, { maxGapSec: DEFAULT_SMART_MERGE_GAP_SEC });
+    if (result.mergedPairCount > 0) {
+      setMergeUndoSnapshot(cues);
+      onDismissAutoSyncBanner?.();
+      onUpdateCues(result.cues);
+      flashSnapFeedback(
+        `Auto-merged ${result.mergedPairCount} tight ${
+          result.mergedPairCount === 1 ? 'gap' : 'gaps'
+        } (<0.5s) → ${result.cues.length} smooth lines`
+      );
+    }
+  }, [autoSmoothMerge, cues, onDismissAutoSyncBanner, onUpdateCues, smartMergeAnalysis.mergeablePairCount]);
 
   useEffect(() => {
     return () => {
@@ -720,6 +754,40 @@ export function LyricsPanel({
     flashSnapFeedback(`${label} (${next.length} cues)`);
   };
 
+  const handleSmartMergeAdjacent = () => {
+    if (cues.length <= 1) return;
+    const result = smartMergeAdjacentCues(cues, { maxGapSec: DEFAULT_SMART_MERGE_GAP_SEC });
+    if (result.mergedPairCount === 0) {
+      flashSnapFeedback('No mergeable gaps <0.5s found (readability limits preserved)');
+      return;
+    }
+    setMergeUndoSnapshot(cues);
+    onDismissAutoSyncBanner?.();
+    onUpdateCues(result.cues);
+    flashSnapFeedback(
+      `Merged ${result.mergedPairCount} adjacent ${
+        result.mergedPairCount === 1 ? 'gap' : 'gaps'
+      } (<0.5s) → ${result.cues.length} smooth lines`
+    );
+  };
+
+  const handleMergeSinglePair = (firstCueId: string) => {
+    const res = mergeSingleAdjacentPair(cues, firstCueId);
+    if (!res.merged) return;
+    setMergeUndoSnapshot(cues);
+    onDismissAutoSyncBanner?.();
+    onUpdateCues(res.cues);
+    flashSnapFeedback(`Merged adjacent cue pair → ${res.cues.length} lines`);
+  };
+
+  const handleUndoSmartMerge = () => {
+    if (!mergeUndoSnapshot) return;
+    setAutoSmoothMerge(false);
+    onUpdateCues(mergeUndoSnapshot);
+    setMergeUndoSnapshot(null);
+    flashSnapFeedback('Restored pre-merge lyric cues');
+  };
+
   const handleExportSrt = () => {
     if (cues.length === 0) return;
     const srtContent = formatSrt(cues);
@@ -1076,10 +1144,10 @@ export function LyricsPanel({
                     <button
                       type="button"
                       data-testid="lyric-tool-merge-short"
-                      onClick={() => runLyricBatchTool('Merge Short', (l) => mergeShortAdjacentCues(l))}
+                      onClick={handleSmartMergeAdjacent}
                       className="px-2 py-1 rounded bg-[#10131b] hover:bg-[#181e2c] text-[#cbd3e3] border border-[rgba(234,241,255,0.09)] truncate"
                     >
-                      Merge Short
+                      Merge &lt;0.5s
                     </button>
                     <button
                       type="button"
@@ -1466,6 +1534,92 @@ export function LyricsPanel({
             </div>
           )}
 
+          {/* Smooth Viewing: Intelligent Adjacent Cue Merge (<0.5s gap) */}
+          {(cues.length > 1 || mergeUndoSnapshot) && (
+            <div
+              data-testid="lyric-smart-merge-bar"
+              className={`px-2.5 py-2 rounded-md border space-y-1.5 transition-colors ${
+                smartMergeAnalysis.mergeablePairCount > 0 || autoSmoothMerge
+                  ? 'bg-[#09111b] border-[#00d8ff]/35'
+                  : 'bg-[#07090e] border-[rgba(234,241,255,0.1)]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <button
+                  type="button"
+                  data-testid="lyric-smart-merge-btn"
+                  disabled={smartMergeAnalysis.mergeablePairCount === 0}
+                  onClick={handleSmartMergeAdjacent}
+                  title="Intelligently merge adjacent lyric cues separated by less than 0.5s while keeping lines readable"
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded border transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:pointer-events-none ${
+                    smartMergeAnalysis.mergeablePairCount > 0
+                      ? 'bg-[#00d8ff]/16 hover:bg-[#00d8ff]/26 text-[#82e5ff] border-[#00d8ff]/50'
+                      : 'bg-[#10131b] text-[#8d96aa] border-[rgba(234,241,255,0.12)]'
+                  }`}
+                >
+                  <GitMerge className="w-3 h-3" aria-hidden="true" />
+                  <span>
+                    Merge &lt;0.5s
+                    {smartMergeAnalysis.mergeablePairCount > 0
+                      ? ` (${smartMergeAnalysis.mergeablePairCount})`
+                      : ''}
+                  </span>
+                </button>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {mergeUndoSnapshot && (
+                    <button
+                      type="button"
+                      data-testid="lyric-smart-merge-undo-btn"
+                      onClick={handleUndoSmartMerge}
+                      title="Undo last adjacent lyric merge"
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#00d8ff] border border-[#00d8ff]/40 transition-colors whitespace-nowrap"
+                    >
+                      <Undo2 className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>Undo</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="lyric-auto-merge-toggle"
+                    aria-pressed={autoSmoothMerge}
+                    onClick={() => setAutoSmoothMerge((prev) => !prev)}
+                    title="Automatically merge adjacent cues whenever their gap is under 0.5 seconds"
+                    className={`px-2 py-0.5 text-[10px] font-semibold rounded border transition-colors whitespace-nowrap ${
+                      autoSmoothMerge
+                        ? 'bg-[#00d8ff]/18 text-[#82e5ff] border-[#00d8ff]/55'
+                        : 'bg-[#10131b] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.12)]'
+                    }`}
+                  >
+                    Auto {autoSmoothMerge ? 'On' : 'Off'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+                <span
+                  data-testid="lyric-smart-merge-status"
+                  className={
+                    smartMergeAnalysis.mergeablePairCount > 0
+                      ? 'text-[#9be8ff] truncate'
+                      : 'text-[#8d96aa] truncate'
+                  }
+                >
+                  {smartMergeAnalysis.mergeablePairCount > 0
+                    ? `${smartMergeAnalysis.mergeablePairCount} ${
+                        smartMergeAnalysis.mergeablePairCount === 1 ? 'gap' : 'gaps'
+                      } <0.5s · → ${smartMergeAnalysis.projectedCueCount} smooth lines`
+                    : smartMergeAnalysis.totalTightGaps > 0
+                      ? 'Tight gaps preserved for line readability'
+                      : 'All gaps ≥0.5s · smooth playback'}
+                </span>
+                {smartMergeAnalysis.mergeablePairCount === 0 && (
+                  <span className="text-[#34d399] shrink-0">Smooth</span>
+                )}
+              </div>
+            </div>
+          )}
+
           <AnimatePresence initial={false}>
             {autoSyncAnalysis?.divergesSignificantly && !isAutoSyncSuggestionDismissed && (
               <motion.div
@@ -1668,6 +1822,15 @@ export function LyricsPanel({
                 const nextCue = index + 1 < visibleCues.length ? visibleCues[index + 1] : null;
                 const showGapConnector = Boolean(
                   nextGap && nextCue && nextGap.toId === nextCue.id && flowSelectedSet.has(nextCue.id)
+                );
+                const tightGapCandidate =
+                  !flowMode && !searchQuery.trim() && nextCue
+                    ? tightGapCandidateByPrevId.get(cue.id)
+                    : undefined;
+                const showTightGapMergeConnector = Boolean(
+                  tightGapCandidate &&
+                    tightGapCandidate.nextId === nextCue?.id &&
+                    tightGapCandidate.canMerge
                 );
 
                 return (
@@ -1904,6 +2067,31 @@ export function LyricsPanel({
                           </span>
                         </span>
                         <span className="text-[#5ea8c4]">linked</span>
+                      </div>
+                    )}
+
+                    {showTightGapMergeConnector && tightGapCandidate && (
+                      <div
+                        data-testid={`lyric-tight-gap-connector-${index}`}
+                        className="px-3 py-1 bg-[#08101a] border-l-2 border-l-[#00d8ff]/55 flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums"
+                      >
+                        <span className="inline-flex items-center gap-1 text-[#82e5ff]/90 truncate">
+                          <GitMerge className="w-2.5 h-2.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
+                          <span>
+                            {tightGapCandidate.gapSec >= 0
+                              ? `${tightGapCandidate.gapSec.toFixed(2)}s gap (<0.5s)`
+                              : `Overlap ${Math.abs(tightGapCandidate.gapSec).toFixed(2)}s (<0.5s)`}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`lyric-merge-pair-btn-${index}`}
+                          onClick={() => handleMergeSinglePair(cue.id)}
+                          title="Merge these two adjacent lines for smoother viewing"
+                          className="px-1.5 py-0.5 rounded bg-[#00d8ff]/15 hover:bg-[#00d8ff]/28 text-[#82e5ff] hover:text-white border border-[#00d8ff]/40 font-sans font-semibold transition-colors whitespace-nowrap shrink-0"
+                        >
+                          Merge pair
+                        </button>
                       </div>
                     )}
                   </motion.div>

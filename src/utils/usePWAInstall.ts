@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
-import { APP_VERSION, isAllowedGithubDownloadUrl, isNewerVersion } from './appVersion';
+import {
+  APP_VERSION,
+  cleanIpcErrorMessage,
+  isAllowedGithubDownloadUrl,
+  isNewerVersion,
+  normalizeDesktopUpdateProgress,
+} from './appVersion';
 import { getVexoraDesktopBridge } from './desktopBridge';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -217,10 +223,12 @@ export function useAppAutoUpdate() {
     const bridge = getVexoraDesktopBridge();
     if (!bridge?.onUpdateProgress) return;
     return bridge.onUpdateProgress((progress) => {
+      const normalized = normalizeDesktopUpdateProgress(progress);
       setInstallProgress({
-        status: progress.status,
-        percent: progress.percent,
-        message: progress.message,
+        status: normalized.status,
+        percent: normalized.percent,
+        message: normalized.message,
+        filePath: normalized.filePath,
       });
     });
   }, []);
@@ -252,8 +260,19 @@ export function useAppAutoUpdate() {
         });
         return data;
       }
-    } catch {
-      // Keep previous status offline
+      const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+      setServerUpdate((prev) => ({
+        ...prev,
+        message: errPayload.error || `Update check failed (HTTP ${res.status}).`,
+      }));
+    } catch (err) {
+      setServerUpdate((prev) => ({
+        ...prev,
+        message:
+          err instanceof Error
+            ? `Could not reach update service: ${err.message}`
+            : 'Could not reach update service.',
+      }));
     } finally {
       setIsChecking(false);
     }
@@ -432,7 +451,7 @@ export function useAppAutoUpdate() {
         setInstallProgress({
           status: 'error',
           percent: 0,
-          message: err instanceof Error ? err.message : 'Unable to launch native installer.',
+          message: cleanIpcErrorMessage(err, 'Unable to launch native installer.'),
         });
         return { ok: false };
       }
@@ -459,6 +478,7 @@ export function useAppAutoUpdate() {
         if (pollTimerRef.current !== null) {
           window.clearInterval(pollTimerRef.current);
         }
+        let browserDownloadTriggered = false;
         pollTimerRef.current = window.setInterval(async () => {
           try {
             const statusRes = await fetch('/api/app/update-install/status');
@@ -468,6 +488,9 @@ export function useAppAutoUpdate() {
               percent: number;
               message: string;
               filePath?: string;
+              assetName?: string;
+              launched?: boolean;
+              downloadReadyPath?: string;
             };
             setInstallProgress({
               status: job.status,
@@ -475,6 +498,22 @@ export function useAppAutoUpdate() {
               message: job.message,
               filePath: job.filePath,
             });
+            if (
+              job.status === 'ready' &&
+              !job.launched &&
+              job.downloadReadyPath &&
+              !browserDownloadTriggered &&
+              typeof document !== 'undefined'
+            ) {
+              browserDownloadTriggered = true;
+              const link = document.createElement('a');
+              link.href = job.downloadReadyPath;
+              link.download = job.assetName || assetName || `VEXORA-${version}`;
+              link.rel = 'noopener noreferrer';
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+            }
             if (job.status === 'ready' || job.status === 'error' || job.status === 'idle') {
               if (pollTimerRef.current !== null) {
                 window.clearInterval(pollTimerRef.current);
@@ -516,7 +555,7 @@ export function useAppAutoUpdate() {
       setInstallProgress({
         status: 'error',
         percent: 0,
-        message: err instanceof Error ? err.message : 'Unable to start GitHub update download.',
+        message: cleanIpcErrorMessage(err, 'Unable to start GitHub update download.'),
       });
       return { ok: false };
     }

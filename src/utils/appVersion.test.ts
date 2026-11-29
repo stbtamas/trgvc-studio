@@ -2,12 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   APP_VERSION,
+  cleanIpcErrorMessage,
   compareSemver,
+  detectAssetKind,
   isAllowedGithubDownloadUrl,
   isNewerVersion,
+  normalizeDesktopUpdateProgress,
   normalizeUpdateManifest,
   parseGithubRepoInput,
+  parseGithubTagFromRedirectUrl,
   parseSemver,
+  selectBestGithubRelease,
+  shouldSendGithubAuthHeader,
 } from './appVersion';
 
 test('parseSemver and compareSemver handle v-prefixed and bare semantic versions', () => {
@@ -87,7 +93,7 @@ test('normalizeUpdateManifest supports direct manifest, GitHub ZIP, and prefers 
   assert.equal(normalizeUpdateManifest({ invalid: true }), null);
 });
 
-test('parseGithubRepoInput and isAllowedGithubDownloadUrl validate strictly against GitHub HTTPS hosts', () => {
+test('parseGithubRepoInput and isAllowedGithubDownloadUrl validate strictly against GitHub HTTPS hosts including CDN redirects', () => {
   const fromSlug = parseGithubRepoInput('TRGVC/vexora-studio');
   assert.equal(fromSlug?.slug, 'TRGVC/vexora-studio');
   assert.equal(
@@ -97,6 +103,9 @@ test('parseGithubRepoInput and isAllowedGithubDownloadUrl validate strictly agai
 
   const fromUrl = parseGithubRepoInput('https://github.com/TRGVC/vexora-studio/releases');
   assert.equal(fromUrl?.slug, 'TRGVC/vexora-studio');
+
+  const fromSsh = parseGithubRepoInput('git@github.com:TRGVC/vexora-studio.git');
+  assert.equal(fromSsh?.slug, 'TRGVC/vexora-studio');
 
   const fromApi = parseGithubRepoInput('https://api.github.com/repos/TRGVC/vexora-studio/releases/latest');
   assert.equal(fromApi?.slug, 'TRGVC/vexora-studio');
@@ -113,7 +122,83 @@ test('parseGithubRepoInput and isAllowedGithubDownloadUrl validate strictly agai
     isAllowedGithubDownloadUrl('https://objects.githubusercontent.com/github-production-release-asset/123'),
     true
   );
+  assert.equal(
+    isAllowedGithubDownloadUrl('https://github-releases.githubusercontent.com/999/setup.exe?sig=abc'),
+    true
+  );
+  assert.equal(
+    isAllowedGithubDownloadUrl('https://release-assets.githubusercontent.com/999/setup.exe'),
+    true
+  );
+  assert.equal(isAllowedGithubDownloadUrl('https://evil-githubusercontent.com/setup.exe'), false);
+  assert.equal(isAllowedGithubDownloadUrl('https://user:pass@github.com/TRGVC/vexora'), false);
   assert.equal(isAllowedGithubDownloadUrl('http://github.com/insecure.exe'), false);
   assert.equal(isAllowedGithubDownloadUrl('https://127.0.0.1/setup.exe'), false);
+
+  // Auth header is strictly limited to github.com and api.github.com (never leaked to CDN redirects)
+  assert.equal(shouldSendGithubAuthHeader('https://api.github.com/repos/TRGVC/vexora/releases/latest'), true);
+  assert.equal(shouldSendGithubAuthHeader('https://github.com/TRGVC/vexora/releases/download/v2.1.0/setup.exe'), true);
+  assert.equal(shouldSendGithubAuthHeader('https://release-assets.githubusercontent.com/123/setup.exe'), false);
+  assert.equal(shouldSendGithubAuthHeader('https://objects.githubusercontent.com/123/setup.exe'), false);
+});
+
+test('selectBestGithubRelease skips drafts, prefers stable releases, and falls back to prereleases', () => {
+  const onlyPrereleases = selectBestGithubRelease([
+    {
+      tag_name: 'v2.4.0',
+      draft: true,
+      assets: [{ name: 'setup.exe', browser_download_url: 'https://github.com/a/b/releases/download/v2.4.0/setup.exe' }],
+    },
+    {
+      tag_name: 'v2.3.0-beta.1',
+      prerelease: true,
+      assets: [{ name: 'setup.exe', browser_download_url: 'https://github.com/a/b/releases/download/v2.3.0-beta.1/setup.exe' }],
+    },
+  ]);
+  assert.equal(onlyPrereleases?.version, '2.3.0');
+  assert.equal(onlyPrereleases?.assetName, 'setup.exe');
+
+  const mixed = selectBestGithubRelease([
+    {
+      tag_name: 'v2.5.0-rc.1',
+      prerelease: true,
+      assets: [{ name: 'setup.exe', browser_download_url: 'https://github.com/a/b/releases/download/v2.5.0-rc.1/setup.exe' }],
+    },
+    {
+      tag_name: 'v2.2.0',
+      prerelease: false,
+      assets: [{ name: 'setup.exe', browser_download_url: 'https://github.com/a/b/releases/download/v2.2.0/setup.exe' }],
+    },
+  ]);
+  assert.equal(mixed?.version, '2.2.0');
+});
+
+test('detectAssetKind, parseGithubTagFromRedirectUrl, normalizeDesktopUpdateProgress, and cleanIpcErrorMessage work accurately', () => {
+  assert.equal(
+    detectAssetKind('https://release-assets.githubusercontent.com/123/setup.exe?se=2026&sig=xyz'),
+    'exe'
+  );
+  assert.equal(
+    detectAssetKind('https://api.github.com/repos/TRGVC/vexora/zipball/v2.1.0'),
+    'zip'
+  );
+  assert.equal(
+    parseGithubTagFromRedirectUrl('https://github.com/TRGVC/vexora-studio/releases/tag/v2.1.5'),
+    'v2.1.5'
+  );
+  assert.equal(parseGithubTagFromRedirectUrl('https://evil.example.com/releases/tag/v2.1.5'), null);
+
+  assert.deepEqual(
+    normalizeDesktopUpdateProgress({ phase: 'downloading', percent: 42.4, message: 'Fetching...' }),
+    { status: 'downloading', percent: 42, message: 'Fetching...', filePath: undefined }
+  );
+  assert.deepEqual(
+    normalizeDesktopUpdateProgress({ status: 'ready', percent: 100, message: 'Done', filePath: 'C:\\setup.exe' }),
+    { status: 'ready', percent: 100, message: 'Done', filePath: 'C:\\setup.exe' }
+  );
+  assert.equal(
+    cleanIpcErrorMessage("Error invoking remote method 'vexora:install-github-update': Error: HTTP 404"),
+    'HTTP 404'
+  );
 });
 

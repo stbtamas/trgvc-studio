@@ -23,9 +23,13 @@ const ALLOWED_GITHUB_UPDATE_HOSTS = new Set([
   'api.github.com',
   'objects.githubusercontent.com',
   'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
   'codeload.github.com',
   'uploads.github.com',
+  'raw.githubusercontent.com',
 ]);
+
+const GITHUB_API_AUTH_HOSTS = new Set(['github.com', 'api.github.com']);
 
 const ALLOWED_WINDOW_ACTIONS = new Set([
   'minimize',
@@ -98,14 +102,34 @@ function sanitizeElectronUserAgentForGoogleAuth(rawUa) {
 }
 
 /**
- * Validates whether an update download or API URL belongs strictly to HTTPS GitHub hosts.
+ * Validates whether an update download or API URL belongs strictly to HTTPS GitHub hosts
+ * (including GitHub Release CDN redirects under *.githubusercontent.com).
  */
 function isAllowedGithubUpdateUrl(rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl) return false;
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
-    return ALLOWED_GITHUB_UPDATE_HOSTS.has(parsed.hostname.toLowerCase());
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== '443') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (ALLOWED_GITHUB_UPDATE_HOSTS.has(host)) return true;
+    return host.endsWith('.githubusercontent.com') && host.length > '.githubusercontent.com'.length;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true only when an Authorization header (GITHUB_TOKEN) should be attached.
+ * Never send GitHub Bearer tokens to redirected CDN/object-storage hosts (*.githubusercontent.com),
+ * which causes both credential exposure and Azure/S3 HTTP 400/403 rejections.
+ */
+function shouldSendGithubAuthHeader(rawUrl) {
+  if (!isAllowedGithubUpdateUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return GITHUB_API_AUTH_HOSTS.has(parsed.hostname.toLowerCase());
   } catch {
     return false;
   }
@@ -165,6 +189,7 @@ module.exports = {
   isAllowedAuthPopupInitialUrl,
   sanitizeElectronUserAgentForGoogleAuth,
   isAllowedGithubUpdateUrl,
+  shouldSendGithubAuthHeader,
   isSafeExternalUrl,
   sanitizeSaveFilename,
   resolveAllowedAppFolder,

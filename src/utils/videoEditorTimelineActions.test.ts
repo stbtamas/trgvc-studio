@@ -70,3 +70,111 @@ test('removeClipsFromTimeline deletes single clips, multi-selected clips, and ev
   assert.equal(afterDelAll.removedClips.length, 2);
   assert.equal(afterDelAll.nextSelectedClipId, '');
 });
+
+test('computeMarqueeRect and findItemsIntersectingMarquee select clips across V1, overlays, and audio tracks in any drag direction', async () => {
+  const {
+    computeMarqueeRect,
+    findItemsIntersectingMarquee,
+    toggleMultiSelectionId,
+    removeMultiTrackSelection,
+  } = await import('./videoEditorTimelineActions');
+
+  // Reverse drag (bottom-right to top-left)
+  const rect = computeMarqueeRect(320, 180, 100, 40);
+  assert.deepEqual(rect, { left: 100, top: 40, right: 320, bottom: 180, width: 220, height: 140 });
+
+  const hits = findItemsIntersectingMarquee(rect, [
+    { id: 'v1-a', kind: 'v1', left: 20, top: 80, right: 90, bottom: 130 }, // outside left
+    { id: 'v1-b', kind: 'v1', left: 95, top: 80, right: 200, bottom: 130 }, // intersects
+    { id: 'v1-c', kind: 'v1', left: 210, top: 80, right: 350, bottom: 130 }, // intersects
+    { id: 'ov-1', kind: 'overlay', left: 150, top: 30, right: 260, bottom: 60 }, // intersects
+    { id: 'au-1', kind: 'audio', left: 120, top: 160, right: 240, bottom: 200 }, // intersects
+    { id: 'au-2', kind: 'audio', left: 400, top: 160, right: 500, bottom: 200 }, // outside right
+  ]);
+  assert.deepEqual(hits.v1Ids, ['v1-b', 'v1-c']);
+  assert.deepEqual(hits.overlayIds, ['ov-1']);
+  assert.deepEqual(hits.audioIds, ['au-1']);
+
+  // Click toggle in multi-select mode
+  assert.deepEqual(toggleMultiSelectionId(['v1-a'], 'v1-b'), ['v1-a', 'v1-b']);
+  assert.deepEqual(toggleMultiSelectionId(['v1-a', 'v1-b'], 'v1-a'), ['v1-b']);
+
+  // Atomic multi-track simultaneous delete
+  const c1 = createVideoClip({ id: 'v1-a', name: 'A', sourceKind: 'demo', fileIndex: 0, durationSec: 5 });
+  const c2 = {
+    ...createVideoClip({ id: 'v1-b', name: 'B', sourceKind: 'demo', fileIndex: 0, durationSec: 5 }),
+    transitionInId: 'tr-wave',
+    transitionDurationSec: 1.0,
+  };
+  const c3 = {
+    ...createVideoClip({ id: 'v1-c', name: 'C', sourceKind: 'demo', fileIndex: 0, durationSec: 5 }),
+    transitionInId: 'tr-dip-black',
+    transitionDurationSec: 0.8,
+  };
+
+  const removed = removeMultiTrackSelection({
+    clips: [c1, c2, c3],
+    brollClips: [{ id: 'ov-1' }, { id: 'ov-2' }],
+    audioClips: [{ id: 'au-1' }, { id: 'au-2' }],
+    v1Ids: ['v1-b', 'v1-c'],
+    overlayIds: ['ov-1'],
+    audioIds: ['au-1'],
+    currentSelectedV1Id: 'v1-b',
+  });
+  assert.equal(removed.removedCount, 4);
+  assert.equal(removed.removedV1Count, 2);
+  assert.equal(removed.removedOverlayCount, 1);
+  assert.equal(removed.removedAudioCount, 1);
+  assert.deepEqual(removed.clips.map((c) => c.id), ['v1-a']);
+  assert.deepEqual(removed.brollClips.map((o) => o.id), ['ov-2']);
+  assert.deepEqual(removed.audioClips.map((a) => a.id), ['au-2']);
+  assert.equal(removed.nextSelectedV1Id, 'v1-a');
+});
+
+test('media bin drag payload round-trips cleanly and reorderTimelineTracks respects Premiere visual/audio groups', async () => {
+  const {
+    serializeMediaBinDragPayload,
+    parseMediaBinDragPayload,
+    reorderTimelineTracks,
+  } = await import('./videoEditorTimelineActions');
+
+  const raw = serializeMediaBinDragPayload({
+    id: 'pic-1',
+    name: 'Title Card.png',
+    mediaKind: 'picture',
+    sourceKind: 'upload',
+    fileIndex: 0,
+    durationSec: 4.5,
+    previewUrl: 'blob:demo',
+  });
+  const parsed = parseMediaBinDragPayload(raw);
+  assert.ok(parsed);
+  assert.equal(parsed.name, 'Title Card.png');
+  assert.equal(parsed.mediaKind, 'picture');
+  assert.equal(parsed.durationSec, 4.5);
+  assert.equal(parseMediaBinDragPayload('not-json'), null);
+
+  const tracks = [
+    { id: 'v3', kind: 'video' },
+    { id: 'v2', kind: 'video' },
+    { id: 'v1', kind: 'video' },
+    { id: 't1', kind: 'title' },
+    { id: 'a1', kind: 'audio' },
+    { id: 'a2', kind: 'audio' },
+    { id: 'a3', kind: 'audio' },
+  ];
+
+  // Reorder visual track v3 below v2
+  const reorderedVisual = reorderTimelineTracks(tracks, 'v3', 'v2');
+  assert.deepEqual(reorderedVisual.map((t) => t.id), ['v2', 'v3', 'v1', 't1', 'a1', 'a2', 'a3']);
+
+  // Reorder audio track a3 above a2
+  const reorderedAudio = reorderTimelineTracks(tracks, 'a3', 'a2');
+  assert.deepEqual(reorderedAudio.map((t) => t.id), ['v3', 'v2', 'v1', 't1', 'a1', 'a3', 'a2']);
+
+  // Prevent mixing audio into visual group
+  const crossGroup = reorderTimelineTracks(tracks, 'a2', 'v2');
+  assert.deepEqual(crossGroup.map((t) => t.id), tracks.map((t) => t.id));
+});
+
+
