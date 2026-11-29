@@ -551,6 +551,8 @@ export function createWebCodecsFramePipeline(options: {
   probe: WebCodecsProbeResult;
   fps: number;
   onChunk?: (chunk: Uint8Array<ArrayBuffer>) => void;
+  /** Hardware encode queue depth (default 3 for balanced; up to 8 for Max GPU Turbo). */
+  maxQueueDepth?: number;
 }): WebCodecsFramePipeline {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     throw new Error('WebCodecs hardware video encoding is unavailable in this browser.');
@@ -564,10 +566,13 @@ export function createWebCodecsFramePipeline(options: {
   let closed = false;
   let dequeueResolver: (() => void) | null = null;
 
-  // Strictly bounded hardware encode queue (<= 3 frames in VRAM) prevents D3D11/NVENC
-  // VideoFrame texture exhaustion and GPU TDR crashes on multi-minute 4K/60fps exports.
-  const MAX_QUEUE_DEPTH = 3;
-  const RESUME_QUEUE_DEPTH = 1;
+  // Bounded hardware encode queue: default 3 in balanced mode, up to 6-8 in Max GPU Turbo mode
+  // so NVENC/AMF/QSV hardware engines stay fed continuously up to 100% GPU utilization.
+  const MAX_QUEUE_DEPTH = Math.max(
+    2,
+    Math.min(8, Math.round(options.maxQueueDepth ?? 3))
+  );
+  const RESUME_QUEUE_DEPTH = Math.max(1, Math.floor(MAX_QUEUE_DEPTH / 2));
 
   const encoder = new VideoEncoder({
     output: (chunk) => {

@@ -100,17 +100,19 @@ export function getRecommendedStreamingWorkerCount(
  */
 export function getMaxConcurrentLiveServerEncoders(
   backend: GpuEncoderBackend,
-  segmentCount: number
+  segmentCount: number,
+  gpuUtilizationMode: 'balanced' | 'max-gpu' = 'balanced'
 ): number {
   const safeSegments = Math.max(1, Math.floor(segmentCount));
+  const turbo = gpuUtilizationMode === 'max-gpu';
   switch (backend) {
     case 'nvenc':
-      return Math.min(safeSegments, 4);
+      return Math.min(safeSegments, turbo ? 6 : 4);
     case 'amf':
     case 'qsv':
     case 'videotoolbox':
     case 'vaapi':
-      return Math.min(safeSegments, 2);
+      return Math.min(safeSegments, turbo ? 4 : 2);
     case 'cpu':
     default:
       return 1;
@@ -133,6 +135,8 @@ export interface StreamSegmentEncodeOptions {
   videoFormat?: ExportVideoFormatId;
   videoBitrateBps?: number;
   multiSession?: boolean;
+  guardSensitivity?: 'aggressive' | 'standard' | 'relaxed';
+  gpuUtilizationMode?: 'balanced' | 'max-gpu';
 }
 
 /**
@@ -145,6 +149,9 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
   const height = normalizeEvenDimension(options.height, 1080);
   const fps = normalizeExportFps(options.fps);
   const videoFormat = options.videoFormat ?? 'mp4-hevc';
+  const sensitivity = options.guardSensitivity ?? 'standard';
+  const isMaxGpu = options.gpuUtilizationMode === 'max-gpu';
+  const is4k = width * height >= 3840 * 2160 * 0.85;
   const targetBitrateBps =
     typeof options.videoBitrateBps === 'number' &&
     Number.isFinite(options.videoBitrateBps) &&
@@ -164,7 +171,7 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
     'veryfast',
     {
       skipScale: true,
-      nvencPreset: options.nvencPreset ?? 'p4',
+      nvencPreset: options.nvencPreset ?? (isMaxGpu ? 'p4-hq' : 'p4'),
       videoFormat: segmentFormat,
       fromMjpeg: true,
       videoBitrateBps: targetBitrateBps,
@@ -173,7 +180,33 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
 
   // Strip MP4-specific `-tag:v hvc1` for intermediate Matroska (.mkv) segments;
   // `-tag:v hvc1` is applied cleanly during the final lossless MP4 concat mux.
-  // Also trim NVENC lookahead/surface VRAM footprint when running multiple concurrent 4K sessions.
+  // In Max GPU Turbo mode (when sensitivity is not Aggressive), preserve full NVENC surfaces (32)
+  // & lookahead (16) so the GPU NVENC engines stay saturated up to 100% while RAM stays bounded.
+  const boundedNvencSurfaces =
+    sensitivity === 'aggressive'
+      ? '12'
+      : isMaxGpu
+        ? null
+        : options.multiSession || is4k
+          ? '16'
+          : null;
+  const boundedNvencLookahead =
+    sensitivity === 'aggressive'
+      ? '6'
+      : isMaxGpu
+        ? null
+        : options.multiSession || is4k
+          ? '8'
+          : null;
+  const boundedCpuThreads =
+    sensitivity === 'aggressive'
+      ? is4k
+        ? '4'
+        : '6'
+      : sensitivity === 'standard' && is4k
+        ? '6'
+        : null;
+
   const filteredOutArgs: string[] = [];
   for (let i = 0; i < codecArgs.outputArgs.length; i++) {
     const arg = codecArgs.outputArgs[i];
@@ -181,13 +214,38 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
       i++;
       continue;
     }
-    if (options.multiSession && arg === '-surfaces' && i + 1 < codecArgs.outputArgs.length) {
-      filteredOutArgs.push('-surfaces', '16');
+    if (boundedNvencSurfaces && arg === '-surfaces' && i + 1 < codecArgs.outputArgs.length) {
+      filteredOutArgs.push('-surfaces', boundedNvencSurfaces);
       i++;
       continue;
     }
-    if (options.multiSession && arg === '-rc-lookahead' && i + 1 < codecArgs.outputArgs.length) {
-      filteredOutArgs.push('-rc-lookahead', '8');
+    if (boundedNvencLookahead && arg === '-rc-lookahead' && i + 1 < codecArgs.outputArgs.length) {
+      filteredOutArgs.push('-rc-lookahead', boundedNvencLookahead);
+      i++;
+      continue;
+    }
+    if (
+      boundedCpuThreads &&
+      arg === '-threads' &&
+      i + 1 < codecArgs.outputArgs.length &&
+      codecArgs.outputArgs[i + 1] === '0'
+    ) {
+      filteredOutArgs.push('-threads', boundedCpuThreads);
+      i++;
+      continue;
+    }
+    if (
+      (sensitivity === 'aggressive' || (sensitivity === 'standard' && is4k)) &&
+      arg === '-x265-params' &&
+      i + 1 < codecArgs.outputArgs.length
+    ) {
+      const existing = codecArgs.outputArgs[i + 1];
+      const lookahead = sensitivity === 'aggressive' ? 8 : 12;
+      const frameThreads = sensitivity === 'aggressive' ? 2 : 3;
+      filteredOutArgs.push(
+        '-x265-params',
+        `${existing}:rc-lookahead=${lookahead}:frame-threads=${frameThreads}`
+      );
       i++;
       continue;
     }
@@ -200,6 +258,10 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
     '-loglevel',
     'error',
     ...codecArgs.preInputArgs,
+    '-probesize',
+    '1000000',
+    '-analyzeduration',
+    '1000000',
     '-f',
     'image2pipe',
     '-vcodec',
@@ -210,6 +272,8 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
     options.inputPath,
     '-an',
     ...filteredOutArgs,
+    '-max_muxing_queue_size',
+    '256',
     '-f',
     'matroska',
     options.outputPath,

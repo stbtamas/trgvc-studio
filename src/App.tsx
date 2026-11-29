@@ -34,6 +34,7 @@ import {
   setManualGpuProfileOverride,
   type SystemHardwareReport,
 } from './utils/systemHardwareOptimizer';
+import type { VideoEditorExportJob } from './utils/videoEditorExportBridge';
 
 const StudioProToolsModal = lazy(() =>
   import('./components/StudioProToolsModal').then((m) => ({ default: m.StudioProToolsModal }))
@@ -466,6 +467,8 @@ export default function App() {
     window.addEventListener('vexora:select-section', handleExternalSectionSelect);
     return () => window.removeEventListener('vexora:select-section', handleExternalSectionSelect);
   }, []);
+  const [pendingVideoExportJob, setPendingVideoExportJob] =
+    useState<VideoEditorExportJob | null>(null);
   const [pictureImportPayload, setPictureImportPayload] = useState<{
     id: string;
     dataUrl: string;
@@ -4585,6 +4588,10 @@ export default function App() {
                   onClose={() => setActiveSection('audio')}
                   studioAudioBlob={audioBlob}
                   studioTrackTitle={config.trackTitle}
+                  onSendToExportMediaStudio={(job) => {
+                    setPendingVideoExportJob(job);
+                    setIsExportOpen(true);
+                  }}
                   onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
                 />
               </Suspense>
@@ -4915,7 +4922,12 @@ export default function App() {
           isOpen={isExportOpen}
           initialStreamMode={exportInitialMode}
           recoveredFromExportCrash={recoveredFromExportCrash}
-          onClose={() => setIsExportOpen(false)}
+          videoExportJob={pendingVideoExportJob}
+          onClearVideoExportJob={() => setPendingVideoExportJob(null)}
+          onClose={() => {
+            setPendingVideoExportJob(null);
+            setIsExportOpen(false);
+          }}
           duration={duration}
           config={config}
           cues={cues}
@@ -5082,6 +5094,10 @@ export default function App() {
               onClose={() => setIsVideoEditorOpen(false)}
               studioAudioBlob={audioBlob}
               studioTrackTitle={config.trackTitle}
+              onSendToExportMediaStudio={(job) => {
+                setPendingVideoExportJob(job);
+                setIsExportOpen(true);
+              }}
               onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
             />
           )}

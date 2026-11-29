@@ -1281,53 +1281,223 @@ export function buildFfmpegAudioFilterChain(input: {
   return filters.join(',');
 }
 
+export type VideoEditorGpuBackend = 'nvenc' | 'amf' | 'qsv' | 'videotoolbox' | 'vaapi' | 'cpu';
+
+export function buildHardwareDecodePreInputArgs(
+  gpuBackend: VideoEditorGpuBackend = 'cpu'
+): string[] {
+  switch (gpuBackend) {
+    case 'nvenc':
+    case 'amf':
+    case 'qsv':
+    case 'videotoolbox':
+      return ['-hwaccel', 'auto'];
+    case 'vaapi':
+      return ['-vaapi_device', '/dev/dri/renderD128', '-hwaccel', 'auto'];
+    case 'cpu':
+    default:
+      return [];
+  }
+}
+
+export function getVideoEditorGpuEncoderLabel(
+  formatId: VideoEditorFormatId,
+  gpuBackend: VideoEditorGpuBackend = 'cpu'
+): string {
+  const isHevc = formatId === 'mp4-hevc' || formatId === 'mkv-hevc';
+  const isGpuCapable =
+    formatId === 'mp4-h264' ||
+    formatId === 'mp4-hevc' ||
+    formatId === 'mov-studio' ||
+    formatId === 'mkv-hevc' ||
+    formatId === 'mkv-h264' ||
+    formatId === 'ts-mpeg' ||
+    formatId === 'mp4-av1';
+
+  if (!isGpuCapable || gpuBackend === 'cpu') {
+    if (formatId === 'mov-prores') return 'prores_ks (CPU)';
+    if (formatId === 'webm-vp9') return 'libvpx-vp9 (CPU)';
+    if (formatId === 'gif-hq') return 'palettegen GIF';
+    if (formatId === 'webp-anim') return 'libwebp';
+    if (formatId === 'avi-mjpeg') return 'mjpeg';
+    return isHevc ? 'libx265 (CPU)' : 'libx264 (CPU)';
+  }
+  const family = isHevc ? 'hevc' : 'h264';
+  return `${family}_${gpuBackend}`;
+}
+
+function buildGpuHardwareVideoArgs(
+  family: 'h264' | 'hevc',
+  gpuBackend: VideoEditorGpuBackend,
+  bitrateMbps: number,
+  maxGpuTurbo: boolean
+): string[] | null {
+  if (gpuBackend === 'cpu') return null;
+  const targetKbps = Math.max(1000, Math.round(bitrateMbps * 1000));
+  const kbps = `${targetKbps}k`;
+  const maxKbps = `${Math.round(targetKbps * 1.25)}k`;
+  const bufKbps = `${Math.round(targetKbps * 1.5)}k`;
+
+  switch (gpuBackend) {
+    case 'nvenc':
+      return [
+        '-c:v',
+        family === 'hevc' ? 'hevc_nvenc' : 'h264_nvenc',
+        '-preset',
+        'p4',
+        '-tune',
+        'hq',
+        '-rc',
+        'vbr',
+        '-b:v',
+        kbps,
+        '-maxrate',
+        maxKbps,
+        '-bufsize',
+        bufKbps,
+        '-surfaces',
+        maxGpuTurbo ? '32' : '16',
+        ...(maxGpuTurbo ? ['-rc-lookahead', '16', '-spatial-aq', '1', '-temporal-aq', '1'] : []),
+        '-pix_fmt',
+        'yuv420p',
+        ...(family === 'h264' ? ['-profile:v', 'high'] : ['-tag:v', 'hvc1']),
+      ];
+    case 'amf':
+      return [
+        '-c:v',
+        family === 'hevc' ? 'hevc_amf' : 'h264_amf',
+        '-quality',
+        maxGpuTurbo ? 'speed' : 'balanced',
+        '-rc',
+        'vbr_latency',
+        '-b:v',
+        kbps,
+        '-maxrate',
+        maxKbps,
+        '-pix_fmt',
+        'yuv420p',
+        ...(family === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+      ];
+    case 'qsv':
+      return [
+        '-c:v',
+        family === 'hevc' ? 'hevc_qsv' : 'h264_qsv',
+        '-preset',
+        maxGpuTurbo ? 'veryfast' : 'medium',
+        '-async_depth',
+        maxGpuTurbo ? '8' : '4',
+        '-b:v',
+        kbps,
+        '-maxrate',
+        maxKbps,
+        '-pix_fmt',
+        'yuv420p',
+        ...(family === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+      ];
+    case 'videotoolbox':
+      return [
+        '-c:v',
+        family === 'hevc' ? 'hevc_videotoolbox' : 'h264_videotoolbox',
+        '-b:v',
+        kbps,
+        '-maxrate',
+        maxKbps,
+        '-pix_fmt',
+        'yuv420p',
+        ...(family === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+      ];
+    case 'vaapi':
+      return [
+        '-c:v',
+        family === 'hevc' ? 'hevc_vaapi' : 'h264_vaapi',
+        '-b:v',
+        kbps,
+        '-maxrate',
+        maxKbps,
+        ...(family === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+      ];
+    default:
+      return null;
+  }
+}
+
 export function buildFormatOutputCodecArgs(
   formatId: VideoEditorFormatId,
   bitrateMbps: number,
-  fps: number
+  fps: number,
+  gpuBackend: VideoEditorGpuBackend = 'cpu',
+  gpuUtilizationMode: 'balanced' | 'max-gpu' = 'max-gpu'
 ): string[] {
   const kbps = `${Math.max(1000, Math.round(bitrateMbps * 1000))}k`;
+  const maxGpuTurbo = gpuUtilizationMode === 'max-gpu';
+
   switch (formatId) {
-    case 'mp4-hevc':
+    case 'mp4-hevc': {
+      const hw = buildGpuHardwareVideoArgs('hevc', gpuBackend, bitrateMbps, maxGpuTurbo);
+      if (hw) return [...hw, '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart'];
       return [
         '-c:v', 'libx265', '-preset', 'fast', '-b:v', kbps, '-pix_fmt', 'yuv420p',
         '-tag:v', 'hvc1', '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart',
       ];
+    }
     case 'webm-vp9':
       return [
         '-c:v', 'libvpx-vp9', '-b:v', kbps, '-row-mt', '1', '-deadline', 'realtime',
         '-cpu-used', '5', '-pix_fmt', 'yuv420p', '-c:a', 'libopus', '-b:a', '256k',
       ];
-    case 'mov-studio':
+    case 'mov-studio': {
+      const hw = buildGpuHardwareVideoArgs('h264', gpuBackend, bitrateMbps, maxGpuTurbo);
+      if (hw) return [...hw, '-c:a', 'pcm_s24le', '-movflags', '+faststart'];
       return [
         '-c:v', 'libx264', '-preset', 'fast', '-b:v', kbps, '-pix_fmt', 'yuv420p',
         '-c:a', 'pcm_s24le', '-movflags', '+faststart',
       ];
+    }
     case 'mov-prores':
       return [
         '-c:v', 'prores_ks', '-profile:v', '2', '-vendor', 'apl0',
         '-pix_fmt', 'yuv422p10le', '-c:a', 'pcm_s24le',
       ];
-    case 'mkv-hevc':
+    case 'mkv-hevc': {
+      const hw = buildGpuHardwareVideoArgs('hevc', gpuBackend, bitrateMbps, maxGpuTurbo);
+      if (hw) {
+        // Strip MP4-only -tag:v hvc1 for Matroska
+        const mkvHw: string[] = [];
+        for (let i = 0; i < hw.length; i++) {
+          if (hw[i] === '-tag:v') {
+            i++;
+            continue;
+          }
+          mkvHw.push(hw[i]);
+        }
+        return [...mkvHw, '-c:a', 'flac'];
+      }
       return [
         '-c:v', 'libx265', '-preset', 'fast', '-b:v', kbps, '-pix_fmt', 'yuv420p',
         '-c:a', 'flac',
       ];
-    case 'mkv-h264':
+    }
+    case 'mkv-h264': {
+      const hw = buildGpuHardwareVideoArgs('h264', gpuBackend, bitrateMbps, maxGpuTurbo);
+      if (hw) return [...hw, '-c:a', 'aac', '-b:a', '320k'];
       return [
         '-c:v', 'libx264', '-preset', 'fast', '-b:v', kbps, '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '320k',
       ];
+    }
     case 'avi-mjpeg':
       return [
         '-c:v', 'mjpeg', '-q:v', '3', '-pix_fmt', 'yuvj420p',
         '-c:a', 'pcm_s16le',
       ];
-    case 'ts-mpeg':
+    case 'ts-mpeg': {
+      const hw = buildGpuHardwareVideoArgs('h264', gpuBackend, bitrateMbps, maxGpuTurbo);
+      if (hw) return [...hw, '-c:a', 'aac', '-b:a', '256k', '-f', 'mpegts'];
       return [
         '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', kbps, '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '256k', '-f', 'mpegts',
       ];
+    }
     case 'gif-hq':
       return ['-loop', '0', '-r', String(Math.min(24, fps)), '-an'];
     case 'webp-anim':
@@ -1335,18 +1505,24 @@ export function buildFormatOutputCodecArgs(
         '-c:v', 'libwebp', '-lossless', '0', '-q:v', '78', '-loop', '0',
         '-preset', 'picture', '-r', String(Math.min(24, fps)), '-an',
       ];
-    case 'mp4-av1':
+    case 'mp4-av1': {
+      const hw = buildGpuHardwareVideoArgs('h264', gpuBackend, Math.max(2, bitrateMbps * 0.7), maxGpuTurbo);
+      if (hw) return [...hw, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
       return [
         '-c:v', 'libx264', '-preset', 'medium', '-crf', '26', '-maxrate', kbps,
         '-bufsize', kbps, '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k',
         '-movflags', '+faststart',
       ];
+    }
     case 'mp4-h264':
-    default:
+    default: {
+      const hw = buildGpuHardwareVideoArgs('h264', gpuBackend, bitrateMbps, maxGpuTurbo);
+      if (hw) return [...hw, '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart'];
       return [
         '-c:v', 'libx264', '-preset', 'fast', '-b:v', kbps, '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '320k', '-movflags', '+faststart',
       ];
+    }
   }
 }
 
@@ -1358,11 +1534,15 @@ export function buildVideoEditorFfmpegArgs(input: {
   grade: VideoColorGradeSettings;
   transform: VideoTransformSettings;
   exportOptions: VideoEditorExportOptions;
+  gpuBackend?: VideoEditorGpuBackend;
+  gpuUtilizationMode?: 'balanced' | 'max-gpu';
 }): string[] {
   const { clip, grade, transform, exportOptions } = input;
   const spec = getVideoEditorFormatSpec(exportOptions.formatId);
   const effDur = computeClipEffectiveDurationSec(clip);
-  const args: string[] = ['-y'];
+  const gpuBackend = input.gpuBackend ?? 'cpu';
+  const gpuUtilizationMode = input.gpuUtilizationMode ?? 'max-gpu';
+  const args: string[] = ['-y', ...buildHardwareDecodePreInputArgs(gpuBackend)];
 
   const trimStart = Math.max(0, clip.trimStartSec);
   const trimDur = Math.max(0.2, clip.trimEndSec - trimStart);
@@ -1398,6 +1578,8 @@ export function buildVideoEditorFfmpegArgs(input: {
       '-vf',
       `${baseVf},split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=floyd_steinberg`
     );
+  } else if (gpuBackend === 'vaapi' && spec.id !== 'webm-vp9' && spec.id !== 'mov-prores' && spec.id !== 'avi-mjpeg' && spec.id !== 'webp-anim') {
+    args.push('-vf', `${baseVf},format=nv12,hwupload`);
   } else {
     args.push('-vf', baseVf);
   }
@@ -1427,7 +1609,9 @@ export function buildVideoEditorFfmpegArgs(input: {
   const codecArgs = buildFormatOutputCodecArgs(
     spec.id,
     exportOptions.bitrateMbps,
-    exportOptions.fps
+    exportOptions.fps,
+    gpuBackend,
+    gpuUtilizationMode
   );
   // Remove audio args if muted or format doesn't support audio
   if (!spec.supportsAudio || clip.muted) {

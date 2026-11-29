@@ -2367,12 +2367,34 @@ interface StreamingExportSession {
   usedBackend: GpuEncoderBackend;
   sourceAudioCodec: string | null;
   maxConcurrentEncoders: number;
+  guardSensitivity: 'aggressive' | 'standard' | 'relaxed';
+  gpuUtilizationMode: 'balanced' | 'max-gpu';
   segments: StreamSegmentState[];
   activeEncoderCount: number;
   aborted: boolean;
   cleaned: boolean;
   finalizing: boolean;
 }
+
+function getServerMemorySnapshot() {
+  const totalBytes = Math.max(1, os.totalmem());
+  const freeBytes = Math.max(0, os.freemem());
+  const usedBytes = Math.max(0, totalBytes - freeBytes);
+  const procMem = process.memoryUsage();
+  return {
+    totalMb: Math.round(totalBytes / (1024 * 1024)),
+    freeMb: Math.round(freeBytes / (1024 * 1024)),
+    usedMb: Math.round(usedBytes / (1024 * 1024)),
+    usedRatio: Number(Math.min(1, Math.max(0, usedBytes / totalBytes)).toFixed(4)),
+    serverRssMb: Math.round(procMem.rss / (1024 * 1024)),
+    serverHeapMb: Math.round(procMem.heapUsed / (1024 * 1024)),
+  };
+}
+
+app.get('/api/system/memory', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(getServerMemorySnapshot());
+});
 
 const activeStreamSessions = new Map<string, StreamingExportSession>();
 
@@ -2575,6 +2597,8 @@ function spawnLiveSegmentEncoder(
     videoFormat: session.videoFormatSpec.id,
     videoBitrateBps: session.targetBitrateBps,
     multiSession: session.maxConcurrentEncoders > 1,
+    guardSensitivity: session.guardSensitivity,
+    gpuUtilizationMode: session.gpuUtilizationMode,
   });
 
   const proc = spawn(FFMPEG_BIN, ffmpegArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
@@ -2633,6 +2657,8 @@ async function encodeSpooledMjpegSegment(
         videoFormat: session.videoFormatSpec.id,
         videoBitrateBps: session.targetBitrateBps,
         multiSession: session.maxConcurrentEncoders > 1,
+        guardSensitivity: session.guardSensitivity,
+        gpuUtilizationMode: session.gpuUtilizationMode,
       });
       const proc = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'ignore', 'pipe'] });
       seg.proc = proc;
@@ -2731,7 +2757,10 @@ async function convertSegmentToDiskSpool(
   }
   seg.mode = 'spool-disk';
   if (!seg.spoolStream) {
-    seg.spoolStream = fs.createWriteStream(seg.spoolPath, { flags: 'a' });
+    seg.spoolStream = fs.createWriteStream(seg.spoolPath, {
+      flags: 'a',
+      highWaterMark: 2 * 1024 * 1024,
+    });
   }
   if (seg.firstChunkBackup) {
     const backup = seg.firstChunkBackup;
@@ -2783,6 +2812,13 @@ app.post('/api/export/stream/start', exportUpload.single('audio'), async (req, r
   const audioQuality = normalizeExportAudioQuality(req.body?.audioQuality);
   const gpuRequested =
     req.body?.gpuAcceleration !== 'false' && req.body?.gpuAcceleration !== 'off';
+  const rawSensitivity = req.body?.guardSensitivity;
+  const guardSensitivity: 'aggressive' | 'standard' | 'relaxed' =
+    rawSensitivity === 'aggressive' || rawSensitivity === 'relaxed'
+      ? rawSensitivity
+      : 'standard';
+  const gpuUtilizationMode: 'balanced' | 'max-gpu' =
+    req.body?.gpuUtilizationMode === 'balanced' ? 'balanced' : 'max-gpu';
 
   const clipStartSec = Number.isFinite(clipStartRaw) && clipStartRaw >= 0 ? clipStartRaw : 0;
   const clipDurationSec =
@@ -2822,7 +2858,7 @@ app.post('/api/export/stream/start', exportUpload.single('audio'), async (req, r
       includeAudio && audioPath ? await probeSourceAudioCodec(audioPath) : null;
     const maxConcurrentEncoders =
       inputKind === 'mjpeg'
-        ? getMaxConcurrentLiveServerEncoders(preferredBackend, segmentCount)
+        ? getMaxConcurrentLiveServerEncoders(preferredBackend, segmentCount, gpuUtilizationMode)
         : 0;
 
     const segments: StreamSegmentState[] = [];
@@ -2881,6 +2917,8 @@ app.post('/api/export/stream/start', exportUpload.single('audio'), async (req, r
       usedBackend: preferredBackend,
       sourceAudioCodec,
       maxConcurrentEncoders,
+      guardSensitivity,
+      gpuUtilizationMode,
       segments,
       activeEncoderCount: 0,
       aborted: false,
@@ -2952,7 +2990,10 @@ app.post(
     }
 
     const chunkBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (chunkBuffer.byteLength === 0) {
+    // Drop Express request reference immediately so V8/Node can reclaim the Buffer as soon as write completes
+    req.body = undefined;
+    const chunkByteLength = chunkBuffer.byteLength;
+    if (chunkByteLength === 0) {
       res.status(400).json({ error: 'Empty chunk payload.' });
       return;
     }
@@ -2967,7 +3008,7 @@ app.post(
 
       const isFirstChunk = seg.chunksReceived === 0;
       seg.chunksReceived += 1;
-      seg.bytesReceived += chunkBuffer.byteLength;
+      seg.bytesReceived += chunkByteLength;
 
       if (seg.mode === 'live-pipe') {
         // Self-healing recovery: if live NVENC session exited on chunk #0 (e.g. older driver session cap),
@@ -3005,7 +3046,10 @@ app.post(
 
       // Spooled disk mode (used for bitstream segments or segments waiting for an NVENC slot)
       if (!seg.spoolStream) {
-        seg.spoolStream = fs.createWriteStream(seg.spoolPath, { flags: 'a' });
+        seg.spoolStream = fs.createWriteStream(seg.spoolPath, {
+          flags: 'a',
+          highWaterMark: 2 * 1024 * 1024,
+        });
       }
       await writeBufferWithBackpressure(seg.spoolStream, chunkBuffer);
     });
@@ -3017,8 +3061,9 @@ app.post(
       await op;
       res.json({
         ok: true,
-        bytes: chunkBuffer.byteLength,
+        bytes: chunkByteLength,
         mode: seg.mode,
+        memory: getServerMemorySnapshot(),
       });
     } catch (err) {
       res.status(500).json({

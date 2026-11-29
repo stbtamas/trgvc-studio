@@ -1,9 +1,22 @@
 import React, { useState } from 'react';
-import { Film, FolderOpen, Layers, Loader2, Plus, RefreshCw, Upload } from 'lucide-react';
+import {
+  Film,
+  FolderOpen,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Music2,
+  Plus,
+  RefreshCw,
+  Upload,
+} from 'lucide-react';
 import { formatMediaFileSize } from '../utils/mediaIngestEngine';
+
+export type MediaBinKind = 'video' | 'picture' | 'audio';
 
 export interface MediaBinAssetItem {
   id: string;
+  mediaKind?: MediaBinKind;
   name: string;
   sourceKind: 'upload' | 'demo';
   fileIndex: number;
@@ -14,6 +27,7 @@ export interface MediaBinAssetItem {
   sizeBytes?: number;
   ingestMode?: 'direct' | 'proxy' | 'desktop-zero-copy' | 'metadata-only';
   previewUrl?: string;
+  demoPictureStyle?: 'sunset-card' | 'studio-badge' | 'neon-frame';
 }
 
 export interface MediaBinImportProgress {
@@ -26,19 +40,26 @@ export interface MediaBinImportProgress {
 
 export interface VideoMediaBinProps {
   assets: MediaBinAssetItem[];
+  pictureAssets?: MediaBinAssetItem[];
+  audioAssets?: MediaBinAssetItem[];
   isImporting: boolean;
   importProgress?: MediaBinImportProgress | null;
   onTriggerImport: () => void;
+  onTriggerPictureImport?: () => void;
+  onTriggerAudioImport?: () => void;
   onDropFiles: (files: FileList) => void;
   onAppendToV1: (asset: MediaBinAssetItem) => void;
   onAddToV2Overlay: (asset: MediaBinAssetItem) => void;
+  onAddPictureToTrack?: (asset: MediaBinAssetItem) => void;
+  onAddAudioToTrack?: (asset: MediaBinAssetItem) => void;
   onBuildProxy?: (asset: MediaBinAssetItem) => void;
   onLoadStarterMultiClip: () => void;
 }
 
-const DEMO_BIN_ITEMS: readonly MediaBinAssetItem[] = [
+const DEMO_VIDEO_ITEMS: readonly MediaBinAssetItem[] = [
   {
     id: 'demo-bin-1',
+    mediaKind: 'video',
     name: 'Studio Cinema Reel A',
     sourceKind: 'demo',
     fileIndex: 0,
@@ -49,6 +70,7 @@ const DEMO_BIN_ITEMS: readonly MediaBinAssetItem[] = [
   },
   {
     id: 'demo-bin-2',
+    mediaKind: 'video',
     name: 'Wide Stage Camera B',
     sourceKind: 'demo',
     fileIndex: 0,
@@ -59,6 +81,7 @@ const DEMO_BIN_ITEMS: readonly MediaBinAssetItem[] = [
   },
   {
     id: 'demo-bin-3',
+    mediaKind: 'video',
     name: 'B-Roll Close-Up Reel C',
     sourceKind: 'demo',
     fileIndex: 0,
@@ -69,18 +92,77 @@ const DEMO_BIN_ITEMS: readonly MediaBinAssetItem[] = [
   },
 ];
 
+const DEMO_PICTURE_ITEMS: readonly MediaBinAssetItem[] = [
+  {
+    id: 'demo-pic-1',
+    mediaKind: 'picture',
+    name: 'Album Cover Plate.png',
+    sourceKind: 'demo',
+    fileIndex: 0,
+    durationSec: 5,
+    width: 1920,
+    height: 1080,
+    codecLabel: 'PNG',
+    demoPictureStyle: 'sunset-card',
+  },
+  {
+    id: 'demo-pic-2',
+    mediaKind: 'picture',
+    name: 'Studio Corner Badge.png',
+    sourceKind: 'demo',
+    fileIndex: 0,
+    durationSec: 6,
+    width: 1080,
+    height: 1080,
+    codecLabel: 'PNG',
+    demoPictureStyle: 'studio-badge',
+  },
+];
+
+const DEMO_AUDIO_ITEMS: readonly MediaBinAssetItem[] = [
+  {
+    id: 'demo-aud-1',
+    mediaKind: 'audio',
+    name: 'Ambient Synth Bed.wav',
+    sourceKind: 'demo',
+    fileIndex: 0,
+    durationSec: 10,
+    width: 0,
+    height: 0,
+    codecLabel: 'WAV 48k',
+  },
+  {
+    id: 'demo-aud-2',
+    mediaKind: 'audio',
+    name: 'Transition Whoosh SFX.wav',
+    sourceKind: 'demo',
+    fileIndex: 0,
+    durationSec: 3,
+    width: 0,
+    height: 0,
+    codecLabel: 'SFX',
+  },
+];
+
 export function VideoMediaBin({
   assets,
+  pictureAssets = [],
+  audioAssets = [],
   isImporting,
   importProgress = null,
   onTriggerImport,
+  onTriggerPictureImport,
+  onTriggerAudioImport,
   onDropFiles,
   onAppendToV1,
   onAddToV2Overlay,
+  onAddPictureToTrack,
+  onAddAudioToTrack,
   onBuildProxy,
   onLoadStarterMultiClip,
 }: VideoMediaBinProps) {
   const [isDragOver, setIsDragOver] = useState(false);
+  const [filterKind, setFilterKind] = useState<'all' | MediaBinKind>('all');
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -99,7 +181,20 @@ export function VideoMediaBin({
     }
   };
 
-  const displayList = assets.length > 0 ? assets : DEMO_BIN_ITEMS;
+  const videoList = assets.length > 0 ? assets : DEMO_VIDEO_ITEMS;
+  const picList = pictureAssets.length > 0 ? pictureAssets : DEMO_PICTURE_ITEMS;
+  const audList = audioAssets.length > 0 ? audioAssets : DEMO_AUDIO_ITEMS;
+
+  const combinedList: MediaBinAssetItem[] =
+    filterKind === 'video'
+      ? [...videoList]
+      : filterKind === 'picture'
+        ? [...picList]
+        : filterKind === 'audio'
+          ? [...audList]
+          : [...videoList, ...picList, ...audList];
+
+  const totalUploadedCount = assets.length + pictureAssets.length + audioAssets.length;
 
   return (
     <aside
@@ -108,44 +203,64 @@ export function VideoMediaBin({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`w-[236px] shrink-0 border-r border-[var(--studio-border)] bg-[var(--studio-panel)] flex flex-col min-h-0 transition-colors ${
-        isDragOver ? 'ring-2 ring-inset ring-[var(--studio-accent)] bg-[#112036]' : ''
+      className={`w-full h-full bg-[#1d1d1d] flex flex-col min-h-0 overflow-hidden transition-colors ${
+        isDragOver ? 'ring-2 ring-inset ring-[#2d8ceb] bg-[#1b2736]' : ''
       }`}
     >
-      {/* Header */}
-      <div className="h-9 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <FolderOpen className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0" />
-          <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)] truncate">
-            Media Bin
+      {/* Premiere Pro CC Project Bin Header */}
+      <div className="h-8 px-2.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0 h-full border-t-2 border-t-[#2d8ceb] pt-0.5 pr-2">
+          <FolderOpen className="w-3.5 h-3.5 text-[#2d8ceb] shrink-0" />
+          <h3 className="text-[11px] font-semibold text-[#e4e4e4] truncate">
+            Project: Sequence 01
           </h3>
         </div>
-        <span className="text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
-          {assets.length > 0 ? `${assets.length} / 200` : 'Demo'}
+        <span className="text-[10px] font-mono tabular-nums text-[#8e8e8e] shrink-0">
+          {totalUploadedCount > 0 ? `${totalUploadedCount} items` : 'Zero-CPU Import'}
         </span>
       </div>
 
-      {/* Multi-Video Dropzone & Import Action */}
-      <div className="p-2.5 border-b border-[var(--studio-border)] space-y-1.5 shrink-0">
-        <button
-          type="button"
-          data-testid="media-bin-import-btn"
-          disabled={isImporting}
-          onClick={onTriggerImport}
-          className="w-full py-2 px-2.5 rounded-[4px] border border-dashed border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] bg-[var(--studio-bg)] hover:bg-[#101c2d] text-center flex flex-col items-center justify-center gap-1 transition-colors disabled:opacity-55"
-        >
-          {isImporting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--studio-accent-strong)]" />
-          ) : (
-            <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
-          )}
-          <span className="text-[11px] font-semibold text-[var(--studio-ink)]">
-            {isImporting ? 'Ingesting Media...' : 'Import Multiple Videos'}
-          </span>
-          <span className="text-[9.5px] text-[var(--studio-ink-muted)] leading-tight">
-            HEVC/H.265, ProRes, MXF, RAW, MKV · up to 1 TB
-          </span>
-        </button>
+      {/* Multi-Media Import Controls (Video / Picture / Audio) */}
+      <div className="p-2 border-b border-[#2f2f2f] bg-[#1a1a1a] space-y-1.5 shrink-0">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            data-testid="media-bin-import-btn"
+            disabled={isImporting}
+            onClick={onTriggerImport}
+            title="Instant zero-CPU import (supports 50GB+ & 1TB raw files without blocking transcode)"
+            className="flex-1 py-1 px-2 rounded-[3px] border border-[#3a3a3a] hover:border-[#2d8ceb] bg-[#262626] hover:bg-[#233245] text-center flex items-center justify-center gap-1.5 transition-colors disabled:opacity-55"
+          >
+            {isImporting ? (
+              <Loader2 className="w-3 h-3 animate-spin text-[#2d8ceb]" />
+            ) : (
+              <Upload className="w-3 h-3 text-[#2d8ceb]" />
+            )}
+            <span className="text-[10.5px] font-semibold text-[#e4e4e4]">
+              {isImporting ? 'Indexing...' : 'Import Media'}
+            </span>
+          </button>
+          <button
+            type="button"
+            data-testid="media-bin-import-picture-btn"
+            onClick={onTriggerPictureImport}
+            title="Import Picture / Graphic overlay"
+            className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[#262626] hover:bg-violet-950/60 border border-[#3a3a3a] hover:border-violet-400/60 text-[10px] font-medium text-violet-200 transition-colors whitespace-nowrap"
+          >
+            <ImageIcon className="w-3 h-3 text-violet-400" />
+            <span>Pic</span>
+          </button>
+          <button
+            type="button"
+            data-testid="media-bin-import-audio-btn"
+            onClick={onTriggerAudioImport}
+            title="Import Audio / Music stem"
+            className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[#262626] hover:bg-emerald-950/60 border border-[#3a3a3a] hover:border-emerald-400/60 text-[10px] font-medium text-emerald-200 transition-colors whitespace-nowrap"
+          >
+            <Music2 className="w-3 h-3 text-emerald-400" />
+            <span>Aud</span>
+          </button>
+        </div>
 
         {isImporting && importProgress && (
           <div
@@ -168,24 +283,54 @@ export function VideoMediaBin({
           </div>
         )}
 
-        <button
-          type="button"
-          data-testid="media-bin-starter-btn"
-          onClick={onLoadStarterMultiClip}
-          className="w-full py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            data-testid="media-bin-starter-btn"
+            onClick={onLoadStarterMultiClip}
+            className="flex-1 py-1 px-2 rounded-[3px] bg-[#262626] hover:bg-[#303030] border border-[#383838] text-[10px] font-medium text-[#cccccc] hover:text-white transition-colors truncate"
+          >
+            + 3-Clip Multi-Video Pack
+          </button>
+        </div>
+
+        {/* Media Type Filter Bar */}
+        <div
+          role="tablist"
+          aria-label="Filter media bin"
+          className="grid grid-cols-4 gap-0.5 bg-[#141414] p-0.5 rounded-[3px] border border-[#2f2f2f]"
         >
-          + Load 3-Clip Multi-Video Pack
-        </button>
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'video', label: 'Vid' },
+              { id: 'picture', label: 'Pic' },
+              { id: 'audio', label: 'Aud' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={filterKind === tab.id}
+              data-testid={`media-bin-filter-${tab.id}`}
+              onClick={() => setFilterKind(tab.id)}
+              className={`py-0.5 text-[10px] font-medium rounded-[2px] transition-colors ${
+                filterKind === tab.id
+                  ? 'bg-[#2d8ceb] text-white'
+                  : 'text-[#8e8e8e] hover:text-[#e4e4e4]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Asset List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-        <div className="px-1 text-[10px] font-medium text-[var(--studio-ink-muted)] flex items-center justify-between">
-          <span>{assets.length > 0 ? 'Imported Clips' : 'Sample Reels'}</span>
-          <span>Add to V1 / V2</span>
-        </div>
-
-        {displayList.map((item) => {
+        {combinedList.map((item) => {
+          const kind: MediaBinKind = item.mediaKind ?? 'video';
           const modeLabel =
             item.ingestMode === 'proxy'
               ? 'H.264 Proxy'
@@ -194,6 +339,7 @@ export function VideoMediaBin({
                 : item.ingestMode === 'metadata-only'
                   ? 'Raw Master'
                   : null;
+
           return (
             <div
               key={item.id}
@@ -201,13 +347,28 @@ export function VideoMediaBin({
               className="p-2 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] space-y-1.5 transition-colors"
             >
               <div className="flex items-start gap-1.5 min-w-0">
-                <Film className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] mt-0.5 shrink-0" />
+                {kind === 'picture' ? (
+                  item.previewUrl ? (
+                    <img
+                      src={item.previewUrl}
+                      alt={item.name}
+                      className="w-7 h-5 object-cover rounded-[2px] border border-violet-400/40 shrink-0 mt-0.5"
+                    />
+                  ) : (
+                    <ImageIcon className="w-3.5 h-3.5 text-violet-400 mt-0.5 shrink-0" />
+                  )
+                ) : kind === 'audio' ? (
+                  <Music2 className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" />
+                ) : (
+                  <Film className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] mt-0.5 shrink-0" />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-semibold text-[var(--studio-ink)] truncate">
                     {item.name}
                   </div>
                   <div className="text-[9.5px] font-mono tabular-nums text-[var(--studio-ink-muted)] truncate">
-                    {item.durationSec.toFixed(1)}s · {item.width}×{item.height} · {item.codecLabel}
+                    {item.durationSec.toFixed(1)}s
+                    {item.width > 0 ? ` · ${item.width}×${item.height}` : ''} · {item.codecLabel}
                   </div>
                   {(item.sizeBytes || modeLabel) && (
                     <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono text-[#8fa3c2] mt-0.5">
@@ -228,39 +389,66 @@ export function VideoMediaBin({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-1">
+              {kind === 'video' && (
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onAppendToV1(item)}
+                    title="Append clip to Main Video Track V1"
+                    className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)] text-[10px] font-medium text-[var(--studio-ink)] hover:text-white transition-colors"
+                  >
+                    <Plus className="w-2.5 h-2.5" />
+                    <span>Add V1</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAddToV2Overlay(item)}
+                    title="Add as B-Roll / Picture-in-Picture on Overlay Track"
+                    className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-purple-950/50 hover:bg-purple-600 border border-purple-500/35 hover:border-purple-400 text-[10px] font-medium text-purple-200 hover:text-white transition-colors"
+                  >
+                    <Layers className="w-2.5 h-2.5" />
+                    <span>Overlay</span>
+                  </button>
+                </div>
+              )}
+
+              {kind === 'picture' && (
                 <button
                   type="button"
-                  onClick={() => onAppendToV1(item)}
-                  title="Append clip to Main Video Track V1"
-                  className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)] text-[10px] font-medium text-[var(--studio-ink)] hover:text-white transition-colors"
+                  data-testid={`media-bin-add-pic-${item.id}`}
+                  onClick={() => onAddPictureToTrack?.(item)}
+                  className="w-full inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-violet-950/55 hover:bg-violet-600 border border-violet-500/40 hover:border-violet-400 text-[10px] font-medium text-violet-100 hover:text-white transition-colors"
                 >
                   <Plus className="w-2.5 h-2.5" />
-                  <span>Add V1</span>
+                  <span>Add to Picture Track</span>
                 </button>
+              )}
+
+              {kind === 'audio' && (
                 <button
                   type="button"
-                  onClick={() => onAddToV2Overlay(item)}
-                  title="Add as Picture-in-Picture / B-Roll on Track V2"
-                  className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-purple-950/50 hover:bg-purple-600 border border-purple-500/35 hover:border-purple-400 text-[10px] font-medium text-purple-200 hover:text-white transition-colors"
+                  data-testid={`media-bin-add-audio-${item.id}`}
+                  onClick={() => onAddAudioToTrack?.(item)}
+                  className="w-full inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-emerald-950/55 hover:bg-emerald-600 border border-emerald-500/40 hover:border-emerald-400 text-[10px] font-medium text-emerald-100 hover:text-white transition-colors"
                 >
-                  <Layers className="w-2.5 h-2.5" />
-                  <span>PiP V2</span>
+                  <Plus className="w-2.5 h-2.5" />
+                  <span>Add to Audio Track</span>
                 </button>
-              </div>
+              )}
 
-              {item.sourceKind === 'upload' &&
+              {kind === 'video' &&
+                item.sourceKind === 'upload' &&
                 item.ingestMode !== 'proxy' &&
                 onBuildProxy && (
                   <button
                     type="button"
                     disabled={isImporting}
                     onClick={() => onBuildProxy(item)}
-                    title="Transcode a lightweight 8-bit H.264/AAC edit proxy for smooth 2K/4K HEVC or RAW playback"
-                    className="w-full inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-[#132033] hover:bg-[#1a2e4a] border border-[#31a8ff]/35 text-[9.5px] font-medium text-[#9bd3ff] disabled:opacity-45 transition-colors"
+                    title="Optional: Build a lightweight GPU H.264 edit proxy (never runs automatically on import)"
+                    className="w-full inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[2px] bg-[#1c2b3d] hover:bg-[#233852] border border-[#2d8ceb]/45 text-[9.5px] font-medium text-[#8fc7ff] disabled:opacity-45 transition-colors"
                   >
                     <RefreshCw className="w-2.5 h-2.5" />
-                    <span>Build Smooth H.264 Proxy</span>
+                    <span>Optional: Build GPU Proxy</span>
                   </button>
                 )}
             </div>
@@ -268,9 +456,9 @@ export function VideoMediaBin({
         })}
       </div>
 
-      {/* Plain-English Workflow Tip Footer */}
-      <div className="px-2.5 py-2 border-t border-[var(--studio-border)] bg-[var(--studio-bg)]/60 text-[10px] text-[var(--studio-ink-muted)] leading-snug shrink-0">
-        Supports up to 200 multi-files &amp; 1 TB raw masters. HEVC/H.265 auto-builds smooth H.264 proxies.
+      {/* Concise Workflow Footer */}
+      <div className="px-2.5 py-1 border-t border-[#2f2f2f] bg-[#161616] text-[9.5px] text-[#858585] truncate shrink-0">
+        Instant zero-CPU import · Drop 50GB+ Video, Picture, or Audio
       </div>
     </aside>
   );

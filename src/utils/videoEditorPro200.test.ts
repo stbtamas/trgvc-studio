@@ -211,3 +211,76 @@ test('chained atempo, live CSS filter, SMPTE timecode, EDL, FCPXML, and CLI prev
   });
   assert.match(cli, /^ffmpeg -y/);
 });
+
+test('buildVideoEditorFfmpegArgs enables hardware decode and GPU encoding for NVENC, AMF, QSV, and VideoToolbox', () => {
+  const clip = createVideoClip({
+    id: 'gpu-clip-1',
+    name: '4k-master.mp4',
+    sourceKind: 'upload',
+    fileIndex: 0,
+    durationSec: 15,
+  });
+
+  // NVIDIA NVENC HEVC with Max GPU Turbo
+  const nvencHevcArgs = buildVideoEditorFfmpegArgs({
+    inputPath: '/tmp/master.mp4',
+    outputPath: '/tmp/out.mp4',
+    clip,
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    exportOptions: {
+      ...DEFAULT_VIDEO_EXPORT_OPTIONS,
+      formatId: 'mp4-hevc',
+      width: 3840,
+      height: 2160,
+      fps: 60,
+      bitrateMbps: 35,
+    },
+    gpuBackend: 'nvenc',
+    gpuUtilizationMode: 'max-gpu',
+  });
+  assert.ok(nvencHevcArgs.includes('-hwaccel'));
+  assert.ok(nvencHevcArgs.includes('hevc_nvenc'));
+  assert.equal(nvencHevcArgs[nvencHevcArgs.indexOf('-surfaces') + 1], '32');
+  assert.equal(nvencHevcArgs[nvencHevcArgs.indexOf('-rc-lookahead') + 1], '16');
+
+  // AMD AMF H.264
+  const amfH264Args = buildVideoEditorFfmpegArgs({
+    inputPath: '/tmp/master.mp4',
+    outputPath: '/tmp/out.mp4',
+    clip,
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    exportOptions: { ...DEFAULT_VIDEO_EXPORT_OPTIONS, formatId: 'mp4-h264' },
+    gpuBackend: 'amf',
+    gpuUtilizationMode: 'max-gpu',
+  });
+  assert.ok(amfH264Args.includes('h264_amf'));
+
+  // Intel QSV H.264
+  const qsvArgs = buildVideoEditorFfmpegArgs({
+    inputPath: '/tmp/master.mp4',
+    outputPath: '/tmp/out.mp4',
+    clip,
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    exportOptions: { ...DEFAULT_VIDEO_EXPORT_OPTIONS, formatId: 'mp4-h264' },
+    gpuBackend: 'qsv',
+    gpuUtilizationMode: 'balanced',
+  });
+  assert.ok(qsvArgs.includes('h264_qsv'));
+
+  // Apple VideoToolbox HEVC
+  const vtArgs = buildVideoEditorFfmpegArgs({
+    inputPath: '/tmp/master.mp4',
+    outputPath: '/tmp/out.mp4',
+    clip,
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    exportOptions: { ...DEFAULT_VIDEO_EXPORT_OPTIONS, formatId: 'mp4-hevc' },
+    gpuBackend: 'videotoolbox',
+    gpuUtilizationMode: 'max-gpu',
+  });
+  assert.ok(vtArgs.includes('hevc_videotoolbox'));
+});
+

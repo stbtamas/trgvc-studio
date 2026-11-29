@@ -1,6 +1,23 @@
 export type ExportResourcePacingMode = 'auto' | 'low-ram';
 
+export type MemoryGuardSensitivity = 'aggressive' | 'standard' | 'relaxed';
+
+export type GpuUtilizationMode = 'balanced' | 'max-gpu';
+
 export type HeapPressureLevel = 'normal' | 'elevated' | 'critical';
+
+export const GUARD_SENSITIVITY_STORAGE_KEY = 'vexora.exportGuardSensitivity.v1';
+export const GPU_UTILIZATION_STORAGE_KEY = 'vexora.exportGpuUtilization.v1';
+
+export interface ServerSystemMemorySnapshot {
+  totalMb: number;
+  freeMb: number;
+  usedMb: number;
+  usedRatio: number;
+  serverRssMb: number;
+  serverHeapMb: number;
+  timestampMs?: number;
+}
 
 export interface SystemMemoryTelemetry {
   deviceMemoryGb: number;
@@ -10,17 +27,146 @@ export interface SystemMemoryTelemetry {
   heapUtilizationRatio: number | null;
 }
 
+export interface MemoryGuardSensitivityProfile {
+  id: MemoryGuardSensitivity;
+  label: string;
+  shortTag: string;
+  description: string;
+  /** Pause & reclaim memory when PC system RAM utilization reaches this ratio (0-1). */
+  systemRamPauseRatio: number;
+  /** Pause & reclaim memory when PC free system RAM drops below this floor (MB). */
+  minFreeSystemRamMb: number;
+  /** Pause & run GC when Chromium JS heap utilization reaches this ratio (0-1). */
+  heapPauseRatio: number;
+  /** Frames rendered per worker instance before recycling the worker to return 100% of native Skia/GPU/PartitionAlloc RAM to OS. */
+  workerRecycleFrames4k: number;
+  workerRecycleFrames2k: number;
+  workerRecycleFramesHd: number;
+  /** Base inter-chunk breathing yield (ms) so V8/Chromium reclaims detached buffers. */
+  baseYieldPauseMs: number;
+  /** Flush render perf caches every N streamed chunks inside workers. */
+  gcFlushEveryChunks: number;
+}
+
+export const MEMORY_GUARD_SENSITIVITY_PROFILES: Record<
+  MemoryGuardSensitivity,
+  MemoryGuardSensitivityProfile
+> = {
+  aggressive: {
+    id: 'aggressive',
+    label: 'Aggressive',
+    shortTag: 'Strict RAM Limit',
+    description:
+      'Strictest RAM ceiling (75% PC RAM / 2 GB free floor): 1 worker, recycles worker memory every 150 frames at 4K, sequential ACK, zero quality loss.',
+    systemRamPauseRatio: 0.75,
+    minFreeSystemRamMb: 2048,
+    heapPauseRatio: 0.55,
+    workerRecycleFrames4k: 150,
+    workerRecycleFrames2k: 240,
+    workerRecycleFramesHd: 360,
+    baseYieldPauseMs: 22,
+    gcFlushEveryChunks: 2,
+  },
+  standard: {
+    id: 'standard',
+    label: 'Standard',
+    shortTag: 'Balanced Guard',
+    description:
+      'Balanced RAM ceiling (84% PC RAM / 1.5 GB free floor): 1 worker at 4K/2K, recycles worker memory every 300 frames at 4K, zero quality loss.',
+    systemRamPauseRatio: 0.84,
+    minFreeSystemRamMb: 1536,
+    heapPauseRatio: 0.68,
+    workerRecycleFrames4k: 300,
+    workerRecycleFrames2k: 480,
+    workerRecycleFramesHd: 720,
+    baseYieldPauseMs: 10,
+    gcFlushEveryChunks: 4,
+  },
+  relaxed: {
+    id: 'relaxed',
+    label: 'Relaxed',
+    shortTag: 'Max Speed (32GB+)',
+    description:
+      'High-RAM workstations (90% PC RAM / 1 GB free floor): parallel workers where safe, recycles worker memory every 600 frames at 4K.',
+    systemRamPauseRatio: 0.9,
+    minFreeSystemRamMb: 1024,
+    heapPauseRatio: 0.8,
+    workerRecycleFrames4k: 600,
+    workerRecycleFrames2k: 900,
+    workerRecycleFramesHd: 1200,
+    baseYieldPauseMs: 2,
+    gcFlushEveryChunks: 8,
+  },
+};
+
+export const MEMORY_GUARD_SENSITIVITY_ORDER: readonly MemoryGuardSensitivity[] = [
+  'aggressive',
+  'standard',
+  'relaxed',
+] as const;
+
+export function normalizeMemoryGuardSensitivity(raw: unknown): MemoryGuardSensitivity {
+  if (raw === 'aggressive' || raw === 'standard' || raw === 'relaxed') {
+    return raw;
+  }
+  return 'standard';
+}
+
+export function loadSavedGuardSensitivity(): MemoryGuardSensitivity {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'standard';
+    const raw = window.localStorage.getItem(GUARD_SENSITIVITY_STORAGE_KEY);
+    return normalizeMemoryGuardSensitivity(raw);
+  } catch {
+    return 'standard';
+  }
+}
+
+export function saveGuardSensitivity(sensitivity: MemoryGuardSensitivity): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(GUARD_SENSITIVITY_STORAGE_KEY, sensitivity);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function loadSavedGpuUtilizationMode(): GpuUtilizationMode {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'max-gpu';
+    const raw = window.localStorage.getItem(GPU_UTILIZATION_STORAGE_KEY);
+    return raw === 'balanced' ? 'balanced' : 'max-gpu';
+  } catch {
+    return 'max-gpu';
+  }
+}
+
+export function saveGpuUtilizationMode(mode: GpuUtilizationMode): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(GPU_UTILIZATION_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
 export interface LosslessExportBudgetInput {
   width: number;
   height: number;
   fps: number;
   workerMode: 'webcodecs' | 'mjpeg';
+  /** Manual RAM & GPU Memory Guard sensitivity preset ('aggressive' | 'standard' | 'relaxed'). */
+  sensitivity?: MemoryGuardSensitivity;
+  /** GPU utilization target: 'balanced' keeps GPU under ~50%; 'max-gpu' saturates GPU up to 100% while RAM stays bounded. */
+  gpuUtilizationMode?: GpuUtilizationMode;
+  /** Legacy pacing mode alias: 'low-ram' maps to 'aggressive' when sensitivity is omitted. */
   pacingMode?: ExportResourcePacingMode;
   recoveredFromCrash?: boolean;
   deviceMemoryGb?: number;
   cpuCores?: number;
   usedHeapMb?: number | null;
   heapLimitMb?: number | null;
+  serverMemory?: ServerSystemMemorySnapshot | null;
   isHardwareGpu?: boolean;
 }
 
@@ -29,6 +175,8 @@ export interface LosslessExportResourceBudget {
   width: number;
   height: number;
   fps: number;
+  /** Active sensitivity profile controlling RAM ceiling & worker recycling. */
+  sensitivity: MemoryGuardSensitivity;
   /** Bounded worker concurrency to keep total VRAM and RAM strictly within safe limits. */
   maxWorkers: number;
   /** Number of rendered frames flushed per streamed upload burst. */
@@ -39,13 +187,63 @@ export interface LosslessExportResourceBudget {
   maxInFlightChunks: number;
   /** Inter-chunk macrotask breathing delay (ms) to let V8/Chromium reclaim detached ArrayBuffers. */
   yieldPauseMs: number;
+  /** Maximum frames one worker renders before being terminated & respawned to free 100% of Skia/GPU/PartitionAlloc native RAM. */
+  workerRecycleFrames: number;
+  /** Number of streamed chunks between worker render-cache flushes. */
+  gcFlushEveryChunks: number;
+  /** PC system RAM ceiling percentage (0-100) before active backpressure pause engages. */
+  systemRamCeilingPct: number;
+  /** Minimum free PC system RAM floor (MB) before backpressure pause engages. */
+  minFreeSystemRamMb: number;
   /** Estimated peak active RAM + GPU buffer footprint across all active workers (MB). */
   estimatedPeakBufferMb: number;
   heapPressureLevel: HeapPressureLevel;
+  systemPressureLevel: HeapPressureLevel;
   pacingMode: ExportResourcePacingMode;
   /** Recommends server-nvenc streaming when crash recovery or high-VRAM pressure makes client WebCodecs risky. */
   recommendedPipeline: 'server-nvenc' | 'auto';
   summaryLabel: string;
+}
+
+export interface BoundedWorkerBatch {
+  batchIndex: number;
+  startFrame: number;
+  endFrame: number;
+  frameCount: number;
+}
+
+/**
+ * Slices a frame range `[startFrame, endFrame)` into contiguous, memory-bounded sequential
+ * worker batches so long 4K renders recycle the Chromium Worker process cleanly every
+ * `maxFramesPerBatch` frames, returning 100% of native Skia/OffscreenCanvas/Blob/PartitionAlloc
+ * memory back to the OS with zero dropped or duplicate frames.
+ */
+export function planBoundedWorkerBatches(
+  startFrame: number,
+  endFrame: number,
+  maxFramesPerBatch: number
+): BoundedWorkerBatch[] {
+  const safeStart = Math.max(0, Math.floor(startFrame));
+  const safeEnd = Math.max(safeStart, Math.floor(endFrame));
+  const total = safeEnd - safeStart;
+  if (total <= 0) return [];
+
+  const step = Math.max(30, Math.floor(maxFramesPerBatch));
+  const batches: BoundedWorkerBatch[] = [];
+  let cursor = safeStart;
+  let batchIndex = 0;
+  while (cursor < safeEnd) {
+    const nextEnd = Math.min(safeEnd, cursor + step);
+    batches.push({
+      batchIndex,
+      startFrame: cursor,
+      endFrame: nextEnd,
+      frameCount: nextEnd - cursor,
+    });
+    cursor = nextEnd;
+    batchIndex += 1;
+  }
+  return batches;
 }
 
 interface PerformanceWithMemory extends Performance {
@@ -66,9 +264,10 @@ export function detectSystemMemoryTelemetry(): SystemMemoryTelemetry {
   const perf =
     typeof performance !== 'undefined' ? (performance as PerformanceWithMemory) : undefined;
 
-  const rawMem = nav && typeof nav.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory)
-    ? nav.deviceMemory
-    : 8;
+  const rawMem =
+    nav && typeof nav.deviceMemory === 'number' && Number.isFinite(nav.deviceMemory)
+      ? nav.deviceMemory
+      : 8;
   const deviceMemoryGb = Math.max(1, rawMem);
 
   const rawCores =
@@ -101,9 +300,58 @@ export function detectSystemMemoryTelemetry(): SystemMemoryTelemetry {
   };
 }
 
+export async function fetchServerMemorySnapshot(
+  signal?: AbortSignal
+): Promise<ServerSystemMemorySnapshot | null> {
+  if (typeof fetch !== 'function') return null;
+  try {
+    const res = await fetch('/api/system/memory', {
+      method: 'GET',
+      cache: 'no-store',
+      signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<ServerSystemMemorySnapshot>;
+    if (
+      typeof data.totalMb !== 'number' ||
+      typeof data.freeMb !== 'number' ||
+      !Number.isFinite(data.totalMb) ||
+      data.totalMb <= 0
+    ) {
+      return null;
+    }
+    const usedMb =
+      typeof data.usedMb === 'number' && Number.isFinite(data.usedMb)
+        ? data.usedMb
+        : Math.max(0, data.totalMb - data.freeMb);
+    const usedRatio =
+      typeof data.usedRatio === 'number' && Number.isFinite(data.usedRatio)
+        ? Math.min(1, Math.max(0, data.usedRatio))
+        : Math.min(1, Math.max(0, usedMb / data.totalMb));
+    return {
+      totalMb: Math.round(data.totalMb),
+      freeMb: Math.max(0, Math.round(data.freeMb)),
+      usedMb: Math.max(0, Math.round(usedMb)),
+      usedRatio,
+      serverRssMb:
+        typeof data.serverRssMb === 'number' && Number.isFinite(data.serverRssMb)
+          ? Math.round(data.serverRssMb)
+          : 0,
+      serverHeapMb:
+        typeof data.serverHeapMb === 'number' && Number.isFinite(data.serverHeapMb)
+          ? Math.round(data.serverHeapMb)
+          : 0,
+      timestampMs: Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function evaluateHeapPressure(
   usedHeapMb: number | null | undefined,
-  heapLimitMb: number | null | undefined
+  heapLimitMb: number | null | undefined,
+  sensitivity: MemoryGuardSensitivity = 'standard'
 ): HeapPressureLevel {
   if (
     typeof usedHeapMb !== 'number' ||
@@ -114,9 +362,43 @@ export function evaluateHeapPressure(
   ) {
     return 'normal';
   }
+  const profile = MEMORY_GUARD_SENSITIVITY_PROFILES[sensitivity];
   const ratio = usedHeapMb / heapLimitMb;
-  if (ratio >= 0.78) return 'critical';
-  if (ratio >= 0.62) return 'elevated';
+  const criticalThreshold = Math.min(0.92, profile.heapPauseRatio + 0.1);
+  if (ratio >= criticalThreshold) return 'critical';
+  if (ratio >= profile.heapPauseRatio - 0.06) return 'elevated';
+  return 'normal';
+}
+
+export function evaluateSystemMemoryPressure(
+  serverMemory: ServerSystemMemorySnapshot | null | undefined,
+  sensitivity: MemoryGuardSensitivity = 'standard'
+): HeapPressureLevel {
+  if (!serverMemory || !Number.isFinite(serverMemory.totalMb) || serverMemory.totalMb <= 0) {
+    return 'normal';
+  }
+  const profile = MEMORY_GUARD_SENSITIVITY_PROFILES[sensitivity];
+  const criticalFreeFloor = Math.min(profile.minFreeSystemRamMb * 0.75, serverMemory.totalMb * 0.12);
+  const elevatedFreeFloor = Math.min(profile.minFreeSystemRamMb, serverMemory.totalMb * 0.22);
+
+  if (
+    serverMemory.usedRatio >= Math.min(0.94, profile.systemRamPauseRatio + 0.06) ||
+    serverMemory.freeMb <= criticalFreeFloor
+  ) {
+    return 'critical';
+  }
+  if (
+    serverMemory.usedRatio >= profile.systemRamPauseRatio ||
+    serverMemory.freeMb <= elevatedFreeFloor
+  ) {
+    return 'elevated';
+  }
+  return 'normal';
+}
+
+function worstPressure(a: HeapPressureLevel, b: HeapPressureLevel): HeapPressureLevel {
+  if (a === 'critical' || b === 'critical') return 'critical';
+  if (a === 'elevated' || b === 'elevated') return 'elevated';
   return 'normal';
 }
 
@@ -131,17 +413,39 @@ export function computeLosslessExportBudget(
   const height = Math.max(2, Math.round(input.height));
   const fps = Math.max(1, Math.round(input.fps));
   const recoveredFromCrash = Boolean(input.recoveredFromCrash);
-  const pacingMode: ExportResourcePacingMode = recoveredFromCrash
-    ? 'low-ram'
-    : (input.pacingMode ?? 'auto');
-  const deviceMemoryGb = Math.max(1, input.deviceMemoryGb ?? 8);
+
+  // Resolve effective sensitivity: explicit sensitivity wins unless omitted,
+  // in which case recoveredFromCrash or pacingMode === 'low-ram' maps to 'aggressive'.
+  const sensitivity: MemoryGuardSensitivity = input.sensitivity
+    ? normalizeMemoryGuardSensitivity(input.sensitivity)
+    : recoveredFromCrash || input.pacingMode === 'low-ram'
+      ? 'aggressive'
+      : 'standard';
+
+  const profile = MEMORY_GUARD_SENSITIVITY_PROFILES[sensitivity];
+  const pacingMode: ExportResourcePacingMode =
+    sensitivity === 'aggressive' || recoveredFromCrash ? 'low-ram' : 'auto';
+
+  const realSystemGb =
+    input.serverMemory && input.serverMemory.totalMb > 0
+      ? input.serverMemory.totalMb / 1024
+      : null;
+  const deviceMemoryGb = Math.max(1, realSystemGb ?? input.deviceMemoryGb ?? 8);
   const cpuCores = Math.max(1, Math.round(input.cpuCores ?? 4));
   const isHardwareGpu = input.isHardwareGpu ?? true;
-  const heapPressureLevel = evaluateHeapPressure(input.usedHeapMb, input.heapLimitMb);
+  const heapPressureLevel = evaluateHeapPressure(input.usedHeapMb, input.heapLimitMb, sensitivity);
+  const systemPressureLevel = evaluateSystemMemoryPressure(input.serverMemory, sensitivity);
+  const combinedPressure = worstPressure(heapPressureLevel, systemPressureLevel);
 
   const pixels = width * height;
   const is4k = pixels >= 3840 * 2160 * 0.85;
   const is2k = !is4k && pixels >= 2560 * 1440 * 0.85;
+
+  const workerRecycleFrames = is4k
+    ? profile.workerRecycleFrames4k
+    : is2k
+      ? profile.workerRecycleFrames2k
+      : profile.workerRecycleFramesHd;
 
   let maxWorkers: number;
   let chunkFrameCount: number;
@@ -149,65 +453,116 @@ export function computeLosslessExportBudget(
   let maxInFlightChunks: number;
   let yieldPauseMs: number;
 
+  const isMaxGpu = input.gpuUtilizationMode === 'max-gpu';
+
   if (
-    recoveredFromCrash ||
-    pacingMode === 'low-ram' ||
-    heapPressureLevel === 'critical' ||
+    sensitivity === 'aggressive' ||
+    combinedPressure === 'critical' ||
     deviceMemoryGb <= 4
   ) {
-    // Ultra-safe bounded sequential streaming: 1 worker, 1 canvas surface,
+    // Strictest bounded sequential streaming: 1 worker, 1 canvas surface,
     // strict per-chunk ACK before allocating the next burst — zero quality/resolution loss.
     maxWorkers = 1;
     ringBufferSize = 1;
     chunkFrameCount = is4k ? 4 : is2k ? 6 : 8;
     maxInFlightChunks = 0;
-    yieldPauseMs = heapPressureLevel === 'critical' ? 40 : recoveredFromCrash ? 20 : 16;
-  } else {
+    yieldPauseMs =
+      combinedPressure === 'critical'
+        ? 45
+        : Math.max(profile.baseYieldPauseMs, recoveredFromCrash ? 24 : 20);
+  } else if (isMaxGpu && combinedPressure === 'normal' && isHardwareGpu) {
+    // Max GPU Turbo (85-100% GPU utilization): overlaps render & encode pipelines with
+    // multi-worker GPU feeding and zero artificial sleep while STILL enforcing worker
+    // recycling & the active PC RAM ceiling so RAM never climbs into an OOM crash.
     const coreWorkerCap = Math.max(1, Math.floor(cpuCores / 2));
-
     if (is4k) {
-      // 4K canvases consume ~33 MB RGBA each + effect scratch buffers (~100 MB per worker).
-      // Single surface per worker and cap at 1 worker unless high-RAM workstation (>=16GB, >=12 cores).
+      const allowDual4k = deviceMemoryGb >= 12 && cpuCores >= 6;
+      maxWorkers = allowDual4k ? Math.min(2, coreWorkerCap) : 1;
+      ringBufferSize = 1;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 20 : 12;
+      maxInFlightChunks = 1;
+      yieldPauseMs = 0;
+    } else if (is2k) {
+      const target2k = deviceMemoryGb >= 16 ? 3 : 2;
+      maxWorkers = Math.min(target2k, coreWorkerCap);
+      ringBufferSize = 2;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 28 : 18;
+      maxInFlightChunks = 1;
+      yieldPauseMs = 0;
+    } else {
+      const targetHd = deviceMemoryGb >= 16 ? 4 : 3;
+      maxWorkers = Math.min(targetHd, Math.max(2, coreWorkerCap));
+      ringBufferSize = 2;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 45 : 28;
+      maxInFlightChunks = 2;
+      yieldPauseMs = 0;
+    }
+  } else if (sensitivity === 'standard') {
+    const coreWorkerCap = Math.max(1, Math.floor(cpuCores / 2));
+    if (is4k) {
+      // Standard 4K: strictly 1 worker + 1 surface + sequential ACK so PC RAM never climbs
+      maxWorkers = 1;
+      ringBufferSize = 1;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 10 : 6;
+      maxInFlightChunks = 0;
+      yieldPauseMs = combinedPressure === 'elevated' ? 24 : profile.baseYieldPauseMs;
+    } else if (is2k) {
+      maxWorkers = 1;
+      ringBufferSize = 1;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 14 : 8;
+      maxInFlightChunks = combinedPressure === 'elevated' ? 0 : 1;
+      yieldPauseMs = combinedPressure === 'elevated' ? 18 : profile.baseYieldPauseMs;
+    } else {
+      const targetHd = deviceMemoryGb >= 12 && isHardwareGpu && combinedPressure === 'normal' ? 2 : 1;
+      maxWorkers = Math.min(targetHd, coreWorkerCap);
+      ringBufferSize = 1;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 20 : 12;
+      maxInFlightChunks = combinedPressure === 'elevated' ? 0 : 1;
+      yieldPauseMs = combinedPressure === 'elevated' ? 14 : Math.max(6, profile.baseYieldPauseMs - 2);
+    }
+  } else {
+    // Relaxed: maximizes throughput on high-RAM workstations while still keeping worker recycling & hard ceiling active
+    const coreWorkerCap = Math.max(1, Math.floor(cpuCores / 2));
+    if (is4k) {
       const allowDual4k =
         deviceMemoryGb >= 16 &&
         cpuCores >= 12 &&
         isHardwareGpu &&
-        heapPressureLevel === 'normal';
+        combinedPressure === 'normal';
       maxWorkers = allowDual4k ? Math.min(2, coreWorkerCap) : 1;
       ringBufferSize = 1;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 12 : 6;
-      maxInFlightChunks = heapPressureLevel === 'elevated' ? 0 : 1;
-      yieldPauseMs = heapPressureLevel === 'elevated' ? 18 : 6;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 14 : 10;
+      maxInFlightChunks = combinedPressure === 'elevated' ? 0 : 1;
+      yieldPauseMs = combinedPressure === 'elevated' ? 16 : profile.baseYieldPauseMs;
     } else if (is2k) {
       const allowDual2k =
-        deviceMemoryGb > 8 &&
+        deviceMemoryGb >= 12 &&
         input.workerMode !== 'webcodecs' &&
         isHardwareGpu &&
-        heapPressureLevel === 'normal';
+        combinedPressure === 'normal';
       maxWorkers = Math.min(allowDual2k ? 2 : 1, coreWorkerCap);
-      ringBufferSize = 1;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 16 : 10;
-      maxInFlightChunks = heapPressureLevel === 'elevated' ? 0 : 1;
-      yieldPauseMs = heapPressureLevel === 'elevated' ? 16 : 4;
+      ringBufferSize = combinedPressure === 'normal' ? 2 : 1;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 18 : 14;
+      maxInFlightChunks = combinedPressure === 'elevated' ? 0 : 1;
+      yieldPauseMs = combinedPressure === 'elevated' ? 12 : profile.baseYieldPauseMs;
     } else {
-      // 1080p / 720p: high throughput while keeping total RAM cleanly bounded
-      let targetHd = deviceMemoryGb >= 16 && isHardwareGpu ? 3 : 2;
-      if (heapPressureLevel === 'elevated') {
-        targetHd = Math.min(targetHd, 2);
-      }
-      maxWorkers = Math.min(targetHd, coreWorkerCap);
+      const targetHd = deviceMemoryGb >= 16 && isHardwareGpu ? 3 : 2;
+      maxWorkers = Math.min(
+        combinedPressure === 'elevated' ? Math.min(targetHd, 2) : targetHd,
+        coreWorkerCap
+      );
       ringBufferSize = 2;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 24 : 16;
-      maxInFlightChunks = heapPressureLevel === 'elevated' ? 0 : 1;
-      yieldPauseMs = heapPressureLevel === 'elevated' ? 12 : 0;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 24 : 20;
+      maxInFlightChunks = combinedPressure === 'elevated' ? 0 : 1;
+      yieldPauseMs = combinedPressure === 'elevated' ? 10 : 0;
     }
   }
 
   const recommendedPipeline: 'server-nvenc' | 'auto' =
+    sensitivity === 'aggressive' ||
     recoveredFromCrash ||
-    pacingMode === 'low-ram' ||
-    heapPressureLevel === 'critical' ||
-    (is4k && deviceMemoryGb <= 8)
+    combinedPressure === 'critical' ||
+    (is4k && (sensitivity === 'standard' || deviceMemoryGb <= 12))
       ? 'server-nvenc'
       : 'auto';
 
@@ -220,56 +575,86 @@ export function computeLosslessExportBudget(
     input.workerMode === 'webcodecs'
       ? Math.max(45_000, Math.round((pixels / (1920 * 1080)) * 120_000))
       : Math.max(110_000, Math.round((pixels / (1920 * 1080)) * 340_000));
-  const perWorkerStreamBytes =
-    chunkFrameCount * estEncodedFrameBytes * (maxInFlightChunks + 1);
+  const perWorkerStreamBytes = chunkFrameCount * estEncodedFrameBytes * (maxInFlightChunks + 1);
   const estimatedPeakBufferMb = Math.max(
     16,
     Math.round(((perWorkerCanvasBytes + perWorkerStreamBytes) * maxWorkers) / (1024 * 1024))
   );
 
-  const summaryLabel = `${maxWorkers}× worker · ${chunkFrameCount}f burst · ~${estimatedPeakBufferMb} MB peak`;
+  const systemRamCeilingPct = Math.round(profile.systemRamPauseRatio * 100);
+  const summaryLabel = `${maxWorkers}× worker · ${chunkFrameCount}f burst · recycle ${workerRecycleFrames}f · ~${estimatedPeakBufferMb} MB peak`;
 
   return {
     width,
     height,
     fps,
+    sensitivity,
     maxWorkers,
     chunkFrameCount,
     ringBufferSize,
     maxInFlightChunks,
     yieldPauseMs,
+    workerRecycleFrames,
+    gcFlushEveryChunks: profile.gcFlushEveryChunks,
+    systemRamCeilingPct,
+    minFreeSystemRamMb: profile.minFreeSystemRamMb,
     estimatedPeakBufferMb,
     heapPressureLevel,
+    systemPressureLevel,
     pacingMode,
     recommendedPipeline,
     summaryLabel,
   };
 }
 
+export interface MemoryBackpressureResult {
+  heapPressure: HeapPressureLevel;
+  systemPressure: HeapPressureLevel;
+  pauseMs: number;
+  gcInvoked: boolean;
+  throttledByCeiling: boolean;
+  latestServerMemory: ServerSystemMemorySnapshot | null;
+}
+
 /**
- * Adaptive inter-chunk memory pacing called between streamed upload bursts.
- * Never alters output resolution or quality — only yields to the event loop and
- * requests optional GC when memory pressure rises so Chromium reclaims detached
- * ArrayBuffers and textures before allocating the next batch.
+ * Adaptive inter-chunk / inter-batch RAM ceiling guard.
+ * Never alters output resolution or quality — monitors BOTH Chromium JS heap AND real PC
+ * system RAM (via server snapshot), triggers GC when available, and pauses rendering while
+ * PC RAM is above the active sensitivity ceiling so memory never climbs into an OOM crash.
  */
 export async function paceExportMemoryBetweenChunks(options: {
-  pacingMode: ExportResourcePacingMode;
+  pacingMode?: ExportResourcePacingMode;
+  sensitivity?: MemoryGuardSensitivity;
   baseYieldPauseMs?: number;
-}): Promise<{ heapPressure: HeapPressureLevel; pauseMs: number; gcInvoked: boolean }> {
+  serverMemory?: ServerSystemMemorySnapshot | null;
+  pollServerMemory?: () => Promise<ServerSystemMemorySnapshot | null>;
+  maxCooldownMs?: number;
+  signal?: AbortSignal;
+}): Promise<MemoryBackpressureResult> {
+  const sensitivity: MemoryGuardSensitivity = options.sensitivity
+    ? normalizeMemoryGuardSensitivity(options.sensitivity)
+    : options.pacingMode === 'low-ram'
+      ? 'aggressive'
+      : 'standard';
+  const profile = MEMORY_GUARD_SENSITIVITY_PROFILES[sensitivity];
+
   const telemetry = detectSystemMemoryTelemetry();
-  const heapPressure = evaluateHeapPressure(telemetry.usedHeapMb, telemetry.heapLimitMb);
+  const heapPressure = evaluateHeapPressure(telemetry.usedHeapMb, telemetry.heapLimitMb, sensitivity);
+  let latestServerMemory = options.serverMemory ?? null;
+  let systemPressure = evaluateSystemMemoryPressure(latestServerMemory, sensitivity);
+  let combined = worstPressure(heapPressure, systemPressure);
 
   let pauseMs = Math.max(0, options.baseYieldPauseMs ?? 0);
-  if (heapPressure === 'critical') {
-    pauseMs = Math.max(pauseMs, 45);
-  } else if (heapPressure === 'elevated') {
-    pauseMs = Math.max(pauseMs, 18);
-  } else if (options.pacingMode === 'low-ram') {
-    pauseMs = Math.max(pauseMs, 12);
+  if (combined === 'critical') {
+    pauseMs = Math.max(pauseMs, 90);
+  } else if (combined === 'elevated') {
+    pauseMs = Math.max(pauseMs, 35);
+  } else if (sensitivity === 'aggressive' || options.pacingMode === 'low-ram') {
+    pauseMs = Math.max(pauseMs, Math.min(profile.baseYieldPauseMs, 16));
   }
 
   let gcInvoked = false;
-  if (heapPressure !== 'normal' || options.pacingMode === 'low-ram') {
+  const invokeGcIfAvailable = () => {
     const gcFn = (globalThis as { gc?: () => void }).gc;
     if (typeof gcFn === 'function') {
       try {
@@ -279,11 +664,57 @@ export async function paceExportMemoryBetweenChunks(options: {
         // Ignore restricted GC calls
       }
     }
+  };
+
+  if (combined !== 'normal' || sensitivity === 'aggressive' || options.pacingMode === 'low-ram') {
+    invokeGcIfAvailable();
   }
+
+  let throttledByCeiling = combined !== 'normal';
 
   if (pauseMs > 0) {
     await new Promise<void>((resolve) => setTimeout(resolve, pauseMs));
   }
 
-  return { heapPressure, pauseMs, gcInvoked };
+  // If PC RAM or JS heap breached the sensitivity ceiling, actively wait & re-check headroom
+  // (up to a bounded cooldown) so FFmpeg/OS/GC finish reclaiming buffers before the next burst.
+  if (combined !== 'normal' && options.pollServerMemory) {
+    const maxCooldown = Math.max(150, Math.min(6000, options.maxCooldownMs ?? 2500));
+    const startedAt = Date.now();
+    let stepDelay = combined === 'critical' ? 250 : 120;
+
+    while (Date.now() - startedAt < maxCooldown) {
+      if (options.signal?.aborted) break;
+      invokeGcIfAvailable();
+      await new Promise<void>((resolve) => setTimeout(resolve, stepDelay));
+      pauseMs += stepDelay;
+      if (options.signal?.aborted) break;
+
+      const freshServer = await options.pollServerMemory().catch(() => null);
+      if (freshServer) {
+        latestServerMemory = freshServer;
+      }
+      const freshTelemetry = detectSystemMemoryTelemetry();
+      const freshHeap = evaluateHeapPressure(
+        freshTelemetry.usedHeapMb,
+        freshTelemetry.heapLimitMb,
+        sensitivity
+      );
+      systemPressure = evaluateSystemMemoryPressure(latestServerMemory, sensitivity);
+      combined = worstPressure(freshHeap, systemPressure);
+      if (combined === 'normal') {
+        break;
+      }
+      stepDelay = Math.min(500, Math.round(stepDelay * 1.4));
+    }
+  }
+
+  return {
+    heapPressure,
+    systemPressure,
+    pauseMs,
+    gcInvoked,
+    throttledByCeiling,
+    latestServerMemory,
+  };
 }

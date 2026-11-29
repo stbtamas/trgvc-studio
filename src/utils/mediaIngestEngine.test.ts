@@ -119,3 +119,39 @@ test('formatMediaFileSize formats MB, GB, and TB accurately', () => {
   assert.equal(formatMediaFileSize(78.4 * 1024 ** 3), '78.4 GB');
   assert.equal(formatMediaFileSize(1.5 * 1024 ** 4), '1.50 TB');
 });
+
+test('planMediaIngestStrategy with deferProxyToManual returns instant zero-CPU import for 50GB+ files', () => {
+  const hevcInfo = inspectVideoHeaderBytes(
+    asciiBytes('\x00\x00\x00\x18ftypmp42....hev1....'),
+    '50gb-camera-master.mp4'
+  );
+
+  // Desktop 50GB raw master with deferProxyToManual: zero-copy instant import, NO blocking proxy transcode
+  const desktopInstant = planMediaIngestStrategy({
+    fileSizeBytes: 50 * 1024 ** 3,
+    headerInfo: hevcInfo,
+    browserCanDecodeVideo: false,
+    isNativeDesktop: true,
+    hasLocalPath: true,
+    deferProxyToManual: true,
+  });
+  assert.equal(desktopInstant.requiresServerProxy, false);
+  assert.equal(desktopInstant.requiresChunkedUpload, false);
+  assert.equal(desktopInstant.totalChunks, 0);
+
+  // Web 25GB HEVC file with deferProxyToManual: instant direct-play import, NO chunked upload/transcode
+  const webInstant = planMediaIngestStrategy({
+    fileSizeBytes: 25 * 1024 ** 3,
+    headerInfo: hevcInfo,
+    browserCanDecodeVideo: false,
+    isNativeDesktop: false,
+    hasLocalPath: false,
+    serverFreeDiskBytes: 200 * 1024 ** 3,
+    deferProxyToManual: true,
+  });
+  assert.equal(webInstant.strategy, 'browser-direct');
+  assert.equal(webInstant.requiresServerProxy, false);
+  assert.equal(webInstant.requiresChunkedUpload, false);
+  assert.equal(webInstant.totalChunks, 0);
+});
+

@@ -6,12 +6,15 @@ import {
   Copy,
   Download,
   Film,
+  Flag,
   FlipHorizontal2,
   FlipVertical2,
   FolderOpen,
   Frame,
   Layers,
   Loader2,
+  Magnet,
+  MousePointer2,
   Pause,
   Pin,
   Play,
@@ -20,6 +23,7 @@ import {
   Rewind,
   RotateCcw,
   RotateCw,
+  Scissors,
   Search,
   SkipBack,
   SkipForward,
@@ -30,6 +34,7 @@ import {
   Volume2,
   VolumeX,
   Wand2,
+  Waves,
   X,
 } from 'lucide-react';
 import {
@@ -44,7 +49,6 @@ import {
   DEFAULT_VIDEO_EXPORT_OPTIONS,
   DEFAULT_VIDEO_TITLE_OVERLAY,
   DEFAULT_VIDEO_TRANSFORM,
-  deleteVideoClip,
   duplicateVideoClip,
   estimateTranscodeOutputSizeMb,
   exportVideoTimelineAsEdl,
@@ -88,12 +92,28 @@ import {
   type VideoMaster500Category,
 } from '../utils/videoEditorMaster500';
 import {
+  clampTransitionDurationSec,
+  removeClipsFromTimeline,
+  resolveMonitorCanvasDimensions,
+  TRANSITION_DURATION_MAX_SEC,
+  TRANSITION_DURATION_MIN_SEC,
+  TRANSITION_DURATION_STEP_SEC,
+} from '../utils/videoEditorTimelineActions';
+import {
   computeOverlayRect,
   computeSequenceTotalDurationSec,
+  createNextTimelineTrack,
   DEFAULT_TIMELINE_TRACKS,
+  inferTrackKind,
+  moveAudioClip,
+  moveOverlayClip,
+  removeTimelineTrack,
   reorderClipById,
-  resolveActiveOverlayAtTime,
+  resolveActiveVisualLayersAtTime,
+  trimAudioClip,
   trimClipEdge,
+  trimOverlayClip,
+  type AudioTrackClip,
   type BrollOverlayClip,
   type BrollOverlayLayout,
   type TimelineInOutRange,
@@ -102,7 +122,13 @@ import {
   type TimelineTrackId,
   type TimelineTrackState,
 } from '../utils/videoTimelinePro';
+import {
+  findStudioTransition,
+  renderCanvasTransitionFrame,
+  resolveActiveTransitionAtTime,
+} from '../utils/videoTransitionsEngine';
 import { VideoTimelinePro } from './VideoTimelinePro';
+import { VideoTransitionsPanel } from './VideoTransitionsPanel';
 import {
   VideoMediaBin,
   type MediaBinAssetItem,
@@ -119,6 +145,7 @@ import {
   PRODUCTION_MAX_FILE_SIZE_GB,
   PRODUCTION_MAX_MULTI_FILES,
 } from '../utils/mediaIngestEngine';
+import type { VideoEditorExportJob } from '../utils/videoEditorExportBridge';
 
 export interface VideoEditorModalProps {
   isOpen: boolean;
@@ -126,10 +153,11 @@ export interface VideoEditorModalProps {
   mode?: 'modal' | 'docked';
   studioAudioBlob?: Blob | null;
   studioTrackTitle?: string;
+  onSendToExportMediaStudio?: (job: VideoEditorExportJob) => void;
   onNotify?: (message: string) => void;
 }
 
-type InspectorTabId = 'edit' | 'color' | 'titles' | 'tools200' | 'export';
+type InspectorTabId = 'edit' | 'transitions' | 'color' | 'titles' | 'tools200' | 'export';
 
 interface UploadedVideoAsset {
   file: File | null;
@@ -239,26 +267,16 @@ function probeBrowserLocalVideoDecode(
   });
 }
 
-function resolveMonitorCanvasSize(aspect: VideoTransformSettings['targetAspect']): {
+function resolveMonitorCanvasSize(
+  aspect: VideoTransformSettings['targetAspect'],
+  nativeWidth = 0,
+  nativeHeight = 0
+): {
   w: number;
   h: number;
 } {
-  switch (aspect) {
-    case '9:16':
-      return { w: 432, h: 768 };
-    case '1:1':
-      return { w: 600, h: 600 };
-    case '4:5':
-      return { w: 512, h: 640 };
-    case '4:3':
-      return { w: 720, h: 540 };
-    case '21:9':
-      return { w: 840, h: 360 };
-    case '16:9':
-    case 'source':
-    default:
-      return { w: 800, h: 450 };
-  }
+  const dims = resolveMonitorCanvasDimensions(aspect, nativeWidth, nativeHeight, 1);
+  return { w: dims.logicalW, h: dims.logicalH };
 }
 
 function drawProceduralDemoFrame(
@@ -351,6 +369,52 @@ function drawProceduralDemoFrame(
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText(`VEXORA DEMO REEL · CAM A${clipIndex + 1}`, 18, 24);
+  ctx.restore();
+}
+
+function drawDemoPicturePlate(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  style: 'sunset-card' | 'studio-badge' | 'neon-frame' | undefined,
+  label: string
+): void {
+  ctx.save();
+  if (style === 'studio-badge') {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#0f172a');
+    grad.addColorStop(1, '#1e1b4b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = Math.max(2, Math.min(w, h) * 0.03);
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.42, Math.min(w, h) * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `700 ${Math.max(11, Math.round(h * 0.14))}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('VEXORA', w * 0.5, h * 0.78);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#312e81');
+    grad.addColorStop(0.55, '#7c3aed');
+    grad.addColorStop(1, '#f97316');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(255, 237, 213, 0.9)';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.44, Math.min(w, h) * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(0, h * 0.68, w, h * 0.32);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = `700 ${Math.max(10, Math.round(h * 0.13))}px Inter, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(label.replace(/\.[^/.]+$/, '').slice(0, 22), w * 0.5, h * 0.87);
+  }
   ctx.restore();
 }
 
@@ -559,6 +623,7 @@ export function VideoEditorModal({
   studioAudioBlob = null,
   studioTrackTitle = 'TRGVC Studio Track',
   onNotify,
+  onSendToExportMediaStudio,
 }: VideoEditorModalProps) {
   const isDocked = mode === 'docked';
   const [activeTab, setActiveTab] = useState<InspectorTabId>('edit');
@@ -634,6 +699,9 @@ export function VideoEditorModal({
   const [showMediaBin, setShowMediaBin] = useState<boolean>(true);
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>(['clip-demo-1']);
   const [brollClips, setBrollClips] = useState<BrollOverlayClip[]>([]);
+  const [audioClips, setAudioClips] = useState<AudioTrackClip[]>([]);
+  const [pictureAssets, setPictureAssets] = useState<MediaBinAssetItem[]>([]);
+  const [audioAssets, setAudioAssets] = useState<MediaBinAssetItem[]>([]);
   const [markers, setMarkers] = useState<TimelineMarker[]>([
     { id: 'mk-init-1', timeSec: 0, label: 'Intro', color: '#38bdf8' },
   ]);
@@ -645,10 +713,22 @@ export function VideoEditorModal({
     DEFAULT_TIMELINE_TRACKS.map((t) => ({ ...t }))
   );
   const [historyPast, setHistoryPast] = useState<
-    Array<{ clips: VideoClipItem[]; brollClips: BrollOverlayClip[]; markers: TimelineMarker[] }>
+    Array<{
+      clips: VideoClipItem[];
+      brollClips: BrollOverlayClip[];
+      audioClips: AudioTrackClip[];
+      tracks: TimelineTrackState[];
+      markers: TimelineMarker[];
+    }>
   >([]);
   const [historyFuture, setHistoryFuture] = useState<
-    Array<{ clips: VideoClipItem[]; brollClips: BrollOverlayClip[]; markers: TimelineMarker[] }>
+    Array<{
+      clips: VideoClipItem[];
+      brollClips: BrollOverlayClip[];
+      audioClips: AudioTrackClip[];
+      tracks: TimelineTrackState[];
+      markers: TimelineMarker[];
+    }>
   >([]);
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -658,9 +738,17 @@ export function VideoEditorModal({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const outgoingVideoElRef = useRef<HTMLVideoElement | null>(null);
+  const fromCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const toCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pictureInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const pictureImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const extraAudioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const clipCounterRef = useRef<number>(2);
   const lastLoadedUrlRef = useRef<string>('');
+  const lastOutgoingUrlRef = useRef<string>('');
   const playheadRef = useRef<number>(0);
   playheadRef.current = playheadSec;
 
@@ -678,11 +766,13 @@ export function VideoEditorModal({
       {
         clips: clips.map((c) => ({ ...c })),
         brollClips: brollClips.map((b) => ({ ...b })),
+        audioClips: audioClips.map((a) => ({ ...a })),
+        tracks: tracks.map((t) => ({ ...t })),
         markers: markers.map((m) => ({ ...m })),
       },
     ]);
     setHistoryFuture([]);
-  }, [brollClips, clips, markers]);
+  }, [audioClips, brollClips, clips, markers, tracks]);
 
   const handleUndoTimeline = useCallback(() => {
     setHistoryPast((prev) => {
@@ -692,18 +782,22 @@ export function VideoEditorModal({
         {
           clips: clips.map((c) => ({ ...c })),
           brollClips: brollClips.map((b) => ({ ...b })),
+          audioClips: audioClips.map((a) => ({ ...a })),
+          tracks: tracks.map((t) => ({ ...t })),
           markers: markers.map((m) => ({ ...m })),
         },
         ...fut.slice(0, 24),
       ]);
       setClips(last.clips);
       setBrollClips(last.brollClips);
+      setAudioClips(last.audioClips);
+      setTracks(last.tracks);
       setMarkers(last.markers);
       if (last.clips[0]) setSelectedClipId(last.clips[0].id);
       showNotice('Undid last timeline change');
       return prev.slice(0, -1);
     });
-  }, [brollClips, clips, markers, showNotice]);
+  }, [audioClips, brollClips, clips, markers, showNotice, tracks]);
 
   const handleRedoTimeline = useCallback(() => {
     setHistoryFuture((prev) => {
@@ -714,17 +808,21 @@ export function VideoEditorModal({
         {
           clips: clips.map((c) => ({ ...c })),
           brollClips: brollClips.map((b) => ({ ...b })),
+          audioClips: audioClips.map((a) => ({ ...a })),
+          tracks: tracks.map((t) => ({ ...t })),
           markers: markers.map((m) => ({ ...m })),
         },
       ]);
       setClips(next.clips);
       setBrollClips(next.brollClips);
+      setAudioClips(next.audioClips);
+      setTracks(next.tracks);
       setMarkers(next.markers);
       if (next.clips[0]) setSelectedClipId(next.clips[0].id);
       showNotice('Redid timeline change');
       return rest;
     });
-  }, [brollClips, clips, markers, showNotice]);
+  }, [audioClips, brollClips, clips, markers, showNotice, tracks]);
 
   useEffect(() => {
     if (!statusMessage) return;
@@ -732,19 +830,27 @@ export function VideoEditorModal({
     return () => window.clearTimeout(timer);
   }, [statusMessage]);
 
-  // Clean up object URLs on unmount
+  // Clean up object URLs & audio pool on unmount
   useEffect(() => {
     return () => {
       for (const a of assets) {
         if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
       }
+      for (const el of extraAudioElsRef.current.values()) {
+        el.pause();
+      }
+      extraAudioElsRef.current.clear();
     };
   }, [assets]);
 
   const timelineSlots = useMemo(() => buildTimelineLayout(clips), [clips]);
   const totalDurationSec = useMemo(
-    () => computeSequenceTotalDurationSec(clips, brollClips),
-    [clips, brollClips]
+    () => computeSequenceTotalDurationSec(clips, brollClips, audioClips),
+    [clips, brollClips, audioClips]
+  );
+  const activeTransition = useMemo(
+    () => resolveActiveTransitionAtTime(timelineSlots, playheadSec),
+    [timelineSlots, playheadSec]
   );
   const selectedClip = useMemo(
     () => clips.find((c) => c.id === selectedClipId) ?? clips[0] ?? null,
@@ -966,6 +1072,46 @@ export function VideoEditorModal({
     );
   }, []);
 
+  const handleDeleteClipsByIds = useCallback(
+    (clipIds: string[]) => {
+      if (clipIds.length === 0 || clips.length === 0) return;
+      const v1Track = tracks.find((t) => t.id === 'v1');
+      if (v1Track?.locked) {
+        showNotice('Unlock Track V1 to delete clips');
+        return;
+      }
+      const res = removeClipsFromTimeline(clips, clipIds, selectedClipId);
+      if (res.removedClips.length === 0) return;
+      pushTimelineHistory();
+      setClips(res.clips);
+      setSelectedClipId(res.nextSelectedClipId);
+      setSelectedClipIds(res.nextSelectedClipId ? [res.nextSelectedClipId] : []);
+      if (res.clips.length === 0) {
+        setIsPlaying(false);
+        setPlayheadSec(0);
+      }
+      showNotice(
+        res.removedClips.length === 1
+          ? `Deleted "${res.removedClips[0].name}" from timeline (Ctrl+Z to undo)`
+          : `Deleted ${res.removedClips.length} clips from timeline (Ctrl+Z to undo)`
+      );
+    },
+    [clips, pushTimelineHistory, selectedClipId, showNotice, tracks]
+  );
+
+  const handleClearTimeline = useCallback(() => {
+    if (clips.length === 0 && brollClips.length === 0 && audioClips.length === 0) return;
+    pushTimelineHistory();
+    setClips([]);
+    setBrollClips([]);
+    setAudioClips([]);
+    setSelectedClipId('');
+    setSelectedClipIds([]);
+    setIsPlaying(false);
+    setPlayheadSec(0);
+    showNotice('Cleared timeline (Ctrl+Z to undo)');
+  }, [audioClips.length, brollClips.length, clips.length, pushTimelineHistory, showNotice]);
+
   // Keyboard shortcuts for comfortable NLE editing while modal is open
   useEffect(() => {
     if (!isOpen) return;
@@ -977,6 +1123,19 @@ export function VideoEditorModal({
         e.preventDefault();
         if (e.shiftKey) handleRedoTimeline();
         else handleUndoTimeline();
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (clips.length > 0) {
+          e.preventDefault();
+          const idsToDelete =
+            selectedClipIds.length > 0
+              ? selectedClipIds
+              : selectedClip
+                ? [selectedClip.id]
+                : [];
+          handleDeleteClipsByIds(idsToDelete);
+        }
         return;
       }
       if (e.code === 'Space') {
@@ -1006,7 +1165,17 @@ export function VideoEditorModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleRedoTimeline, handleUndoTimeline, isOpen, pushTimelineHistory, showNotice]);
+  }, [
+    clips.length,
+    handleDeleteClipsByIds,
+    handleRedoTimeline,
+    handleUndoTimeline,
+    isOpen,
+    pushTimelineHistory,
+    selectedClip,
+    selectedClipIds,
+    showNotice,
+  ]);
 
   const estimatedSizeMb = useMemo(
     () =>
@@ -1081,7 +1250,61 @@ export function VideoEditorModal({
     perfConfig.autoLoopPreview,
   ]);
 
-  // Program Monitor live compositor rendering (with proxy resolution scaling & filter bypass)
+  // Synchronize extra Audio tracks (A2, A3...) during playback respecting Mute/Solo/Gain
+  useEffect(() => {
+    const audioTracks = tracks.filter((t) => (t.kind ?? inferTrackKind(t)) === 'audio');
+    const anySolo = audioTracks.some((t) => t.solo);
+
+    const activeIds = new Set<string>();
+    for (const ac of audioClips) {
+      if (!ac.audioUrl) continue;
+      activeIds.add(ac.id);
+      const track = tracks.find((t) => t.id === ac.trackId);
+      const audible =
+        Boolean(track) &&
+        !track!.muted &&
+        (!anySolo || Boolean(track!.solo)) &&
+        playheadSec >= ac.startSec &&
+        playheadSec < ac.startSec + ac.durationSec;
+
+      let el = extraAudioElsRef.current.get(ac.id);
+      if (!el) {
+        el = new Audio(ac.audioUrl);
+        el.preload = 'auto';
+        extraAudioElsRef.current.set(ac.id, el);
+      }
+
+      const trackGain = (track?.volumePct ?? 100) / 100;
+      const clipGain = (ac.volumePct ?? 100) / 100;
+      el.volume = Math.max(0, Math.min(1, trackGain * clipGain));
+      el.muted = !audible;
+
+      if (isPlaying && audible) {
+        const localTime = Math.max(0, playheadSec - ac.startSec);
+        if (Math.abs((el.currentTime || 0) - localTime) > 0.35) {
+          try {
+            el.currentTime = localTime;
+          } catch {
+            // ignore before metadata
+          }
+        }
+        if (el.paused) {
+          void el.play().catch(() => undefined);
+        }
+      } else if (!el.paused) {
+        el.pause();
+      }
+    }
+
+    for (const [id, el] of extraAudioElsRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        el.pause();
+        extraAudioElsRef.current.delete(id);
+      }
+    }
+  }, [audioClips, isPlaying, playheadSec, tracks]);
+
+  // Program Monitor live compositor rendering (with live transitions, Z-ordered Video/Picture layers & proxy scaling)
   useEffect(() => {
     if (!isOpen) return;
     const canvas = canvasRef.current;
@@ -1089,182 +1312,438 @@ export function VideoEditorModal({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const { w, h } = resolveMonitorCanvasSize(transform.targetAspect);
-    const scale = perfConfig.previewScale;
-    const backingW = Math.max(96, Math.round(w * scale));
-    const backingH = Math.max(96, Math.round(h * scale));
+    const active = resolveActiveClipAtTimelineTime(clips, playheadSec);
+    const activeClip = active?.slot.clip ?? clips[0] ?? null;
+    const sourceTime = active?.sourceTimeSec ?? 0;
+
+    const activeAssetMeta =
+      activeClip && activeClip.sourceKind === 'upload' ? assets[activeClip.fileIndex] ?? null : null;
+    const vidElCurrent = videoElRef.current;
+    const nativeW = vidElCurrent?.videoWidth || activeAssetMeta?.width || 0;
+    const nativeH = vidElCurrent?.videoHeight || activeAssetMeta?.height || 0;
+
+    const dims = resolveMonitorCanvasDimensions(
+      transform.targetAspect,
+      nativeW,
+      nativeH,
+      perfConfig.previewScale
+    );
+    const w = dims.logicalW;
+    const h = dims.logicalH;
+    const backingW = dims.backingW;
+    const backingH = dims.backingH;
     if (canvas.width !== backingW || canvas.height !== backingH) {
       canvas.width = backingW;
       canvas.height = backingH;
     }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
-    const active = resolveActiveClipAtTimelineTime(clips, playheadSec);
-    const activeClip = active?.slot.clip ?? clips[0];
-    const sourceTime = active?.sourceTimeSec ?? 0;
-
-    // Sync hidden <video> element smoothly:
-    // - While playing: actually play() the video element instead of thrashing currentTime 60x/sec!
-    // - Only seek when paused/scrubbing, switching clips, or when drift exceeds 0.45s.
-    const asset =
-      activeClip && activeClip.sourceKind === 'upload'
-        ? assets[activeClip.fileIndex] ?? null
-        : null;
-    const vid = videoElRef.current;
-    if (asset && vid && asset.previewUrl) {
-      if (lastLoadedUrlRef.current !== asset.previewUrl) {
-        lastLoadedUrlRef.current = asset.previewUrl;
-        vid.src = asset.previewUrl;
-        vid.load();
-      }
-
-      const desiredRate = Math.max(0.25, Math.min(4, activeClip?.speed || 1));
-      if (Math.abs((vid.playbackRate || 1) - desiredRate) > 0.02) {
-        try {
-          vid.playbackRate = desiredRate;
-        } catch {
-          // ignore unsupported rate
+    // Helper to sync a hidden <video> element to a specific clip & source timestamp
+    const syncVideoElement = (
+      vid: HTMLVideoElement | null,
+      lastUrlRef: React.MutableRefObject<string>,
+      clip: VideoClipItem | null | undefined,
+      targetTimeSec: number,
+      muteAudioOverride = false
+    ) => {
+      const asset =
+        clip && clip.sourceKind === 'upload' ? assets[clip.fileIndex] ?? null : null;
+      if (asset && vid && asset.previewUrl) {
+        if (lastUrlRef.current !== asset.previewUrl) {
+          lastUrlRef.current = asset.previewUrl;
+          vid.src = asset.previewUrl;
+          vid.load();
         }
-      }
-      const shouldMute = Boolean(activeClip?.muted || activeClip?.volumePct === 0);
-      vid.muted = shouldMute;
-      if (!shouldMute && activeClip) {
-        vid.volume = Math.max(0, Math.min(1, activeClip.volumePct / 100));
-      }
-
-      const driftSec = Math.abs((vid.currentTime || 0) - sourceTime);
-      const allowedDrift = isPlaying ? Math.max(0.45, perfConfig.seekThresholdSec * 3) : Math.max(0.06, perfConfig.seekThresholdSec);
-
-      if (driftSec > allowedDrift && vid.readyState >= 1 && !vid.seeking) {
-        try {
-          if (!isPlaying && perfConfig.fastSeekEnabled && typeof vid.fastSeek === 'function') {
-            vid.fastSeek(sourceTime);
-          } else {
-            vid.currentTime = sourceTime;
+        const desiredRate = Math.max(0.25, Math.min(4, clip?.speed || 1));
+        if (Math.abs((vid.playbackRate || 1) - desiredRate) > 0.02) {
+          try {
+            vid.playbackRate = desiredRate;
+          } catch {
+            // ignore unsupported rate
           }
-        } catch {
-          // ignore seek errors before metadata
         }
-      }
+        const a1Track = tracks.find((t) => t.id === 'a1');
+        const shouldMute =
+          muteAudioOverride ||
+          Boolean(a1Track?.muted) ||
+          Boolean(clip?.muted || clip?.volumePct === 0);
+        vid.muted = shouldMute;
+        if (!shouldMute && clip) {
+          const trackGain = (a1Track?.volumePct ?? 100) / 100;
+          vid.volume = Math.max(0, Math.min(1, (clip.volumePct / 100) * trackGain));
+        }
 
-      if (isPlaying) {
-        if (vid.paused && vid.readyState >= 2) {
-          void vid.play().catch(() => {
-            // Autoplay policy fallback: mute and play video frames cleanly
-            vid.muted = true;
-            void vid.play().catch(() => undefined);
-          });
+        const driftSec = Math.abs((vid.currentTime || 0) - targetTimeSec);
+        const allowedDrift = isPlaying
+          ? Math.max(0.45, perfConfig.seekThresholdSec * 3)
+          : Math.max(0.06, perfConfig.seekThresholdSec);
+
+        if (driftSec > allowedDrift && vid.readyState >= 1 && !vid.seeking) {
+          try {
+            if (
+              !isPlaying &&
+              perfConfig.fastSeekEnabled &&
+              typeof vid.fastSeek === 'function'
+            ) {
+              vid.fastSeek(targetTimeSec);
+            } else {
+              vid.currentTime = targetTimeSec;
+            }
+          } catch {
+            // ignore seek errors before metadata
+          }
         }
-      } else if (!vid.paused) {
+
+        if (isPlaying) {
+          if (vid.paused && vid.readyState >= 2) {
+            void vid.play().catch(() => {
+              vid.muted = true;
+              void vid.play().catch(() => undefined);
+            });
+          }
+        } else if (!vid.paused) {
+          vid.pause();
+        }
+        return asset;
+      } else if (vid && !vid.paused) {
         vid.pause();
       }
-    } else if (vid && !vid.paused) {
-      vid.pause();
-    }
+      return null;
+    };
+
+    const primaryClipForSync = activeTransition
+      ? activeTransition.incomingSlot.clip
+      : activeClip;
+    const primaryTimeForSync = activeTransition
+      ? activeTransition.incomingSourceTimeSec
+      : sourceTime;
+    const primaryAsset = syncVideoElement(
+      videoElRef.current,
+      lastLoadedUrlRef,
+      primaryClipForSync,
+      primaryTimeForSync,
+      false
+    );
+
+    const outgoingAsset = activeTransition
+      ? syncVideoElement(
+          outgoingVideoElRef.current,
+          lastOutgoingUrlRef,
+          activeTransition.outgoingSlot.clip,
+          activeTransition.outgoingSourceTimeSec,
+          true
+        )
+      : null;
+
+    const renderSingleClipOnCtx = (
+      targetCtx: CanvasRenderingContext2D,
+      clipObj: VideoClipItem | null | undefined,
+      clipIndex: number,
+      tSec: number,
+      assetObj: UploadedVideoAsset | null,
+      vidEl: HTMLVideoElement | null
+    ) => {
+      targetCtx.save();
+      targetCtx.fillStyle = '#05070b';
+      targetCtx.fillRect(0, 0, w, h);
+
+      targetCtx.filter = perfConfig.bypassColorPreview
+        ? 'none'
+        : buildLiveCanvasFilterString(
+            grade,
+            perfConfig.bypassVfxPreview ? 'vfx-none' : clipObj?.vfxId
+          );
+
+      targetCtx.translate(w * 0.5, h * 0.5);
+      if (transform.rotateDeg !== 0) {
+        targetCtx.rotate((transform.rotateDeg * Math.PI) / 180);
+      }
+      const zoomScale = Math.max(1, transform.zoomPct / 100);
+      targetCtx.scale(
+        (transform.flipHorizontal ? -1 : 1) * zoomScale,
+        (transform.flipVertical ? -1 : 1) * zoomScale
+      );
+      targetCtx.translate(
+        -(transform.panX / 100) * w * 0.5,
+        -(transform.panY / 100) * h * 0.5
+      );
+
+      if (
+        assetObj &&
+        vidEl &&
+        vidEl.readyState >= 2 &&
+        vidEl.videoWidth > 0 &&
+        vidEl.videoHeight > 0
+      ) {
+        const srcAspect = vidEl.videoWidth / vidEl.videoHeight;
+        const dstAspect = w / h;
+        let drawW = w;
+        let drawH = h;
+        if (transform.fitMode === 'contain') {
+          if (srcAspect > dstAspect) drawH = w / srcAspect;
+          else drawW = h * srcAspect;
+        } else {
+          if (srcAspect > dstAspect) drawW = h * srcAspect;
+          else drawH = w / srcAspect;
+        }
+        targetCtx.drawImage(vidEl, -drawW / 2, -drawH / 2, drawW, drawH);
+      } else {
+        targetCtx.translate(-w * 0.5, -h * 0.5);
+        drawProceduralDemoFrame(targetCtx, w, h, tSec, clipIndex);
+      }
+      targetCtx.restore();
+    };
 
     const drawFrame = () => {
       ctx.save();
       ctx.setTransform(backingW / w, 0, 0, backingH / h, 0, 0);
-      ctx.fillStyle = '#05070b';
-      ctx.fillRect(0, 0, w, h);
-
-      // Apply live CSS filter (or bypass for zero-overhead raw preview)
-      ctx.filter = perfConfig.bypassColorPreview
-        ? 'none'
-        : buildLiveCanvasFilterString(
-            grade,
-            perfConfig.bypassVfxPreview ? 'vfx-none' : activeClip?.vfxId
-          );
-
-      // Apply transform (rotate, flip, zoom, pan)
-      ctx.translate(w * 0.5, h * 0.5);
-      if (transform.rotateDeg !== 0) {
-        ctx.rotate((transform.rotateDeg * Math.PI) / 180);
-      }
-      const zoomScale = Math.max(1, transform.zoomPct / 100);
-      ctx.scale(
-        (transform.flipHorizontal ? -1 : 1) * zoomScale,
-        (transform.flipVertical ? -1 : 1) * zoomScale
-      );
-      ctx.translate(-(transform.panX / 100) * w * 0.5, -(transform.panY / 100) * h * 0.5);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
       const v1Visible = tracks.find((t) => t.id === 'v1')?.visible ?? true;
-      const v2Visible = tracks.find((t) => t.id === 'v2')?.visible ?? true;
       const t1Visible = tracks.find((t) => t.id === 't1')?.visible ?? true;
 
-      if (v1Visible) {
-        if (asset && vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
-          const srcAspect = vid.videoWidth / vid.videoHeight;
-          const dstAspect = w / h;
-          let drawW = w;
-          let drawH = h;
-          if (transform.fitMode === 'contain') {
-            if (srcAspect > dstAspect) {
-              drawH = w / srcAspect;
-            } else {
-              drawW = h * srcAspect;
-            }
-          } else {
-            if (srcAspect > dstAspect) {
-              drawW = h * srcAspect;
-            } else {
-              drawH = w / srcAspect;
-            }
-          }
-          ctx.drawImage(vid, -drawW / 2, -drawH / 2, drawW, drawH);
-        } else {
-          ctx.translate(-w * 0.5, -h * 0.5);
-          drawProceduralDemoFrame(ctx, w, h, sourceTime, active?.slot.index ?? 0);
-        }
+      // When playing native uploaded video at Full/Native quality with no active canvas transition,
+      // the hardware <video> surface directly underneath renders 100% bit-exact native resolution!
+      // Clear the overlay canvas transparently so V2/P1/T1/VFX/HUD composite crisply above it.
+      const nativeVideoSurfaceActive = Boolean(
+        v1Visible &&
+          !activeTransition &&
+          perfConfig.previewScale === 1 &&
+          activeClip?.sourceKind === 'upload' &&
+          primaryAsset?.previewUrl &&
+          videoElRef.current &&
+          videoElRef.current.readyState >= 2 &&
+          videoElRef.current.videoWidth > 0
+      );
+
+      if (nativeVideoSurfaceActive) {
+        ctx.clearRect(0, 0, w, h);
+      } else {
+        ctx.fillStyle = '#05070b';
+        ctx.fillRect(0, 0, w, h);
       }
-      ctx.restore();
 
-      ctx.save();
-      ctx.setTransform(backingW / w, 0, 0, backingH / h, 0, 0);
+      if (v1Visible && !nativeVideoSurfaceActive) {
+        if (clips.length === 0) {
+          ctx.fillStyle = '#090b10';
+          ctx.fillRect(0, 0, w, h);
+        } else if (activeTransition) {
+          if (!fromCanvasRef.current) {
+            fromCanvasRef.current = document.createElement('canvas');
+          }
+          if (!toCanvasRef.current) {
+            toCanvasRef.current = document.createElement('canvas');
+          }
+          const fromCv = fromCanvasRef.current;
+          const toCv = toCanvasRef.current;
+          if (fromCv.width !== backingW || fromCv.height !== backingH) {
+            fromCv.width = backingW;
+            fromCv.height = backingH;
+          }
+          if (toCv.width !== backingW || toCv.height !== backingH) {
+            toCv.width = backingW;
+            toCv.height = backingH;
+          }
+          const fromCtx = fromCv.getContext('2d');
+          const toCtx = toCv.getContext('2d');
+          if (fromCtx && toCtx) {
+            fromCtx.save();
+            fromCtx.setTransform(backingW / w, 0, 0, backingH / h, 0, 0);
+            fromCtx.imageSmoothingEnabled = true;
+            fromCtx.imageSmoothingQuality = 'high';
+            renderSingleClipOnCtx(
+              fromCtx,
+              activeTransition.outgoingSlot.clip,
+              activeTransition.outgoingSlot.index,
+              activeTransition.outgoingSourceTimeSec,
+              outgoingAsset,
+              outgoingVideoElRef.current
+            );
+            fromCtx.restore();
 
-      // Track V2 B-Roll / Picture-in-Picture / Split-Screen live compositor
-      if (v2Visible && brollClips.length > 0) {
-        const activeOv = resolveActiveOverlayAtTime(brollClips, playheadSec);
-        if (activeOv) {
-          const rect = computeOverlayRect(
-            activeOv.clip.layout,
-            w,
-            h,
-            activeOv.clip.scalePct
-          );
-          ctx.save();
-          ctx.globalAlpha = Math.max(0.1, Math.min(1, activeOv.clip.opacityPct / 100));
-          ctx.beginPath();
-          ctx.rect(rect.x, rect.y, rect.w, rect.h);
-          ctx.clip();
-          ctx.translate(rect.x, rect.y);
-          drawProceduralDemoFrame(ctx, rect.w, rect.h, activeOv.localTimeSec + 3.2, 3);
-          ctx.restore();
+            toCtx.save();
+            toCtx.setTransform(backingW / w, 0, 0, backingH / h, 0, 0);
+            toCtx.imageSmoothingEnabled = true;
+            toCtx.imageSmoothingQuality = 'high';
+            renderSingleClipOnCtx(
+              toCtx,
+              activeTransition.incomingSlot.clip,
+              activeTransition.incomingSlot.index,
+              activeTransition.incomingSourceTimeSec,
+              primaryAsset,
+              videoElRef.current
+            );
+            toCtx.restore();
 
-          if (activeOv.clip.layout !== 'full-blend') {
             ctx.save();
-            ctx.strokeStyle = 'rgba(168, 85, 247, 0.85)';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
-            ctx.fillRect(rect.x + 6, rect.y + 6, Math.min(rect.w - 12, 132), 18);
-            ctx.fillStyle = '#e9d5ff';
-            ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
-            ctx.fillText(`V2 · ${activeOv.clip.name.slice(0, 18)}`, rect.x + 11, rect.y + 18);
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            renderCanvasTransitionFrame(
+              ctx,
+              backingW,
+              backingH,
+              fromCv,
+              toCv,
+              activeTransition.transition.id,
+              activeTransition.progress
+            );
             ctx.restore();
           }
+        } else {
+          renderSingleClipOnCtx(
+            ctx,
+            activeClip,
+            active?.slot.index ?? 0,
+            sourceTime,
+            primaryAsset,
+            videoElRef.current
+          );
+        }
+      }
+
+      // Multi-Track Z-Ordered Visual Layers (V2, V3..., P1, P2... bottom to top)
+      const activeVisualLayers = resolveActiveVisualLayersAtTime(
+        tracks,
+        brollClips,
+        playheadSec
+      );
+      for (const layer of activeVisualLayers) {
+        const rect = computeOverlayRect(
+          layer.clip.layout,
+          w,
+          h,
+          layer.clip.scalePct
+        );
+        const isPic =
+          layer.clip.mediaKind === 'picture' || layer.track.kind === 'picture';
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(
+          0.1,
+          Math.min(1, layer.clip.opacityPct / 100)
+        );
+        ctx.beginPath();
+        ctx.rect(rect.x, rect.y, rect.w, rect.h);
+        ctx.clip();
+
+        if (isPic && layer.clip.imageUrl) {
+          let img = pictureImagesRef.current.get(layer.clip.imageUrl);
+          if (!img) {
+            img = new Image();
+            img.onload = () => setVideoFrameTick((t) => t + 1);
+            img.src = layer.clip.imageUrl;
+            pictureImagesRef.current.set(layer.clip.imageUrl, img);
+          }
+          if (img.complete && img.naturalWidth > 0) {
+            const srcAspect = img.naturalWidth / img.naturalHeight;
+            const dstAspect = rect.w / rect.h;
+            let dw = rect.w;
+            let dh = rect.h;
+            let dx = rect.x;
+            let dy = rect.y;
+            if (layer.clip.layout === 'full-fit') {
+              if (srcAspect > dstAspect) {
+                dh = rect.w / srcAspect;
+                dy = rect.y + (rect.h - dh) / 2;
+              } else {
+                dw = rect.h * srcAspect;
+                dx = rect.x + (rect.w - dw) / 2;
+              }
+            } else {
+              if (srcAspect > dstAspect) {
+                dw = rect.h * srcAspect;
+                dx = rect.x - (dw - rect.w) / 2;
+              } else {
+                dh = rect.w / srcAspect;
+                dy = rect.y - (dh - rect.h) / 2;
+              }
+            }
+            ctx.drawImage(img, dx, dy, dw, dh);
+          } else {
+            ctx.translate(rect.x, rect.y);
+            drawDemoPicturePlate(
+              ctx,
+              rect.w,
+              rect.h,
+              layer.clip.demoPictureStyle,
+              layer.clip.name
+            );
+          }
+        } else if (isPic) {
+          ctx.translate(rect.x, rect.y);
+          drawDemoPicturePlate(
+            ctx,
+            rect.w,
+            rect.h,
+            layer.clip.demoPictureStyle,
+            layer.clip.name
+          );
+        } else {
+          ctx.translate(rect.x, rect.y);
+          drawProceduralDemoFrame(
+            ctx,
+            rect.w,
+            rect.h,
+            layer.localTimeSec + 3.2,
+            3
+          );
+        }
+        ctx.restore();
+
+        if (
+          layer.clip.layout !== 'full-blend' &&
+          layer.clip.layout !== 'full-fit'
+        ) {
+          ctx.save();
+          ctx.strokeStyle = isPic
+            ? 'rgba(139, 92, 246, 0.9)'
+            : 'rgba(168, 85, 247, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+          ctx.fillRect(
+            rect.x + 6,
+            rect.y + 6,
+            Math.min(rect.w - 12, 138),
+            18
+          );
+          ctx.fillStyle = isPic ? '#ddd6fe' : '#e9d5ff';
+          ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
+          ctx.fillText(
+            `${layer.track.shortLabel} · ${layer.clip.name.slice(0, 16)}`,
+            rect.x + 11,
+            rect.y + 18
+          );
+          ctx.restore();
         }
       }
 
       // VFX & Vignette overlay (unfiltered, optional bypass for performance)
       if (!perfConfig.bypassVfxPreview) {
-        drawVfxOverlay(ctx, w, h, activeClip?.vfxId ?? 'vfx-none', grade.vignette, playheadSec);
+        drawVfxOverlay(
+          ctx,
+          w,
+          h,
+          activeClip?.vfxId ?? 'vfx-none',
+          grade.vignette,
+          playheadSec
+        );
       }
 
       // Fade In / Fade Out black opacity envelope
-      if (activeClip && active) {
+      if (activeClip && active && !activeTransition) {
         let fadeAlpha = 0;
-        if (activeClip.fadeInSec > 0.05 && active.localOffsetSec < activeClip.fadeInSec) {
-          fadeAlpha = Math.max(fadeAlpha, 1 - active.localOffsetSec / activeClip.fadeInSec);
+        if (
+          activeClip.fadeInSec > 0.05 &&
+          active.localOffsetSec < activeClip.fadeInSec
+        ) {
+          fadeAlpha = Math.max(
+            fadeAlpha,
+            1 - active.localOffsetSec / activeClip.fadeInSec
+          );
         }
         const remain = active.slot.effectiveDurationSec - active.localOffsetSec;
         if (activeClip.fadeOutSec > 0.05 && remain < activeClip.fadeOutSec) {
@@ -1319,6 +1798,7 @@ export function VideoEditorModal({
     brollClips,
     tracks,
     assets,
+    activeTransition,
     playheadSec,
     grade,
     transform,
@@ -1466,13 +1946,13 @@ export function VideoEditorModal({
       fileName: picked.name,
       currentFile: fileIdx + 1,
       totalFiles,
-      percent: 25,
-      stage: `Zero-copy registering ${formatMediaFileSize(picked.sizeBytes)} from local disk...`,
+      percent: 35,
+      stage: `Zero-copy indexing ${formatMediaFileSize(picked.sizeBytes)} from disk (0% CPU)...`,
     });
     const resp = await fetch('/api/video-editor/media/register-local', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filePath: picked.path }),
+      body: JSON.stringify({ filePath: picked.path, forceProxy: false }),
     });
     if (!resp.ok) {
       const errData = (await resp.json().catch(() => ({}))) as { error?: string };
@@ -1562,7 +2042,23 @@ export function VideoEditorModal({
         videoCodec?: string | null;
       } = {};
 
-      if (target.localFilePath && serverCapabilities.supportsLocalZeroCopy) {
+      if (target.serverMediaId) {
+        const resp = await fetch(
+          `/api/video-editor/media/${encodeURIComponent(target.serverMediaId)}/build-proxy`,
+          { method: 'POST' }
+        );
+        if (!resp.ok) {
+          const err = (await resp.json().catch(() => ({}))) as { error?: string };
+          throw new Error(err.error || 'GPU proxy build failed.');
+        }
+        const data = (await resp.json()) as {
+          mediaId: string;
+          proxyReady: boolean;
+          proxyUrl: string | null;
+        };
+        serverMediaId = data.mediaId;
+        proxyUrl = data.proxyReady ? data.proxyUrl : null;
+      } else if (target.localFilePath && serverCapabilities.supportsLocalZeroCopy) {
         const resp = await fetch('/api/video-editor/media/register-local', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1668,11 +2164,11 @@ export function VideoEditorModal({
       // 2. Zero-RAM client header inspection (reads <= 4 MB even for an 80 GB raw file!)
       const headerInfo = await inspectLocalFileHeader(file);
 
-      // 3. Fast zero-copy local browser <video> decode check (catches HEVC black screen / videoWidth === 0!)
+      // 3. Fast zero-copy local browser <video> metadata probe (900ms cap so 50GB+ files import instantly)
       let previewUrl = URL.createObjectURL(file);
-      const localProbe = await probeBrowserLocalVideoDecode(previewUrl, 3200);
+      const localProbe = await probeBrowserLocalVideoDecode(previewUrl, 900);
 
-      // 4. Select optimal production ingest plan (direct / chunked H.264 proxy / large-file safe import)
+      // 4. Instant Zero-CPU import plan (defer proxy transcoding to explicit user opt-in in Project Bin)
       const plan = planMediaIngestStrategy({
         fileSizeBytes: file.size,
         headerInfo,
@@ -1681,6 +2177,7 @@ export function VideoEditorModal({
         hasLocalPath: Boolean(localPath),
         serverFreeDiskBytes: serverCapabilities.freeTempDiskBytes,
         chunkBytes: serverCapabilities.chunkSizeBytes,
+        deferProxyToManual: true,
       });
 
       let durationSec = localProbe.durationSec > 0.2 ? localProbe.durationSec : 12;
@@ -1830,11 +2327,22 @@ export function VideoEditorModal({
     showNotice(`Added "${item.name}" to Main Video Track V1`);
   };
 
-  const handleAddMediaBinToV2 = (item: MediaBinAssetItem) => {
+  const handleAddMediaBinToV2 = (
+    item: MediaBinAssetItem,
+    targetTrackId?: TimelineTrackId
+  ) => {
     pushTimelineHistory();
+    const resolvedTrackId =
+      targetTrackId ??
+      tracks.find(
+        (t) => (t.kind ?? inferTrackKind(t)) === 'video' && t.id !== 'v1'
+      )?.id ??
+      'v2';
     const id = `broll-${Date.now()}-${brollClips.length}`;
     const newOverlay: BrollOverlayClip = {
       id,
+      trackId: resolvedTrackId,
+      mediaKind: 'video',
       name: item.name,
       sourceKind: item.sourceKind,
       fileIndex: item.fileIndex,
@@ -1846,8 +2354,331 @@ export function VideoEditorModal({
       colorTag: '#a855f7',
     };
     setBrollClips((prev) => [...prev, newOverlay]);
-    showNotice(`Added "${item.name}" as Picture-in-Picture on Track V2`);
+    showNotice(
+      `Added "${item.name}" as Picture-in-Picture on Track ${resolvedTrackId.toUpperCase()}`
+    );
   };
+
+  const ensureTrackForKind = useCallback(
+    (kind: 'video' | 'picture' | 'audio'): TimelineTrackId => {
+      const existing = tracks.find((t) => {
+        const k = t.kind ?? inferTrackKind(t);
+        if (kind === 'video') return k === 'video' && t.id !== 'v1';
+        if (kind === 'audio') return k === 'audio' && t.id !== 'a1';
+        return k === 'picture';
+      });
+      if (existing) return existing.id;
+      const res = createNextTimelineTrack(tracks, kind);
+      if (!res) return kind === 'audio' ? 'a2' : 'v2';
+      setTracks(res.tracks);
+      return res.created.id;
+    },
+    [tracks]
+  );
+
+  const handleAddPictureToTrack = useCallback(
+    (item: MediaBinAssetItem, explicitTrackId?: TimelineTrackId) => {
+      pushTimelineHistory();
+      const targetTrackId = explicitTrackId ?? ensureTrackForKind('picture');
+      const id = `pic-${Date.now()}-${brollClips.length}`;
+      const newPic: BrollOverlayClip = {
+        id,
+        trackId: targetTrackId,
+        mediaKind: 'picture',
+        name: item.name,
+        sourceKind: item.sourceKind,
+        fileIndex: item.fileIndex,
+        imageUrl: item.previewUrl,
+        demoPictureStyle: item.demoPictureStyle ?? 'sunset-card',
+        startSec: Number(playheadSec.toFixed(2)),
+        durationSec: Math.max(2, Math.min(12, item.durationSec || 5)),
+        layout: 'pip-tr',
+        opacityPct: 100,
+        scalePct: 36,
+        colorTag: '#8b5cf6',
+      };
+      setBrollClips((prev) => [...prev, newPic]);
+      showNotice(
+        `Placed picture "${item.name}" on Track ${targetTrackId.toUpperCase()}`
+      );
+    },
+    [brollClips.length, ensureTrackForKind, playheadSec, pushTimelineHistory, showNotice]
+  );
+
+  const handleAddAudioToTrack = useCallback(
+    (item: MediaBinAssetItem, explicitTrackId?: TimelineTrackId) => {
+      pushTimelineHistory();
+      const targetTrackId = explicitTrackId ?? ensureTrackForKind('audio');
+      const id = `aud-${Date.now()}-${audioClips.length}`;
+      const nextAudio: AudioTrackClip = {
+        id,
+        trackId: targetTrackId,
+        name: item.name,
+        sourceKind: item.sourceKind,
+        audioUrl: item.previewUrl,
+        startSec: Number(playheadSec.toFixed(2)),
+        durationSec: Math.max(1.5, item.durationSec || 6),
+        volumePct: 100,
+        muted: false,
+        colorTag: '#10b981',
+      };
+      setAudioClips((prev) => [...prev, nextAudio]);
+      showNotice(
+        `Added audio "${item.name}" to Track ${targetTrackId.toUpperCase()}`
+      );
+    },
+    [audioClips.length, ensureTrackForKind, playheadSec, pushTimelineHistory, showNotice]
+  );
+
+  const handleImportPictureFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList).filter(
+      (f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name)
+    );
+    if (files.length === 0) return;
+
+    const targetTrackId = ensureTrackForKind('picture');
+    const createdAssets: MediaBinAssetItem[] = [];
+    for (const file of files) {
+      const url = URL.createObjectURL(file);
+      const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          pictureImagesRef.current.set(url, img);
+          resolve({ w: img.naturalWidth || 1920, h: img.naturalHeight || 1080 });
+        };
+        img.onerror = () => resolve({ w: 1920, h: 1080 });
+        img.src = url;
+      });
+      const item: MediaBinAssetItem = {
+        id: `pic-up-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mediaKind: 'picture',
+        name: file.name,
+        sourceKind: 'upload',
+        fileIndex: 0,
+        durationSec: 5,
+        width: dims.w,
+        height: dims.h,
+        codecLabel: (file.name.split('.').pop() || 'IMG').toUpperCase(),
+        sizeBytes: file.size,
+        previewUrl: url,
+      };
+      createdAssets.push(item);
+    }
+
+    setPictureAssets((prev) => [...prev, ...createdAssets]);
+    if (createdAssets[0]) {
+      handleAddPictureToTrack(createdAssets[0], targetTrackId);
+    }
+    setVideoFrameTick((t) => t + 1);
+  };
+
+  const handleImportAudioFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList).filter(
+      (f) =>
+        f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(f.name)
+    );
+    if (files.length === 0) return;
+
+    const targetTrackId = ensureTrackForKind('audio');
+    const createdAssets: MediaBinAssetItem[] = [];
+    for (const file of files) {
+      const url = URL.createObjectURL(file);
+      const durationSec = await new Promise<number>((resolve) => {
+        const el = document.createElement('audio');
+        el.preload = 'metadata';
+        el.onloadedmetadata = () =>
+          resolve(Number.isFinite(el.duration) && el.duration > 0.2 ? el.duration : 8);
+        el.onerror = () => resolve(8);
+        el.src = url;
+      });
+      const item: MediaBinAssetItem = {
+        id: `aud-up-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        mediaKind: 'audio',
+        name: file.name,
+        sourceKind: 'upload',
+        fileIndex: 0,
+        durationSec: Number(durationSec.toFixed(2)),
+        width: 0,
+        height: 0,
+        codecLabel: (file.name.split('.').pop() || 'AUDIO').toUpperCase(),
+        sizeBytes: file.size,
+        previewUrl: url,
+      };
+      createdAssets.push(item);
+    }
+
+    setAudioAssets((prev) => [...prev, ...createdAssets]);
+    if (createdAssets[0]) {
+      handleAddAudioToTrack(createdAssets[0], targetTrackId);
+    }
+  };
+
+  const handleSmartDropFiles = async (files: FileList) => {
+    const all = Array.from(files);
+    const images = all.filter(
+      (f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name)
+    );
+    const audios = all.filter(
+      (f) =>
+        f.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(f.name)
+    );
+    const videos = all.filter((f) => !images.includes(f) && !audios.includes(f));
+    if (videos.length > 0) await handleImportMultipleVideoFiles(videos);
+    if (images.length > 0) await handleImportPictureFiles(images);
+    if (audios.length > 0) await handleImportAudioFiles(audios);
+  };
+
+  const handleLoadMultiClipStarterPack = useCallback(() => {
+    pushTimelineHistory();
+    const c1 = createVideoClip({
+      id: `clip-pack-${clipCounterRef.current++}`,
+      name: 'Scene 1 · Main Camera A',
+      sourceKind: 'demo',
+      fileIndex: 0,
+      durationSec: 6,
+      colorIndex: 0,
+    });
+    const c2 = createVideoClip({
+      id: `clip-pack-${clipCounterRef.current++}`,
+      name: 'Scene 2 · Wide Stage B',
+      sourceKind: 'demo',
+      fileIndex: 0,
+      durationSec: 6,
+      colorIndex: 1,
+    });
+    c2.transitionInId = 'tr-wave';
+    c2.transitionDurationSec = 0.85;
+
+    const c3 = createVideoClip({
+      id: `clip-pack-${clipCounterRef.current++}`,
+      name: 'Scene 3 · Closing Shot C',
+      sourceKind: 'demo',
+      fileIndex: 0,
+      durationSec: 6,
+      colorIndex: 2,
+    });
+    c3.transitionInId = 'tr-dip-black';
+    c3.transitionDurationSec = 0.8;
+
+    setClips([c1, c2, c3]);
+    setSelectedClipId(c2.id);
+    setSelectedClipIds([c2.id]);
+    setPlayheadSec(5.75);
+    showNotice('Loaded 3-Clip Multi-Video Pack with Wave (Cut 1) & Dip to Black (Cut 2)');
+  }, [pushTimelineHistory, showNotice]);
+
+  const handleApplyTransitionToClip = useCallback(
+    (clipId: string, transitionId: string, durationSec?: number) => {
+      pushTimelineHistory();
+      const spec = findStudioTransition(transitionId);
+      setClips((prev) =>
+        prev.map((c) => {
+          if (c.id !== clipId) return c;
+          if (transitionId === 'tr-cut') {
+            return { ...c, transitionInId: 'tr-cut', transitionDurationSec: 0 };
+          }
+          return {
+            ...c,
+            transitionInId: transitionId,
+            transitionDurationSec:
+              typeof durationSec === 'number'
+                ? durationSec
+                : c.transitionDurationSec > 0.1
+                  ? c.transitionDurationSec
+                  : spec?.defaultDurationSec ?? 0.8,
+          };
+        })
+      );
+      setSelectedClipId(clipId);
+      setSelectedClipIds([clipId]);
+      showNotice(
+        spec
+          ? `Applied ${spec.name} transition (${(durationSec ?? spec.defaultDurationSec).toFixed(2)}s)`
+          : 'Reset cut to Hard Cut'
+      );
+    },
+    [pushTimelineHistory, showNotice]
+  );
+
+  const handleUpdateTransitionDuration = useCallback(
+    (clipId: string, durationSec: number) => {
+      const clamped = clampTransitionDurationSec(durationSec);
+      setClips((prev) =>
+        prev.map((c) =>
+          c.id === clipId ? { ...c, transitionDurationSec: clamped } : c
+        )
+      );
+    },
+    []
+  );
+
+  const handleApplyTransitionToAllCuts = useCallback(
+    (transitionId: string, durationSec: number) => {
+      pushTimelineHistory();
+      const spec = findStudioTransition(transitionId);
+      setClips((prev) =>
+        prev.map((c, idx) =>
+          idx === 0
+            ? c
+            : {
+                ...c,
+                transitionInId: transitionId,
+                transitionDurationSec: durationSec,
+              }
+        )
+      );
+      showNotice(
+        `Applied ${spec?.name ?? transitionId} (${durationSec.toFixed(2)}s) to all ${Math.max(
+          0,
+          clips.length - 1
+        )} cuts`
+      );
+    },
+    [clips.length, pushTimelineHistory, showNotice]
+  );
+
+  const handlePreviewCutTransition = useCallback(
+    (clipId: string) => {
+      const slot = timelineSlots.find((s) => s.clip.id === clipId);
+      if (!slot || slot.index === 0) return;
+      const dur = Math.max(0.4, slot.clip.transitionDurationSec || 0.8);
+      const startSec = Math.max(0, Number((slot.timelineStartSec - dur * 0.7).toFixed(2)));
+      setSelectedClipId(clipId);
+      setPlayheadSec(startSec);
+      setIsPlaying(true);
+    },
+    [timelineSlots]
+  );
+
+  const handleAddTimelineTrack = useCallback(
+    (kind: 'video' | 'picture' | 'audio') => {
+      const res = createNextTimelineTrack(tracks, kind);
+      if (!res) {
+        showNotice(`Maximum ${kind} track count reached`);
+        return;
+      }
+      pushTimelineHistory();
+      setTracks(res.tracks);
+      showNotice(
+        `Added track ${res.created.shortLabel} (${res.created.label})`
+      );
+    },
+    [pushTimelineHistory, showNotice, tracks]
+  );
+
+  const handleRemoveTimelineTrack = useCallback(
+    (trackId: TimelineTrackId) => {
+      pushTimelineHistory();
+      const target = tracks.find((t) => t.id === trackId);
+      setTracks((prev) => removeTimelineTrack(prev, trackId));
+      setBrollClips((prev) => prev.filter((ov) => (ov.trackId ?? 'v2') !== trackId));
+      setAudioClips((prev) => prev.filter((ac) => ac.trackId !== trackId));
+      if (target) {
+        showNotice(`Removed track ${target.shortLabel}`);
+      }
+    },
+    [pushTimelineHistory, showNotice, tracks]
+  );
 
   const handleAddDemoClip = () => {
     pushTimelineHistory();
@@ -2254,6 +3085,42 @@ export function VideoEditorModal({
     }
   };
 
+  // Route the edited multi-track Video NLE sequence directly into Export Media Studio with GPU encoding
+  const handleOpenInExportMediaStudio = () => {
+    if (!onSendToExportMediaStudio) {
+      setActiveTab('export');
+      return;
+    }
+    const job: VideoEditorExportJob = {
+      id: `nle-job-${Date.now()}`,
+      sequenceName: studioTrackTitle || 'Sequence 01',
+      clips: clips.map((c) => ({ ...c })),
+      assets: assetsRef.current.map((a, idx) => ({
+        fileIndex: idx,
+        name: a.name,
+        sizeBytes: a.sizeBytes,
+        durationSec: a.durationSec,
+        width: a.width,
+        height: a.height,
+        fps: a.fps,
+        codecLabel: a.codecLabel,
+        serverMediaId: a.serverMediaId ?? null,
+        localFilePath: a.localFilePath ?? null,
+        file: a.file ?? null,
+      })),
+      grade: { ...grade },
+      transform: { ...transform },
+      exportOptions: { ...exportOptions },
+      tracks: tracks.map((t) => ({ ...t })),
+      brollClipsCount: brollClips.length,
+      audioClipsCount: audioClips.length,
+      studioAudioBlob: studioAudioBlob ?? null,
+      studioTrackTitle: studioTrackTitle || 'Sequence 01',
+      captureDemoBlob: captureProceduralDemoBlob,
+    };
+    onSendToExportMediaStudio(job);
+  };
+
   if (!isOpen) return null;
 
   const activeColorName =
@@ -2273,7 +3140,7 @@ export function VideoEditorModal({
           : 'fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2.5 md:p-4'
       }
     >
-      {/* Hidden multi-format, multi-file video picker & video decoder */}
+      {/* Hidden multi-media pickers (Video, Picture, Audio) & dual video decoders */}
       <input
         ref={fileInputRef}
         type="file"
@@ -2288,78 +3155,126 @@ export function VideoEditorModal({
           e.currentTarget.value = '';
         }}
       />
+      <input
+        ref={pictureInputRef}
+        type="file"
+        multiple
+        accept="image/png,image/jpeg,image/webp,image/*"
+        className="sr-only"
+        aria-label="Import picture or graphic overlays"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void handleImportPictureFiles(e.target.files);
+          }
+          e.currentTarget.value = '';
+        }}
+      />
+      <input
+        ref={audioInputRef}
+        type="file"
+        multiple
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac"
+        className="sr-only"
+        aria-label="Import audio or music tracks"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void handleImportAudioFiles(e.target.files);
+          }
+          e.currentTarget.value = '';
+        }}
+      />
+      {/* Outgoing hidden video element used strictly during live A->B transitions */}
       <video
-        ref={videoElRef}
+        ref={outgoingVideoElRef}
         muted
         playsInline
-        preload="auto"
+        preload="metadata"
         className="hidden"
-        onLoadedMetadata={() => setVideoFrameTick((t) => t + 1)}
-        onLoadedData={(e) => {
-          const el = e.currentTarget;
-          setVideoFrameTick((t) => t + 1);
-          // Catch Chromium HEVC audio-only decode (videoWidth === 0) and auto-build H.264 proxy
-          if (el.videoWidth === 0 || el.videoHeight === 0) {
-            const active = resolveActiveClipAtTimelineTime(clips, playheadSec);
-            const activeClip = active?.slot.clip ?? clips[0];
-            if (activeClip?.sourceKind === 'upload') {
-              void handleBuildProxyForAssetIndex(activeClip.fileIndex);
-            }
-          }
-        }}
-        onCanPlay={() => setVideoFrameTick((t) => t + 1)}
+        onLoadedData={() => setVideoFrameTick((t) => t + 1)}
         onSeeked={() => setVideoFrameTick((t) => t + 1)}
-        onError={() => {
-          const active = resolveActiveClipAtTimelineTime(clips, playheadSec);
-          const activeClip = active?.slot.clip ?? clips[0];
-          if (activeClip?.sourceKind === 'upload') {
-            void handleBuildProxyForAssetIndex(activeClip.fileIndex);
-          }
-        }}
       />
 
       <div
         className={
           isDocked
-            ? 'w-full h-full flex-1 min-w-0 min-h-0 bg-[var(--studio-panel)] flex flex-col overflow-hidden text-[var(--studio-ink)]'
-            : 'w-full max-w-[1410px] h-[93vh] max-h-[880px] rounded-[6px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl flex flex-col overflow-hidden text-[var(--studio-ink)]'
+            ? 'w-full h-full flex-1 min-w-0 min-h-0 bg-[#161616] flex flex-col overflow-hidden text-[#e4e4e4]'
+            : 'w-full max-w-[1440px] h-[94vh] max-h-[900px] rounded-[4px] bg-[#161616] border border-[#323232] shadow-2xl flex flex-col overflow-hidden text-[#e4e4e4]'
         }
       >
-        {/* Top Clean Studio Header Bar */}
-        <header className="h-9 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-5 h-5 rounded-[4px] bg-[#14263b] border border-[#31a8ff]/70 text-[#31a8ff] shrink-0">
-              <Clapperboard className="w-3 h-3" aria-hidden="true" />
+        {/* ADOBE PREMIERE PRO CC TOP WORKSPACE BAR */}
+        <header className="h-9 px-3 border-b border-[#2f2f2f] bg-[#1d1d1d] flex items-center justify-between gap-2 shrink-0">
+          {/* Left: Premiere-style Monogram & Sequence Name */}
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center justify-center w-5 h-5 rounded-[3px] bg-[#1a1830] border border-[#9999ff]/60 text-[#b2b2ff] text-[10px] font-bold tracking-tight shrink-0">
+              Pr
             </span>
-            <div className="flex items-baseline gap-2 min-w-0">
-              <h2
-                id="video-editor-modal-title"
-                className="text-[12px] font-semibold tracking-normal text-[var(--studio-ink)] truncate leading-none inline-flex items-center gap-1.5"
-              >
-                <span className="font-bold">TRGVC</span>
-                <span>Video NLE</span>
-              </h2>
-              <p className="hidden md:inline text-[10px] text-[var(--studio-ink-muted)] font-mono truncate">
-                Multi-Track Sequence · 12 Formats · 1,200 Tools
-              </p>
-            </div>
+            <h2
+              id="video-editor-modal-title"
+              className="text-[12px] font-semibold text-[#e4e4e4] truncate leading-none"
+            >
+              {studioTrackTitle || 'Sequence 01'}
+            </h2>
           </div>
 
+          {/* Center: Premiere Pro CC Workspace Switcher (Editing | Color | Effects | Audio | Export) */}
+          <nav
+            aria-label="Premiere workspace presets"
+            data-testid="premiere-workspace-switcher"
+            className="hidden md:flex items-center gap-0.5 h-full"
+          >
+            {(
+              [
+                { id: 'editing', label: 'Editing', tab: 'edit' as InspectorTabId },
+                { id: 'transitions', label: 'Transitions', tab: 'transitions' as InspectorTabId },
+                { id: 'color', label: 'Color', tab: 'color' as InspectorTabId },
+                { id: 'graphics', label: 'Graphics', tab: 'titles' as InspectorTabId },
+                { id: 'effects', label: 'Effects', tab: 'tools200' as InspectorTabId },
+              ] as const
+            ).map((ws) => {
+              const isActive = activeTab === ws.tab;
+              return (
+                <button
+                  key={ws.id}
+                  type="button"
+                  onClick={() => setActiveTab(ws.tab)}
+                  className={`relative h-full px-3 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'text-[#2d8ceb] font-semibold'
+                      : 'text-[#a3a3a3] hover:text-[#e4e4e4]'
+                  }`}
+                >
+                  {ws.label}
+                  {isActive && (
+                    <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-[#2d8ceb]" />
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={handleOpenInExportMediaStudio}
+              className="relative h-full px-3 text-[11px] font-medium text-[#a3a3a3] hover:text-[#2d8ceb] transition-colors whitespace-nowrap"
+            >
+              Export
+            </button>
+          </nav>
+
+          {/* Right: Aspect Ratio, Instant Import, Safe Guides & Export Media Studio GPU CTA */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               data-testid="video-editor-bin-toggle"
               aria-pressed={showMediaBin}
               onClick={() => setShowMediaBin((v) => !v)}
-              title="Toggle Multi-Video Media Bin panel"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[4px] border transition-colors whitespace-nowrap ${
+              title="Toggle Project Bin panel"
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border transition-colors whitespace-nowrap ${
                 showMediaBin
-                  ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
-                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+                  ? 'bg-[#233245] border-[#2d8ceb]/70 text-[#8fc7ff]'
+                  : 'bg-[#262626] border-[#383838] text-[#a3a3a3] hover:text-[#e4e4e4]'
               }`}
             >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>Media Bin</span>
+              <FolderOpen className="w-3 h-3" />
+              <span className="hidden xl:inline">Project</span>
             </button>
 
             <button
@@ -2367,42 +3282,32 @@ export function VideoEditorModal({
               data-testid="video-editor-import-btn"
               disabled={isImporting}
               onClick={() => void handleTriggerVideoImport()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              title="Instant zero-CPU import (supports 50GB+ & 1TB raw files)"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[#262626] hover:bg-[#323232] border border-[#3e3e3e] text-[#e4e4e4] transition-colors whitespace-nowrap"
             >
               {isImporting ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--studio-accent)]" />
+                <Loader2 className="w-3 h-3 animate-spin text-[#2d8ceb]" />
               ) : (
-                <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
+                <Upload className="w-3 h-3 text-[#2d8ceb]" />
               )}
-              <span>{isImporting ? 'Importing...' : 'Import Videos'}</span>
+              <span>{isImporting ? 'Indexing...' : 'Import'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleAddDemoClip}
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-3 h-3" />
-              <span>Add Clip</span>
-            </button>
-
-            <span className="hidden lg:block h-4 w-px bg-[var(--studio-border)] mx-0.5" />
-
-            {/* Quick Aspect Ratio Switcher */}
+            {/* Compact Aspect Ratio Switcher */}
             <div
               role="group"
               aria-label="Sequence aspect ratio"
-              className="hidden lg:inline-flex items-center rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5"
+              className="hidden xl:inline-flex items-center rounded-[3px] bg-[#141414] border border-[#2f2f2f] p-0.5"
             >
-              {(['16:9', '9:16', '1:1', '4:5', '21:9'] as const).map((aspect) => (
+              {(['16:9', '9:16', '1:1'] as const).map((aspect) => (
                 <button
                   key={aspect}
                   type="button"
                   onClick={() => setTransform((prev) => ({ ...prev, targetAspect: aspect }))}
-                  className={`px-2 py-0.5 text-[10.5px] font-mono rounded-[3px] transition-colors ${
+                  className={`px-1.5 py-0.5 text-[10px] font-mono rounded-[2px] transition-colors ${
                     transform.targetAspect === aspect
-                      ? 'bg-[var(--studio-accent)] text-white font-semibold'
-                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                      ? 'bg-[#2d8ceb] text-white font-semibold'
+                      : 'text-[#8e8e8e] hover:text-[#e4e4e4]'
                   }`}
                 >
                   {aspect}
@@ -2414,12 +3319,12 @@ export function VideoEditorModal({
               type="button"
               aria-pressed={titleOverlay.showSafeGuides}
               onClick={() => runNleAction('nle-safe-guides')}
-              title="Toggle Broadcast Safe Area Guides"
+              title="Toggle Safe Margins"
               aria-label="Toggle Broadcast Safe Area Guides"
-              className={`p-1.5 rounded-[4px] border transition-colors ${
+              className={`p-1 rounded-[3px] border transition-colors ${
                 titleOverlay.showSafeGuides
-                  ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
-                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
+                  : 'bg-[#262626] border-[#383838] text-[#8e8e8e] hover:text-[#e4e4e4]'
               }`}
             >
               <Frame className="w-3.5 h-3.5" />
@@ -2429,12 +3334,12 @@ export function VideoEditorModal({
               type="button"
               aria-pressed={titleOverlay.showTimecodeBurnIn}
               onClick={() => runNleAction('nle-timecode-burn')}
-              title="Toggle SMPTE Timecode Burn-In"
+              title="Toggle SMPTE Timecode Overlay"
               aria-label="Toggle SMPTE Timecode Burn-In"
-              className={`p-1.5 rounded-[4px] border transition-colors ${
+              className={`p-1 rounded-[3px] border transition-colors ${
                 titleOverlay.showTimecodeBurnIn
-                  ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
-                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
+                  : 'bg-[#262626] border-[#383838] text-[#8e8e8e] hover:text-[#e4e4e4]'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
@@ -2442,11 +3347,12 @@ export function VideoEditorModal({
 
             <button
               type="button"
-              onClick={() => setActiveTab('export')}
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-[11.5px] font-semibold rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
+              data-testid="video-editor-open-export-studio-btn"
+              onClick={handleOpenInExportMediaStudio}
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[3px] bg-[#2d8ceb] hover:bg-[#419bf5] text-white transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Export {activeFormatSpec.extension.toUpperCase()}</span>
+              <span>Export Media Studio</span>
             </button>
 
             {!isDocked && (
@@ -2455,7 +3361,7 @@ export function VideoEditorModal({
                 onClick={onClose}
                 aria-label="Close Video Editor Studio"
                 data-testid="video-editor-close-btn"
-                className="p-1.5 rounded-[4px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
+                className="p-1 rounded-[3px] text-[#8e8e8e] hover:text-[#e4e4e4] hover:bg-[#2a2a2a] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2463,102 +3369,260 @@ export function VideoEditorModal({
           </div>
         </header>
 
-        {/* Main 3-Pane Studio Body: Media Bin + Program Monitor & Pro Timeline + Right Inspector */}
-        <div className="flex-1 flex min-h-0 overflow-hidden">
+        {/* AUTHENTIC ADOBE PREMIERE PRO CC 4-QUADRANT DOCKED WORKSTATION */}
+        <div
+          data-testid="premiere-4quadrant-grid"
+          className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[370px_1fr] xl:grid-cols-[410px_1fr] lg:grid-rows-[minmax(0,54%)_minmax(0,46%)] gap-[3px] bg-[#111111] p-[3px] overflow-hidden"
+        >
+          {/* QUADRANT 3 (BOTTOM-LEFT): PREMIERE PROJECT BIN */}
           {showMediaBin && (
-            <VideoMediaBin
-              assets={mediaBinItems}
-              isImporting={isImporting}
-              importProgress={importProgress}
-              onTriggerImport={() => void handleTriggerVideoImport()}
-              onDropFiles={(files) => void handleImportMultipleVideoFiles(files)}
-              onAppendToV1={handleAppendMediaBinToV1}
-              onAddToV2Overlay={handleAddMediaBinToV2}
-              onBuildProxy={(asset) => void handleBuildProxyForAssetIndex(asset.fileIndex)}
-              onLoadStarterMultiClip={() => handleApplyMaster500Feature('ve1200-multiclip-editing-2')}
-            />
+            <div className="lg:col-start-1 lg:row-start-2 min-h-0 min-w-0 flex border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden">
+              <VideoMediaBin
+                assets={mediaBinItems}
+                pictureAssets={pictureAssets}
+                audioAssets={audioAssets}
+                isImporting={isImporting}
+                importProgress={importProgress}
+                onTriggerImport={() => void handleTriggerVideoImport()}
+                onTriggerPictureImport={() => pictureInputRef.current?.click()}
+                onTriggerAudioImport={() => audioInputRef.current?.click()}
+                onDropFiles={(files) => void handleSmartDropFiles(files)}
+                onAppendToV1={handleAppendMediaBinToV1}
+                onAddToV2Overlay={(item) => handleAddMediaBinToV2(item)}
+                onAddPictureToTrack={(item) => handleAddPictureToTrack(item)}
+                onAddAudioToTrack={(item) => handleAddAudioToTrack(item)}
+                onBuildProxy={(asset) => void handleBuildProxyForAssetIndex(asset.fileIndex)}
+                onLoadStarterMultiClip={handleLoadMultiClipStarterPack}
+              />
+            </div>
           )}
 
-          {/* Center: Program Monitor + Clean Playback Transport + Pro Multi-Track NLE Timeline */}
-          <div className="flex-1 flex flex-col min-w-0 border-r border-[var(--studio-border)] bg-[var(--studio-bg)]">
-            {/* Program Monitor Sub-Bar */}
-            <div className="h-8 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] flex items-center justify-between gap-2 text-[10.5px] shrink-0">
-              <div className="flex items-center gap-2 min-w-0 font-mono text-[var(--studio-ink-secondary)]">
-                <span className="text-[var(--studio-ink)] font-semibold truncate">
-                  Program Monitor
+          {/* QUADRANT 2 (TOP-RIGHT): PREMIERE PROGRAM MONITOR + STEREO VU METER + TRANSPORT */}
+          <section
+            aria-label="Program Monitor"
+            className="lg:col-start-2 lg:row-start-1 min-h-0 min-w-0 flex flex-col border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden"
+          >
+            {/* Premiere Program Panel Tab Bar */}
+            <div className="h-8 px-2.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 text-[10.5px] shrink-0">
+              <div className="flex items-center gap-2 min-w-0 h-full">
+                <span className="inline-flex items-center h-full px-2 border-t-2 border-t-[#2d8ceb] bg-[#1d1d1d] text-[#e4e4e4] font-semibold whitespace-nowrap">
+                  Program: {studioTrackTitle || 'Sequence 01'}
                 </span>
-                <span className="text-[var(--studio-ink-muted)]">·</span>
-                <span className="truncate">{selectedClip?.name ?? 'No Clip'}</span>
-              </div>
-              <div className="flex items-center gap-2 text-[10px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                {perfConfig.showPerfHud && (
-                  <button
-                    type="button"
-                    data-testid="video-perf-proxy-btn"
-                    onClick={() => {
-                      const nextScale: 1 | 0.5 | 0.25 =
-                        perfConfig.previewScale === 1
-                          ? 0.5
-                          : perfConfig.previewScale === 0.5
-                            ? 0.25
-                            : 1;
-                      setPerfConfig((p) => ({ ...p, previewScale: nextScale }));
-                      showNotice(`Preview proxy resolution set to ${Math.round(nextScale * 100)}%`);
-                    }}
-                    title="Click to cycle live preview proxy resolution (100% / 50% / 25%)"
-                    className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] text-emerald-300"
+                <span className="text-[#8e8e8e] truncate font-mono text-[10px]">
+                  {selectedClip?.name ?? 'No Clip'}
+                </span>
+                {activeTransition && (
+                  <span
+                    data-testid="monitor-active-transition-label"
+                    className="text-amber-300 font-mono text-[10px] font-semibold whitespace-nowrap"
                   >
-                    Proxy {Math.round(perfConfig.previewScale * 100)}% · {perfConfig.previewFpsCap}fps
-                  </button>
+                    FX: {activeTransition.transition.name} ({Math.round(activeTransition.progress * 100)}%)
+                  </span>
                 )}
-                <span>LUT: {perfConfig.bypassColorPreview ? 'RAW' : activeColorName}</span>
-                <span>·</span>
-                <span>VFX: {perfConfig.bypassVfxPreview ? 'BYPASS' : activeVfxName}</span>
-                <span>·</span>
-                <span className="text-[var(--studio-accent-strong)]">
-                  {activeFormatSpec.shortLabel}
-                </span>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-mono text-[#8e8e8e] shrink-0">
+                <button
+                  type="button"
+                  data-testid="video-perf-proxy-btn"
+                  onClick={() => {
+                    const nextScale: 1 | 0.5 | 0.25 =
+                      perfConfig.previewScale === 1
+                        ? 0.5
+                        : perfConfig.previewScale === 0.5
+                          ? 0.25
+                          : 1;
+                    setPerfConfig((p) => ({ ...p, previewScale: nextScale }));
+                    showNotice(
+                      `Playback Quality: ${nextScale === 1 ? 'Native HQ' : nextScale === 0.5 ? '1/2 Proxy' : '1/4 Proxy'}`
+                    );
+                  }}
+                  title="Playback Resolution (Native HQ / 1/2 / 1/4)"
+                  className="px-1.5 py-0.5 rounded-[2px] bg-[#161616] border border-[#383838] hover:border-[#2d8ceb] text-[#cccccc]"
+                >
+                  {perfConfig.previewScale === 1 ? 'Native HQ' : perfConfig.previewScale === 0.5 ? '1/2' : '1/4'}
+                </button>
+                <span className="hidden xl:inline">{activeColorName}</span>
+                <span className="text-[#2d8ceb]">{activeFormatSpec.shortLabel}</span>
               </div>
             </div>
 
-            {/* Live Compositor Canvas Stage */}
-            <div className="flex-1 min-h-0 flex items-center justify-center p-3 bg-[#06080d] relative overflow-hidden">
-              {(() => {
-                const monitorSize = resolveMonitorCanvasSize(transform.targetAspect);
-                return (
-                  <div className="w-full h-full flex items-center justify-center [container-type:size]">
-                    <canvas
-                      ref={canvasRef}
-                      data-testid="video-editor-monitor"
-                      style={{
-                        aspectRatio: `${monitorSize.w} / ${monitorSize.h}`,
-                        width: `min(100cqw, 100cqh * ${monitorSize.w} / ${monitorSize.h})`,
-                        height: 'auto',
-                      }}
-                      className="max-w-full max-h-full block rounded-[4px] border border-white/10 shadow-2xl bg-black"
-                    />
+            {/* Program Monitor Native GPU Video + HiDPI Overlay Stage + Right Stereo Audio VU Level Meter */}
+            <div className="flex-1 min-h-0 flex bg-[#0a0a0a] relative overflow-hidden">
+              <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-2.5 relative overflow-hidden">
+                {(() => {
+                  const activePlaySlot = resolveActiveClipAtTimelineTime(clips, playheadSec);
+                  const activeRenderClip = activePlaySlot?.slot.clip ?? clips[0] ?? null;
+                  const activeRenderAsset =
+                    activeRenderClip && activeRenderClip.sourceKind === 'upload'
+                      ? assets[activeRenderClip.fileIndex] ?? null
+                      : null;
+                  const v1VisibleNow = tracks.find((t) => t.id === 'v1')?.visible ?? true;
+                  const showNativeVideoLayer = Boolean(
+                    v1VisibleNow &&
+                      !activeTransition &&
+                      perfConfig.previewScale === 1 &&
+                      activeRenderClip?.sourceKind === 'upload' &&
+                      activeRenderAsset?.previewUrl
+                  );
+                  const nativeCssFilter = perfConfig.bypassColorPreview
+                    ? 'none'
+                    : buildLiveCanvasFilterString(
+                        grade,
+                        perfConfig.bypassVfxPreview ? 'vfx-none' : activeRenderClip?.vfxId
+                      );
+                  const zoomScale = Math.max(1, transform.zoomPct / 100);
+                  const nativeCssTransform = [
+                    transform.rotateDeg !== 0 ? `rotate(${transform.rotateDeg}deg)` : '',
+                    `scale(${(transform.flipHorizontal ? -1 : 1) * zoomScale}, ${(transform.flipVertical ? -1 : 1) * zoomScale})`,
+                    transform.panX !== 0 || transform.panY !== 0
+                      ? `translate(${-transform.panX * 0.5}%, ${-transform.panY * 0.5}%)`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
+                  const monitorSize = resolveMonitorCanvasSize(
+                    transform.targetAspect,
+                    videoElRef.current?.videoWidth || activeRenderAsset?.width || 0,
+                    videoElRef.current?.videoHeight || activeRenderAsset?.height || 0
+                  );
+                  return (
+                    <div className="w-full h-full flex items-center justify-center [container-type:size]">
+                      <div
+                        data-testid="video-editor-monitor-stage"
+                        data-native-gpu-preview={showNativeVideoLayer ? 'true' : 'false'}
+                        style={{
+                          aspectRatio: `${monitorSize.w} / ${monitorSize.h}`,
+                          width: `min(100cqw, 100cqh * ${monitorSize.w} / ${monitorSize.h})`,
+                          height: 'auto',
+                        }}
+                        className="relative max-w-full max-h-full border border-[#2a2a2a] bg-black overflow-hidden"
+                      >
+                        {/* Direct 100% Native GPU Video Surface (Zero Downscaling / Zero Canvas Blur) */}
+                        <video
+                          ref={videoElRef}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          style={{
+                            filter: nativeCssFilter,
+                            transform: nativeCssTransform,
+                            objectFit: transform.fitMode === 'contain' ? 'contain' : 'cover',
+                          }}
+                          className={`absolute inset-0 w-full h-full transition-opacity duration-75 ${
+                            showNativeVideoLayer ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                          }`}
+                          onLoadedMetadata={() => setVideoFrameTick((t) => t + 1)}
+                          onLoadedData={(e) => {
+                            const el = e.currentTarget;
+                            setVideoFrameTick((t) => t + 1);
+                            if (el.videoWidth === 0 || el.videoHeight === 0) {
+                              setStatusMessage(
+                                'Raw codec loaded zero-copy. Click "Optional: Build GPU Proxy" in Project Bin for smooth scrubbing, or export directly with GPU.'
+                              );
+                            }
+                          }}
+                          onCanPlay={() => setVideoFrameTick((t) => t + 1)}
+                          onSeeked={() => setVideoFrameTick((t) => t + 1)}
+                          onError={() => {
+                            setStatusMessage(
+                              'Codec requires optional GPU Proxy for live preview — click "Optional: Build GPU Proxy" in Project Bin.'
+                            );
+                          }}
+                        />
+                        {/* Full-HD / Native Overlay & Live Transitions Compositor Canvas */}
+                        <canvas
+                          ref={canvasRef}
+                          data-testid="video-editor-monitor"
+                          data-active-transition={activeTransition?.transition.id ?? 'none'}
+                          className="relative z-10 w-full h-full block pointer-events-none"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
+                {statusMessage && (
+                  <div
+                    role="status"
+                    className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-[3px] bg-[#161b24]/95 border border-[#2d8ceb]/55 text-[10.5px] text-[#e4e4e4] shadow-lg max-w-[92%] truncate"
+                  >
+                    {statusMessage}
                   </div>
-                );
-              })()}
-              {statusMessage && (
-                <div
-                  role="status"
-                  className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-[4px] bg-[#0e1522]/95 border border-[#31a8ff]/45 text-[11px] text-[#e6edf7] shadow-lg max-w-[90%] truncate"
-                >
-                  {statusMessage}
+                )}
+              </div>
+
+              {/* Premiere Pro CC Vertical Stereo Audio Meter (L / R dB) */}
+              <div
+                aria-label="Master Stereo Audio Level Meter"
+                data-testid="premiere-audio-vu-meter"
+                className="w-8 shrink-0 bg-[#161616] border-l border-[#2f2f2f] py-2 px-1 flex flex-col items-center justify-between select-none"
+              >
+                <span className="text-[8.5px] font-mono text-[#767676]">dB</span>
+                <div className="flex-1 w-full my-1 flex items-end justify-center gap-[3px]">
+                  {[0, 1].map((ch) => {
+                    const muted = Boolean(selectedClip?.muted);
+                    const lvl = muted
+                      ? 4
+                      : isPlaying
+                        ? Math.round(
+                            38 +
+                              Math.abs(Math.sin(playheadSec * (ch === 0 ? 7.3 : 8.1) + ch)) * 46
+                          )
+                        : 18;
+                    return (
+                      <div
+                        key={ch}
+                        className="w-[7px] h-full bg-[#0c0c0c] border border-[#292929] rounded-[1px] overflow-hidden flex flex-col justify-end"
+                      >
+                        <div
+                          className="w-full transition-[height] duration-75"
+                          style={{
+                            height: `${lvl}%`,
+                            background:
+                              'linear-gradient(to top, #10b981 0%, #22c55e 65%, #f59e0b 86%, #ef4444 100%)',
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
+                <span className="text-[8px] font-mono text-[#767676]">L R</span>
+              </div>
             </div>
 
-            {/* Clean Focused Playback Transport Bar */}
-            <div className="h-9 px-3 border-t border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1.5">
+            {/* Authentic Premiere Pro CC Program Transport Bar */}
+            <div className="h-9 px-3 border-t border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 shrink-0">
+              {/* Left: Iconic Premiere Blue SMPTE Timecode */}
+              <span
+                data-testid="video-editor-timecode"
+                className="font-mono tabular-nums text-[12px] font-semibold text-[#2d8ceb] shrink-0"
+              >
+                {computeSmpteFromSec(playheadSec, exportOptions.fps)}
+              </span>
+
+              {/* Center: Classic Premiere Transport Controls */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setInOut((prev) => ({ ...prev, inSec: Number(playheadSec.toFixed(2)) }))}
+                  title="Mark In (I)"
+                  className="px-1.5 py-0.5 rounded-[2px] text-[11px] font-mono text-[#a3a3a3] hover:text-white hover:bg-[#323232]"
+                >
+                  {'{'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInOut((prev) => ({ ...prev, outSec: Number(playheadSec.toFixed(2)) }))}
+                  title="Mark Out (O)"
+                  className="px-1.5 py-0.5 rounded-[2px] text-[11px] font-mono text-[#a3a3a3] hover:text-white hover:bg-[#323232]"
+                >
+                  {'}'}
+                </button>
                 <button
                   type="button"
                   onClick={() => setPlayheadSec(inOut.inSec ?? 0)}
                   aria-label="Jump to start"
-                  title="Jump to Start"
-                  className="p-1.5 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+                  title="Go to In / Start"
+                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
                 >
                   <SkipBack className="w-3.5 h-3.5" />
                 </button>
@@ -2567,7 +3631,7 @@ export function VideoEditorModal({
                   data-testid="video-editor-play-btn"
                   onClick={() => setIsPlaying((p) => !p)}
                   aria-label={isPlaying ? 'Pause video preview' : 'Play video preview'}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[#2d8ceb] hover:bg-[#419bf5] text-white text-[11px] font-semibold whitespace-nowrap"
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{isPlaying ? 'Pause' : 'Play'}</span>
@@ -2580,40 +3644,25 @@ export function VideoEditorModal({
                     )
                   }
                   aria-label="Step forward one frame"
-                  title="Step +1 Frame"
-                  className="p-1.5 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+                  title="Step Forward 1 Frame"
+                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
                 >
                   <SkipForward className="w-3.5 h-3.5" />
                 </button>
-
-                <span
-                  data-testid="video-editor-timecode"
-                  className="ml-2 font-mono tabular-nums text-[12px] font-semibold text-[var(--studio-accent-strong)]"
-                >
-                  {computeSmpteFromSec(playheadSec, exportOptions.fps)}
-                  <span className="text-[var(--studio-ink-muted)] font-normal">
-                    {' '}
-                    / {computeSmpteFromSec(totalDurationSec, exportOptions.fps)}
-                  </span>
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-[10.5px]">
                 <button
                   type="button"
                   aria-pressed={perfConfig.autoLoopPreview}
                   onClick={() =>
                     setPerfConfig((p) => ({ ...p, autoLoopPreview: !p.autoLoopPreview }))
                   }
-                  title="Toggle continuous loop playback"
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border whitespace-nowrap ${
+                  title="Loop Playback"
+                  className={`p-1.5 rounded-[2px] transition-colors ${
                     perfConfig.autoLoopPreview
-                      ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
-                      : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
+                      ? 'bg-[#233245] text-[#2d8ceb]'
+                      : 'text-[#8e8e8e] hover:text-white hover:bg-[#323232]'
                   }`}
                 >
-                  <Repeat className="w-3 h-3" />
-                  <span>Loop</span>
+                  <Repeat className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
@@ -2621,35 +3670,122 @@ export function VideoEditorModal({
                   onClick={() => runNleAction('nle-reverse-clip')}
                   title="Reverse Selected Clip"
                   aria-label="Reverse Selected Clip"
-                  className={`p-1.5 rounded-[3px] border ${
+                  className={`p-1.5 rounded-[2px] transition-colors ${
                     selectedClip?.reversed
-                      ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
-                      : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+                      ? 'bg-[#233245] text-[#2d8ceb]'
+                      : 'text-[#8e8e8e] hover:text-white hover:bg-[#323232]'
                   }`}
                 >
-                  <Rewind className="w-3 h-3" />
+                  <Rewind className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => runNleAction('nle-mute-toggle')}
                   title={selectedClip?.muted ? 'Unmute Clip Audio' : 'Mute Clip Audio'}
                   aria-label={selectedClip?.muted ? 'Unmute Clip Audio' : 'Mute Clip Audio'}
-                  className={`p-1.5 rounded-[3px] border ${
+                  className={`p-1.5 rounded-[2px] transition-colors ${
                     selectedClip?.muted
-                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
-                      : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'text-[#8e8e8e] hover:text-white hover:bg-[#323232]'
                   }`}
                 >
                   {selectedClip?.muted ? (
-                    <VolumeX className="w-3 h-3" />
+                    <VolumeX className="w-3.5 h-3.5" />
                   ) : (
-                    <Volume2 className="w-3 h-3" />
+                    <Volume2 className="w-3.5 h-3.5" />
                   )}
                 </button>
               </div>
+
+              {/* Right: Sequence Total Duration SMPTE */}
+              <span className="font-mono tabular-nums text-[11px] text-[#9d9d9d] shrink-0">
+                {computeSmpteFromSec(totalDurationSec, exportOptions.fps)}
+              </span>
+            </div>
+          </section>
+
+          {/* QUADRANT 4 (BOTTOM-RIGHT): PREMIERE VERTICAL TOOL STRIP + MULTI-TRACK TIMELINE */}
+          <div
+            className={`${
+              showMediaBin ? 'lg:col-start-2' : 'lg:col-span-2'
+            } lg:row-start-2 min-h-0 min-w-0 flex border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden`}
+          >
+            {/* Premiere Pro CC Vertical Editing Tool Bar */}
+            <div
+              role="toolbar"
+              aria-label="Premiere vertical editing tools"
+              data-testid="premiere-vertical-toolbar"
+              className="w-9 shrink-0 bg-[#232323] border-r border-[#2f2f2f] py-1.5 flex flex-col items-center gap-1 select-none"
+            >
+              <button
+                type="button"
+                aria-pressed={toolMode === 'select'}
+                onClick={() => setToolMode('select')}
+                title="Selection Tool (V)"
+                className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
+                  toolMode === 'select'
+                    ? 'bg-[#2d8ceb] text-white'
+                    : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
+                }`}
+              >
+                <MousePointer2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-pressed={toolMode === 'razor'}
+                onClick={() => setToolMode('razor')}
+                title="Razor Tool (C)"
+                className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
+                  toolMode === 'razor'
+                    ? 'bg-[#2d8ceb] text-white'
+                    : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
+                }`}
+              >
+                <Scissors className="w-3.5 h-3.5" />
+              </button>
+              <span className="w-5 h-px bg-[#333333] my-0.5" />
+              <button
+                type="button"
+                aria-pressed={snapEnabled}
+                onClick={() => setSnapEnabled((s) => !s)}
+                title="Snap in Timeline (S)"
+                className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
+                  snapEnabled
+                    ? 'bg-[#233245] text-[#2d8ceb] border border-[#2d8ceb]/50'
+                    : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
+                }`}
+              >
+                <Magnet className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  pushTimelineHistory();
+                  const mk: TimelineMarker = {
+                    id: `mk-${Date.now()}`,
+                    timeSec: Number(playheadSec.toFixed(2)),
+                    label: `Marker ${markers.length + 1}`,
+                    color: '#f59e0b',
+                  };
+                  setMarkers((prev) => [...prev, mk].sort((a, b) => a.timeSec - b.timeSec));
+                  showNotice(`Added "${mk.label}" at ${mk.timeSec.toFixed(2)}s`);
+                }}
+                title="Add Marker (M)"
+                className="w-7 h-7 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-amber-300 hover:bg-[#323232] transition-colors"
+              >
+                <Flag className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleAddDemoClip}
+                title="Append Clip to V1"
+                className="w-7 h-7 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-white hover:bg-[#323232] transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
             </div>
 
-            {/* Pro Multi-Track NLE Timeline (V2 Overlay, V1 Main Video, T1 Titles, A1 Waveform) */}
+            {/* Pro Multi-Track NLE Timeline (Premiere Pro CC style: V1/V2/V3+, P1+, T1, A1/A2/A3+) */}
             <VideoTimelinePro
               clips={clips}
               timelineSlots={timelineSlots}
@@ -2658,6 +3794,7 @@ export function VideoEditorModal({
               selectedClipId={selectedClip?.id ?? selectedClipId}
               selectedClipIds={selectedClipIds}
               brollClips={brollClips}
+              audioClips={audioClips}
               markers={markers}
               inOut={inOut}
               zoomPct={timelineZoomPct}
@@ -2714,15 +3851,21 @@ export function VideoEditorModal({
                 runNleAction('nle-duplicate-clip');
               }}
               onDeleteSelectedClip={() => {
-                if (!selectedClip || clips.length <= 1) return;
-                pushTimelineHistory();
-                const next = deleteVideoClip(clips, selectedClip.id);
-                setClips(next);
-                const nextSel = next[0]?.id ?? '';
-                setSelectedClipId(nextSel);
-                setSelectedClipIds(nextSel ? [nextSel] : []);
-                showNotice(`Removed "${selectedClip.name}"`);
+                const ids =
+                  selectedClipIds.length > 0
+                    ? selectedClipIds
+                    : selectedClip
+                      ? [selectedClip.id]
+                      : [];
+                handleDeleteClipsByIds(ids);
               }}
+              onDeleteClipById={(clipId) => {
+                handleDeleteClipsByIds([clipId]);
+              }}
+              onBatchDeleteSelected={() => {
+                handleDeleteClipsByIds(selectedClipIds);
+              }}
+              onClearTimeline={handleClearTimeline}
               onMoveSelectedClip={(dir) => {
                 pushTimelineHistory();
                 runNleAction(dir === 'left' ? 'nle-move-left' : 'nle-move-right');
@@ -2769,10 +3912,38 @@ export function VideoEditorModal({
                   prev.map((tr) => (tr.id === trackId ? { ...tr, [prop]: !tr[prop] } : tr))
                 );
               }}
-              onAddQuickBroll={() => {
+              onTrackVolumeChange={(trackId, volumePct) => {
+                setTracks((prev) =>
+                  prev.map((tr) => (tr.id === trackId ? { ...tr, volumePct } : tr))
+                );
+              }}
+              onAddTrack={handleAddTimelineTrack}
+              onRemoveTrack={handleRemoveTimelineTrack}
+              onSelectTransitionCut={(clipId) => {
+                setSelectedClipId(clipId);
+                setSelectedClipIds([clipId]);
+                setActiveTab('transitions');
+                const slot = timelineSlots.find((s) => s.clip.id === clipId);
+                if (slot) setPlayheadSec(slot.timelineStartSec);
+              }}
+              onDropTransitionOnCut={(clipId, transitionId) => {
+                const spec = findStudioTransition(transitionId);
+                handleApplyTransitionToClip(
+                  clipId,
+                  transitionId,
+                  spec?.defaultDurationSec ?? 0.85
+                );
+                setActiveTab('transitions');
+                const slot = timelineSlots.find((s) => s.clip.id === clipId);
+                if (slot) setPlayheadSec(slot.timelineStartSec);
+              }}
+              onAddQuickBroll={(targetTrackId) => {
                 pushTimelineHistory();
+                const tid = targetTrackId ?? 'v2';
                 const ov: BrollOverlayClip = {
                   id: `broll-${Date.now()}`,
+                  trackId: tid,
+                  mediaKind: 'video',
                   name: `B-Roll Overlay ${brollClips.length + 1}`,
                   sourceKind: 'demo',
                   fileIndex: 0,
@@ -2784,7 +3955,35 @@ export function VideoEditorModal({
                   colorTag: '#a855f7',
                 };
                 setBrollClips((prev) => [...prev, ov]);
-                showNotice(`Added Picture-in-Picture B-Roll on Track V2`);
+                showNotice(`Added Picture-in-Picture B-Roll on Track ${tid.toUpperCase()}`);
+              }}
+              onAddPictureToTrack={(targetTrackId) => {
+                const firstUploadedPic = pictureAssets[0];
+                if (firstUploadedPic) {
+                  handleAddPictureToTrack(firstUploadedPic, targetTrackId);
+                } else {
+                  handleAddPictureToTrack(
+                    {
+                      id: `demo-pic-${Date.now()}`,
+                      mediaKind: 'picture',
+                      name: 'Album Cover Plate.png',
+                      sourceKind: 'demo',
+                      fileIndex: 0,
+                      durationSec: 5,
+                      width: 1920,
+                      height: 1080,
+                      codecLabel: 'PNG',
+                      demoPictureStyle: 'sunset-card',
+                    },
+                    targetTrackId
+                  );
+                }
+              }}
+              onMoveOverlayClip={(overlayId, nextStartSec) => {
+                setBrollClips((prev) => moveOverlayClip(prev, overlayId, nextStartSec));
+              }}
+              onTrimOverlayClip={(overlayId, edge, deltaSec) => {
+                setBrollClips((prev) => trimOverlayClip(prev, overlayId, edge, deltaSec));
               }}
               onCycleBrollLayout={(brollId) => {
                 const cycle: BrollOverlayLayout[] = [
@@ -2794,6 +3993,7 @@ export function VideoEditorModal({
                   'pip-tl',
                   'split-right',
                   'split-left',
+                  'full-fit',
                   'full-blend',
                 ];
                 setBrollClips((prev) =>
@@ -2803,16 +4003,48 @@ export function VideoEditorModal({
                     return {
                       ...ov,
                       layout: nextLayout,
-                      opacityPct: nextLayout === 'full-blend' ? 55 : 96,
+                      opacityPct: nextLayout === 'full-blend' ? 55 : 98,
                     };
                   })
                 );
-                showNotice('Cycled V2 overlay layout (PiP / Split-Screen / Blend)');
+                showNotice('Cycled overlay layout (PiP / Split-Screen / Full Fit / Blend)');
               }}
               onRemoveBroll={(brollId) => {
                 pushTimelineHistory();
                 setBrollClips((prev) => prev.filter((ov) => ov.id !== brollId));
-                showNotice('Removed V2 B-Roll overlay');
+                showNotice('Removed overlay clip');
+              }}
+              onAddAudioToTrack={(targetTrackId) => {
+                const firstAudio = audioAssets[0];
+                if (firstAudio) {
+                  handleAddAudioToTrack(firstAudio, targetTrackId);
+                } else {
+                  handleAddAudioToTrack(
+                    {
+                      id: `demo-aud-${Date.now()}`,
+                      mediaKind: 'audio',
+                      name: 'Ambient Synth Bed.wav',
+                      sourceKind: 'demo',
+                      fileIndex: 0,
+                      durationSec: 8,
+                      width: 0,
+                      height: 0,
+                      codecLabel: 'WAV',
+                    },
+                    targetTrackId
+                  );
+                }
+              }}
+              onMoveAudioClip={(audioId, nextStartSec) => {
+                setAudioClips((prev) => moveAudioClip(prev, audioId, nextStartSec));
+              }}
+              onTrimAudioClip={(audioId, edge, deltaSec) => {
+                setAudioClips((prev) => trimAudioClip(prev, audioId, edge, deltaSec));
+              }}
+              onRemoveAudioClip={(audioId) => {
+                pushTimelineHistory();
+                setAudioClips((prev) => prev.filter((ac) => ac.id !== audioId));
+                showNotice('Removed audio track clip');
               }}
               onOpenTitlesTab={() => setActiveTab('titles')}
               onToggleStudioAudio={() => runNleAction('nle-sync-studio-audio')}
@@ -2820,10 +4052,21 @@ export function VideoEditorModal({
               onRedo={handleRedoTimeline}
               onBatchTransitionSelected={(trId) => {
                 pushTimelineHistory();
+                const spec = findStudioTransition(trId);
                 setClips((prev) =>
-                  prev.map((c) => (selectedClipIds.includes(c.id) ? { ...c, transitionInId: trId } : c))
+                  prev.map((c, idx) =>
+                    idx > 0 && selectedClipIds.includes(c.id)
+                      ? {
+                          ...c,
+                          transitionInId: trId,
+                          transitionDurationSec: spec?.defaultDurationSec ?? 0.8,
+                        }
+                      : c
+                  )
                 );
-                showNotice(`Applied cross dissolve to ${selectedClipIds.length} selected clips`);
+                showNotice(
+                  `Applied ${spec?.name ?? trId} to selected clips`
+                );
               }}
               onBatchMuteSelected={() => {
                 pushTimelineHistory();
@@ -2836,22 +4079,22 @@ export function VideoEditorModal({
             />
           </div>
 
-          {/* Right Inspector Panel (5 Clear Studio Tabs) */}
-          <aside className="w-[392px] shrink-0 flex flex-col min-h-0 bg-[var(--studio-panel)]">
+          {/* QUADRANT 1 (TOP-LEFT): PREMIERE EFFECT CONTROLS / TRANSITIONS / LUMETRI COLOR / GRAPHICS / EFFECTS */}
+          <aside className="lg:col-start-1 lg:row-start-1 flex flex-col min-h-0 min-w-0 border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden">
             <nav
               aria-label="Video editor inspector tabs"
-              className="grid grid-cols-5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] shrink-0"
+              className="h-8 flex items-stretch border-b border-[#2f2f2f] bg-[#232323] shrink-0 overflow-x-auto"
             >
               {(
                 [
-                  { id: 'edit', label: 'Edit', icon: Sliders, testId: 'video-editor-edit-tab' },
-                  { id: 'color', label: 'Color', icon: Wand2, testId: 'video-editor-color-tab' },
-                  { id: 'titles', label: 'Titles', icon: Type, testId: 'video-editor-titles-tab' },
-                  { id: 'tools200', label: '1200 Tools', icon: Sparkles, testId: 'video-editor-200-tab' },
-                  { id: 'export', label: 'Export', icon: Download, testId: 'video-editor-export-tab' },
+                  { id: 'edit', label: 'Controls', testId: 'video-editor-edit-tab' },
+                  { id: 'transitions', label: 'Transitions', testId: 'video-editor-transitions-tab' },
+                  { id: 'color', label: 'Lumetri', testId: 'video-editor-color-tab' },
+                  { id: 'titles', label: 'Graphics', testId: 'video-editor-titles-tab' },
+                  { id: 'tools200', label: 'Effects', testId: 'video-editor-200-tab' },
+                  { id: 'export', label: 'Queue', testId: 'video-editor-export-tab' },
                 ] as const
               ).map((tab) => {
-                const Icon = tab.icon;
                 const active = activeTab === tab.id;
                 return (
                   <button
@@ -2860,27 +4103,42 @@ export function VideoEditorModal({
                     data-testid={tab.testId}
                     aria-current={active ? 'page' : undefined}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative py-2.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors ${
+                    className={`relative flex-1 px-2 flex items-center justify-center text-[10.5px] font-medium transition-colors border-r border-[#2a2a2a] last:border-r-0 whitespace-nowrap ${
                       active
-                        ? 'text-[var(--studio-ink)] bg-[var(--studio-panel)]'
-                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                        ? 'text-[#e4e4e4] bg-[#1d1d1d] font-semibold'
+                        : 'text-[#8e8e8e] hover:text-[#e4e4e4] bg-[#232323]'
                     }`}
                   >
-                    <Icon
-                      className={`w-3.5 h-3.5 ${
-                        active ? 'text-[var(--studio-accent-strong)]' : ''
-                      }`}
-                    />
-                    <span className="whitespace-nowrap">{tab.label}</span>
                     {active && (
-                      <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-[var(--studio-accent)]" />
+                      <span className="absolute top-0 left-0 right-0 h-[2px] bg-[#2d8ceb]" />
                     )}
+                    <span>{tab.label}</span>
                   </button>
                 );
               })}
             </nav>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-3.5">
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-3 bg-[#1d1d1d]">
+              {/* TAB 1B: VIDEO EFFECT TRANSITIONS (WAVE, DIP TO BLACK & 18 MORE) */}
+              {activeTab === 'transitions' && (
+                <VideoTransitionsPanel
+                  timelineSlots={timelineSlots}
+                  selectedClipId={selectedClip?.id ?? selectedClipId}
+                  fps={exportOptions.fps}
+                  onSelectCutClip={(clipId) => {
+                    setSelectedClipId(clipId);
+                    setSelectedClipIds([clipId]);
+                    const slot = timelineSlots.find((s) => s.clip.id === clipId);
+                    if (slot) setPlayheadSec(slot.timelineStartSec);
+                  }}
+                  onApplyTransitionToClip={handleApplyTransitionToClip}
+                  onUpdateTransitionDuration={handleUpdateTransitionDuration}
+                  onApplyTransitionToAllCuts={handleApplyTransitionToAllCuts}
+                  onPreviewCutTransition={handlePreviewCutTransition}
+                  onLoadMultiClipPack={handleLoadMultiClipStarterPack}
+                />
+              )}
+
               {/* TAB 1: EDIT & TRIM */}
               {activeTab === 'edit' && selectedClip && (
                 <>
@@ -3462,20 +4720,20 @@ export function VideoEditorModal({
                         24 Clip Transitions (FFmpeg xfade)
                       </h3>
                       <span className="font-mono text-[10.5px] text-[var(--studio-accent-strong)]">
-                        {(selectedClip?.transitionDurationSec ?? 0.5).toFixed(1)}s
+                        Transition Duration · {(selectedClip?.transitionDurationSec ?? 0.85).toFixed(2)}s
                       </span>
                     </div>
                     <input
                       type="range"
-                      min={0.1}
-                      max={2.0}
-                      step={0.1}
-                      aria-label="Transition duration"
-                      value={selectedClip?.transitionDurationSec ?? 0.5}
+                      min={TRANSITION_DURATION_MIN_SEC}
+                      max={TRANSITION_DURATION_MAX_SEC}
+                      step={TRANSITION_DURATION_STEP_SEC}
+                      aria-label="Transition Duration"
+                      value={selectedClip?.transitionDurationSec ?? 0.85}
                       onChange={(e) =>
                         updateSelectedClip((c) => ({
                           ...c,
-                          transitionDurationSec: Number(e.target.value),
+                          transitionDurationSec: clampTransitionDurationSec(Number(e.target.value)),
                         }))
                       }
                       className="w-full accent-[#31a8ff] h-1.5"
@@ -4107,13 +5365,17 @@ export function VideoEditorModal({
                     </label>
                   </section>
 
-                  {/* Primary Render CTA */}
+                  {/* Primary Render CTA: Open in Export Media Studio (100% GPU Hardware Encoding) */}
                   <button
                     type="button"
                     data-testid="video-editor-render-btn"
                     disabled={isExporting}
-                    onClick={() => void handleRealMultiFormatExport()}
-                    className="w-full py-2.5 px-3 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-50 text-white text-[12px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                    onClick={() =>
+                      onSendToExportMediaStudio
+                        ? handleOpenInExportMediaStudio()
+                        : void handleRealMultiFormatExport()
+                    }
+                    className="w-full py-2.5 px-3 rounded-[3px] bg-[#2d8ceb] hover:bg-[#419bf5] disabled:opacity-50 text-white text-[11.5px] font-semibold flex items-center justify-center gap-2 transition-colors"
                   >
                     {isExporting ? (
                       <>
@@ -4124,8 +5386,9 @@ export function VideoEditorModal({
                       <>
                         <Download className="w-4 h-4" />
                         <span>
-                          Render &amp; Download {activeFormatSpec.shortLabel} (.
-                          {activeFormatSpec.extension.toUpperCase()})
+                          {onSendToExportMediaStudio
+                            ? `Open in Export Media Studio (GPU ${activeFormatSpec.shortLabel})`
+                            : `Render & Download ${activeFormatSpec.shortLabel} (.${activeFormatSpec.extension.toUpperCase()})`}
                         </span>
                       </>
                     )}

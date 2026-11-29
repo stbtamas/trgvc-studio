@@ -10,9 +10,11 @@ import {
 } from '../utils/gpuAcceleration';
 import { releaseCanvasSurface } from '../utils/gpuResourceOptimizer';
 import { computeSpectrumFrameFromPcm } from '../utils/offlineAudioSpectrum';
+import { flushAllRenderPerfCaches } from '../utils/renderPerfCache';
 import { getStreamChunkFrameCount } from '../utils/streamingExport';
 import {
   applyScreenWideBeatPulseOverlay,
+  clearVisualizerWrapTextCache,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
   renderVisualizerFrame,
@@ -32,6 +34,9 @@ export interface ExportWorkerRequest {
   chunkFrameCount?: number;
   maxInFlightChunks?: number;
   yieldPauseMs?: number;
+  startingChunkSeq?: number;
+  gcFlushEveryChunks?: number;
+  gpuUtilizationMode?: 'balanced' | 'max-gpu';
   segmentIndex: number;
   startFrame: number;
   endFrame: number;
@@ -184,6 +189,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     chunkFrameCount: requestedChunkFrames,
     maxInFlightChunks: requestedMaxInFlight,
     yieldPauseMs: requestedYieldPauseMs,
+    startingChunkSeq = 0,
+    gcFlushEveryChunks = 4,
+    gpuUtilizationMode = 'balanced',
     segmentIndex,
     startFrame,
     endFrame,
@@ -214,8 +222,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   const peakCaps = new Float32Array(64);
   let activeRing: Array<{ surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D }> = [];
 
-  // Lossless RAM guard backpressure: bound unacknowledged chunks in flight (0 = strict sequential ACK, 1 = 1 upload overlapping render)
-  const MAX_IN_FLIGHT_CHUNKS = Math.max(0, Math.min(1, requestedMaxInFlight ?? 1));
+  const isMaxGpu = gpuUtilizationMode === 'max-gpu';
+  // Lossless RAM guard backpressure: bound unacknowledged chunks in flight (0 = strict sequential ACK, 1-2 = overlapped upload)
+  const MAX_IN_FLIGHT_CHUNKS = Math.max(0, Math.min(isMaxGpu ? 2 : 1, requestedMaxInFlight ?? 1));
   const interChunkYieldMs = Math.max(0, Math.min(60, requestedYieldPauseMs ?? 0));
   const effectiveChunkFrames = Math.max(
     4,
@@ -223,10 +232,18 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   );
   const framePixels = Math.max(1, width * height);
   const isHighRes = framePixels >= 3_000_000;
-  // Periodic macrotask yield flushes Skia/D3D11 GPU command buffers so long 4K renders never trip Windows 2s TDR
-  const frameYieldEvery = framePixels >= 6_000_000 || MAX_IN_FLIGHT_CHUNKS === 0 ? 4 : 8;
-  const frameYieldMs = Math.max(2, Math.min(8, interChunkYieldMs || 2));
-  let nextChunkSeq = 0;
+  // In Max GPU Turbo mode, yield less frequently with 0ms delay so GPU raster & NVENC stay saturated up to 100%
+  const frameYieldEvery = isMaxGpu
+    ? framePixels >= 6_000_000
+      ? 12
+      : 20
+    : framePixels >= 6_000_000 || MAX_IN_FLIGHT_CHUNKS === 0
+      ? 4
+      : 8;
+  const frameYieldMs = isMaxGpu ? 0 : Math.max(2, Math.min(8, interChunkYieldMs || 2));
+  let nextChunkSeq = Math.max(0, Math.floor(startingChunkSeq));
+  let chunksPostedInBatch = 0;
+  const cacheFlushCadence = Math.max(1, Math.floor(gcFlushEveryChunks));
 
   const postStreamChunk = async (
     chunksToFlush: Uint8Array[],
@@ -239,6 +256,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     chunksToFlush.length = 0;
     if (buffer.byteLength === 0) return;
     const seq = nextChunkSeq++;
+    chunksPostedInBatch += 1;
     inFlightChunkAcks += 1;
     const msg: ExportWorkerResponse = {
       type: 'chunk',
@@ -253,6 +271,18 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     if (MAX_IN_FLIGHT_CHUNKS === 0) {
       // Strict sequential ACK mode: wait until main thread finishes uploading and frees chunk memory
       await waitForInFlightBelow(0);
+    }
+    if (chunksPostedInBatch % cacheFlushCadence === 0) {
+      flushAllRenderPerfCaches();
+      clearVisualizerWrapTextCache();
+      const gcFn = (globalThis as { gc?: () => void }).gc;
+      if (typeof gcFn === 'function') {
+        try {
+          gcFn();
+        } catch {
+          // Ignore restricted GC call
+        }
+      }
     }
     // Event-loop yield lets Chromium GC reclaim JPEG/ArrayBuffer memory between bursts
     await new Promise<void>((resolve) => setTimeout(resolve, interChunkYieldMs));
@@ -318,6 +348,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       pipeline = createWebCodecsFramePipeline({
         probe,
         fps,
+        maxQueueDepth: isMaxGpu ? 6 : 3,
         onChunk: streaming
           ? (chunk) => {
               pendingWebCodecsChunks.push(chunk);
@@ -421,7 +452,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
           await postStreamChunk(batch, flushedFrames, probe.codec);
         }
 
-        if ((localIdx + 1) % reportInterval === 0 || localIdx === frameCount - 1) {
+        if (localIdx === 0 || (localIdx + 1) % reportInterval === 0 || localIdx === frameCount - 1) {
           const maxPcmLocalSec = sampleRate > 0 ? samples.length / sampleRate : localPcmSec;
           const sampledAudioPlayheadSec = pcmStartSec + Math.min(localPcmSec, maxPcmLocalSec);
           self.postMessage({
@@ -611,7 +642,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         await flushMjpegBatch();
       }
 
-      if ((localIdx + 1) % reportInterval === 0 || localIdx === frameCount - 1) {
+      if (localIdx === 0 || (localIdx + 1) % reportInterval === 0 || localIdx === frameCount - 1) {
         const maxPcmLocalSec = sampleRate > 0 ? samples.length / sampleRate : localPcmSec;
         const sampledAudioPlayheadSec = pcmStartSec + Math.min(localPcmSec, maxPcmLocalSec);
         self.postMessage({
@@ -662,6 +693,8 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     self.postMessage(response);
   } finally {
     releaseVisualizerEffectBuffers(peakCaps);
+    flushAllRenderPerfCaches();
+    clearVisualizerWrapTextCache();
     for (const slot of activeRing) {
       releaseCanvasSurface(slot.surface);
     }
@@ -678,6 +711,14 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         kf.bitmap.close();
       } catch {
         // Ignore close error
+      }
+    }
+    const gcFn = (globalThis as { gc?: () => void }).gc;
+    if (typeof gcFn === 'function') {
+      try {
+        gcFn();
+      } catch {
+        // Ignore restricted GC call
       }
     }
   }

@@ -7,11 +7,19 @@ import {
   computeOverlayRect,
   computeSequenceTotalDurationSec,
   computeTimelineRulerTicks,
+  createNextTimelineTrack,
+  DEFAULT_TIMELINE_TRACKS,
   exportMarkersAsChaptersText,
+  moveAudioClip,
+  moveOverlayClip,
+  removeTimelineTrack,
   reorderClipById,
   resolveActiveOverlayAtTime,
+  resolveActiveVisualLayersAtTime,
   snapTimeToTargets,
   trimClipEdge,
+  trimOverlayClip,
+  type AudioTrackClip,
   type BrollOverlayClip,
   type TimelineMarker,
 } from './videoTimelinePro';
@@ -100,3 +108,90 @@ test('V2 overlay resolution, PiP/Split geometry, waveform bars, and chapters exp
   const total = computeSequenceTotalDurationSec([], overlays);
   assert.equal(total, 7);
 });
+
+test('Premiere-style dynamic multi-track creation, removal, Z-order compositing, and audio clip edits work cleanly', () => {
+  let tracks = [...DEFAULT_TIMELINE_TRACKS];
+  const addedVideo = createNextTimelineTrack(tracks, 'video');
+  assert.ok(addedVideo);
+  assert.equal(addedVideo.created.id, 'v3');
+  assert.equal(addedVideo.created.shortLabel, 'V3');
+  tracks = addedVideo.tracks;
+
+  const addedPic = createNextTimelineTrack(tracks, 'picture');
+  assert.ok(addedPic);
+  assert.equal(addedPic.created.id, 'p1');
+  assert.equal(addedPic.created.shortLabel, 'P1');
+  tracks = addedPic.tracks;
+
+  const addedAudio = createNextTimelineTrack(tracks, 'audio');
+  assert.ok(addedAudio);
+  assert.equal(addedAudio.created.id, 'a3');
+  assert.equal(addedAudio.created.shortLabel, 'A3');
+  tracks = addedAudio.tracks;
+
+  // Protected core tracks cannot be removed, custom tracks can
+  assert.equal(removeTimelineTrack(tracks, 'v1').length, tracks.length);
+  assert.equal(removeTimelineTrack(tracks, 'a3').length, tracks.length - 1);
+
+  // Z-order visual layer resolution: V2 below V3 below P1
+  const overlays: BrollOverlayClip[] = [
+    {
+      id: 'ov-v2',
+      trackId: 'v2',
+      mediaKind: 'video',
+      name: 'Stage B-Roll',
+      sourceKind: 'demo',
+      fileIndex: 0,
+      startSec: 1,
+      durationSec: 5,
+      layout: 'pip-br',
+      opacityPct: 95,
+      scalePct: 35,
+      colorTag: '#a855f7',
+    },
+    {
+      id: 'ov-p1',
+      trackId: 'p1',
+      mediaKind: 'picture',
+      name: 'Album Logo PNG',
+      sourceKind: 'demo',
+      fileIndex: 0,
+      startSec: 2,
+      durationSec: 4,
+      layout: 'pip-tr',
+      opacityPct: 100,
+      scalePct: 30,
+      colorTag: '#8b5cf6',
+    },
+  ];
+  const activeLayers = resolveActiveVisualLayersAtTime(tracks, overlays, 3.0);
+  assert.deepEqual(
+    activeLayers.map((l) => l.track.id),
+    ['v2', 'p1']
+  );
+
+  // Moving and trimming overlays & audio clips
+  const movedOv = moveOverlayClip(overlays, 'ov-p1', 4.5, 'v3');
+  assert.equal(movedOv[1].startSec, 4.5);
+  assert.equal(movedOv[1].trackId, 'v3');
+  const trimmedOv = trimOverlayClip(movedOv, 'ov-p1', 'out', 2.0);
+  assert.equal(trimmedOv[1].durationSec, 6);
+
+  const audioClips: AudioTrackClip[] = [
+    {
+      id: 'ac-1',
+      trackId: 'a2',
+      name: 'Synth Bed.wav',
+      sourceKind: 'demo',
+      startSec: 1,
+      durationSec: 8,
+      volumePct: 90,
+      muted: false,
+      colorTag: '#10b981',
+    },
+  ];
+  const movedAudio = moveAudioClip(audioClips, 'ac-1', 3.5);
+  assert.equal(movedAudio[0].startSec, 3.5);
+  assert.equal(computeSequenceTotalDurationSec([], [], movedAudio), 11.5);
+});
+

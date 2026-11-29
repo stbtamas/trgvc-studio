@@ -309,6 +309,12 @@ export function planMediaIngestStrategy(input: {
   hasLocalPath: boolean;
   serverFreeDiskBytes?: number | null;
   chunkBytes?: number;
+  /**
+   * When true, never block interactive NLE import with multi-GB uploads or 100%-CPU
+   * proxy transcoding. Link local disk paths or browser handles immediately (<1s, ~0% CPU)
+   * and leave GPU proxy generation strictly opt-in.
+   */
+  deferProxyToManual?: boolean;
 }): MediaIngestPlan {
   const chunkBytes = Math.max(
     1024 * 1024,
@@ -316,6 +322,28 @@ export function planMediaIngestStrategy(input: {
   );
   const safeSize = Math.max(0, Number(input.fileSizeBytes) || 0);
   const totalChunks = Math.max(1, Math.ceil(safeSize / chunkBytes));
+
+  // 0. Instant Zero-CPU Import Mode (for 50 GB+ multi-file editing without 10+ minute wait)
+  if (input.deferProxyToManual) {
+    if (input.hasLocalPath) {
+      return {
+        strategy: 'desktop-zero-copy-direct',
+        requiresServerProxy: false,
+        requiresChunkedUpload: false,
+        chunkBytes,
+        totalChunks: 0,
+        reason: `Instant zero-copy disk link (${formatMediaFileSize(safeSize)} · ${input.headerInfo.codecDisplayLabel}) — 0% CPU, direct streaming.`,
+      };
+    }
+    return {
+      strategy: 'browser-direct',
+      requiresServerProxy: false,
+      requiresChunkedUpload: false,
+      chunkBytes,
+      totalChunks: 0,
+      reason: `Instant zero-copy import (${formatMediaFileSize(safeSize)} · ${input.headerInfo.codecDisplayLabel}) — 0% CPU.`,
+    };
+  }
 
   // 1. Native Windows Desktop with direct disk path -> ZERO-COPY for files up to 1 TB!
   if (input.isNativeDesktop && input.hasLocalPath) {

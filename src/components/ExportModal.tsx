@@ -7,8 +7,10 @@ import {
   Download,
   Eye,
   Film,
+  Flame,
   Headphones,
   KeyRound,
+  Layers,
   Loader2,
   Pause,
   Play,
@@ -68,11 +70,9 @@ import {
 } from '../utils/backgroundExportKeepalive';
 import {
   createExportCanvasSurface,
-  createWebCodecsFramePipeline,
   detectClientGpuStatus,
   encodeSurfaceToJpegBlob,
   getExportMjpegQuality,
-  getExportRingBufferSize,
   planParallelGpuExportSegments,
   probeClientWebCodecsEncoder,
   selectExportGpuPipelineMode,
@@ -94,8 +94,18 @@ import {
 import {
   computeLosslessExportBudget,
   detectSystemMemoryTelemetry,
+  fetchServerMemorySnapshot,
+  loadSavedGpuUtilizationMode,
+  loadSavedGuardSensitivity,
+  MEMORY_GUARD_SENSITIVITY_ORDER,
+  MEMORY_GUARD_SENSITIVITY_PROFILES,
   paceExportMemoryBetweenChunks,
-  type ExportResourcePacingMode,
+  planBoundedWorkerBatches,
+  saveGpuUtilizationMode,
+  saveGuardSensitivity,
+  type GpuUtilizationMode,
+  type MemoryGuardSensitivity,
+  type ServerSystemMemorySnapshot,
 } from '../utils/exportResourceGuard';
 import {
   estimateExportVramMb,
@@ -105,13 +115,17 @@ import {
   clearExportInProgress,
   markExportInProgress,
 } from '../utils/projectRecoveryStore';
-import { getOffscreenTextureRegistryStats } from '../utils/renderPerfCache';
+import {
+  flushAllRenderPerfCaches,
+  getOffscreenTextureRegistryStats,
+} from '../utils/renderPerfCache';
 import {
   prepareSafeExportGpuMemory,
   type SafeExportGcReport,
 } from '../utils/safeExportGc';
 import {
   applyScreenWideBeatPulseOverlay,
+  clearVisualizerWrapTextCache,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
   renderVisualizerFrame,
@@ -163,11 +177,15 @@ import {
 } from './ExportAiUpscaleSection';
 import { ExportDiagnosticPanel } from './ExportDiagnosticPanel';
 import { PreviewExportResultCard } from './PreviewExportResultCard';
+import { VideoSequenceExportView } from './VideoSequenceExportView';
+import type { VideoEditorExportJob } from '../utils/videoEditorExportBridge';
 
 interface ExportModalProps {
   isOpen: boolean;
   initialStreamMode?: ExportStreamMode;
   recoveredFromExportCrash?: boolean;
+  videoExportJob?: VideoEditorExportJob | null;
+  onClearVideoExportJob?: () => void;
   onClose: () => void;
   duration: number;
   config: VisualizerConfig;
@@ -195,6 +213,8 @@ export function ExportModal({
   isOpen,
   initialStreamMode = 'both',
   recoveredFromExportCrash = false,
+  videoExportJob = null,
+  onClearVideoExportJob,
   onClose,
   duration,
   config,
@@ -246,9 +266,16 @@ export function ExportModal({
   const [previewKeyframeError, setPreviewKeyframeError] = useState<string | null>(null);
   const [lastGcReport, setLastGcReport] = useState<SafeExportGcReport | null>(null);
   const [isPurgingGpuCache, setIsPurgingGpuCache] = useState<boolean>(false);
-  const [resourcePacingMode, setResourcePacingMode] = useState<ExportResourcePacingMode>(
-    recoveredFromExportCrash ? 'low-ram' : 'auto'
+  const [guardSensitivity, setGuardSensitivity] = useState<MemoryGuardSensitivity>(() =>
+    recoveredFromExportCrash ? 'aggressive' : loadSavedGuardSensitivity()
   );
+  const [gpuUtilizationMode, setGpuUtilizationMode] = useState<GpuUtilizationMode>(() =>
+    loadSavedGpuUtilizationMode()
+  );
+  const [serverMemory, setServerMemory] = useState<ServerSystemMemorySnapshot | null>(null);
+  const [workerRecycleCount, setWorkerRecycleCount] = useState<number>(0);
+  const [memoryPauseCount, setMemoryPauseCount] = useState<number>(0);
+  const serverMemoryRef = useRef<ServerSystemMemorySnapshot | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [previewMediaUrl, setPreviewMediaUrl] = useState<string | null>(null);
   const [exportedBytes, setExportedBytes] = useState<number>(0);
@@ -435,12 +462,34 @@ export function ExportModal({
     };
   }, [isOpen, initialStreamMode, duration, resolvedTrim.startSec, resolvedTrim.endSec]);
 
-  // Automatically engage Crash-Safe Low-RAM Streaming + Server GPU/FFmpeg pipeline after a graphics/OOM recovery
+  // Automatically engage Aggressive Memory Guard + Server GPU/FFmpeg pipeline after a graphics/OOM recovery
   useEffect(() => {
     if (!recoveredFromExportCrash) return;
-    setResourcePacingMode('low-ram');
+    setGuardSensitivity('aggressive');
     setGpuPipelinePreference('server-nvenc');
   }, [recoveredFromExportCrash]);
+
+  // Poll real PC system RAM telemetry while Export Media Studio is open so the Memory Guard
+  // displays live RAM headroom and enforces hard ceilings even before chunk ACKs arrive.
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    const poll = async () => {
+      const snap = await fetchServerMemorySnapshot();
+      if (active && snap) {
+        serverMemoryRef.current = snap;
+        setServerMemory(snap);
+      }
+    };
+    void poll();
+    const intervalId = window.setInterval(() => {
+      void poll();
+    }, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     return () => {
@@ -538,14 +587,17 @@ export function ExportModal({
     height: dimensions.height,
     fps: exportFps,
     workerMode: useWebCodecsEstimate ? 'webcodecs' : 'mjpeg',
-    pacingMode: resourcePacingMode,
+    sensitivity: guardSensitivity,
     recoveredFromCrash: recoveredFromExportCrash,
     deviceMemoryGb: memoryTelemetry.deviceMemoryGb,
     cpuCores: memoryTelemetry.cpuCores,
     usedHeapMb: memoryTelemetry.usedHeapMb,
     heapLimitMb: memoryTelemetry.heapLimitMb,
+    serverMemory,
     isHardwareGpu: clientGpu.isHardwareGpu,
+    gpuUtilizationMode,
   });
+  const activeGuardProfile = MEMORY_GUARD_SENSITIVITY_PROFILES[guardSensitivity];
   const recommendedWorkers = resourceBudget.maxWorkers;
   const estimatedVramMb = estimateExportVramMb({
     width: dimensions.width,
@@ -1760,6 +1812,8 @@ export function ExportModal({
         formData.append('filename', trackTitle || 'trgvc-clip');
         formData.append('inputKind', opts.inputKind);
         formData.append('segmentCount', String(opts.segmentCount));
+        formData.append('guardSensitivity', guardSensitivity);
+        formData.append('gpuUtilizationMode', gpuUtilizationMode);
         if (opts.bitstreamCodec) {
           formData.append('bitstreamCodec', opts.bitstreamCodec);
         }
@@ -1790,7 +1844,7 @@ export function ExportModal({
         chunkSeq: number;
         buffer: ArrayBuffer;
         signal: AbortSignal;
-      }): Promise<void> => {
+      }): Promise<ServerSystemMemorySnapshot | null> => {
         const res = await fetch(
           `/api/export/stream/${encodeURIComponent(opts.sessionId)}/chunk?segment=${opts.segmentIndex}&seq=${opts.chunkSeq}`,
           {
@@ -1810,6 +1864,21 @@ export function ExportModal({
           }
           throw new Error(message);
         }
+        try {
+          const payload = (await res.json()) as { memory?: ServerSystemMemorySnapshot };
+          if (payload.memory && typeof payload.memory.totalMb === 'number') {
+            const snap: ServerSystemMemorySnapshot = {
+              ...payload.memory,
+              timestampMs: Date.now(),
+            };
+            serverMemoryRef.current = snap;
+            setServerMemory(snap);
+            return snap;
+          }
+        } catch {
+          // Ignore non-JSON ack
+        }
+        return serverMemoryRef.current;
       };
 
       const markStreamSegmentDone = async (opts: {
@@ -1874,13 +1943,15 @@ export function ExportModal({
           height: dimensions.height,
           fps,
           workerMode,
-          pacingMode: resourcePacingMode,
+          sensitivity: guardSensitivity,
           recoveredFromCrash: recoveredFromExportCrash,
           deviceMemoryGb: liveTelemetry.deviceMemoryGb,
           cpuCores: liveTelemetry.cpuCores,
           usedHeapMb: liveTelemetry.usedHeapMb,
           heapLimitMb: liveTelemetry.heapLimitMb,
+          serverMemory: serverMemoryRef.current,
           isHardwareGpu: clientGpu.isHardwareGpu,
+          gpuUtilizationMode,
         });
         const workerCount = workerBudget.maxWorkers;
         const segments = planParallelGpuExportSegments(totalFrames, fps, workerCount);
@@ -1888,6 +1959,8 @@ export function ExportModal({
         const progressBySegment = new Array<number>(segments.length).fill(0);
         let resolvedCodec: 'hevc' | 'h264' = probeForWorkers?.codec ?? 'hevc';
         let totalStreamedBytes = 0;
+        setWorkerRecycleCount(0);
+        setMemoryPauseCount(0);
 
         const streamAbortController = new AbortController();
         abortControllerRef.current = streamAbortController;
@@ -1927,261 +2000,330 @@ export function ExportModal({
           workerLabel: `${segments.length}× GPU`,
           message:
             workerMode === 'webcodecs'
-              ? `${runTag}Launched ${segments.length} WebCodecs GPU workers (${(probeForWorkers?.codec ?? 'hevc').toUpperCase()} Annex-B · live streaming)`
-              : `${runTag}Launched ${segments.length} GPU Canvas workers → ${streamMeta.liveEncoderCount} live ${streamMeta.encoder} encoder${streamMeta.liveEncoderCount === 1 ? '' : 's'} (${chunkFrameCount}-frame bursts · bounded RAM)`,
+              ? `${runTag}Launched ${segments.length} WebCodecs GPU worker${segments.length === 1 ? '' : 's'} (${(probeForWorkers?.codec ?? 'hevc').toUpperCase()} · ${workerBudget.sensitivity} guard · recycle every ${workerBudget.workerRecycleFrames}f)`
+              : `${runTag}Launched ${segments.length} GPU Canvas worker${segments.length === 1 ? '' : 's'} → ${streamMeta.liveEncoderCount} live ${streamMeta.encoder} (${chunkFrameCount}f bursts · ${workerBudget.sensitivity} guard · recycle every ${workerBudget.workerRecycleFrames}f · RAM ceiling ${workerBudget.systemRamCeilingPct}%)`,
         });
 
         let succeeded = false;
         try {
           const allWorkersPromise = Promise.all(
             segments.map(async (segment, idx) => {
-              const segStartSec = runClipStart + segment.startFrame / fps;
-              const segEndSec = runClipStart + segment.endFrame / fps;
-              const pcmStartSec = Math.max(0, segStartSec - 2.15);
-              const pcmEndSec = segEndSec + 0.15;
-              const startSampleIdx = Math.max(0, Math.floor(pcmStartSec * sampleRate));
-              const endSampleIdx = Math.min(samples.length, Math.ceil(pcmEndSec * sampleRate));
-              const pcmSlice = samples.slice(startSampleIdx, endSampleIdx);
-              const exactPcmStartSec = startSampleIdx / sampleRate;
-              // Release cached full-song PCM on main thread while workers own their transferred slices
-              if (idx === segments.length - 1) {
-                filteredPcmCacheRef.current = null;
-              }
+              // Slice this segment into memory-bounded sequential worker batches.
+              // After each batch finishes, the Worker is terminated cleanly so Chromium/Windows
+              // deterministically reclaims 100% of Skia/OffscreenCanvas/Blob/PartitionAlloc native RAM.
+              const batches = planBoundedWorkerBatches(
+                segment.startFrame,
+                segment.endFrame,
+                workerBudget.workerRecycleFrames
+              );
+              let nextSegmentChunkSeq = 0;
+              let segmentCompletedBase = 0;
 
-              let bgBitmap: ImageBitmap | null = null;
-              if (hasLoadedBg && backgroundImage && typeof createImageBitmap === 'function') {
-                bgBitmap = await createImageBitmap(backgroundImage);
-              }
+              for (let batchIdx = 0; batchIdx < batches.length; batchIdx++) {
+                if (cancelledRef.current) return;
+                const batch = batches[batchIdx];
+                const isFinalBatch = batchIdx === batches.length - 1;
 
-              const upscaledBitmaps: Array<{ timeSec: number; bitmap: ImageBitmap }> = [];
-              if (upscaledKeyframeAssets.length > 0 && typeof createImageBitmap === 'function') {
-                for (const kfAsset of upscaledKeyframeAssets) {
-                  const bm = await createImageBitmap(kfAsset.image);
-                  upscaledBitmaps.push({ timeSec: kfAsset.timeSec, bitmap: bm });
+                const batchStartSec = runClipStart + batch.startFrame / fps;
+                const batchEndSec = runClipStart + batch.endFrame / fps;
+                const pcmStartSec = Math.max(0, batchStartSec - 2.15);
+                const pcmEndSec = batchEndSec + 0.15;
+                const startSampleIdx = Math.max(0, Math.floor(pcmStartSec * sampleRate));
+                const endSampleIdx = Math.min(samples.length, Math.ceil(pcmEndSec * sampleRate));
+                const pcmSlice = samples.slice(startSampleIdx, endSampleIdx);
+                const exactPcmStartSec = startSampleIdx / sampleRate;
+
+                let bgBitmap: ImageBitmap | null = null;
+                if (hasLoadedBg && backgroundImage && typeof createImageBitmap === 'function') {
+                  bgBitmap = await createImageBitmap(backgroundImage);
                 }
-              }
 
-              if (cancelledRef.current) {
-                bgBitmap?.close();
-                for (const item of upscaledBitmaps) {
-                  item.bitmap.close();
+                const upscaledBitmaps: Array<{ timeSec: number; bitmap: ImageBitmap }> = [];
+                if (upscaledKeyframeAssets.length > 0 && typeof createImageBitmap === 'function') {
+                  for (const kfAsset of upscaledKeyframeAssets) {
+                    const bm = await createImageBitmap(kfAsset.image);
+                    upscaledBitmaps.push({ timeSec: kfAsset.timeSec, bitmap: bm });
+                  }
                 }
-                return;
-              }
 
-              await new Promise<void>((resolve, reject) => {
-                const worker = new Worker(
-                  new URL('../workers/exportRenderWorker.ts', import.meta.url),
-                  { type: 'module' }
-                );
-                createdWorkers.push(worker);
-
-                let settled = false;
-                let uploadChain: Promise<void> = Promise.resolve();
-                let nextFallbackSeq = 0;
-                let lastWorkerActivityMs = Date.now();
-
-                const watchdogTimer = window.setInterval(() => {
-                  if (settled || cancelledRef.current) {
-                    window.clearInterval(watchdogTimer);
-                    return;
+                if (cancelledRef.current) {
+                  bgBitmap?.close();
+                  for (const item of upscaledBitmaps) {
+                    item.bitmap.close();
                   }
-                  if (Date.now() - lastWorkerActivityMs > 45_000) {
-                    window.clearInterval(watchdogTimer);
-                    failWorker(
-                      new Error(
-                        `GPU worker #${idx + 1} stopped responding for 45s — switching to low-VRAM recovery renderer.`
-                      )
-                    );
-                  }
-                }, 5000);
+                  return;
+                }
 
-                const failWorker = (err: Error) => {
-                  if (settled) return;
-                  settled = true;
-                  window.clearInterval(watchdogTimer);
-                  worker.terminate();
-                  reject(err);
-                };
+                await new Promise<void>((resolve, reject) => {
+                  const worker = new Worker(
+                    new URL('../workers/exportRenderWorker.ts', import.meta.url),
+                    { type: 'module' }
+                  );
+                  createdWorkers.push(worker);
 
-                worker.onmessage = (ev: MessageEvent<ExportWorkerResponse>) => {
-                  if (settled) return;
-                  lastWorkerActivityMs = Date.now();
-                  const msg = ev.data;
-                  if (msg.type === 'progress') {
-                    progressBySegment[idx] = msg.completedFrames;
-                    const nowMs = performance.now();
-                    const sumDone = Math.min(
-                      totalFrames,
-                      progressBySegment.reduce((acc, n) => acc + n, 0)
-                    );
-                    recordFrameDiagnosticSample({
-                      completedTotal: sumDone,
-                      totalFrames,
-                      frameIndex: msg.frameIndex,
-                      frameTimestampSec: msg.frameTimestampSec,
-                      audioPlayheadSec: msg.audioPlayheadSec,
-                      workerLabel: `GPU #${idx + 1}`,
-                      forceLog: sumDone === totalFrames,
-                    });
-                    if (nowMs - lastProgressUiMs >= 100) {
-                      lastProgressUiMs = nowMs;
-                      setFrameProgress({ current: sumDone, total: totalFrames });
-                      setElapsedRenderSec(Math.max(0, (nowMs - renderStartMsRef.current) / 1000));
+                  let settled = false;
+                  let uploadChain: Promise<void> = Promise.resolve();
+                  let lastWorkerActivityMs = Date.now();
+
+                  const removeWorkerRef = () => {
+                    const pos = createdWorkers.indexOf(worker);
+                    if (pos >= 0) createdWorkers.splice(pos, 1);
+                  };
+
+                  const watchdogTimer = window.setInterval(() => {
+                    if (settled || cancelledRef.current) {
+                      window.clearInterval(watchdogTimer);
+                      return;
                     }
-                  } else if (msg.type === 'chunk') {
-                    if (msg.codec) resolvedCodec = msg.codec;
-                    totalStreamedBytes += msg.buffer.byteLength;
-                    nextFallbackSeq = Math.max(nextFallbackSeq, msg.chunkSeq + 1);
-                    const chunkBuffer = msg.buffer;
-                    const chunkSeq = msg.chunkSeq;
+                    if (Date.now() - lastWorkerActivityMs > 45_000) {
+                      window.clearInterval(watchdogTimer);
+                      failWorker(
+                        new Error(
+                          `GPU worker #${idx + 1} stopped responding for 45s — switching to low-VRAM recovery renderer.`
+                        )
+                      );
+                    }
+                  }, 5000);
 
-                    uploadChain = uploadChain.then(async () => {
-                      if (cancelledRef.current || settled) return;
-                      try {
-                        await uploadStreamChunk({
-                          sessionId: streamMeta.sessionId,
-                          segmentIndex: idx,
-                          chunkSeq,
-                          buffer: chunkBuffer,
-                          signal: streamAbortController.signal,
-                        });
-                        lastWorkerActivityMs = Date.now();
-                        // Adaptive inter-chunk RAM guard: yield & allow GC to reclaim uploaded chunk memory under pressure
-                        await paceExportMemoryBetweenChunks({
-                          pacingMode: resourcePacingMode,
-                          baseYieldPauseMs: workerBudget.yieldPauseMs,
-                        });
-                        if (!settled) {
-                          const ack: ExportWorkerChunkAck = {
-                            type: 'chunk-ack',
+                  const failWorker = (err: Error) => {
+                    if (settled) return;
+                    settled = true;
+                    window.clearInterval(watchdogTimer);
+                    removeWorkerRef();
+                    worker.terminate();
+                    reject(err);
+                  };
+
+                  worker.onmessage = (ev: MessageEvent<ExportWorkerResponse>) => {
+                    if (settled) return;
+                    lastWorkerActivityMs = Date.now();
+                    const msg = ev.data;
+                    if (msg.type === 'progress') {
+                      progressBySegment[idx] = segmentCompletedBase + msg.completedFrames;
+                      const nowMs = performance.now();
+                      const sumDone = Math.min(
+                        totalFrames,
+                        progressBySegment.reduce((acc, n) => acc + n, 0)
+                      );
+                      recordFrameDiagnosticSample({
+                        completedTotal: sumDone,
+                        totalFrames,
+                        frameIndex: msg.frameIndex,
+                        frameTimestampSec: msg.frameTimestampSec,
+                        audioPlayheadSec: msg.audioPlayheadSec,
+                        workerLabel: `GPU #${idx + 1}`,
+                        forceLog: sumDone === totalFrames,
+                      });
+                      if (nowMs - lastProgressUiMs >= 100) {
+                        lastProgressUiMs = nowMs;
+                        setFrameProgress({ current: sumDone, total: totalFrames });
+                        setElapsedRenderSec(Math.max(0, (nowMs - renderStartMsRef.current) / 1000));
+                      }
+                    } else if (msg.type === 'chunk') {
+                      if (msg.codec) resolvedCodec = msg.codec;
+                      totalStreamedBytes += msg.buffer.byteLength;
+                      nextSegmentChunkSeq = Math.max(nextSegmentChunkSeq, msg.chunkSeq + 1);
+                      const chunkBuffer = msg.buffer;
+                      const chunkSeq = msg.chunkSeq;
+
+                      uploadChain = uploadChain.then(async () => {
+                        if (cancelledRef.current || settled) return;
+                        try {
+                          const latestMem = await uploadStreamChunk({
+                            sessionId: streamMeta.sessionId,
+                            segmentIndex: idx,
                             chunkSeq,
-                          };
-                          worker.postMessage(ack);
-                        }
-                      } catch (uploadErr) {
-                        const errMessage =
-                          uploadErr instanceof Error ? uploadErr.message : String(uploadErr);
-                        if (!settled) {
-                          try {
+                            buffer: chunkBuffer,
+                            signal: streamAbortController.signal,
+                          });
+                          lastWorkerActivityMs = Date.now();
+                          // Hard RAM ceiling & GC backpressure between every streamed chunk
+                          const paceRes = await paceExportMemoryBetweenChunks({
+                            sensitivity: guardSensitivity,
+                            baseYieldPauseMs: workerBudget.yieldPauseMs,
+                            serverMemory: latestMem,
+                            pollServerMemory: () =>
+                              fetchServerMemorySnapshot(streamAbortController.signal),
+                            maxCooldownMs: 2500,
+                            signal: streamAbortController.signal,
+                          });
+                          if (paceRes.latestServerMemory) {
+                            serverMemoryRef.current = paceRes.latestServerMemory;
+                            setServerMemory(paceRes.latestServerMemory);
+                          }
+                          if (paceRes.throttledByCeiling) {
+                            setMemoryPauseCount((c) => c + 1);
+                          }
+                          lastWorkerActivityMs = Date.now();
+                          if (!settled) {
                             const ack: ExportWorkerChunkAck = {
                               type: 'chunk-ack',
                               chunkSeq,
-                              error: errMessage,
                             };
                             worker.postMessage(ack);
-                          } catch {
-                            // Ignore postMessage failures after termination
                           }
+                        } catch (uploadErr) {
+                          const errMessage =
+                            uploadErr instanceof Error ? uploadErr.message : String(uploadErr);
+                          if (!settled) {
+                            try {
+                              const ack: ExportWorkerChunkAck = {
+                                type: 'chunk-ack',
+                                chunkSeq,
+                                error: errMessage,
+                              };
+                              worker.postMessage(ack);
+                            } catch {
+                              // Ignore postMessage failures after termination
+                            }
+                          }
+                          failWorker(
+                            uploadErr instanceof Error ? uploadErr : new Error(errMessage)
+                          );
                         }
-                        failWorker(
-                          uploadErr instanceof Error ? uploadErr : new Error(errMessage)
-                        );
-                      }
-                    });
-                  } else if (msg.type === 'done') {
-                    if (msg.codec) resolvedCodec = msg.codec;
-                    const tailBuffer = msg.buffer;
-
-                    uploadChain = uploadChain
-                      .then(async () => {
-                        if (cancelledRef.current || settled) return;
-                        if (tailBuffer && tailBuffer.byteLength > 0) {
-                          totalStreamedBytes += tailBuffer.byteLength;
-                          await uploadStreamChunk({
-                            sessionId: streamMeta.sessionId,
-                            segmentIndex: idx,
-                            chunkSeq: nextFallbackSeq++,
-                            buffer: tailBuffer,
-                            signal: streamAbortController.signal,
-                          });
-                        }
-                        await markStreamSegmentDone({
-                          sessionId: streamMeta.sessionId,
-                          segmentIndex: idx,
-                          signal: streamAbortController.signal,
-                        });
-                      })
-                      .then(() => {
-                        if (settled) return;
-                        settled = true;
-                        window.clearInterval(watchdogTimer);
-                        progressBySegment[idx] = segment.frameCount;
-                        const sumDone = Math.min(
-                          totalFrames,
-                          progressBySegment.reduce((acc, n) => acc + n, 0)
-                        );
-                        const segEndTimeSec = runClipStart + (segment.endFrame - 1) / fps;
-                        recordFrameDiagnosticSample({
-                          completedTotal: sumDone,
-                          totalFrames,
-                          frameIndex: Math.max(0, segment.endFrame - 1),
-                          frameTimestampSec: segEndTimeSec,
-                          audioPlayheadSec: Math.min(segEndTimeSec, decodedAudioDurationSec),
-                          workerLabel: `GPU #${idx + 1}`,
-                          forceLog: true,
-                        });
-                        setFrameProgress({ current: sumDone, total: totalFrames });
-                        worker.terminate();
-                        resolve();
-                      })
-                      .catch((finalErr) => {
-                        failWorker(
-                          finalErr instanceof Error ? finalErr : new Error(String(finalErr))
-                        );
                       });
-                  } else if (msg.type === 'error') {
-                    failWorker(new Error(msg.message));
+                    } else if (msg.type === 'done') {
+                      if (msg.codec) resolvedCodec = msg.codec;
+                      const tailBuffer = msg.buffer;
+
+                      uploadChain = uploadChain
+                        .then(async () => {
+                          if (cancelledRef.current || settled) return;
+                          if (tailBuffer && tailBuffer.byteLength > 0) {
+                            totalStreamedBytes += tailBuffer.byteLength;
+                            await uploadStreamChunk({
+                              sessionId: streamMeta.sessionId,
+                              segmentIndex: idx,
+                              chunkSeq: nextSegmentChunkSeq++,
+                              buffer: tailBuffer,
+                              signal: streamAbortController.signal,
+                            });
+                          }
+                          if (isFinalBatch) {
+                            await markStreamSegmentDone({
+                              sessionId: streamMeta.sessionId,
+                              segmentIndex: idx,
+                              signal: streamAbortController.signal,
+                            });
+                          }
+                        })
+                        .then(() => {
+                          if (settled) return;
+                          settled = true;
+                          window.clearInterval(watchdogTimer);
+                          removeWorkerRef();
+                          segmentCompletedBase += batch.frameCount;
+                          progressBySegment[idx] = segmentCompletedBase;
+                          const sumDone = Math.min(
+                            totalFrames,
+                            progressBySegment.reduce((acc, n) => acc + n, 0)
+                          );
+                          const batchEndTimeSec = runClipStart + (batch.endFrame - 1) / fps;
+                          recordFrameDiagnosticSample({
+                            completedTotal: sumDone,
+                            totalFrames,
+                            frameIndex: Math.max(0, batch.endFrame - 1),
+                            frameTimestampSec: batchEndTimeSec,
+                            audioPlayheadSec: Math.min(batchEndTimeSec, decodedAudioDurationSec),
+                            workerLabel: `GPU #${idx + 1}`,
+                            forceLog: isFinalBatch,
+                          });
+                          setFrameProgress({ current: sumDone, total: totalFrames });
+                          // Deterministically terminate Worker to release 100% of native Skia/OffscreenCanvas/Blob RAM
+                          worker.terminate();
+                          resolve();
+                        })
+                        .catch((finalErr) => {
+                          failWorker(
+                            finalErr instanceof Error ? finalErr : new Error(String(finalErr))
+                          );
+                        });
+                    } else if (msg.type === 'error') {
+                      failWorker(new Error(msg.message));
+                    }
+                  };
+
+                  worker.onerror = (err) => {
+                    failWorker(
+                      new Error(err.message || 'GPU export worker encountered an unexpected error.')
+                    );
+                  };
+
+                  worker.onmessageerror = () => {
+                    failWorker(
+                      new Error(
+                        'GPU export worker message serialization failed under memory pressure.'
+                      )
+                    );
+                  };
+
+                  const payload: ExportWorkerRequest = {
+                    mode: workerMode,
+                    segmentIndex: idx,
+                    startFrame: batch.startFrame,
+                    endFrame: batch.endFrame,
+                    fps,
+                    clipStart: runClipStart,
+                    duration,
+                    width: dimensions.width,
+                    height: dimensions.height,
+                    sampleRate,
+                    samples: pcmSlice,
+                    pcmStartSec: exactPcmStartSec,
+                    config: effectiveExportConfig,
+                    palette,
+                    cues,
+                    probe: probeForWorkers,
+                    backgroundBitmap: bgBitmap,
+                    upscaledKeyframes: upscaledBitmaps.length > 0 ? upscaledBitmaps : undefined,
+                    upscaledCompositeMode: aiUpscaleSettings.compositeMode,
+                    upscaledBlendStrength: aiUpscaleSettings.blendStrength,
+                    streaming: true,
+                    ringBufferSize: workerBudget.ringBufferSize,
+                    chunkFrameCount,
+                    maxInFlightChunks: workerBudget.maxInFlightChunks,
+                    yieldPauseMs: workerBudget.yieldPauseMs,
+                    startingChunkSeq: nextSegmentChunkSeq,
+                    gcFlushEveryChunks: workerBudget.gcFlushEveryChunks,
+                    gpuUtilizationMode,
+                  };
+
+                  const transferables: Transferable[] = [pcmSlice.buffer];
+                  if (bgBitmap) transferables.push(bgBitmap);
+                  for (const item of upscaledBitmaps) {
+                    transferables.push(item.bitmap);
                   }
-                };
+                  worker.postMessage(payload, transferables);
+                });
 
-                worker.onerror = (err) => {
-                  failWorker(
-                    new Error(err.message || 'GPU export worker encountered an unexpected error.')
-                  );
-                };
-
-                worker.onmessageerror = () => {
-                  failWorker(
-                    new Error('GPU export worker message serialization failed under memory pressure.')
-                  );
-                };
-
-                const payload: ExportWorkerRequest = {
-                  mode: workerMode,
-                  segmentIndex: idx,
-                  startFrame: segment.startFrame,
-                  endFrame: segment.endFrame,
-                  fps,
-                  clipStart: runClipStart,
-                  duration,
-                  width: dimensions.width,
-                  height: dimensions.height,
-                  sampleRate,
-                  samples: pcmSlice,
-                  pcmStartSec: exactPcmStartSec,
-                  config: effectiveExportConfig,
-                  palette,
-                  cues,
-                  probe: probeForWorkers,
-                  backgroundBitmap: bgBitmap,
-                  upscaledKeyframes: upscaledBitmaps.length > 0 ? upscaledBitmaps : undefined,
-                  upscaledCompositeMode: aiUpscaleSettings.compositeMode,
-                  upscaledBlendStrength: aiUpscaleSettings.blendStrength,
-                  streaming: true,
-                  ringBufferSize: workerBudget.ringBufferSize,
-                  chunkFrameCount,
-                  maxInFlightChunks: workerBudget.maxInFlightChunks,
-                  yieldPauseMs: workerBudget.yieldPauseMs,
-                };
-
-                const transferables: Transferable[] = [pcmSlice.buffer];
-                if (bgBitmap) transferables.push(bgBitmap);
-                for (const item of upscaledBitmaps) {
-                  transferables.push(item.bitmap);
+                // Between recycled worker batches: reclaim caches & wait for OS/GC RAM headroom
+                if (!isFinalBatch && !cancelledRef.current) {
+                  setWorkerRecycleCount((c) => c + 1);
+                  flushAllRenderPerfCaches();
+                  clearVisualizerWrapTextCache();
+                  const recycleMem = await fetchServerMemorySnapshot(streamAbortController.signal);
+                  if (recycleMem) {
+                    serverMemoryRef.current = recycleMem;
+                    setServerMemory(recycleMem);
+                  }
+                  const cooldown = await paceExportMemoryBetweenChunks({
+                    sensitivity: guardSensitivity,
+                    baseYieldPauseMs: Math.max(40, workerBudget.yieldPauseMs * 2),
+                    serverMemory: serverMemoryRef.current,
+                    pollServerMemory: () =>
+                      fetchServerMemorySnapshot(streamAbortController.signal),
+                    maxCooldownMs: 4000,
+                    signal: streamAbortController.signal,
+                  });
+                  if (cooldown.latestServerMemory) {
+                    serverMemoryRef.current = cooldown.latestServerMemory;
+                    setServerMemory(cooldown.latestServerMemory);
+                  }
+                  if (cooldown.throttledByCeiling) {
+                    setMemoryPauseCount((c) => c + 1);
+                  }
                 }
-                worker.postMessage(payload, transferables);
-              });
+              }
             })
           );
 
@@ -2290,12 +2432,13 @@ export function ExportModal({
           height: dimensions.height,
           fps,
           workerMode: 'mjpeg',
-          pacingMode: resourcePacingMode,
+          sensitivity: guardSensitivity,
           recoveredFromCrash: recoveredFromExportCrash,
           deviceMemoryGb: fallbackTelemetry.deviceMemoryGb,
           cpuCores: fallbackTelemetry.cpuCores,
           usedHeapMb: fallbackTelemetry.usedHeapMb,
           heapLimitMb: fallbackTelemetry.heapLimitMb,
+          serverMemory: serverMemoryRef.current,
           isHardwareGpu: clientGpu.isHardwareGpu,
         });
         const poolSize = fallbackBudget.ringBufferSize;
@@ -2310,7 +2453,7 @@ export function ExportModal({
           signal: fallbackAbort.signal,
         });
 
-        const surfaces = Array.from({ length: poolSize }, () =>
+        let surfaces = Array.from({ length: poolSize }, () =>
           createExportCanvasSurface(dimensions.width, dimensions.height, exportGpuAcceleration)
         );
         const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
@@ -2360,11 +2503,22 @@ export function ExportModal({
             chunkSeq: seq,
             buffer: merged.buffer,
             signal: fallbackAbort.signal,
-          }).then(async () => {
-            await paceExportMemoryBetweenChunks({
-              pacingMode: resourcePacingMode,
+          }).then(async (latestMem) => {
+            const paceRes = await paceExportMemoryBetweenChunks({
+              sensitivity: guardSensitivity,
               baseYieldPauseMs: fallbackBudget.yieldPauseMs,
+              serverMemory: latestMem,
+              pollServerMemory: () => fetchServerMemorySnapshot(fallbackAbort.signal),
+              maxCooldownMs: 2500,
+              signal: fallbackAbort.signal,
             });
+            if (paceRes.latestServerMemory) {
+              serverMemoryRef.current = paceRes.latestServerMemory;
+              setServerMemory(paceRes.latestServerMemory);
+            }
+            if (paceRes.throttledByCeiling) {
+              setMemoryPauseCount((c) => c + 1);
+            }
           });
           if (fallbackBudget.maxInFlightChunks === 0) {
             await inFlightUpload;
@@ -2485,6 +2639,29 @@ export function ExportModal({
               batchStartFrame = frameIdx + 1;
             }
 
+            // Periodically recycle main-thread canvas surfaces & effect caches so long exports stay flat in RAM
+            if (
+              frameIdx > 0 &&
+              (frameIdx + 1) % fallbackBudget.workerRecycleFrames === 0 &&
+              frameIdx < totalFrames - 1
+            ) {
+              if (batchFilled > 0) {
+                await flushMainThreadBatch(batchFilled);
+                batchStartFrame = frameIdx + 1;
+              }
+              await inFlightUpload;
+              releaseVisualizerEffectBuffers(tracker.peakCaps);
+              flushAllRenderPerfCaches();
+              clearVisualizerWrapTextCache();
+              for (const s of surfaces) {
+                releaseCanvasSurface(s.surface);
+              }
+              surfaces = Array.from({ length: poolSize }, () =>
+                createExportCanvasSurface(dimensions.width, dimensions.height, exportGpuAcceleration)
+              );
+              setWorkerRecycleCount((c) => c + 1);
+            }
+
             if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
               const doneCount = frameIdx + 1;
               recordFrameDiagnosticSample({
@@ -2547,170 +2724,23 @@ export function ExportModal({
         } catch (workerErr) {
           if (cancelledRef.current) return;
           const errMessage = workerErr instanceof Error ? workerErr.message : String(workerErr);
-          const isWorkerUnavailable =
-            errMessage.includes('Worker') || errMessage.includes('OffscreenCanvas');
-          const isHardwareBitstreamTruncated =
-            errMessage.includes('WEBCODECS_TRUNCATED_STREAM') ||
-            errMessage.includes('WEBCODECS_STALL_SWITCH');
-
-          if (!isWorkerUnavailable || isHardwareBitstreamTruncated) {
-            // Hardware VideoEncoder rejected, stalled, or truncated frames (e.g. Windows MFT portrait quirk):
-            // skip retrying the same WebCodecs encoder on the main thread and go straight to Server GPU/CPU MJPEG.
-            console.warn(
-              'Hardware WebCodecs GPU encoder failed/truncated; switching directly to Server GPU/CPU frame pipeline:',
-              workerErr
-            );
-            pushDiagnostic({
-              level: 'warn',
-              phase: 'fallback',
-              frameIndex: lastProgressFrameRef.current,
-              totalFrames,
-              frameTimestampSec: lastFrameTimestampSecRef.current,
-              audioPlayheadSec: lastAudioPlayheadSecRef.current,
-              message: `WebCodecs GPU switched to Server MJPEG pipeline (${errMessage})`,
-            });
-            uploadField = null;
-          } else {
-            console.warn(
-              'Parallel WebCodecs GPU workers unavailable; falling back to main-thread multi-surface GPU pipeline:',
-              workerErr
-            );
-            pushDiagnostic({
-              level: 'warn',
-              phase: 'fallback',
-              message: 'Web Workers unavailable; running main-thread WebCodecs GPU encoder',
-            });
-            let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
-            try {
-              pipeline = createWebCodecsFramePipeline({ probe: activeProbe, fps });
-              const gpuRing = Array.from(
-                { length: getExportRingBufferSize(dimensions.width, dimensions.height, 'webcodecs') },
-                () => createExportCanvasSurface(dimensions.width, dimensions.height, true)
-              );
-              const tracker = createInitializedTracker();
-              const yieldInterval = fps === 60 ? 12 : 6;
-
-              for (let frameIdx = 0; frameIdx < totalFrames; frameIdx++) {
-                if (cancelledRef.current) {
-                  pipeline.abort();
-                  return;
-                }
-
-                const tSec = runClipStart + frameIdx / fps;
-                const tMs = tSec * 1000;
-
-                tracker.prevMagnitudes = computeSpectrumFrameFromPcm(
-                  samples,
-                  sampleRate,
-                  tSec,
-                  tracker.prevMagnitudes,
-                  tracker.freqBuffer,
-                  tracker.timeBuffer
-                );
-
-                const metrics = stepBeatDetector(
-                  tracker.beatState,
-                  tracker.freqBuffer,
-                  tMs,
-                  config.beatSensitivity,
-                  config.motionSmoothing,
-                  config.bpmOverride,
-                  config.beatPhaseOffsetMs,
-                  tMs
-                );
-
-                const gpuSurface = gpuRing[frameIdx % gpuRing.length];
-
-                renderVisualizerFrame({
-                  ctx: gpuSurface.ctx,
-                  width: dimensions.width,
-                  height: dimensions.height,
-                  currentTime: tSec,
-                  duration,
-                  isPlaying: true,
-                  frequencyData: tracker.freqBuffer,
-                  timeDomainData: tracker.timeBuffer,
-                  metrics,
-                  config: effectiveExportConfig,
-                  palette,
-                  peakCaps: tracker.peakCaps,
-                  sampleRate,
-                  backgroundImage,
-                  cues,
-                });
-
-                if (upscaledPlatesForMainThread.length > 0) {
-                  compositeUpscaledKeyframePlate({
-                    ctx: gpuSurface.ctx,
-                    width: dimensions.width,
-                    height: dimensions.height,
-                    keyframes: upscaledPlatesForMainThread,
-                    timeSec: tSec,
-                    compositeMode: aiUpscaleSettings.compositeMode,
-                    blendStrength: aiUpscaleSettings.blendStrength,
-                    beatBoost: metrics.beatPulse,
-                  });
-                }
-
-                renderLyricsOverlay(
-                  gpuSurface.ctx,
-                  dimensions.width,
-                  dimensions.height,
-                  tSec,
-                  cues,
-                  metrics,
-                  effectiveExportConfig,
-                  palette
-                );
-
-                applyScreenWideBeatPulseOverlay(
-                  gpuSurface.ctx,
-                  dimensions.width,
-                  dimensions.height,
-                  metrics,
-                  effectiveExportConfig,
-                  tracker.peakCaps
-                );
-
-                await pipeline.encodeFrame(gpuSurface.surface, frameIdx, frameIdx === 0);
-
-                if (frameIdx % yieldInterval === 0 || frameIdx === totalFrames - 1) {
-                  const doneCount = frameIdx + 1;
-                  recordFrameDiagnosticSample({
-                    completedTotal: doneCount,
-                    totalFrames,
-                    frameIndex: frameIdx,
-                    frameTimestampSec: tSec,
-                    audioPlayheadSec: Math.min(tSec, decodedAudioDurationSec),
-                    workerLabel: 'WebCodecs',
-                    forceLog: frameIdx === totalFrames - 1,
-                  });
-                  setFrameProgress({ current: doneCount, total: totalFrames });
-                  setElapsedRenderSec(Math.max(0, (performance.now() - renderStartMsRef.current) / 1000));
-                  await yieldToEventLoop();
-                }
-              }
-
-              if (cancelledRef.current) {
-                pipeline.abort();
-                return;
-              }
-
-              const encoded = await pipeline.finish();
-              releaseVisualizerEffectBuffers(tracker.peakCaps);
-              uploadField = { kind: 'bitstream', blob: encoded.blob, codec: encoded.codec };
-            } catch (webCodecsErr) {
-              pipeline?.abort();
-              if (cancelledRef.current) return;
-              console.warn('Hardware WebCodecs GPU pipeline fell back to FFmpeg frame stream:', webCodecsErr);
-              pushDiagnostic({
-                level: 'warn',
-                phase: 'fallback',
-                message: 'Main-thread WebCodecs failed; falling back to Server MJPEG pipeline',
-              });
-              uploadField = null;
-            }
-          }
+          // Hardware VideoEncoder rejected, stalled, truncated, or Workers are unavailable:
+          // Route directly into the bounded-RAM Server GPU/CPU live-streaming MJPEG pipeline
+          // (never buffer the full multi-GB encoded video bitstream in main-thread JS memory).
+          console.warn(
+            'Hardware WebCodecs GPU encoder unavailable or interrupted; switching to bounded-RAM Server MJPEG streaming pipeline:',
+            workerErr
+          );
+          pushDiagnostic({
+            level: 'warn',
+            phase: 'fallback',
+            frameIndex: lastProgressFrameRef.current,
+            totalFrames,
+            frameTimestampSec: lastFrameTimestampSecRef.current,
+            audioPlayheadSec: lastAudioPlayheadSecRef.current,
+            message: `WebCodecs GPU switched to bounded-RAM Server MJPEG stream (${errMessage})`,
+          });
+          uploadField = null;
         } finally {
           setIsWebCodecsStageActive(false);
         }
@@ -3029,47 +3059,57 @@ export function ExportModal({
             </div>
           </div>
 
-          {/* Integrated Export Stream Mode Switcher */}
-          <div
-            role="group"
-            aria-label="Export Content"
-            className="grid grid-cols-3 gap-1 bg-[#05070b] p-0.5 rounded-lg border border-[rgba(234,241,255,0.11)]"
-          >
-            {(
-              [
-                { id: 'both', label: 'Video + Audio', icon: Film },
-                { id: 'video-only', label: 'Video Only', icon: Video },
-                { id: 'audio-only', label: 'Audio Only', icon: Headphones },
-              ] as const
-            ).map((mode) => {
-              const Icon = mode.icon;
-              const active = streamMode === mode.id;
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  disabled={isBusy}
-                  data-testid={`export-mode-${mode.id}`}
-                  aria-pressed={active}
-                  onClick={() => setStreamMode(mode.id)}
-                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#172030] text-[#f5f5f8] border border-[#00d8ff]/55'
-                      : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
-                  }`}
-                >
-                  <Icon
-                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00d8ff]' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>{mode.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Integrated Export Stream Mode Switcher (or Video NLE Sequence Badge) */}
+          {videoExportJob ? (
+            <div
+              data-testid="export-video-nle-header-badge"
+              className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#0d1929] border border-[#2d8ceb]/55 text-[11.5px] font-semibold text-[#e6f2ff]"
+            >
+              <Layers className="w-3.5 h-3.5 text-[#2d8ceb] shrink-0" aria-hidden="true" />
+              <span>Video NLE Sequence · {videoExportJob.sequenceName}</span>
+            </div>
+          ) : (
+            <div
+              role="group"
+              aria-label="Export Content"
+              className="grid grid-cols-3 gap-1 bg-[#05070b] p-0.5 rounded-lg border border-[rgba(234,241,255,0.11)]"
+            >
+              {(
+                [
+                  { id: 'both', label: 'Video + Audio', icon: Film },
+                  { id: 'video-only', label: 'Video Only', icon: Video },
+                  { id: 'audio-only', label: 'Audio Only', icon: Headphones },
+                ] as const
+              ).map((mode) => {
+                const Icon = mode.icon;
+                const active = streamMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    disabled={isBusy}
+                    data-testid={`export-mode-${mode.id}`}
+                    aria-pressed={active}
+                    onClick={() => setStreamMode(mode.id)}
+                    className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#172030] text-[#f5f5f8] border border-[#00d8ff]/55'
+                        : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00d8ff]' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>{mode.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex items-center gap-2 shrink-0">
-            {hasAudioMastering && (
+            {!videoExportJob && hasAudioMastering && (
               <div
                 data-testid="export-mastering-notice"
                 title={`Pro Audio Editor mastering: ${summarizeAudioMaster(config.audioMaster)}`}
@@ -3085,6 +3125,7 @@ export function ExportModal({
               type="button"
               onClick={() => {
                 cancelActiveExport();
+                onClearVideoExportJob?.();
                 onClose();
               }}
               aria-label="Close export modal"
@@ -3095,6 +3136,32 @@ export function ExportModal({
           </div>
         </div>
 
+        {videoExportJob ? (
+          <VideoSequenceExportView
+            job={videoExportJob}
+            capabilities={capabilities}
+            exportGpuAcceleration={exportGpuAcceleration}
+            onChangeGpuAcceleration={onChangeGpuAcceleration}
+            gpuUtilizationMode={gpuUtilizationMode}
+            onChangeGpuUtilizationMode={(mode) => {
+              setGpuUtilizationMode(mode);
+              saveGpuUtilizationMode(mode);
+            }}
+            guardSensitivity={guardSensitivity}
+            onChangeGuardSensitivity={(level) => {
+              setGuardSensitivity(level);
+              saveGuardSensitivity(level);
+            }}
+            serverMemory={serverMemory}
+            onSwitchToAudioVisualizer={() => onClearVideoExportJob?.()}
+            onClose={() => {
+              onClearVideoExportJob?.();
+              onClose();
+            }}
+            onExportingChange={onExportingChange}
+          />
+        ) : (
+        <>
         {/* WIDE 3-COLUMN STUDIO BODY (All essential controls + live telemetry visible simultaneously) */}
         <div
           data-testid="export-wide-grid"
@@ -3613,12 +3680,69 @@ export function ExportModal({
                       </div>
                     </div>
                   )}
+
+                  {/* GPU Utilization Mode: Balanced (~50%) vs Max GPU Turbo (100%) */}
+                  {!isCpuOnlyVideoFormat && (
+                    <div
+                      data-testid="export-gpu-utilization-selector"
+                      className="flex items-center justify-between gap-2 pt-1.5 border-t border-[rgba(234,241,255,0.07)]"
+                    >
+                      <span className="inline-flex items-center gap-1 text-[10px] text-[#cbd3e3] shrink-0">
+                        <Flame className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                        <span>GPU Load</span>
+                      </span>
+                      <div
+                        role="radiogroup"
+                        aria-label="GPU Utilization Mode"
+                        className="grid grid-cols-2 gap-0.5 bg-[#0b0e16] p-0.5 rounded border border-[rgba(234,241,255,0.09)]"
+                      >
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={gpuUtilizationMode === 'balanced'}
+                          disabled={isBusy}
+                          data-testid="export-gpu-util-balanced"
+                          title="Conservative GPU utilization (~50%) for background multitasking"
+                          onClick={() => {
+                            setGpuUtilizationMode('balanced');
+                            saveGpuUtilizationMode('balanced');
+                          }}
+                          className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
+                            gpuUtilizationMode === 'balanced'
+                              ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/45'
+                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                          }`}
+                        >
+                          Balanced
+                        </button>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={gpuUtilizationMode === 'max-gpu'}
+                          disabled={isBusy}
+                          data-testid="export-gpu-util-max-gpu"
+                          title="Saturate GPU render & hardware encode up to 100% while keeping RAM strictly bounded"
+                          onClick={() => {
+                            setGpuUtilizationMode('max-gpu');
+                            saveGpuUtilizationMode('max-gpu');
+                          }}
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                            gpuUtilizationMode === 'max-gpu'
+                              ? 'bg-amber-500/20 text-amber-200 border border-amber-400/55'
+                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                          }`}
+                        >
+                          Max GPU (100%)
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Automatic RAM & GPU Memory Guard (Full Requested Quality Preserved) */}
+                {/* RAM & GPU Memory Guard — Manual Sensitivity + Hard RAM Ceiling (Full Quality Preserved) */}
                 <div
                   data-testid="export-memory-guard-card"
-                  className="p-2.5 rounded-md border border-emerald-400/25 bg-emerald-500/[0.05] space-y-1.5"
+                  className="p-2.5 rounded-md border border-emerald-400/25 bg-emerald-500/[0.045] space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8] select-none">
@@ -3628,71 +3752,126 @@ export function ExportModal({
                       />
                       <span>RAM &amp; GPU Memory Guard</span>
                     </div>
-
-                    <div
-                      className="grid grid-cols-2 gap-0.5 bg-[#0b0e16] p-0.5 rounded border border-[rgba(234,241,255,0.12)]"
-                      role="group"
-                      aria-label="Export resource pacing"
-                    >
-                      {(
-                        [
-                          {
-                            id: 'auto',
-                            label: 'Auto',
-                            title: 'Adaptive multi-worker bounded streaming based on detected RAM & GPU',
-                          },
-                          {
-                            id: 'low-ram',
-                            label: 'Low-RAM',
-                            title: '1 sequential worker with smallest bursts & GC pauses — preserves 100% requested format & resolution',
-                          },
-                        ] as const
-                      ).map((opt) => {
-                        const active = resourcePacingMode === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            disabled={isBusy}
-                            data-testid={`export-pacing-${opt.id}`}
-                            aria-pressed={active}
-                            title={opt.title}
-                            onClick={() => setResourcePacingMode(opt.id)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
-                              active
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/45'
-                                : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <span className="text-[10px] font-mono tabular-nums text-emerald-300/95 shrink-0">
+                      Limit {resourceBudget.systemRamCeilingPct}% RAM
+                    </span>
                   </div>
 
-                  <p className="text-[10.5px] text-[#9aa3b5] leading-snug">
-                    100% requested format, resolution &amp; effects preserved. Streams in bounded RAM chunks with disk-backed download delivery to prevent OOM &amp; GPU crashes.
+                  {/* Manual Sensitivity Selector: Aggressive / Standard / Relaxed */}
+                  <div
+                    className="grid grid-cols-3 gap-1 bg-[#070a10] p-0.5 rounded border border-[rgba(234,241,255,0.12)]"
+                    role="radiogroup"
+                    aria-label="RAM and GPU Memory Guard sensitivity"
+                  >
+                    {MEMORY_GUARD_SENSITIVITY_ORDER.map((level) => {
+                      const prof = MEMORY_GUARD_SENSITIVITY_PROFILES[level];
+                      const active = guardSensitivity === level;
+                      return (
+                        <button
+                          key={level}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          disabled={isBusy}
+                          data-testid={`export-guard-sensitivity-${level}`}
+                          title={prof.description}
+                          onClick={() => {
+                            setGuardSensitivity(level);
+                            saveGuardSensitivity(level);
+                            if (level === 'aggressive') {
+                              setGpuPipelinePreference('server-nvenc');
+                            }
+                          }}
+                          className={`py-1 px-1.5 rounded text-[10.5px] font-medium transition-colors whitespace-nowrap disabled:opacity-45 ${
+                            active
+                              ? level === 'aggressive'
+                                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/55'
+                                : level === 'standard'
+                                  ? 'bg-[#00d8ff]/15 text-[#8cecff] border border-[#00d8ff]/50'
+                                  : 'bg-amber-500/15 text-amber-200 border border-amber-400/45'
+                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                          }`}
+                        >
+                          {prof.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p
+                    data-testid="export-guard-sensitivity-desc"
+                    className="text-[10px] text-[#9aa3b5] leading-snug"
+                  >
+                    {activeGuardProfile.description}
                   </p>
+
+                  {/* Live PC System RAM & Hard Ceiling Meter */}
+                  {serverMemory && (
+                    <div
+                      data-testid="export-memory-guard-meter"
+                      className="space-y-1 pt-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
+                        <span className="text-[#c5cde0]">
+                          PC RAM: {(serverMemory.usedMb / 1024).toFixed(1)} /{' '}
+                          {(serverMemory.totalMb / 1024).toFixed(1)} GB (
+                          {Math.round(serverMemory.usedRatio * 100)}%)
+                        </span>
+                        <span
+                          className={
+                            resourceBudget.systemPressureLevel === 'critical'
+                              ? 'text-rose-300'
+                              : resourceBudget.systemPressureLevel === 'elevated'
+                                ? 'text-amber-300'
+                                : 'text-emerald-300/90'
+                          }
+                        >
+                          {(serverMemory.freeMb / 1024).toFixed(1)} GB free
+                        </span>
+                      </div>
+                      <div className="relative h-1.5 w-full rounded-full bg-[#090d14] border border-[rgba(234,241,255,0.1)] overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            resourceBudget.systemPressureLevel === 'critical'
+                              ? 'bg-rose-400'
+                              : resourceBudget.systemPressureLevel === 'elevated'
+                                ? 'bg-amber-400'
+                                : 'bg-emerald-400'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, Math.max(4, Math.round(serverMemory.usedRatio * 100)))}%`,
+                          }}
+                        />
+                        <div
+                          aria-hidden="true"
+                          title={`Memory Guard pause ceiling: ${resourceBudget.systemRamCeilingPct}%`}
+                          className="absolute top-0 bottom-0 w-0.5 bg-[#f5f5f8]/80"
+                          style={{ left: `${resourceBudget.systemRamCeilingPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {recoveredFromExportCrash && (
                     <div
                       data-testid="export-crash-recovery-notice"
                       className="text-[10px] text-amber-300/95 leading-snug border-l-2 border-amber-400/70 pl-2"
                     >
-                      Crash-safe recovery active: 1-worker Low-RAM streaming &amp; Server GPU/FFmpeg encoder engaged at full requested quality.
+                      Crash recovery active: Aggressive Guard &amp; Server GPU/FFmpeg encoder engaged at full requested quality.
                     </div>
                   )}
 
                   <div
                     data-testid="export-memory-guard-budget"
-                    className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-emerald-300/95 pt-0.5"
+                    className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-emerald-300/95"
                   >
-                    <span>
-                      {resourceBudget.maxWorkers}× worker · {resourceBudget.chunkFrameCount}f burst · {resourceBudget.maxInFlightChunks === 0 ? 'Sequential ACK' : 'Bounded Stream'}
+                    <span className="truncate">
+                      {resourceBudget.maxWorkers}× worker · {resourceBudget.chunkFrameCount}f burst · recycle {resourceBudget.workerRecycleFrames}f
                     </span>
                     <span className="shrink-0">
-                      Peak: ~{resourceBudget.estimatedPeakBufferMb} MB
+                      {isBusy && (workerRecycleCount > 0 || memoryPauseCount > 0)
+                        ? `Recycled ${workerRecycleCount}×${memoryPauseCount > 0 ? ` · Guard ${memoryPauseCount}×` : ''}`
+                        : `~${resourceBudget.estimatedPeakBufferMb} MB peak`}
                     </span>
                   </div>
 
@@ -4379,6 +4558,8 @@ export function ExportModal({
             )}
           </div>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

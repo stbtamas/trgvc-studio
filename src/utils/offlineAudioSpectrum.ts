@@ -14,6 +14,11 @@ for (let i = 0; i < FFT_SIZE; i++) {
     0.42 - 0.5 * Math.cos(2 * Math.PI * ratio) + 0.08 * Math.cos(4 * Math.PI * ratio);
 }
 
+// Reusable scratch buffers eliminate 3 Float32Array allocations per rendered export frame
+// (~43,000+ avoided allocations across a 4-minute 60fps 4K export).
+const FFT_RE_SCRATCH = new Float32Array(FFT_SIZE);
+const FFT_IM_SCRATCH = new Float32Array(FFT_SIZE);
+
 /**
  * Computes Web Audio AnalyserNode-equivalent 512-bin byte frequency and time-domain
  * arrays directly from decoded PCM samples at `timeSec` so offline exports match live playback.
@@ -31,8 +36,9 @@ export function computeSpectrumFrameFromPcm(
   const endSample = Math.max(0, Math.min(samples.length, Math.round(timeSec * safeRate)));
   const startSample = endSample - FFT_SIZE;
 
-  const re = new Float32Array(FFT_SIZE);
-  const im = new Float32Array(FFT_SIZE);
+  const re = FFT_RE_SCRATCH;
+  const im = FFT_IM_SCRATCH;
+  im.fill(0);
 
   for (let i = 0; i < FFT_SIZE; i++) {
     const idx = startSample + i;
@@ -47,7 +53,10 @@ export function computeSpectrumFrameFromPcm(
 
   fftInPlace(re, im);
 
-  const nextMagnitudes = new Float32Array(HALF_FFT);
+  const nextMagnitudes =
+    prevMagnitudes && prevMagnitudes.length === HALF_FFT
+      ? prevMagnitudes
+      : new Float32Array(HALF_FFT);
   const smooth = Math.min(0.95, Math.max(0, smoothingTimeConstant));
   const invSmooth = 1 - smooth;
   const dbSpan = MAX_DB - MIN_DB;

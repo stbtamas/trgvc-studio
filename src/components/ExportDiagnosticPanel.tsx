@@ -156,71 +156,42 @@ export function ExportDiagnosticPanel({
         data-testid="export-diagnostic-panel"
         className="rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.12)] overflow-hidden"
       >
-        <div className="px-3 py-2 bg-[#0b0e16] border-b border-[rgba(234,241,255,0.08)] flex items-center justify-between gap-2">
-          <button
-            type="button"
-            aria-expanded={isExpanded}
-            data-testid="export-diagnostic-toggle"
-            onClick={() => setIsExpanded((prev) => !prev)}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#f5f5f8] hover:text-[#00d8ff] transition-colors min-w-0"
-          >
-            <Activity
-              className={`w-3.5 h-3.5 shrink-0 ${
-                syncStatus === 'stalled'
-                  ? 'text-amber-300'
-                  : syncStatus === 'drift'
-                    ? 'text-amber-400'
-                    : 'text-[#00d8ff]'
-              }`}
-              aria-hidden="true"
-            />
-            <span className="truncate">Export Diagnostic Log</span>
-            <span className="text-[10px] font-mono tabular-nums text-[#8d96aa]">
-              ({entries.length})
-            </span>
-            {isExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 text-[#8d96aa] shrink-0" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#8d96aa] shrink-0" aria-hidden="true" />
-            )}
-          </button>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <div
-              data-testid="export-diagnostic-sync-readout"
-              className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono tabular-nums text-[#a0a5b4]"
+        <div className="bg-[#0b0e16] border-b border-[rgba(234,241,255,0.08)]">
+          <div className="px-3 py-1.5 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-expanded={isExpanded}
+              data-testid="export-diagnostic-toggle"
+              onClick={() => setIsExpanded((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f5f5f8] hover:text-[#00d8ff] transition-colors min-w-0 flex-1"
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
+              <Activity
+                className={`w-3.5 h-3.5 shrink-0 ${
                   syncStatus === 'stalled'
-                    ? 'bg-amber-400'
+                    ? 'text-amber-300'
                     : syncStatus === 'drift'
-                      ? 'bg-amber-400'
-                      : 'bg-emerald-400'
+                      ? 'text-amber-400'
+                      : 'text-[#00d8ff]'
                 }`}
                 aria-hidden="true"
               />
-              <span>Frame {formatDiagnosticTimecode(lastFrameTimestampSec)}</span>
-              <span className="text-[#566075]">vs</span>
-              <span>Audio {formatDiagnosticTimecode(lastAudioPlayheadSec)}</span>
-              <span
-                className={
-                  syncStatus === 'locked' ? 'text-emerald-300' : 'text-amber-300'
-                }
-              >
-                Δ {formatSyncDeltaLabel(lastDriftMs)}
+              <span className="truncate">Export Diagnostic Log</span>
+              <span className="text-[10px] font-mono tabular-nums text-[#8d96aa] shrink-0">
+                ({entries.length})
               </span>
-              {currentRenderFps !== null && currentRenderFps > 0 && status === 'rendering' && (
-                <span className="text-[#00d8ff]">· {currentRenderFps.toFixed(1)} fps</span>
+              {isExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5 text-[#8d96aa] shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-[#8d96aa] shrink-0" aria-hidden="true" />
               )}
-            </div>
+            </button>
 
             <button
               type="button"
               data-testid="export-diagnostic-copy"
               onClick={() => void handleCopyLog()}
               aria-label="Copy export diagnostic log"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.12)] text-[10px] font-medium text-[#d6dce8] transition-colors"
+              className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.12)] text-[10px] font-medium text-[#d6dce8] transition-colors"
             >
               {copied ? (
                 <>
@@ -234,6 +205,39 @@ export function ExportDiagnosticPanel({
                 </>
               )}
             </button>
+          </div>
+
+          <div
+            data-testid="export-diagnostic-sync-readout"
+            className="px-3 py-1 border-t border-[rgba(234,241,255,0.06)] bg-[#090c13] flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-[#a0a5b4]"
+          >
+            <div className="flex items-center gap-1.5 min-w-0 truncate">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  syncStatus === 'stalled'
+                    ? 'bg-amber-400'
+                    : syncStatus === 'drift'
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-400'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Frame {formatDiagnosticTimecode(lastFrameTimestampSec)}</span>
+              <span className="text-[#566075]">vs</span>
+              <span>Audio {formatDiagnosticTimecode(lastAudioPlayheadSec)}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                className={
+                  syncStatus === 'locked' ? 'text-emerald-300' : 'text-amber-300'
+                }
+              >
+                Δ {formatSyncDeltaLabel(lastDriftMs)}
+              </span>
+              {currentRenderFps !== null && currentRenderFps > 0 && status === 'rendering' && (
+                <span className="text-[#00d8ff]">· {currentRenderFps.toFixed(1)} fps</span>
+              )}
+            </div>
           </div>
         </div>
 

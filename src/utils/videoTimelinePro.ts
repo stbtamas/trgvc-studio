@@ -1,12 +1,13 @@
 /**
- * VEXORA Studio — Pro Multi-Track NLE Timeline Logic
+ * VEXORA Studio — Pro Multi-Track NLE Timeline Logic (Premiere Pro CC-Style)
  * Pure, decoupled TypeScript module (zero DOM dependencies) powering:
- * - Multi-track video/overlay/title/audio state (V2, V1, T1, A1)
+ * - Dynamic multi-track Video (V1, V2, V3...), Picture (P1, P2...), Titles (T1), and Audio (A1, A2, A3...) lanes
  * - Zoomable SMPTE timecode ruler tick calculation
  * - Magnetic snapping to clip cuts, markers, and In/Out points
  * - Non-destructive edge trimming & drag-and-drop clip reordering
- * - Picture-in-Picture / Split-Screen / Blend V2 B-Roll overlay resolution
- * - Deterministic audio waveform envelope generation for Track A1
+ * - Multi-layer Video/Picture overlay compositing in Premiere Z-order (V1 bottom -> V2 -> V3 -> P1 top)
+ * - Positioned multi-audio track clip editing (move, trim, gain, mute, solo)
+ * - Deterministic audio waveform envelope generation for Audio tracks
  */
 
 import {
@@ -17,23 +18,31 @@ import {
 
 export type TimelineToolMode = 'select' | 'razor';
 
-export type TimelineTrackId = 'v2' | 'v1' | 't1' | 'a1';
+export type TimelineTrackKind = 'video' | 'picture' | 'title' | 'audio';
+
+export type TimelineTrackId = string;
 
 export interface TimelineTrackState {
   id: TimelineTrackId;
+  kind?: TimelineTrackKind;
   label: string;
   shortLabel: string;
   visible: boolean;
   muted: boolean;
   locked: boolean;
   solo: boolean;
+  /** Audio track gain 0..200% (defaults to 100) */
+  volumePct?: number;
+  /** True for user-added extra tracks (V3+, P1+, A2+) that can be removed */
+  removable?: boolean;
 }
 
 export const DEFAULT_TIMELINE_TRACKS: readonly TimelineTrackState[] = [
-  { id: 'v2', label: 'Overlay / B-Roll', shortLabel: 'V2', visible: true, muted: false, locked: false, solo: false },
-  { id: 'v1', label: 'Main Video', shortLabel: 'V1', visible: true, muted: false, locked: false, solo: false },
-  { id: 't1', label: 'Titles & Graphics', shortLabel: 'T1', visible: true, muted: false, locked: false, solo: false },
-  { id: 'a1', label: 'Audio Track', shortLabel: 'A1', visible: true, muted: false, locked: false, solo: false },
+  { id: 'v2', kind: 'video', label: 'Overlay / B-Roll', shortLabel: 'V2', visible: true, muted: false, locked: false, solo: false },
+  { id: 'v1', kind: 'video', label: 'Main Video', shortLabel: 'V1', visible: true, muted: false, locked: false, solo: false },
+  { id: 't1', kind: 'title', label: 'Titles & Graphics', shortLabel: 'T1', visible: true, muted: false, locked: false, solo: false },
+  { id: 'a1', kind: 'audio', label: 'Master Audio', shortLabel: 'A1', visible: true, muted: false, locked: false, solo: false, volumePct: 100 },
+  { id: 'a2', kind: 'audio', label: 'Music / SFX', shortLabel: 'A2', visible: true, muted: false, locked: false, solo: false, volumePct: 100, removable: true },
 ];
 
 export interface TimelineMarker {
@@ -50,18 +59,40 @@ export type BrollOverlayLayout =
   | 'pip-tl'
   | 'split-left'
   | 'split-right'
-  | 'full-blend';
+  | 'full-blend'
+  | 'full-fit';
 
 export interface BrollOverlayClip {
   id: string;
+  /** Target overlay track ID (defaults to 'v2'; can be 'v2', 'v3', 'p1', etc.) */
+  trackId?: TimelineTrackId;
+  /** Distinguish video overlays vs imported/demo still pictures */
+  mediaKind?: 'video' | 'picture';
   name: string;
   sourceKind: 'upload' | 'demo';
   fileIndex: number;
+  /** Optional image URL (ObjectURL or data URL) when mediaKind === 'picture' */
+  imageUrl?: string;
+  /** Optional deterministic demo picture visual variant */
+  demoPictureStyle?: 'sunset-card' | 'studio-badge' | 'neon-frame';
   startSec: number;
   durationSec: number;
   layout: BrollOverlayLayout;
   opacityPct: number;
   scalePct: number;
+  colorTag: string;
+}
+
+export interface AudioTrackClip {
+  id: string;
+  trackId: TimelineTrackId;
+  name: string;
+  sourceKind: 'upload' | 'studio' | 'demo';
+  audioUrl?: string;
+  startSec: number;
+  durationSec: number;
+  volumePct: number;
+  muted: boolean;
   colorTag: string;
 }
 
@@ -74,6 +105,86 @@ export interface TimelineRulerTick {
   timeSec: number;
   isMajor: boolean;
   label: string;
+}
+
+export function inferTrackKind(track: TimelineTrackState): TimelineTrackKind {
+  if (track.kind) return track.kind;
+  if (track.id.startsWith('a')) return 'audio';
+  if (track.id.startsWith('p')) return 'picture';
+  if (track.id.startsWith('t')) return 'title';
+  return 'video';
+}
+
+/**
+ * Adds a new Premiere Pro CC-style track in the exact right stack position:
+ * - New Video tracks (V3, V4...) stack ABOVE existing video tracks.
+ * - New Picture tracks (P1, P2...) stack right above V2/V3 video layers.
+ * - New Audio tracks (A2, A3, A4...) stack BELOW existing audio tracks.
+ */
+export function createNextTimelineTrack(
+  tracks: readonly TimelineTrackState[],
+  kind: 'video' | 'picture' | 'audio'
+): { tracks: TimelineTrackState[]; created: TimelineTrackState } | null {
+  const sameKind = tracks.filter((t) => inferTrackKind(t) === kind);
+  if (sameKind.length >= 6) return null;
+
+  const prefix = kind === 'video' ? 'v' : kind === 'picture' ? 'p' : 'a';
+  let maxNum = 0;
+  for (const t of sameKind) {
+    const m = /^([a-z]+)(\d+)$/i.exec(t.id);
+    if (m) maxNum = Math.max(maxNum, Number(m[2]));
+  }
+  const nextNum = maxNum + 1;
+  const id = `${prefix}${nextNum}`;
+  const shortLabel = `${prefix.toUpperCase()}${nextNum}`;
+  const label =
+    kind === 'video'
+      ? `Video Layer ${nextNum}`
+      : kind === 'picture'
+        ? `Picture Layer ${nextNum}`
+        : `Audio Track ${nextNum}`;
+
+  const created: TimelineTrackState = {
+    id,
+    kind,
+    label,
+    shortLabel,
+    visible: true,
+    muted: false,
+    locked: false,
+    solo: false,
+    volumePct: kind === 'audio' ? 100 : undefined,
+    removable: true,
+  };
+
+  const next = [...tracks];
+  if (kind === 'audio') {
+    next.push(created);
+  } else if (kind === 'picture') {
+    // Picture tracks sit at the top of the visual stack
+    next.unshift(created);
+  } else {
+    // Video overlay tracks sit above existing video tracks (after any top Picture tracks)
+    const firstVideoIdx = next.findIndex((t) => inferTrackKind(t) === 'video');
+    if (firstVideoIdx >= 0) {
+      next.splice(firstVideoIdx, 0, created);
+    } else {
+      next.unshift(created);
+    }
+  }
+
+  return { tracks: next, created };
+}
+
+/**
+ * Safely removes a user-added track (V1, T1, A1 are protected core tracks).
+ */
+export function removeTimelineTrack(
+  tracks: readonly TimelineTrackState[],
+  trackId: TimelineTrackId
+): TimelineTrackState[] {
+  if (trackId === 'v1' || trackId === 't1' || trackId === 'a1') return [...tracks];
+  return tracks.filter((t) => t.id !== trackId);
 }
 
 export function formatRulerTime(sec: number): string {
@@ -214,6 +325,102 @@ export function reorderClipById(
 }
 
 /**
+ * Moves a V2/V3/Picture overlay clip horizontally along the timeline.
+ */
+export function moveOverlayClip(
+  overlays: readonly BrollOverlayClip[],
+  clipId: string,
+  nextStartSec: number,
+  targetTrackId?: TimelineTrackId
+): BrollOverlayClip[] {
+  const clampedStart = Number(Math.max(0, nextStartSec).toFixed(3));
+  return overlays.map((ov) =>
+    ov.id === clipId
+      ? {
+          ...ov,
+          startSec: clampedStart,
+          trackId: targetTrackId ?? ov.trackId ?? 'v2',
+        }
+      : ov
+  );
+}
+
+/**
+ * Trims a V2/V3/Picture overlay clip's start or end edge non-destructively (min 0.4s duration).
+ */
+export function trimOverlayClip(
+  overlays: readonly BrollOverlayClip[],
+  clipId: string,
+  edge: 'in' | 'out',
+  deltaSec: number
+): BrollOverlayClip[] {
+  const MIN_DUR = 0.4;
+  return overlays.map((ov) => {
+    if (ov.id !== clipId) return ov;
+    if (edge === 'in') {
+      const endSec = ov.startSec + ov.durationSec;
+      const nextStart = Math.max(0, Math.min(endSec - MIN_DUR, ov.startSec + deltaSec));
+      return {
+        ...ov,
+        startSec: Number(nextStart.toFixed(3)),
+        durationSec: Number((endSec - nextStart).toFixed(3)),
+      };
+    }
+    const nextDur = Math.max(MIN_DUR, ov.durationSec + deltaSec);
+    return { ...ov, durationSec: Number(nextDur.toFixed(3)) };
+  });
+}
+
+/**
+ * Moves an Audio track clip (A2/A3...) horizontally along the timeline.
+ */
+export function moveAudioClip(
+  audioClips: readonly AudioTrackClip[],
+  clipId: string,
+  nextStartSec: number,
+  targetTrackId?: TimelineTrackId
+): AudioTrackClip[] {
+  const clampedStart = Number(Math.max(0, nextStartSec).toFixed(3));
+  return audioClips.map((ac) =>
+    ac.id === clipId
+      ? {
+          ...ac,
+          startSec: clampedStart,
+          trackId: targetTrackId ?? ac.trackId,
+        }
+      : ac
+  );
+}
+
+/**
+ * Trims an Audio track clip's duration (min 0.4s).
+ */
+export function trimAudioClip(
+  audioClips: readonly AudioTrackClip[],
+  clipId: string,
+  edge: 'in' | 'out',
+  deltaSec: number
+): AudioTrackClip[] {
+  const MIN_DUR = 0.4;
+  return audioClips.map((ac) => {
+    if (ac.id !== clipId) return ac;
+    if (edge === 'in') {
+      const endSec = ac.startSec + ac.durationSec;
+      const nextStart = Math.max(0, Math.min(endSec - MIN_DUR, ac.startSec + deltaSec));
+      return {
+        ...ac,
+        startSec: Number(nextStart.toFixed(3)),
+        durationSec: Number((endSec - nextStart).toFixed(3)),
+      };
+    }
+    return {
+      ...ac,
+      durationSec: Number(Math.max(MIN_DUR, ac.durationSec + deltaSec).toFixed(3)),
+    };
+  });
+}
+
+/**
  * Resolves the topmost active V2 B-Roll / Picture-in-Picture overlay at timeSec.
  */
 export function resolveActiveOverlayAtTime(
@@ -233,7 +440,34 @@ export function resolveActiveOverlayAtTime(
 }
 
 /**
- * Computes destination rectangle on the Program Monitor canvas for a V2 overlay layout.
+ * Resolves ALL visible active Video/Picture overlay layers across V2, V3, P1, P2...
+ * ordered bottom-to-top in Premiere Pro CC compositing order (lower track index in list = higher on screen).
+ */
+export function resolveActiveVisualLayersAtTime(
+  tracks: readonly TimelineTrackState[],
+  overlays: readonly BrollOverlayClip[],
+  timeSec: number
+): Array<{ track: TimelineTrackState; clip: BrollOverlayClip; localTimeSec: number }> {
+  const overlayTracks = tracks.filter((t) => {
+    const k = inferTrackKind(t);
+    return (k === 'video' || k === 'picture') && t.id !== 'v1' && t.visible;
+  });
+
+  // In `tracks`, top-most visual track is index 0, so iterate in reverse (bottom -> top)
+  const layers: Array<{ track: TimelineTrackState; clip: BrollOverlayClip; localTimeSec: number }> = [];
+  for (let i = overlayTracks.length - 1; i >= 0; i -= 1) {
+    const track = overlayTracks[i];
+    const onTrack = overlays.filter((ov) => (ov.trackId ?? 'v2') === track.id);
+    const active = resolveActiveOverlayAtTime(onTrack, timeSec);
+    if (active) {
+      layers.push({ track, clip: active.clip, localTimeSec: active.localTimeSec });
+    }
+  }
+  return layers;
+}
+
+/**
+ * Computes destination rectangle on the Program Monitor canvas for a V2/V3/Picture overlay layout.
  */
 export function computeOverlayRect(
   layout: BrollOverlayLayout,
@@ -241,7 +475,7 @@ export function computeOverlayRect(
   canvasH: number,
   scalePct: number
 ): { x: number; y: number; w: number; h: number } {
-  const s = Math.max(0.18, Math.min(0.65, scalePct / 100));
+  const s = Math.max(0.18, Math.min(0.85, scalePct / 100));
   const pad = Math.round(Math.min(canvasW, canvasH) * 0.04);
   const pipW = Math.round(canvasW * s);
   const pipH = Math.round(canvasH * s);
@@ -259,6 +493,7 @@ export function computeOverlayRect(
       return { x: 0, y: 0, w: Math.round(canvasW * 0.5), h: canvasH };
     case 'split-right':
       return { x: Math.round(canvasW * 0.5), y: 0, w: Math.round(canvasW * 0.5), h: canvasH };
+    case 'full-fit':
     case 'full-blend':
     default:
       return { x: 0, y: 0, w: canvasW, h: canvasH };
@@ -266,7 +501,7 @@ export function computeOverlayRect(
 }
 
 /**
- * Generates deterministic, musical-looking waveform bar heights (0.12..1.0) for Track A1.
+ * Generates deterministic, musical-looking waveform bar heights (0.14..1.0) for Audio tracks.
  */
 export function buildDeterministicWaveformBars(seedKey: string, barCount = 96): number[] {
   let hash = 2166136261;
@@ -306,13 +541,15 @@ export function exportMarkersAsChaptersText(markers: readonly TimelineMarker[]):
 }
 
 /**
- * Calculates total duration including V2 overlay tails if an overlay extends past V1.
+ * Calculates total duration across V1 clips, V2/V3/Picture overlays, and A2/A3 audio clips.
  */
 export function computeSequenceTotalDurationSec(
   clips: readonly VideoClipItem[],
-  overlays: readonly BrollOverlayClip[]
+  overlays: readonly BrollOverlayClip[],
+  audioClips: readonly AudioTrackClip[] = []
 ): number {
   const v1Total = clips.reduce((acc, c) => acc + computeClipEffectiveDurationSec(c), 0);
   const v2Max = overlays.reduce((acc, o) => Math.max(acc, o.startSec + o.durationSec), 0);
-  return Number(Math.max(0.5, v1Total, v2Max).toFixed(3));
+  const aMax = audioClips.reduce((acc, a) => Math.max(acc, a.startSec + a.durationSec), 0);
+  return Number(Math.max(0.5, v1Total, v2Max, aMax).toFixed(3));
 }

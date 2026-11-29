@@ -116,3 +116,60 @@ test('buildStreamConcatMuxFfmpegArgs uses lossless -c:v copy, applies hvc1 for m
   assert.ok(videoOnlyArgs.includes('-an'));
   assert.equal(videoOnlyArgs.includes('-tag:v'), false);
 });
+
+test('buildStreamSegmentFfmpegArgs bounds NVENC surfaces/lookahead and CPU threads/x265 lookahead under Aggressive guard without lowering bitrate', () => {
+  const nvencAgg = buildStreamSegmentFfmpegArgs({
+    inputPath: 'pipe:0',
+    outputPath: '/tmp/seg-agg.mkv',
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'p4-hq',
+    videoFormat: 'mp4-hevc',
+    guardSensitivity: 'aggressive',
+  });
+  assert.equal(nvencAgg[nvencAgg.indexOf('-surfaces') + 1], '12');
+  assert.equal(nvencAgg[nvencAgg.indexOf('-rc-lookahead') + 1], '6');
+  assert.equal(nvencAgg[nvencAgg.indexOf('-b:v') + 1], '50000k');
+  assert.equal(nvencAgg[nvencAgg.indexOf('-max_muxing_queue_size') + 1], '256');
+
+  const cpuAgg = buildStreamSegmentFfmpegArgs({
+    inputPath: 'pipe:0',
+    outputPath: '/tmp/seg-cpu-agg.mkv',
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    gpuBackend: 'cpu',
+    videoFormat: 'mp4-hevc',
+    guardSensitivity: 'aggressive',
+  });
+  assert.equal(cpuAgg[cpuAgg.indexOf('-threads') + 1], '4');
+  const x265Params = cpuAgg[cpuAgg.indexOf('-x265-params') + 1];
+  assert.ok(x265Params.includes('rc-lookahead=8:frame-threads=2'));
+  assert.equal(cpuAgg[cpuAgg.indexOf('-b:v') + 1], '50000k');
+});
+
+test('max-gpu utilization mode unlocks higher parallel GPU encoders and deeper NVENC lookahead/surfaces', () => {
+  assert.equal(getMaxConcurrentLiveServerEncoders('nvenc', 6, 'max-gpu'), 6);
+  assert.equal(getMaxConcurrentLiveServerEncoders('amf', 6, 'max-gpu'), 4);
+  assert.equal(getMaxConcurrentLiveServerEncoders('qsv', 6, 'max-gpu'), 4);
+  assert.equal(getMaxConcurrentLiveServerEncoders('cpu', 6, 'max-gpu'), 1);
+
+  const nvencMax = buildStreamSegmentFfmpegArgs({
+    inputPath: 'pipe:0',
+    outputPath: '/tmp/seg-max.mkv',
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'p4-hq',
+    videoFormat: 'mp4-hevc',
+    guardSensitivity: 'standard',
+    gpuUtilizationMode: 'max-gpu',
+  });
+  assert.equal(nvencMax[nvencMax.indexOf('-surfaces') + 1], '32');
+  assert.equal(nvencMax[nvencMax.indexOf('-rc-lookahead') + 1], '16');
+});
+
+

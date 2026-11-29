@@ -3,243 +3,245 @@ import assert from 'node:assert/strict';
 import {
   computeLosslessExportBudget,
   evaluateHeapPressure,
+  evaluateSystemMemoryPressure,
+  MEMORY_GUARD_SENSITIVITY_PROFILES,
   paceExportMemoryBetweenChunks,
+  planBoundedWorkerBatches,
 } from './exportResourceGuard';
 
-test('evaluateHeapPressure classifies normal, elevated, and critical JS heap utilization', () => {
-  assert.equal(evaluateHeapPressure(null, null), 'normal');
-  assert.equal(evaluateHeapPressure(400, 2048), 'normal');
-  assert.equal(evaluateHeapPressure(1400, 2048), 'elevated');
-  assert.equal(evaluateHeapPressure(1700, 2048), 'critical');
+test('evaluateHeapPressure classifies normal, elevated, and critical JS heap utilization per sensitivity', () => {
+  assert.equal(evaluateHeapPressure(null, null, 'standard'), 'normal');
+  assert.equal(evaluateHeapPressure(400, 2048, 'standard'), 'normal');
+  assert.equal(evaluateHeapPressure(1400, 2048, 'standard'), 'elevated');
+  assert.equal(evaluateHeapPressure(1700, 2048, 'standard'), 'critical');
+  // Aggressive flags elevated/critical much earlier than Relaxed
+  assert.equal(evaluateHeapPressure(1150, 2048, 'aggressive'), 'elevated');
+  assert.equal(evaluateHeapPressure(1150, 2048, 'relaxed'), 'normal');
 });
 
-test('computeLosslessExportBudget never caps or mutates 4K, 2K, or 1080p dimensions or fps', () => {
-  const budget4k = computeLosslessExportBudget({
+test('evaluateSystemMemoryPressure enforces real PC RAM ceilings and free-memory floors', () => {
+  const lowUse = { totalMb: 16384, freeMb: 10240, usedMb: 6144, usedRatio: 0.375, serverRssMb: 180, serverHeapMb: 70 };
+  const mediumUse = { totalMb: 16384, freeMb: 3800, usedMb: 12584, usedRatio: 0.768, serverRssMb: 240, serverHeapMb: 90 };
+  const highUse = { totalMb: 16384, freeMb: 900, usedMb: 15484, usedRatio: 0.945, serverRssMb: 310, serverHeapMb: 120 };
+
+  assert.equal(evaluateSystemMemoryPressure(lowUse, 'aggressive'), 'normal');
+  assert.equal(evaluateSystemMemoryPressure(mediumUse, 'aggressive'), 'elevated');
+  assert.equal(evaluateSystemMemoryPressure(mediumUse, 'standard'), 'normal');
+  assert.equal(evaluateSystemMemoryPressure(highUse, 'relaxed'), 'critical');
+});
+
+test('planBoundedWorkerBatches slices long 4K exports into exact contiguous batches with zero gaps or overlaps', () => {
+  // 4-minute 4K 60fps song = 14,400 frames recycled every 150 frames -> 96 clean batches
+  const batches = planBoundedWorkerBatches(0, 14400, 150);
+  assert.equal(batches.length, 96);
+  assert.equal(batches[0].startFrame, 0);
+  assert.equal(batches[batches.length - 1].endFrame, 14400);
+
+  let covered = 0;
+  for (let i = 0; i < batches.length; i++) {
+    const b = batches[i];
+    assert.equal(b.frameCount, b.endFrame - b.startFrame);
+    assert.ok(b.frameCount <= 150);
+    if (i > 0) {
+      assert.equal(b.startFrame, batches[i - 1].endFrame);
+    }
+    covered += b.frameCount;
+  }
+  assert.equal(covered, 14400);
+
+  // Partial non-zero segment offset
+  const partial = planBoundedWorkerBatches(100, 520, 150);
+  assert.deepEqual(
+    partial.map((b) => [b.startFrame, b.endFrame]),
+    [
+      [100, 250],
+      [250, 400],
+      [400, 520],
+    ]
+  );
+});
+
+test('computeLosslessExportBudget never caps or mutates 4K, 2K, or 1080p dimensions or fps across all sensitivities', () => {
+  for (const sensitivity of ['aggressive', 'standard', 'relaxed'] as const) {
+    const budget4k = computeLosslessExportBudget({
+      width: 3840,
+      height: 2160,
+      fps: 60,
+      workerMode: 'mjpeg',
+      sensitivity,
+      deviceMemoryGb: 2,
+      cpuCores: 2,
+      usedHeapMb: 1900,
+      heapLimitMb: 2048,
+      isHardwareGpu: false,
+    });
+    assert.equal(budget4k.width, 3840);
+    assert.equal(budget4k.height, 2160);
+    assert.equal(budget4k.fps, 60);
+  }
+});
+
+test('Aggressive, Standard, and Relaxed sensitivities scale worker recycle cadence, bursts, and RAM ceilings monotonically', () => {
+  const base = {
     width: 3840,
     height: 2160,
     fps: 60,
-    workerMode: 'mjpeg',
-    pacingMode: 'low-ram',
-    deviceMemoryGb: 2,
-    cpuCores: 2,
-    usedHeapMb: 1900,
-    heapLimitMb: 2048,
-    isHardwareGpu: false,
-  });
-
-  // 100% exact requested resolution & FPS preserved even under critical low-RAM conditions
-  assert.equal(budget4k.width, 3840);
-  assert.equal(budget4k.height, 2160);
-  assert.equal(budget4k.fps, 60);
-  // Strictly bounded concurrency & streaming burst to prevent OOM
-  assert.equal(budget4k.maxWorkers, 1);
-  assert.equal(budget4k.ringBufferSize, 1);
-  assert.equal(budget4k.chunkFrameCount, 4);
-  assert.equal(budget4k.maxInFlightChunks, 0);
-  assert.equal(budget4k.heapPressureLevel, 'critical');
-  assert.ok(budget4k.yieldPauseMs >= 30);
-});
-
-test('computeLosslessExportBudget scales workers safely for 4K vs 1080p based on RAM and GPU', () => {
-  const laptop4k = computeLosslessExportBudget({
-    width: 3840,
-    height: 2160,
-    fps: 60,
-    workerMode: 'mjpeg',
-    pacingMode: 'auto',
-    deviceMemoryGb: 8,
-    cpuCores: 8,
+    workerMode: 'mjpeg' as const,
+    deviceMemoryGb: 32,
+    cpuCores: 16,
     isHardwareGpu: true,
-  });
-  assert.equal(laptop4k.maxWorkers, 1);
-  assert.equal(laptop4k.chunkFrameCount, 6);
+    serverMemory: {
+      totalMb: 32768,
+      freeMb: 24576,
+      usedMb: 8192,
+      usedRatio: 0.25,
+      serverRssMb: 160,
+      serverHeapMb: 60,
+    },
+  };
 
-  const workstation4k = computeLosslessExportBudget({
+  const agg = computeLosslessExportBudget({ ...base, sensitivity: 'aggressive' });
+  const std = computeLosslessExportBudget({ ...base, sensitivity: 'standard' });
+  const rel = computeLosslessExportBudget({ ...base, sensitivity: 'relaxed' });
+
+  assert.equal(agg.maxWorkers, 1);
+  assert.equal(std.maxWorkers, 1);
+  assert.equal(rel.maxWorkers, 2);
+
+  assert.equal(agg.workerRecycleFrames, MEMORY_GUARD_SENSITIVITY_PROFILES.aggressive.workerRecycleFrames4k);
+  assert.equal(std.workerRecycleFrames, MEMORY_GUARD_SENSITIVITY_PROFILES.standard.workerRecycleFrames4k);
+  assert.equal(rel.workerRecycleFrames, MEMORY_GUARD_SENSITIVITY_PROFILES.relaxed.workerRecycleFrames4k);
+  assert.ok(agg.workerRecycleFrames < std.workerRecycleFrames);
+  assert.ok(std.workerRecycleFrames < rel.workerRecycleFrames);
+
+  assert.ok(agg.chunkFrameCount < std.chunkFrameCount);
+  assert.ok(std.chunkFrameCount < rel.chunkFrameCount);
+  assert.ok(agg.systemRamCeilingPct < std.systemRamCeilingPct);
+  assert.ok(std.systemRamCeilingPct < rel.systemRamCeilingPct);
+  assert.equal(agg.recommendedPipeline, 'server-nvenc');
+});
+
+test('recoveredFromCrash defaults to aggressive sensitivity, 1 worker, and server-nvenc while keeping full 4K quality', () => {
+  const recovered = computeLosslessExportBudget({
     width: 3840,
     height: 2160,
     fps: 60,
     workerMode: 'webcodecs',
-    pacingMode: 'auto',
+    recoveredFromCrash: true,
     deviceMemoryGb: 16,
-    cpuCores: 12,
+    cpuCores: 16,
     isHardwareGpu: true,
   });
-  assert.equal(workstation4k.maxWorkers, 2);
-  assert.equal(workstation4k.chunkFrameCount, 12);
 
-  const desktop1080p = computeLosslessExportBudget({
-    width: 1920,
-    height: 1080,
-    fps: 60,
-    workerMode: 'webcodecs',
-    pacingMode: 'auto',
-    deviceMemoryGb: 16,
-    cpuCores: 12,
-    isHardwareGpu: true,
-  });
-  assert.equal(desktop1080p.maxWorkers, 3);
-  assert.equal(desktop1080p.chunkFrameCount, 24);
-  assert.ok(desktop1080p.estimatedPeakBufferMb < 350);
+  assert.equal(recovered.width, 3840);
+  assert.equal(recovered.height, 2160);
+  assert.equal(recovered.fps, 60);
+  assert.equal(recovered.sensitivity, 'aggressive');
+  assert.equal(recovered.pacingMode, 'low-ram');
+  assert.equal(recovered.maxWorkers, 1);
+  assert.equal(recovered.ringBufferSize, 1);
+  assert.equal(recovered.maxInFlightChunks, 0);
+  assert.equal(recovered.chunkFrameCount, 4);
+  assert.equal(recovered.workerRecycleFrames, 150);
+  assert.equal(recovered.recommendedPipeline, 'server-nvenc');
 });
 
-test('low-ram pacing mode strictly enforces 1 sequential worker with smaller bursts and lower peak buffer', () => {
-  const auto2k = computeLosslessExportBudget({
-    width: 2560,
-    height: 1440,
-    fps: 60,
-    workerMode: 'mjpeg',
-    pacingMode: 'auto',
-    deviceMemoryGb: 16,
-    cpuCores: 8,
-    isHardwareGpu: true,
-  });
-  const lowRam2k = computeLosslessExportBudget({
-    width: 2560,
-    height: 1440,
-    fps: 60,
-    workerMode: 'mjpeg',
-    pacingMode: 'low-ram',
-    deviceMemoryGb: 16,
-    cpuCores: 8,
-    isHardwareGpu: true,
-  });
-
-  assert.equal(auto2k.width, lowRam2k.width);
-  assert.equal(auto2k.height, lowRam2k.height);
-  assert.equal(lowRam2k.maxWorkers, 1);
-  assert.equal(lowRam2k.maxInFlightChunks, 0);
-  assert.ok(lowRam2k.chunkFrameCount < auto2k.chunkFrameCount);
-  assert.ok(lowRam2k.estimatedPeakBufferMb < auto2k.estimatedPeakBufferMb);
-});
-
-test('paceExportMemoryBetweenChunks yields cleanly in low-ram pacing mode', async () => {
+test('paceExportMemoryBetweenChunks throttles & polls server memory until PC RAM drops below ceiling', async () => {
+  let pollCalls = 0;
   const result = await paceExportMemoryBetweenChunks({
-    pacingMode: 'low-ram',
+    sensitivity: 'aggressive',
     baseYieldPauseMs: 5,
+    maxCooldownMs: 600,
+    serverMemory: {
+      totalMb: 16384,
+      freeMb: 1500,
+      usedMb: 14884,
+      usedRatio: 0.908,
+      serverRssMb: 280,
+      serverHeapMb: 100,
+    },
+    pollServerMemory: async () => {
+      pollCalls += 1;
+      return {
+        totalMb: 16384,
+        freeMb: 9000,
+        usedMb: 7384,
+        usedRatio: 0.45,
+        serverRssMb: 180,
+        serverHeapMb: 70,
+      };
+    },
   });
-  assert.ok(result.pauseMs >= 12);
-  assert.equal(result.heapPressure, 'normal');
+
+  assert.equal(result.throttledByCeiling, true);
+  assert.equal(pollCalls, 1);
+  assert.equal(result.systemPressure, 'normal');
+  assert.ok(result.pauseMs >= 90);
 });
 
-test('recoveredFromCrash forces 1-worker low-ram pacing and recommends server-nvenc while keeping full 4K quality', () => {
-  const recovered = computeLosslessExportBudget({
+test('gpuUtilizationMode max-gpu saturates GPU with higher workers/bursts and 0ms yield under normal RAM, while still throttling on critical RAM', () => {
+  const normalSys = {
+    totalMb: 32768,
+    freeMb: 22000,
+    usedMb: 10768,
+    usedRatio: 0.328,
+    serverRssMb: 180,
+    serverHeapMb: 70,
+  };
+
+  const balanced = computeLosslessExportBudget({
     width: 3840,
     height: 2160,
     fps: 60,
-    workerMode: 'webcodecs',
-    pacingMode: 'auto',
-    recoveredFromCrash: true,
+    workerMode: 'mjpeg',
+    sensitivity: 'standard',
+    gpuUtilizationMode: 'balanced',
+    deviceMemoryGb: 32,
+    cpuCores: 16,
+    isHardwareGpu: true,
+    serverMemory: normalSys,
+  });
+
+  const maxGpu = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'mjpeg',
+    sensitivity: 'standard',
+    gpuUtilizationMode: 'max-gpu',
+    deviceMemoryGb: 32,
+    cpuCores: 16,
+    isHardwareGpu: true,
+    serverMemory: normalSys,
+  });
+
+  assert.ok(maxGpu.maxWorkers > balanced.maxWorkers, 'max-gpu should dispatch more parallel workers');
+  assert.ok(maxGpu.chunkFrameCount > balanced.chunkFrameCount, 'max-gpu should use larger GPU frame bursts');
+  assert.ok(maxGpu.maxInFlightChunks >= 1, 'max-gpu should pipeline in-flight chunks');
+  assert.equal(maxGpu.yieldPauseMs, 0, 'max-gpu should not stall GPU with sleep delays under normal RAM');
+
+  // Under critical RAM pressure, RAM guard MUST still override and throttle safely!
+  const criticalRam = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'mjpeg',
+    sensitivity: 'standard',
+    gpuUtilizationMode: 'max-gpu',
     deviceMemoryGb: 16,
     cpuCores: 16,
     isHardwareGpu: true,
+    serverMemory: {
+      totalMb: 16384,
+      freeMb: 900,
+      usedMb: 15484,
+      usedRatio: 0.945,
+      serverRssMb: 400,
+      serverHeapMb: 150,
+    },
   });
-
-  assert.equal(recovered.width, 3840);
-  assert.equal(recovered.height, 2160);
-  assert.equal(recovered.fps, 60);
-  assert.equal(recovered.pacingMode, 'low-ram');
-  assert.equal(recovered.maxWorkers, 1);
-  assert.equal(recovered.ringBufferSize, 1);
-  assert.equal(recovered.maxInFlightChunks, 0);
-  assert.equal(recovered.chunkFrameCount, 4);
-  assert.ok(recovered.yieldPauseMs >= 20);
-  assert.equal(recovered.recommendedPipeline, 'server-nvenc');
+  assert.equal(criticalRam.maxWorkers, 1);
+  assert.equal(criticalRam.maxInFlightChunks, 0);
+  assert.ok(criticalRam.yieldPauseMs > 0);
 });
 
-test('4K export on <=8GB deviceMemory caps ringBufferSize=1 and recommends server-nvenc', () => {
-  const budget = computeLosslessExportBudget({
-    width: 3840,
-    height: 2160,
-    fps: 60,
-    workerMode: 'webcodecs',
-    pacingMode: 'auto',
-    deviceMemoryGb: 8,
-    cpuCores: 12,
-    isHardwareGpu: true,
-  });
-  assert.equal(budget.maxWorkers, 1);
-  assert.equal(budget.ringBufferSize, 1);
-  assert.equal(budget.recommendedPipeline, 'server-nvenc');
-});
-
-test('recoveredFromCrash forces 1-worker low-ram pacing and recommends server-nvenc while keeping full 4K quality', () => {
-  const recovered = computeLosslessExportBudget({
-    width: 3840,
-    height: 2160,
-    fps: 60,
-    workerMode: 'webcodecs',
-    pacingMode: 'auto',
-    recoveredFromCrash: true,
-    deviceMemoryGb: 16,
-    cpuCores: 16,
-    isHardwareGpu: true,
-  });
-
-  assert.equal(recovered.width, 3840);
-  assert.equal(recovered.height, 2160);
-  assert.equal(recovered.fps, 60);
-  assert.equal(recovered.pacingMode, 'low-ram');
-  assert.equal(recovered.maxWorkers, 1);
-  assert.equal(recovered.ringBufferSize, 1);
-  assert.equal(recovered.maxInFlightChunks, 0);
-  assert.equal(recovered.chunkFrameCount, 4);
-  assert.ok(recovered.yieldPauseMs >= 20);
-  assert.equal(recovered.recommendedPipeline, 'server-nvenc');
-});
-
-test('4K export on <=8GB deviceMemory caps ringBufferSize=1 and recommends server-nvenc', () => {
-  const budget = computeLosslessExportBudget({
-    width: 3840,
-    height: 2160,
-    fps: 60,
-    workerMode: 'webcodecs',
-    pacingMode: 'auto',
-    deviceMemoryGb: 8,
-    cpuCores: 12,
-    isHardwareGpu: true,
-  });
-  assert.equal(budget.maxWorkers, 1);
-  assert.equal(budget.ringBufferSize, 1);
-  assert.equal(budget.recommendedPipeline, 'server-nvenc');
-});
-
-test('recoveredFromCrash forces 1-worker low-ram pacing and recommends server-nvenc while keeping full 4K quality', () => {
-  const recovered = computeLosslessExportBudget({
-    width: 3840,
-    height: 2160,
-    fps: 60,
-    workerMode: 'webcodecs',
-    pacingMode: 'auto',
-    recoveredFromCrash: true,
-    deviceMemoryGb: 16,
-    cpuCores: 16,
-    isHardwareGpu: true,
-  });
-
-  assert.equal(recovered.width, 3840);
-  assert.equal(recovered.height, 2160);
-  assert.equal(recovered.fps, 60);
-  assert.equal(recovered.pacingMode, 'low-ram');
-  assert.equal(recovered.maxWorkers, 1);
-  assert.equal(recovered.ringBufferSize, 1);
-  assert.equal(recovered.maxInFlightChunks, 0);
-  assert.equal(recovered.chunkFrameCount, 4);
-  assert.ok(recovered.yieldPauseMs >= 20);
-  assert.equal(recovered.recommendedPipeline, 'server-nvenc');
-});
-
-test('4K export on <=8GB deviceMemory caps ringBufferSize=1 and recommends server-nvenc', () => {
-  const budget = computeLosslessExportBudget({
-    width: 3840,
-    height: 2160,
-    fps: 60,
-    workerMode: 'webcodecs',
-    pacingMode: 'auto',
-    deviceMemoryGb: 8,
-    cpuCores: 12,
-    isHardwareGpu: true,
-  });
-  assert.equal(budget.maxWorkers, 1);
-  assert.equal(budget.ringBufferSize, 1);
-  assert.equal(budget.recommendedPipeline, 'server-nvenc');
-});
