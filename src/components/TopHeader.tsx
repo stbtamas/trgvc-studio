@@ -768,6 +768,18 @@ export function TopHeader({
                 <button
                   type="button"
                   role="menuitem"
+                  data-testid="menu-view-instructions"
+                  onClick={() => runMenuAction(() => window.__showVexoraPromo?.('instructions'))}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <FileText className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    <span>README &amp; Instructions Guide</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
                   data-testid="menu-view-promo-page"
                   onClick={() => runMenuAction(() => window.__showVexoraPromo?.())}
                   className={menuItemClass}

@@ -13,7 +13,7 @@ declare global {
   interface Window {
     __vexoraInitialSection?: StudioSectionId;
     __launchVexoraStudio?: (section?: StudioSectionId) => void;
-    __showVexoraPromo?: () => void;
+    __showVexoraPromo?: (anchorId?: string) => void;
   }
 }
 
@@ -65,7 +65,7 @@ function launchStudio(section?: StudioSectionId) {
   window.dispatchEvent(new CustomEvent('vexora:select-section', { detail: targetSection }));
 }
 
-function showPromoPage() {
+function showPromoPage(anchorId?: string) {
   const promoEl = document.getElementById('vexora-promo-page');
   const rootEl = document.getElementById('root');
 
@@ -78,11 +78,19 @@ function showPromoPage() {
     promoEl.style.display = '';
   }
 
+  const cleanAnchor = typeof anchorId === 'string' ? anchorId.replace(/^#/, '').trim() : '';
   try {
-    const cleanUrl = window.location.pathname;
+    const cleanUrl = cleanAnchor ? `${window.location.pathname}#${cleanAnchor}` : window.location.pathname;
     window.history.replaceState(null, '', cleanUrl);
   } catch {
     // Ignore restricted history API
+  }
+  if (cleanAnchor) {
+    const targetEl = document.getElementById(cleanAnchor);
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+      return;
+    }
   }
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
