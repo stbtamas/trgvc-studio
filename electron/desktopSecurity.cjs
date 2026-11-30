@@ -3,9 +3,15 @@
 const path = require('node:path');
 
 const ALLOWED_AUTH_HOSTS = new Set([
+  'google.com',
   'accounts.google.com',
   'accounts.youtube.com',
   'apis.google.com',
+  'consent.google.com',
+  'myaccount.google.com',
+  'gds.google.com',
+  'ogs.google.com',
+  'www.google.com',
   'ssl.gstatic.com',
   'www.gstatic.com',
   'securetoken.googleapis.com',
@@ -13,6 +19,9 @@ const ALLOWED_AUTH_HOSTS = new Set([
 ]);
 
 const ALLOWED_AUTH_SUFFIXES = [
+  '.google.com',
+  '.gstatic.com',
+  '.googleapis.com',
   '.firebaseapp.com',
   '.web.app',
   '.googleusercontent.com',
@@ -69,9 +78,12 @@ function isAllowedAuthPopupUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
     if (ALLOWED_AUTH_HOSTS.has(host)) return true;
-    return ALLOWED_AUTH_SUFFIXES.some((suffix) => host.endsWith(suffix));
+    return ALLOWED_AUTH_SUFFIXES.some(
+      (suffix) => host.endsWith(suffix) && host.length > suffix.length
+    );
   } catch {
     return false;
   }
@@ -97,8 +109,39 @@ function sanitizeElectronUserAgentForGoogleAuth(rawUa) {
   return ua
     .replace(/\sElectron\/[^\s]+/gi, '')
     .replace(/\strgvc-studio\/[^\s]+/gi, '')
+    .replace(/\svexora-studio\/[^\s]+/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * Removes Electron / custom app tokens from Chromium Client Hints headers
+ * (`Sec-CH-UA`, `Sec-CH-UA-Full-Version-List`) so Google OAuth does not reject
+ * desktop sign-in with HTTP 403 `disallowed_useragent`.
+ */
+function sanitizeSecChUaForGoogleAuth(rawHeader, chromeVersion = '136') {
+  const versionMatch = String(chromeVersion || '136').match(/^\d+/);
+  const major = versionMatch ? versionMatch[0] : '136';
+  const fallback = `"Chromium";v="${major}", "Google Chrome";v="${major}", "Not.A/Brand";v="99"`;
+  if (typeof rawHeader !== 'string' || !rawHeader.trim()) {
+    return fallback;
+  }
+  const filtered = rawHeader
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part && !/electron|trgvc|vexora/i.test(part));
+  if (filtered.length === 0) {
+    return fallback;
+  }
+  const hasChrome = filtered.some((part) => /"Google Chrome"/i.test(part));
+  if (!hasChrome) {
+    filtered.push(`"Google Chrome";v="${major}"`);
+  }
+  return filtered.join(', ');
+}
+
+function isAllowedTitleBarTheme(theme) {
+  return theme === 'dark' || theme === 'light';
 }
 
 /**
@@ -188,6 +231,8 @@ module.exports = {
   isAllowedAuthPopupUrl,
   isAllowedAuthPopupInitialUrl,
   sanitizeElectronUserAgentForGoogleAuth,
+  sanitizeSecChUaForGoogleAuth,
+  isAllowedTitleBarTheme,
   isAllowedGithubUpdateUrl,
   shouldSendGithubAuthHeader,
   isSafeExternalUrl,

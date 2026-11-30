@@ -3,6 +3,7 @@ export interface FormattedAuthError {
   message: string;
   canOfferRedirectFallback: boolean;
   isBenignCancel: boolean;
+  consoleSettingsUrl?: string;
 }
 
 /**
@@ -24,7 +25,8 @@ export function extractFirebaseAuthCode(error: unknown): string {
  */
 export function formatFirebaseAuthError(
   error: unknown,
-  currentHostname = ''
+  currentHostname = '',
+  projectId = ''
 ): FormattedAuthError {
   const code = extractFirebaseAuthCode(error);
   const rawMessage = error instanceof Error ? error.message : String(error ?? '');
@@ -33,14 +35,14 @@ export function formatFirebaseAuthError(
     case 'auth/popup-closed-by-user':
       return {
         code,
-        message: 'Google Sign-In popup was closed before finishing. Click Sign In to try again.',
+        message: 'Google Sign-In popup was closed before finishing. Click Try Again or use Redirect Sign-In.',
         canOfferRedirectFallback: true,
         isBenignCancel: true,
       };
     case 'auth/cancelled-popup-request':
       return {
         code,
-        message: 'Another sign-in window was already open. Please complete sign-in in the active popup or click Sign In again.',
+        message: 'Another sign-in window was already open. Please complete sign-in in the active popup or click Try Again.',
         canOfferRedirectFallback: false,
         isBenignCancel: true,
       };
@@ -59,12 +61,17 @@ export function formatFirebaseAuthError(
         isBenignCancel: false,
       };
     case 'auth/unauthorized-domain': {
-      const hostHint = currentHostname ? ` (${currentHostname})` : '';
+      const cleanHost = currentHostname.trim();
+      const hostHint = cleanHost ? ` (${cleanHost})` : '';
+      const safeProjectId = projectId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
       return {
         code,
-        message: `This app domain${hostHint} is not yet authorized in Firebase Authentication → Settings → Authorized Domains.`,
+        message: `Add "${cleanHost || 'localhost'}" under Firebase Authentication → Settings → Authorized Domains${hostHint ? '' : ''}, then click Try Again.`,
         canOfferRedirectFallback: false,
         isBenignCancel: false,
+        consoleSettingsUrl: safeProjectId
+          ? `https://console.firebase.google.com/project/${safeProjectId}/authentication/settings`
+          : undefined,
       };
     }
     case 'auth/network-request-failed':

@@ -11,7 +11,6 @@ import { StagePreview } from './components/StagePreview';
 import type { AIStudioTab } from './components/AIStudioSuiteModal';
 import type { StudioProToolsTab } from './components/StudioProToolsModal';
 import { TopHeader, type MobilePaneId, type StudioPrimarySection } from './components/TopHeader';
-import { DesktopTitleBar } from './components/DesktopTitleBar';
 import { AdobeToolRail } from './components/AdobeToolRail';
 import { DesktopStatusBar } from './components/DesktopStatusBar';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
@@ -4052,11 +4051,6 @@ export default function App() {
           }}
         />
 
-        <DesktopTitleBar
-          projectTitle={activeProjectName || config.trackTitle || undefined}
-          onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
-        />
-
         <TopHeader
           activeSection={activeSection}
           onSelectSection={handleSelectStudioSection}
@@ -4200,6 +4194,24 @@ export default function App() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {firebaseAuthErrorDetails?.consoleSettingsUrl && (
+                <a
+                  href={firebaseAuthErrorDetails.consoleSettingsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="auth-open-firebase-settings-link"
+                  onClick={(e) => {
+                    const bridge = getTrgvcDesktopBridge();
+                    if (bridge && firebaseAuthErrorDetails.consoleSettingsUrl) {
+                      e.preventDefault();
+                      void bridge.openExternal(firebaseAuthErrorDetails.consoleSettingsUrl);
+                    }
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-medium rounded-[4px] bg-white/10 hover:bg-white/15 border border-white/15 text-white transition-colors"
+                >
+                  Open Firebase Settings
+                </a>
+              )}
               <button
                 type="button"
                 data-testid="auth-retry-popup-btn"

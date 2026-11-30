@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('trgvcDesktop', Object.freeze({
 
   windowControl: (action) => ipcRenderer.invoke('trgvc:window-control', action),
 
+  setTitleBarTheme: (theme) => ipcRenderer.invoke('trgvc:set-titlebar-theme', theme),
+
   installGithubUpdate: (payload) => ipcRenderer.invoke('trgvc:install-github-update', payload),
 
   onWindowStateChange: (callback) => {

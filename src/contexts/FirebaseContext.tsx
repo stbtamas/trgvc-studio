@@ -193,7 +193,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         const formatted = formatFirebaseAuthError(
           err,
-          typeof window !== 'undefined' ? window.location.hostname : ''
+          typeof window !== 'undefined' ? window.location.hostname : '',
+          auth.app.options.projectId || ''
         );
         if (!formatted.isBenignCancel) {
           setAuthError(formatted.message);
@@ -322,7 +323,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       const formatted = formatFirebaseAuthError(
         err,
-        typeof window !== 'undefined' ? window.location.hostname : ''
+        typeof window !== 'undefined' ? window.location.hostname : '',
+        auth.app.options.projectId || ''
       );
       setAuthError(formatted.message);
       setAuthErrorDetails(formatted);
@@ -341,7 +343,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       const formatted = formatFirebaseAuthError(
         err,
-        typeof window !== 'undefined' ? window.location.hostname : ''
+        typeof window !== 'undefined' ? window.location.hostname : '',
+        auth.app.options.projectId || ''
       );
       setAuthError(formatted.message);
       setAuthErrorDetails(formatted);
@@ -358,7 +361,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       const formatted = formatFirebaseAuthError(
         err,
-        typeof window !== 'undefined' ? window.location.hostname : ''
+        typeof window !== 'undefined' ? window.location.hostname : '',
+        auth.app.options.projectId || ''
       );
       setAuthError(formatted.message);
       setAuthErrorDetails(formatted);

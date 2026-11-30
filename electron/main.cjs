@@ -11,6 +11,8 @@ const {
   isAllowedAuthPopupUrl,
   isAllowedAuthPopupInitialUrl,
   sanitizeElectronUserAgentForGoogleAuth,
+  sanitizeSecChUaForGoogleAuth,
+  isAllowedTitleBarTheme,
   isAllowedGithubUpdateUrl,
   shouldSendGithubAuthHeader,
   isAllowedWindowAction,
@@ -593,9 +595,9 @@ function createMainWindow(port) {
       ? {
           titleBarStyle: 'hidden',
           titleBarOverlay: {
-            color: '#252525',
-            symbolColor: '#ebebeb',
-            height: 32,
+            color: '#21252d',
+            symbolColor: '#f0f2f5',
+            height: 44,
           },
         }
       : {}),
@@ -609,23 +611,24 @@ function createMainWindow(port) {
     },
   });
 
-  // Strict origin confinement: never allow top-level navigation outside our local desktop server
+  // Strict origin confinement: permit local embedded server + HTTPS Firebase/Google OAuth redirect flows
   win.webContents.on('will-navigate', (event, targetUrl) => {
-    if (!isAllowedAppOrigin(targetUrl, port)) {
-      event.preventDefault();
-      if (isSafeExternalUrl(targetUrl)) {
-        void shell.openExternal(targetUrl);
-      }
+    if (isAllowedAppOrigin(targetUrl, port) || isAllowedAuthPopupUrl(targetUrl)) {
+      return;
+    }
+    event.preventDefault();
+    if (isSafeExternalUrl(targetUrl)) {
+      void shell.openExternal(targetUrl);
     }
   });
 
   // Allow Firebase / Google Auth OAuth popups (including initial about:blank handoff) in isolated child windows
+  // Omit `parent: win` on Windows so 2FA dialogs, focus, and window.opener polling work cleanly.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedAuthPopupInitialUrl(url)) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          parent: win,
           modal: false,
           width: 520,
           height: 680,
@@ -647,7 +650,7 @@ function createMainWindow(port) {
   });
 
   // Harden every child auth popup: strip Electron token from User-Agent (avoids Google 403 disallowed_useragent)
-  // and restrict popup navigations strictly to Firebase/Google Auth or local app origin
+  // and restrict popup navigations/redirects strictly to Firebase/Google Auth or local app origin
   win.webContents.on('did-create-window', (childWin) => {
     try {
       const cleanUa = sanitizeElectronUserAgentForGoogleAuth(childWin.webContents.getUserAgent());
@@ -658,18 +661,31 @@ function createMainWindow(port) {
       // Ignore UA override errors
     }
 
-    childWin.webContents.on('will-navigate', (event, targetUrl) => {
+    const guardAuthNavigation = (event, targetUrl) => {
       if (
         !isAllowedAuthPopupInitialUrl(targetUrl) &&
         !isAllowedAppOrigin(targetUrl, port)
       ) {
         event.preventDefault();
       }
-    });
+    };
+
+    childWin.webContents.on('will-navigate', guardAuthNavigation);
+    childWin.webContents.on('will-redirect', guardAuthNavigation);
 
     childWin.webContents.setWindowOpenHandler(({ url: nestedUrl }) => {
       if (isAllowedAuthPopupUrl(nestedUrl)) {
-        return { action: 'allow' };
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            autoHideMenuBar: true,
+            webPreferences: {
+              nodeIntegration: false,
+              contextIsolation: true,
+              sandbox: true,
+            },
+          },
+        };
       }
       return { action: 'deny' };
     });
@@ -893,6 +909,30 @@ function registerIpcHandlers() {
       case 'close':
         mainWindow.close();
         break;
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle('trgvc:set-titlebar-theme', (event, theme) => {
+    assertTrustedSender(event);
+    if (!isAllowedTitleBarTheme(theme)) {
+      return { ok: false };
+    }
+    if (
+      process.platform === 'win32' &&
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      typeof mainWindow.setTitleBarOverlay === 'function'
+    ) {
+      try {
+        mainWindow.setTitleBarOverlay(
+          theme === 'light'
+            ? { color: '#ededed', symbolColor: '#1e1e1e', height: 44 }
+            : { color: '#21252d', symbolColor: '#f0f2f5', height: 44 }
+        );
+      } catch {
+        // Ignore on unsupported OS builds
+      }
     }
     return { ok: true };
   });
@@ -1220,20 +1260,36 @@ app.whenReady().then(async () => {
       callback(isAllowedAppOrigin(originUrl, port) && allowedPermissions.has(permission));
     });
 
-    // Ensure Google OAuth requests never carry an Electron User-Agent token
+    // Ensure Google OAuth requests never carry Electron User-Agent or Sec-CH-UA client hint tokens
+    const sanitizedFallbackUa = sanitizeElectronUserAgentForGoogleAuth(app.userAgentFallback || '');
+    if (sanitizedFallbackUa) {
+      app.userAgentFallback = sanitizedFallbackUa;
+    }
+
     session.defaultSession.webRequest.onBeforeSendHeaders(
       {
         urls: [
-          'https://accounts.google.com/*',
-          'https://apis.google.com/*',
+          'https://google.com/*',
+          'https://*.google.com/*',
+          'https://*.googleapis.com/*',
+          'https://*.gstatic.com/*',
           'https://*.firebaseapp.com/*',
-          'https://identitytoolkit.googleapis.com/*',
+          'https://*.web.app/*',
         ],
       },
       (details, callback) => {
         const headers = { ...details.requestHeaders };
-        if (headers['User-Agent']) {
-          headers['User-Agent'] = sanitizeElectronUserAgentForGoogleAuth(headers['User-Agent']);
+        const chromeVer = process.versions.chrome || '136';
+        for (const key of Object.keys(headers)) {
+          const lower = key.toLowerCase();
+          if (lower === 'user-agent' && typeof headers[key] === 'string') {
+            headers[key] = sanitizeElectronUserAgentForGoogleAuth(headers[key]);
+          } else if (
+            (lower === 'sec-ch-ua' || lower === 'sec-ch-ua-full-version-list') &&
+            typeof headers[key] === 'string'
+          ) {
+            headers[key] = sanitizeSecChUaForGoogleAuth(headers[key], chromeVer);
+          }
         }
         callback({ requestHeaders: headers });
       }

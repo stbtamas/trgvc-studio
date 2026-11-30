@@ -19,11 +19,16 @@ test('formatFirebaseAuthError produces clear messages and offers redirect fallba
 
   const domain = formatFirebaseAuthError(
     { code: 'auth/unauthorized-domain' },
-    'example.run.app'
+    'example.run.app',
+    'trgvc-website-514821'
   );
   assert.equal(domain.canOfferRedirectFallback, false);
   assert.match(domain.message, /example\.run\.app/);
   assert.match(domain.message, /Authorized Domains/i);
+  assert.equal(
+    domain.consoleSettingsUrl,
+    'https://console.firebase.google.com/project/trgvc-website-514821/authentication/settings'
+  );
 
   const closed = formatFirebaseAuthError({ code: 'auth/popup-closed-by-user' });
   assert.equal(closed.isBenignCancel, true);

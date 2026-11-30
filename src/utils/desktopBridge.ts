@@ -68,6 +68,7 @@ export interface TrgvcDesktopBridge {
   openAppFolder: (folderKey: 'install' | 'logs') => Promise<{ ok: boolean; path?: string }>;
   openApiKeyManager: () => Promise<{ launched: boolean }>;
   windowControl: (action: TrgvcDesktopWindowAction) => Promise<{ ok: boolean }>;
+  setTitleBarTheme?: (theme: 'dark' | 'light') => Promise<{ ok: boolean }>;
   installGithubUpdate?: (payload: {
     downloadUrl: string;
     version?: string;

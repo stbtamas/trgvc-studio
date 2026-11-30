@@ -9,6 +9,8 @@ const desktopSecurity = require('../../electron/desktopSecurity.cjs') as {
   isAllowedAuthPopupUrl: (url: string) => boolean;
   isAllowedAuthPopupInitialUrl: (url: string) => boolean;
   sanitizeElectronUserAgentForGoogleAuth: (ua: string) => string;
+  sanitizeSecChUaForGoogleAuth: (header: string, chromeVersion?: string) => string;
+  isAllowedTitleBarTheme: (theme: string) => boolean;
   isAllowedGithubUpdateUrl: (url: string) => boolean;
   shouldSendGithubAuthHeader: (url: string) => boolean;
   isSafeExternalUrl: (url: string) => boolean;
@@ -32,11 +34,27 @@ test('isAllowedAuthPopupUrl and initial handoff allow Firebase & Google OAuth po
     true
   );
   assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://consent.google.com/m?continue=https://accounts.google.com'),
+    true
+  );
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://myaccount.google.com/intro'),
+    true
+  );
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://www.google.com/recaptcha/api2/anchor'),
+    true
+  );
+  assert.equal(
     desktopSecurity.isAllowedAuthPopupUrl('https://trgvc-website-514821.firebaseapp.com/__/auth/handler'),
     true
   );
   assert.equal(
     desktopSecurity.isAllowedAuthPopupUrl('http://accounts.google.com/insecure'),
+    false
+  );
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://user:pass@accounts.google.com/o/oauth2/auth'),
     false
   );
   assert.equal(
@@ -51,7 +69,7 @@ test('isAllowedAuthPopupUrl and initial handoff allow Firebase & Google OAuth po
   );
 });
 
-test('sanitizeElectronUserAgentForGoogleAuth removes Electron token to prevent Google 403 disallowed_useragent', () => {
+test('sanitizeElectronUserAgentForGoogleAuth and sanitizeSecChUaForGoogleAuth remove Electron tokens', () => {
   const raw =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) trgvc-studio/2.0.0 Chrome/136.0.0.0 Electron/45.5.0 Safari/537.36';
   const cleaned = desktopSecurity.sanitizeElectronUserAgentForGoogleAuth(raw);
@@ -59,6 +77,18 @@ test('sanitizeElectronUserAgentForGoogleAuth removes Electron token to prevent G
   assert.doesNotMatch(cleaned, /trgvc-studio\//i);
   assert.match(cleaned, /Chrome\/136\.0\.0\.0/);
   assert.match(cleaned, /Safari\/537\.36/);
+
+  const cleanedHints = desktopSecurity.sanitizeSecChUaForGoogleAuth(
+    '"Not)A;Brand";v="99", "Chromium";v="136", "Electron";v="36"',
+    '136.0.7103.48'
+  );
+  assert.doesNotMatch(cleanedHints, /Electron/i);
+  assert.match(cleanedHints, /"Google Chrome";v="136"/);
+  assert.match(cleanedHints, /"Chromium";v="136"/);
+
+  assert.equal(desktopSecurity.isAllowedTitleBarTheme('dark'), true);
+  assert.equal(desktopSecurity.isAllowedTitleBarTheme('light'), true);
+  assert.equal(desktopSecurity.isAllowedTitleBarTheme('invalid'), false);
 });
 
 test('isAllowedGithubUpdateUrl and shouldSendGithubAuthHeader permit GitHub CDN redirects safely without leaking tokens', () => {
