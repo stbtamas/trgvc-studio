@@ -929,19 +929,9 @@ export function PictureEditorWorkspace({
   const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastExternalIdRef = useRef<string | null>(null);
 
-  const [photos, setPhotos] = useState<PhotoAssetItem[]>(() => {
-    const concert = createProceduralSampleCanvas('concert', 1280, 720);
-    const sunset = createProceduralSampleCanvas('sunset', 1280, 800);
-    const vinyl = createProceduralSampleCanvas('vinyl', 1080, 1080);
+  const [photos, setPhotos] = useState<PhotoAssetItem[]>([]);
 
-    return [
-      createInitialPhotoAsset('sample-concert-stage', 'Anamorphic_Stage_Beams.png', concert),
-      createInitialPhotoAsset('sample-sunset-ridge', 'Twilight_Mountain_Horizon.png', sunset),
-      createInitialPhotoAsset('sample-vinyl-macro', 'Studio_Vinyl_Sleeve_1x1.png', vinyl),
-    ];
-  });
-
-  const [selectedPhotoId, setSelectedPhotoId] = useState<string>('sample-concert-stage');
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string>('');
   const [showFilmstrip, setShowFilmstrip] = useState<boolean>(true);
   const [showQuickFilters, setShowQuickFilters] = useState<boolean>(true);
   const [draggingQuickFilter, setDraggingQuickFilter] = useState<QuickFilterPreset | null>(null);
@@ -1008,30 +998,7 @@ export function PictureEditorWorkspace({
   const [isAiUpscaling, setIsAiUpscaling] = useState<boolean>(false);
   const [aiUpscaleError, setAiUpscaleError] = useState<string | null>(null);
 
-  // Load authentic TRGVC Crest artwork once mounted
-  useEffect(() => {
-    let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (cancelled || img.naturalWidth === 0) return;
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth;
-      c.height = img.naturalHeight;
-      const ctx = c.getContext('2d');
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0);
-      const item = createInitialPhotoAsset('sample-trgvc-emblem', 'TRGVC_Master_Emblem.png', c);
-      setPhotos((prev) => {
-        if (prev.some((p) => p.id === item.id)) return prev;
-        return [item, ...prev];
-      });
-    };
-    img.src = '/assets/aistudio/logoback_18eb1053.png';
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // External images from AI Lab or Audio Stage are imported below
 
   // Receive external images from AI Lab or Audio Stage
   useEffect(() => {
@@ -1164,6 +1131,11 @@ export function PictureEditorWorkspace({
 
   const handleCanvasFilterDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
+      if (e.dataTransfer.types.includes('Files')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        return;
+      }
       if (!hasQuickFilterDragData(e.dataTransfer)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
@@ -2537,7 +2509,21 @@ export function PictureEditorWorkspace({
             }}
             className="flex-1 overflow-y-auto studio-scroll p-1.5 space-y-1.5"
           >
-            {photos.map((item, idx) => {
+            {photos.length === 0 ? (
+              <div
+                data-testid="picture-bin-empty"
+                className="h-full min-h-[140px] flex flex-col items-center justify-center text-center px-2.5 py-5 rounded-[4px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/45 space-y-2"
+              >
+                <Upload className="w-4 h-4 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                <p className="text-[10.5px] font-medium text-[var(--studio-ink-secondary)]">
+                  No photos in bin
+                </p>
+                <p className="text-[9.5px] text-[var(--studio-ink-muted)] leading-snug">
+                  Drop PNG, JPG, or WebP files here.
+                </p>
+              </div>
+            ) : (
+              photos.map((item, idx) => {
               const selected = item.id === activePhoto?.id;
               const modified =
                 !isDefaultPhotoDevelopSettings(item.settings) ||
@@ -2624,7 +2610,8 @@ export function PictureEditorWorkspace({
                   )}
                 </div>
               );
-            })}
+              })
+            )}
           </div>
         </aside>
       )}
@@ -2969,7 +2956,17 @@ export function PictureEditorWorkspace({
           onDragEnter={handleCanvasFilterDragEnter}
           onDragOver={handleCanvasFilterDragOver}
           onDragLeave={handleCanvasFilterDragLeave}
-          onDrop={handleCanvasFilterDrop}
+          onDrop={(e) => {
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+              e.preventDefault();
+              canvasFilterDragDepthRef.current = 0;
+              setIsCanvasFilterDragOver(false);
+              setDraggingQuickFilter(null);
+              void handleImportFiles(e.dataTransfer.files);
+              return;
+            }
+            handleCanvasFilterDrop(e);
+          }}
           className={`flex-1 min-h-0 overflow-auto studio-scroll flex items-center justify-center p-4 relative bg-[#0c0d11] transition-colors ${
             isCanvasFilterDragOver ? 'bg-[#0c1422]' : ''
           }`}
@@ -3112,8 +3109,30 @@ export function PictureEditorWorkspace({
               })()}
             </div>
           ) : (
-            <div className="text-[12px] text-[var(--studio-ink-muted)]">
-              Import a photo to begin editing.
+            <div
+              data-testid="picture-canvas-empty-state"
+              className="flex flex-col items-center justify-center text-center px-8 py-8 max-w-sm rounded-lg border border-dashed border-[var(--studio-border-strong)] bg-[#11131a]/80 space-y-3"
+            >
+              <div className="w-11 h-11 rounded-md bg-[var(--studio-accent)]/12 border border-[var(--studio-accent)]/35 flex items-center justify-center">
+                <Aperture className="w-5 h-5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-[13px] font-semibold text-[var(--studio-ink)]">
+                  No photo open
+                </p>
+                <p className="text-[11px] text-[var(--studio-ink-muted)] leading-relaxed">
+                  Drop PNG, JPG, WebP, or AVIF images here or import from your computer to start editing.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="picture-empty-import-btn"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Import Photos</span>
+              </button>
             </div>
           )}
         </div>
@@ -3175,9 +3194,10 @@ export function PictureEditorWorkspace({
             {onSendToAiImageLab && (
               <button
                 type="button"
+                disabled={!activePhoto}
                 data-testid="picture-send-to-ai-btn"
                 onClick={handleSendToAiLab}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-40 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
               >
                 <Wand2 className="w-3 h-3 text-[var(--studio-accent-strong)]" />
                 <span>AI Image Lab</span>
@@ -3186,9 +3206,10 @@ export function PictureEditorWorkspace({
             {onApplyToAudioStage && (
               <button
                 type="button"
+                disabled={!activePhoto}
                 data-testid="picture-send-to-stage-btn"
                 onClick={() => void handleSendToAudioStage()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/45 text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-40 border border-[var(--studio-accent)]/45 text-[var(--studio-ink)] transition-colors whitespace-nowrap"
               >
                 <Send className="w-3 h-3 text-[var(--studio-accent-strong)]" />
                 <span>Send to Stage</span>
@@ -3196,9 +3217,10 @@ export function PictureEditorWorkspace({
             )}
             <button
               type="button"
+              disabled={!activePhoto}
               data-testid="picture-open-export-modal-btn"
               onClick={openExportAsModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 text-white transition-colors whitespace-nowrap"
             >
               <Download className="w-3 h-3" />
               <span>Export As…</span>

@@ -7,7 +7,6 @@ import {
 } from '../utils/audioMaster';
 import type { ResolvedAudioTrim } from '../utils/audioTrim';
 import type { DecodedAudioData, DetectedMusicalKey } from '../utils/bpmAnalyzer';
-import { DEMO_TRACK_META } from '../utils/demoAudio';
 import { EMPTY_AB_LOOP, type ABLoopRegion } from '../utils/studioWorkflow';
 import type { TimelinePlaybackRate } from '../utils/timelineEditor';
 
@@ -24,9 +23,9 @@ export function useAudioPlayback({
 }: UseAudioPlaybackParams) {
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState<string>('');
-  const [fileName, setFileName] = useState<string>('trgvc-nocturne-demo.wav');
-  const [isDemoTrack, setIsDemoTrack] = useState<boolean>(true);
-  const [duration, setDuration] = useState<number>(DEMO_TRACK_META.duration);
+  const [fileName, setFileName] = useState<string>('');
+  const [isDemoTrack, setIsDemoTrack] = useState<boolean>(false);
+  const [duration, setDuration] = useState<number>(0);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -35,12 +34,8 @@ export function useAudioPlayback({
   const [estimatedBpm, setEstimatedBpm] = useState<number>(120);
   const [detectedKey, setDetectedKey] = useState<DetectedMusicalKey | null>(null);
   const [decodedAudio, setDecodedAudio] = useState<DecodedAudioData | null>(null);
-  const [fullTrackPeaks, setFullTrackPeaks] = useState<number[]>(() =>
-    Array.from({ length: 72 }, (_, i) => 0.25 + 0.55 * Math.abs(Math.sin(i * 0.28)))
-  );
-  const [timelinePeaks, setTimelinePeaks] = useState<number[]>(() =>
-    Array.from({ length: 360 }, (_, i) => 0.25 + 0.55 * Math.abs(Math.sin(i * 0.12)))
-  );
+  const [fullTrackPeaks, setFullTrackPeaks] = useState<number[]>([]);
+  const [timelinePeaks, setTimelinePeaks] = useState<number[]>([]);
   const [timelineMarkers, setTimelineMarkers] = useState<TimelineMarker[]>([]);
   const [playbackRate, setPlaybackRate] = useState<TimelinePlaybackRate>(1);
   const [abLoop, setAbLoop] = useState<ABLoopRegion>(EMPTY_AB_LOOP);

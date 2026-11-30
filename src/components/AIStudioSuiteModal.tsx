@@ -489,7 +489,7 @@ export function AIStudioSuiteModal({
       if (!res.ok || !data.audioBase64) {
         throw new Error(data.error || 'Music generation failed.');
       }
-      const mimeType = data.mimeType || 'audio/wav';
+      const mimeType = data.mimeType || 'audio/mpeg';
       const blob = base64ToBlob(data.audioBase64, mimeType);
       const url = URL.createObjectURL(blob);
       setGeneratedMusic((prev) => {
@@ -873,7 +873,7 @@ export function AIStudioSuiteModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onOpenApiKeySettings && (
+            {!isDocked && onOpenApiKeySettings && (
               <button
                 type="button"
                 data-testid="ai-studio-api-key-btn"
@@ -1339,7 +1339,13 @@ export function AIStudioSuiteModal({
                           </button>
                           <a
                             href={generatedMusic.url}
-                            download={`trgvc-lyria-${Date.now()}.wav`}
+                            download={`trgvc-lyria-${Date.now()}.${
+                              generatedMusic.mimeType.includes('wav')
+                                ? 'wav'
+                                : generatedMusic.mimeType.includes('ogg')
+                                  ? 'ogg'
+                                  : 'mp3'
+                            }`}
                             className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] transition-colors"
                           >
                             <Download className="w-3.5 h-3.5" aria-hidden="true" />

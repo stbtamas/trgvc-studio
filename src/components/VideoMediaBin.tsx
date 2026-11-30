@@ -58,96 +58,8 @@ export interface VideoMediaBinProps {
   onAddPictureToTrack?: (asset: MediaBinAssetItem) => void;
   onAddAudioToTrack?: (asset: MediaBinAssetItem) => void;
   onBuildProxy?: (asset: MediaBinAssetItem) => void;
-  onLoadStarterMultiClip: () => void;
+  onLoadStarterMultiClip?: () => void;
 }
-
-const DEMO_VIDEO_ITEMS: readonly MediaBinAssetItem[] = [
-  {
-    id: 'demo-bin-1',
-    mediaKind: 'video',
-    name: 'Studio Cinema Reel A',
-    sourceKind: 'demo',
-    fileIndex: 0,
-    durationSec: 12,
-    width: 1920,
-    height: 1080,
-    codecLabel: 'Demo',
-  },
-  {
-    id: 'demo-bin-2',
-    mediaKind: 'video',
-    name: 'Wide Stage Camera B',
-    sourceKind: 'demo',
-    fileIndex: 0,
-    durationSec: 8,
-    width: 1920,
-    height: 1080,
-    codecLabel: 'Demo',
-  },
-  {
-    id: 'demo-bin-3',
-    mediaKind: 'video',
-    name: 'B-Roll Close-Up Reel C',
-    sourceKind: 'demo',
-    fileIndex: 0,
-    durationSec: 6,
-    width: 1920,
-    height: 1080,
-    codecLabel: 'Demo',
-  },
-];
-
-const DEMO_PICTURE_ITEMS: readonly MediaBinAssetItem[] = [
-  {
-    id: 'demo-pic-1',
-    mediaKind: 'picture',
-    name: 'Album Cover Plate.png',
-    sourceKind: 'demo',
-    fileIndex: 0,
-    durationSec: 5,
-    width: 1920,
-    height: 1080,
-    codecLabel: 'PNG',
-    demoPictureStyle: 'sunset-card',
-  },
-  {
-    id: 'demo-pic-2',
-    mediaKind: 'picture',
-    name: 'Studio Corner Badge.png',
-    sourceKind: 'demo',
-    fileIndex: 0,
-    durationSec: 6,
-    width: 1080,
-    height: 1080,
-    codecLabel: 'PNG',
-    demoPictureStyle: 'studio-badge',
-  },
-];
-
-const DEMO_AUDIO_ITEMS: readonly MediaBinAssetItem[] = [
-  {
-    id: 'demo-aud-1',
-    mediaKind: 'audio',
-    name: 'Ambient Synth Bed.wav',
-    sourceKind: 'demo',
-    fileIndex: 0,
-    durationSec: 10,
-    width: 0,
-    height: 0,
-    codecLabel: 'WAV 48k',
-  },
-  {
-    id: 'demo-aud-2',
-    mediaKind: 'audio',
-    name: 'Transition Whoosh SFX.wav',
-    sourceKind: 'demo',
-    fileIndex: 0,
-    durationSec: 3,
-    width: 0,
-    height: 0,
-    codecLabel: 'SFX',
-  },
-];
 
 export function VideoMediaBin({
   assets,
@@ -164,7 +76,6 @@ export function VideoMediaBin({
   onAddPictureToTrack,
   onAddAudioToTrack,
   onBuildProxy,
-  onLoadStarterMultiClip,
 }: VideoMediaBinProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [filterKind, setFilterKind] = useState<'all' | MediaBinKind>('all');
@@ -186,9 +97,9 @@ export function VideoMediaBin({
     }
   };
 
-  const videoList = assets.length > 0 ? assets : DEMO_VIDEO_ITEMS;
-  const picList = pictureAssets.length > 0 ? pictureAssets : DEMO_PICTURE_ITEMS;
-  const audList = audioAssets.length > 0 ? audioAssets : DEMO_AUDIO_ITEMS;
+  const videoList = assets;
+  const picList = pictureAssets;
+  const audList = audioAssets;
 
   const combinedList: MediaBinAssetItem[] =
     filterKind === 'video'
@@ -221,7 +132,7 @@ export function VideoMediaBin({
           </h3>
         </div>
         <span className="text-[10px] font-mono tabular-nums text-[#8e8e8e] shrink-0">
-          {totalUploadedCount > 0 ? `${totalUploadedCount} items` : 'Zero-CPU Import'}
+          {totalUploadedCount} {totalUploadedCount === 1 ? 'item' : 'items'}
         </span>
       </div>
 
@@ -288,17 +199,6 @@ export function VideoMediaBin({
           </div>
         )}
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            data-testid="media-bin-starter-btn"
-            onClick={onLoadStarterMultiClip}
-            className="flex-1 py-1 px-2 rounded-[3px] bg-[#262626] hover:bg-[#303030] border border-[#383838] text-[10px] font-medium text-[#cccccc] hover:text-white transition-colors truncate"
-          >
-            + 3-Clip Multi-Video Pack
-          </button>
-        </div>
-
         {/* Media Type Filter Bar */}
         <div
           role="tablist"
@@ -334,7 +234,32 @@ export function VideoMediaBin({
 
       {/* Asset List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-        {combinedList.map((item) => {
+        {combinedList.length === 0 ? (
+          <div
+            data-testid="media-bin-empty"
+            className="h-full min-h-[160px] flex flex-col items-center justify-center text-center px-3 py-6 rounded-[4px] border border-dashed border-[#343434] bg-[#171717]/70 space-y-2"
+          >
+            <Upload className="w-5 h-5 text-[#6f7a8d]" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <p className="text-[11px] font-semibold text-[#d4d4d4]">
+                {totalUploadedCount === 0 ? 'Project Bin is empty' : `No ${filterKind} files`}
+              </p>
+              <p className="text-[10px] text-[#858585] leading-snug">
+                Drop video, picture, or audio files here to start editing.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onTriggerImport}
+              disabled={isImporting}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] bg-[#2d8ceb] hover:bg-[#3a98f5] text-white text-[10.5px] font-medium transition-colors disabled:opacity-50"
+            >
+              <Upload className="w-3 h-3" aria-hidden="true" />
+              <span>Import Media</span>
+            </button>
+          </div>
+        ) : (
+          combinedList.map((item) => {
           const kind: MediaBinKind = item.mediaKind ?? 'video';
           const modeLabel =
             item.ingestMode === 'proxy'
@@ -481,7 +406,8 @@ export function VideoMediaBin({
                 )}
             </div>
           );
-        })}
+          })
+        )}
       </div>
 
       {/* Concise Workflow Footer */}

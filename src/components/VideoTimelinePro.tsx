@@ -1916,48 +1916,55 @@ export function VideoTimelinePro({
                         track.muted ? 'opacity-45' : ''
                       }`}
                     >
-                      <div className="absolute inset-1 rounded-[3px] bg-[#0d1917] border border-emerald-500/25 overflow-hidden flex items-center px-1 gap-[2px] pointer-events-none">
-                        {waveformBars.map((amp, i) => (
-                          <span
-                            key={i}
-                            style={{
-                              height: `${track.muted ? 8 : Math.round(amp * 82)}%`,
-                            }}
-                            className={`flex-1 rounded-[1px] ${
-                              replaceWithStudioAudio
-                                ? 'bg-emerald-400/55'
-                                : 'bg-teal-400/40'
-                            }`}
-                          />
-                        ))}
-                      </div>
+                      {(clips.length > 0 || replaceWithStudioAudio) && (
+                        <div className="absolute inset-1 rounded-[3px] bg-[#0d1917] border border-emerald-500/25 overflow-hidden flex items-center px-1 gap-[2px] pointer-events-none">
+                          {waveformBars.map((amp, i) => (
+                            <span
+                              key={i}
+                              style={{
+                                height: `${track.muted ? 8 : Math.round(amp * 82)}%`,
+                              }}
+                              className={`flex-1 rounded-[1px] ${
+                                replaceWithStudioAudio
+                                  ? 'bg-emerald-400/55'
+                                  : 'bg-teal-400/40'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
 
                       <div className="relative z-10 w-full flex items-center justify-between gap-2 px-2">
-                        <span className="text-[10px] font-mono text-emerald-100/90 truncate drop-shadow">
+                        <span
+                          className={`text-[10px] font-mono truncate drop-shadow ${
+                            clips.length > 0 || replaceWithStudioAudio
+                              ? 'text-emerald-100/90'
+                              : 'text-[var(--studio-ink-muted)]'
+                          }`}
+                        >
                           {track.muted
                             ? 'A1 Audio Track Muted'
                             : replaceWithStudioAudio
                               ? `TRGVC Studio Track · ${studioTrackTitle}`
-                              : `Sequence Source Audio · ${clips.length} ${
-                                  clips.length === 1 ? 'clip' : 'clips'
-                                }`}
+                              : clips.length > 0
+                                ? `Sequence Source Audio · ${clips.length} ${
+                                    clips.length === 1 ? 'clip' : 'clips'
+                                  }`
+                                : 'No master audio — import video with audio or drop audio files'}
                         </span>
-                        <button
-                          type="button"
-                          disabled={!hasStudioAudio}
-                          onClick={onToggleStudioAudio}
-                          className={`px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 ${
-                            replaceWithStudioAudio
-                              ? 'bg-emerald-500/30 border-emerald-400/70 text-emerald-100'
-                              : 'bg-[#0b121c]/90 border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)] hover:text-white'
-                          }`}
-                        >
-                          {replaceWithStudioAudio
-                            ? 'Using Studio Track'
-                            : hasStudioAudio
-                              ? 'Use Studio Track'
-                              : 'No Studio Audio'}
-                        </button>
+                        {hasStudioAudio && (
+                          <button
+                            type="button"
+                            onClick={onToggleStudioAudio}
+                            className={`px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                              replaceWithStudioAudio
+                                ? 'bg-emerald-500/30 border-emerald-400/70 text-emerald-100'
+                                : 'bg-[#0b121c]/90 border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)] hover:text-white'
+                            }`}
+                          >
+                            {replaceWithStudioAudio ? 'Using Studio Track' : 'Use Studio Track'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}

@@ -34,7 +34,6 @@ import {
   buildSanitizedTrackFilename,
   clampNum,
   computeTrimmedDurationSec,
-  createDemoAlbumItems,
   createTrackItemFromFile,
   DEFAULT_ALBUM_EXPORT_OPTIONS,
   DEFAULT_ALBUM_METADATA,
@@ -127,9 +126,16 @@ export function AlbumBatchStudioModal({
   onLoadAudioToStage,
   onLoadImageToStage,
 }: AlbumBatchStudioModalProps) {
-  const [albumMeta, setAlbumMeta] = useState<AlbumMetadata>(() => ({ ...DEFAULT_ALBUM_METADATA }));
-  const [items, setItems] = useState<AlbumTrackItem[]>(() => createDemoAlbumItems(DEFAULT_ALBUM_METADATA));
-  const [selectedItemId, setSelectedItemId] = useState<string | null>('demo-album-1');
+  const [albumMeta, setAlbumMeta] = useState<AlbumMetadata>(() => ({
+    ...DEFAULT_ALBUM_METADATA,
+    albumTitle: '',
+    albumArtist: '',
+    genre: '',
+    year: String(new Date().getFullYear()),
+    publisher: '',
+  }));
+  const [items, setItems] = useState<AlbumTrackItem[]>([]);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<InspectorTab>('edit');
   const [exportOptions, setExportOptions] = useState<AlbumBatchExportOptions>(() => ({
     ...DEFAULT_ALBUM_EXPORT_OPTIONS,
@@ -977,7 +983,31 @@ export function AlbumBatchStudioModal({
 
             {/* Track & Multi-Media Queue List */}
             <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
-              {items.map((item, idx) => {
+              {items.length === 0 ? (
+                <div
+                  data-testid="album-batch-empty-state"
+                  className="h-full min-h-[200px] flex flex-col items-center justify-center text-center px-6 py-8 rounded-[5px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel)]/55 space-y-2.5"
+                >
+                  <Upload className="w-6 h-6 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="text-[12.5px] font-semibold text-[var(--studio-ink)]">
+                      Media queue is empty
+                    </p>
+                    <p className="text-[11px] text-[var(--studio-ink-muted)] max-w-xs">
+                      Drop audio tracks, videos, or cover images here to batch master, tag, and export.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => multiMediaInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Import Files</span>
+                  </button>
+                </div>
+              ) : (
+                items.map((item, idx) => {
                 const isSelectedRow = activeItem?.id === item.id;
                 const effDur = computeTrimmedDurationSec(item);
                 const isTrimmed = item.trimStartSec > 0.05 || item.trimEndSec < item.durationSec - 0.05;
@@ -1130,22 +1160,25 @@ export function AlbumBatchStudioModal({
                     </div>
                   </div>
                 );
-              })}
+                })
+              )}
 
               {/* Drag-and-Drop Footer Strip */}
-              <button
-                type="button"
-                onClick={() => multiMediaInputRef.current?.click()}
-                className="w-full py-4 px-3 rounded-[4px] border border-dashed border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] bg-[var(--studio-panel)]/50 text-center transition-colors flex flex-col items-center justify-center gap-1"
-              >
-                <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                  <Plus className="w-4 h-4 text-[var(--studio-accent)]" />
-                  <span>Drop or Click to Import Multiple Audio, Video &amp; Picture Files (up to 40 at once)</span>
-                </div>
-                <span className="text-[10px] text-[var(--studio-ink-muted)]">
-                  Supports WAV, FLAC, MP3, M4A, OGG, MP4, MOV, MKV, WebM, AVI, PNG, JPG, WebP
-                </span>
-              </button>
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => multiMediaInputRef.current?.click()}
+                  className="w-full py-4 px-3 rounded-[4px] border border-dashed border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] bg-[var(--studio-panel)]/50 text-center transition-colors flex flex-col items-center justify-center gap-1"
+                >
+                  <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                    <Plus className="w-4 h-4 text-[var(--studio-accent)]" />
+                    <span>Drop or Click to Import Multiple Audio, Video &amp; Picture Files (up to 40 at once)</span>
+                  </div>
+                  <span className="text-[10px] text-[var(--studio-ink-muted)]">
+                    Supports WAV, FLAC, MP3, M4A, OGG, MP4, MOV, MKV, WebM, AVI, PNG, JPG, WebP
+                  </span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1183,6 +1216,16 @@ export function AlbumBatchStudioModal({
             </div>
 
             {/* Tab 1: Edit, Trim & Mastering */}
+            {(activeTab === 'edit' || activeTab === 'metadata') && !activeItem && (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-[var(--studio-ink-muted)] space-y-1.5">
+                <p className="text-[12px] font-semibold text-[var(--studio-ink-secondary)]">
+                  No file selected
+                </p>
+                <p className="text-[11px] max-w-xs leading-relaxed">
+                  Import audio, video, or picture files into the queue to edit trim bounds, mastering settings, and embedded tags.
+                </p>
+              </div>
+            )}
             {activeTab === 'edit' && activeItem && (
               <div className="flex-1 overflow-y-auto p-3 space-y-3 text-[11.5px]">
                 {/* Trim Section */}

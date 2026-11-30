@@ -331,6 +331,7 @@ export function registerMediaAiRoutes(
   // Server-side Gemini AI Picture Upscale & Detail Restoration endpoint for Picture Studio
   app.post('/api/ai/picture-upscale', async (req, res) => {
     const startedAt = Date.now();
+    let activeKeyDiag: GeminiKeyDiagnosticInfo | null = null;
     try {
       const body = (req.body ?? {}) as {
         imageDataUrl?: string;
@@ -338,6 +339,7 @@ export function registerMediaAiRoutes(
         model?: string;
         styleMode?: 'photo-realism' | 'portrait-studio' | 'album-artwork' | 'sharp-typography';
         aspectRatio?: string;
+        customDirective?: string;
       };
 
       const rawDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
@@ -365,25 +367,44 @@ export function registerMediaAiRoutes(
         return;
       }
 
-      const { candidates: keyCandidates } = resolveActiveGeminiKeyCandidates();
+      const { candidates: keyCandidates, hadPlaceholderOnly } = resolveActiveGeminiKeyCandidates();
       if (keyCandidates.length === 0) {
         res.status(400).json({
           ok: false,
-          code: 'GEMINI_KEY_MISSING',
-          error:
-            'No Gemini API key is configured on the server. Add your Gemini API key in Studio Settings, or use the built-in Local 2×/4× Super-Res Sharpen option.',
+          code: 'MISSING_KEY',
+          error: hadPlaceholderOnly
+            ? 'GEMINI_API_KEY is still set to a placeholder value. Update your API key in Settings > Secrets, or use Local Super-Res 2×/4×.'
+            : 'No Gemini API key is configured on the server. Add your Gemini API key in Settings > Secrets, or use the built-in Local 2×/4× Super-Res Sharpen option.',
         });
         return;
       }
 
-      const targetSize = body.targetSize === '4K' ? '4K' : body.targetSize === '1K' ? '1K' : '2K';
-      const requestedModel =
+      const targetSize: '1K' | '2K' | '4K' =
+        body.targetSize === '4K' ? '4K' : body.targetSize === '1K' ? '1K' : '2K';
+
+      type UpscaleImageModel =
+        | 'gemini-nano-banana-2.1'
+        | 'gemini-3-pro-image'
+        | 'gemini-3.1-flash-lite-image';
+
+      const requestedModel: UpscaleImageModel =
         body.model === 'gemini-3.1-flash-lite-image'
           ? 'gemini-3.1-flash-lite-image'
-          : 'gemini-nano-banana-2.1';
-      const allowedAspectRatios = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
-      const aspectRatio =
-        typeof body.aspectRatio === 'string' && allowedAspectRatios.has(body.aspectRatio)
+          : body.model === 'gemini-3-pro-image'
+            ? 'gemini-3-pro-image'
+            : 'gemini-nano-banana-2.1';
+
+      const modelFallbackChain: UpscaleImageModel[] =
+        requestedModel === 'gemini-3.1-flash-lite-image'
+          ? ['gemini-3.1-flash-lite-image', 'gemini-nano-banana-2.1']
+          : requestedModel === 'gemini-3-pro-image'
+            ? ['gemini-3-pro-image', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']
+            : ['gemini-nano-banana-2.1', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image'];
+
+      const standardAspectRatios = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
+      const extendedAspectRatios = new Set(['1:1', '3:4', '4:3', '9:16', '16:9', '1:4', '1:8', '4:1', '8:1']);
+      const requestedAspect =
+        typeof body.aspectRatio === 'string' && extendedAspectRatios.has(body.aspectRatio)
           ? body.aspectRatio
           : '16:9';
 
@@ -397,73 +418,127 @@ export function registerMediaAiRoutes(
         'sharp-typography':
           'Upscale this graphic design image with razor-sharp edges, crisp legible lettering, smooth vector-like gradients, and zero ringing or halo artifacts. Keep all text, symbols, and layout identical.',
       };
+      const extraNote =
+        typeof body.customDirective === 'string' && body.customDirective.trim()
+          ? ` Additional guidance: ${body.customDirective.trim().slice(0, 240)}`
+          : '';
       const promptText =
-        styleInstructions[body.styleMode || 'photo-realism'] || styleInstructions['photo-realism'];
+        (styleInstructions[body.styleMode || 'photo-realism'] ||
+          styleInstructions['photo-realism']) + extraNote;
 
-      let lastErrorMessage = 'Gemini AI upscale did not return an upscaled image.';
-      for (const candidate of keyCandidates) {
-        try {
-          const ai = createGeminiClientForKey(candidate.apiKey);
-          const requestConfig =
-            requestedModel === 'gemini-nano-banana-2.1'
-              ? {
-                  imageConfig: {
-                    aspectRatio,
-                    imageSize: targetSize,
-                  },
-                }
-              : {
-                  imageConfig: {
-                    aspectRatio,
-                  },
-                };
+      let lastError: unknown = new Error('Gemini AI upscale did not return an upscaled image.');
 
-          const response = await ai.models.generateContent({
-            model: requestedModel,
-            contents: {
-              parts: [
-                {
-                  inlineData: {
-                    data: base64Data,
-                    mimeType,
-                  },
+      for (let keyIdx = 0; keyIdx < keyCandidates.length; keyIdx++) {
+        const candidate = keyCandidates[keyIdx];
+        activeKeyDiag = buildGeminiKeyDiagnosticInfo(candidate);
+        const ai = createGeminiClientForKey(candidate.apiKey);
+        let keyRejected = false;
+
+        for (const modelName of modelFallbackChain) {
+          const supportsSizeAndExtendedAspect =
+            modelName === 'gemini-nano-banana-2.1' || modelName === 'gemini-3-pro-image';
+          const effectiveAspectRatio = supportsSizeAndExtendedAspect
+            ? requestedAspect
+            : standardAspectRatios.has(requestedAspect)
+              ? requestedAspect
+              : requestedAspect.startsWith('1:')
+                ? '9:16'
+                : '16:9';
+
+          const requestConfig = supportsSizeAndExtendedAspect
+            ? {
+                imageConfig: {
+                  aspectRatio: effectiveAspectRatio,
+                  imageSize: targetSize,
                 },
-                {
-                  text: promptText,
+              }
+            : {
+                imageConfig: {
+                  aspectRatio: effectiveAspectRatio,
                 },
-              ],
-            },
-            config: requestConfig,
-          });
+              };
 
-          const parts = response.candidates?.[0]?.content?.parts ?? [];
-          for (const part of parts) {
-            if (part.inlineData?.data) {
-              const outMime = part.inlineData.mimeType || 'image/png';
-              res.json({
-                ok: true,
-                imageDataUrl: `data:${outMime};base64,${part.inlineData.data}`,
-                model: requestedModel,
-                targetSize,
-                durationMs: Date.now() - startedAt,
+          const maxAttempts = 2;
+          let stopModelsForKey = false;
+
+          for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            try {
+              const response = await ai.models.generateContent({
+                model: modelName,
+                contents: {
+                  parts: [
+                    {
+                      inlineData: {
+                        data: base64Data,
+                        mimeType,
+                      },
+                    },
+                    {
+                      text: promptText,
+                    },
+                  ],
+                },
+                config: requestConfig,
               });
-              return;
+
+              const parts = response.candidates?.[0]?.content?.parts ?? [];
+              for (const part of parts) {
+                if (part.inlineData?.data) {
+                  const outMime = part.inlineData.mimeType || 'image/png';
+                  res.json({
+                    ok: true,
+                    imageDataUrl: `data:${outMime};base64,${part.inlineData.data}`,
+                    model: modelName,
+                    targetSize: supportsSizeAndExtendedAspect ? targetSize : '1K',
+                    aspectRatio: effectiveAspectRatio,
+                    durationMs: Date.now() - startedAt,
+                  });
+                  return;
+                }
+              }
+
+              lastError = new Error(
+                `Model ${modelName} returned text without an upscaled image.`
+              );
+              break; // Try next fallback model
+            } catch (err) {
+              lastError = err;
+              const classified = classifyGeminiApiError(err, activeKeyDiag);
+              if (classified.code === 'INVALID_KEY' || classified.code === 'PERMISSION_DENIED') {
+                keyRejected = true;
+                stopModelsForKey = true;
+                break;
+              }
+              if (classified.retryable && attempt + 1 < maxAttempts) {
+                await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+                continue;
+              }
+              if (classified.tryNextModel) {
+                break; // Advance to next model in fallback chain
+              }
+              stopModelsForKey = true;
+              break;
             }
           }
-          lastErrorMessage = 'Gemini model returned text only without an upscaled image.';
-        } catch (err) {
-          lastErrorMessage = err instanceof Error ? err.message : String(err);
+
+          if (stopModelsForKey) break;
         }
+
+        if (!keyRejected) break;
       }
 
-      res.status(502).json({
+      const classified = classifyGeminiApiError(lastError, activeKeyDiag);
+      res.status(classified.httpStatus).json({
         ok: false,
-        error: lastErrorMessage,
+        code: classified.code,
+        error: classified.message,
       });
     } catch (err) {
-      res.status(500).json({
+      const classified = classifyGeminiApiError(err, activeKeyDiag);
+      res.status(classified.httpStatus).json({
         ok: false,
-        error: err instanceof Error ? err.message : 'Unexpected server error during AI upscale.',
+        code: classified.code,
+        error: classified.message,
       });
     }
   });

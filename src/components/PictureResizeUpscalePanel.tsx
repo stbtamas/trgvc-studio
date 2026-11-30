@@ -15,7 +15,10 @@ import {
   type PhotoResampleMode,
 } from '../utils/photoEditorEngine';
 
-export type AiUpscaleModelId = 'gemini-nano-banana-2.1' | 'gemini-3.1-flash-lite-image';
+export type AiUpscaleModelId =
+  | 'gemini-nano-banana-2.1'
+  | 'gemini-3-pro-image'
+  | 'gemini-3.1-flash-lite-image';
 export type AiUpscaleTargetSize = '2K' | '4K';
 export type AiUpscaleStyleMode =
   | 'photo-realism'
@@ -156,8 +159,9 @@ export function PictureResizeUpscalePanel({
               onChange={(e) => setAiModel(e.target.value as AiUpscaleModelId)}
               className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             >
-              <option value="gemini-nano-banana-2.1">Pro 2K/4K Neural</option>
-              <option value="gemini-3.1-flash-lite-image">Fast Enhance</option>
+              <option value="gemini-nano-banana-2.1">Nano Banana 2.1 (2K/4K)</option>
+              <option value="gemini-3-pro-image">Nano Banana Pro (2K/4K Detail)</option>
+              <option value="gemini-3.1-flash-lite-image">Flash Lite (Fast Enhance)</option>
             </select>
           </label>
         </div>

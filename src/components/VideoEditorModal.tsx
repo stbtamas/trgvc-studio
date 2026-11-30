@@ -641,17 +641,8 @@ export function VideoEditorModal({
     freeTempDiskBytes: null,
     supportsLocalZeroCopy: false,
   });
-  const [clips, setClips] = useState<VideoClipItem[]>(() => [
-    createVideoClip({
-      id: 'clip-demo-1',
-      name: 'Studio Cinema Reel (Demo)',
-      sourceKind: 'demo',
-      fileIndex: 0,
-      durationSec: 12,
-      colorIndex: 0,
-    }),
-  ]);
-  const [selectedClipId, setSelectedClipId] = useState<string>('clip-demo-1');
+  const [clips, setClips] = useState<VideoClipItem[]>([]);
+  const [selectedClipId, setSelectedClipId] = useState<string>('');
   const [playheadSec, setPlayheadSec] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [grade, setGrade] = useState<VideoColorGradeSettings>(() => ({
@@ -699,16 +690,14 @@ export function VideoEditorModal({
   // Pro Multi-Track Timeline & Media Bin State
   const [showMediaBin, setShowMediaBin] = useState<boolean>(true);
   const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
-  const [selectedClipIds, setSelectedClipIds] = useState<string[]>(['clip-demo-1']);
+  const [selectedClipIds, setSelectedClipIds] = useState<string[]>([]);
   const [selectedOverlayIds, setSelectedOverlayIds] = useState<string[]>([]);
   const [selectedAudioIds, setSelectedAudioIds] = useState<string[]>([]);
   const [brollClips, setBrollClips] = useState<BrollOverlayClip[]>([]);
   const [audioClips, setAudioClips] = useState<AudioTrackClip[]>([]);
   const [pictureAssets, setPictureAssets] = useState<MediaBinAssetItem[]>([]);
   const [audioAssets, setAudioAssets] = useState<MediaBinAssetItem[]>([]);
-  const [markers, setMarkers] = useState<TimelineMarker[]>([
-    { id: 'mk-init-1', timeSec: 0, label: 'Intro', color: '#38bdf8' },
-  ]);
+  const [markers, setMarkers] = useState<TimelineMarker[]>([]);
   const [inOut, setInOut] = useState<TimelineInOutRange>({ inSec: null, outSec: null });
   const [timelineZoomPct, setTimelineZoomPct] = useState<number>(100);
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
@@ -3545,6 +3534,31 @@ export function VideoEditorModal({
                           data-active-transition={activeTransition?.transition.id ?? 'none'}
                           className="relative z-10 w-full h-full block pointer-events-none"
                         />
+                        {clips.length === 0 && brollClips.length === 0 && audioClips.length === 0 && (
+                          <div
+                            data-testid="video-monitor-empty-state"
+                            className="absolute inset-0 z-20 flex flex-col items-center justify-center text-center px-6 bg-[#080a0f]/85"
+                          >
+                            <div className="w-10 h-10 rounded-md bg-[#2d8ceb]/12 border border-[#2d8ceb]/30 flex items-center justify-center mb-3">
+                              <Film className="w-5 h-5 text-[#2d8ceb]" aria-hidden="true" />
+                            </div>
+                            <p className="text-[13px] font-semibold text-[#e6eaf2]">
+                              No media on timeline
+                            </p>
+                            <p className="text-[11px] text-[#8d96a8] mt-1 max-w-xs leading-relaxed">
+                              Import video, picture, or audio files into the Project Bin or drag them onto the timeline to start editing.
+                            </p>
+                            <button
+                              type="button"
+                              data-testid="video-monitor-import-btn"
+                              onClick={() => fileInputRef.current?.click()}
+                              className="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[#2d8ceb] hover:bg-[#3a98f5] text-white text-[11.5px] font-semibold transition-colors"
+                            >
+                              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Import Video / Media</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -3568,15 +3582,16 @@ export function VideoEditorModal({
                 <span className="text-[8.5px] font-mono text-[#767676]">dB</span>
                 <div className="flex-1 w-full my-1 flex items-end justify-center gap-[3px]">
                   {[0, 1].map((ch) => {
-                    const muted = Boolean(selectedClip?.muted);
+                    const hasTimelineMedia = clips.length > 0 || audioClips.length > 0;
+                    const muted = !hasTimelineMedia || Boolean(selectedClip?.muted);
                     const lvl = muted
-                      ? 4
+                      ? 0
                       : isPlaying
                         ? Math.round(
                             38 +
                               Math.abs(Math.sin(playheadSec * (ch === 0 ? 7.3 : 8.1) + ch)) * 46
                           )
-                        : 18;
+                        : 4;
                     return (
                       <div
                         key={ch}
@@ -3708,7 +3723,12 @@ export function VideoEditorModal({
 
               {/* Right: Sequence Total Duration SMPTE */}
               <span className="font-mono tabular-nums text-[11px] text-[#9d9d9d] shrink-0">
-                {computeSmpteFromSec(totalDurationSec, exportOptions.fps)}
+                {computeSmpteFromSec(
+                  clips.length === 0 && brollClips.length === 0 && audioClips.length === 0
+                    ? 0
+                    : totalDurationSec,
+                  exportOptions.fps
+                )}
               </span>
             </div>
           </section>
@@ -4156,6 +4176,16 @@ export function VideoEditorModal({
               )}
 
               {/* TAB 1: EDIT & TRIM */}
+              {activeTab === 'edit' && !selectedClip && (
+                <div className="p-4 rounded-[4px] bg-[var(--studio-bg)] border border-dashed border-[var(--studio-border)] text-center space-y-2">
+                  <p className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                    No clip selected
+                  </p>
+                  <p className="text-[10.5px] text-[var(--studio-ink-muted)] leading-relaxed">
+                    Import video, picture, or audio files to adjust trim bounds, playback speed, and audio volume.
+                  </p>
+                </div>
+              )}
               {activeTab === 'edit' && selectedClip && (
                 <>
                   {/* Trim Section */}

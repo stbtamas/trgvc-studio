@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from 'express';
 import type { IncomingMessage, Server as HttpServer } from 'http';
 import type { Duplex } from 'stream';
-import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
+import { GoogleGenAI, Modality, ThinkingLevel, type LiveServerMessage } from '@google/genai';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   buildGeminiKeyDiagnosticInfo,
@@ -141,30 +141,25 @@ function sendAiRouteError(res: Response, err: unknown, label: string): void {
   });
 }
 
-function extractInteractionText(interaction: unknown): string {
-  const obj = interaction as {
-    output_text?: string | null;
-    steps?: Array<{
-      type?: string;
-      content?: Array<{ type?: string; text?: string }>;
-    }>;
-  };
-  if (typeof obj?.output_text === 'string' && obj.output_text.trim()) {
-    return obj.output_text.trim();
-  }
-  let combined = '';
-  if (Array.isArray(obj?.steps)) {
-    for (const step of obj.steps) {
-      if (step.type === 'model_output' && Array.isArray(step.content)) {
-        for (const c of step.content) {
-          if (c.type === 'text' && typeof c.text === 'string') {
-            combined += c.text;
-          }
-        }
+async function executeWithRetry<T>(
+  task: () => Promise<T>,
+  maxAttempts = 2
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await task();
+    } catch (err) {
+      lastErr = err;
+      const classified = classifyGeminiApiError(err, null);
+      if (classified.retryable && attempt + 1 < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+        continue;
       }
+      throw err;
     }
   }
-  return combined.trim();
+  throw lastErr;
 }
 
 function extractInteractionVideo(
@@ -203,7 +198,7 @@ function extractInteractionVideo(
 }
 
 export function registerAiStudioRoutes(app: Express, deps: RegisterAiStudioDeps): void {
-  // 1. Microphone / Audio Transcription (gemini-3.5-transcribe via Interactions API)
+  // 1. Microphone / Audio Transcription (gemini-3.5-transcribe via generateContent, fallback gemini-4-hydrogen)
   app.post('/api/ai/transcribe-mic', async (req: Request, res: Response) => {
     try {
       const audioBase64 = sanitizeBase64Payload(req.body?.audioBase64);
@@ -217,25 +212,42 @@ export function registerAiStudioRoutes(app: Express, deps: RegisterAiStudioDeps)
         rawPrompt || 'Transcribe this audio accurately with natural punctuation and line breaks.';
 
       const { result } = await runWithKeyCandidates(deps, async (ai) => {
-        const interaction = await ai.interactions.create({
-          model: 'gemini-3.5-transcribe',
-          input: [
-            {
-              type: 'audio',
-              data: audioBase64,
-              mime_type: mimeType,
-            },
-            {
-              type: 'text',
-              text: instruction,
-            },
-          ],
-        });
-        const text = extractInteractionText(interaction);
-        if (!text) {
-          throw new Error('Transcription completed without discernible speech.');
+        const audioPart = {
+          inlineData: {
+            mimeType,
+            data: audioBase64,
+          },
+        };
+        const models = ['gemini-3.5-transcribe', 'gemini-4-hydrogen'] as const;
+        let lastModelErr: unknown = null;
+
+        for (const modelName of models) {
+          try {
+            const response = await executeWithRetry(() =>
+              ai.models.generateContent({
+                model: modelName,
+                contents: {
+                  parts: [audioPart, { text: instruction }],
+                },
+                ...(modelName === 'gemini-4-hydrogen'
+                  ? { config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } }
+                  : {}),
+              })
+            );
+            const text = (response.text ?? '').trim();
+            if (text) {
+              return { text, model: modelName };
+            }
+            lastModelErr = new Error('Transcription completed without discernible speech.');
+          } catch (err) {
+            lastModelErr = err;
+            const classified = classifyGeminiApiError(err, null);
+            if (!classified.tryNextModel) {
+              throw err;
+            }
+          }
         }
-        return { text, model: 'gemini-3.5-transcribe' };
+        throw lastModelErr ?? new Error('Transcription completed without discernible speech.');
       });
 
       res.json(result);
@@ -268,34 +280,38 @@ export function registerAiStudioRoutes(app: Express, deps: RegisterAiStudioDeps)
             }
           : promptCheck.text;
 
-        const stream = await ai.models.generateContentStream({
-          model,
-          contents,
-        });
+        const stream = await executeWithRetry(() =>
+          ai.models.generateContentStream({
+            model,
+            contents,
+          })
+        );
 
-        let audioBase64 = '';
+        const audioChunks: Buffer[] = [];
         let lyrics = '';
-        let mimeType = 'audio/wav';
+        let mimeType = 'audio/mpeg';
 
         for await (const chunk of stream) {
           const parts = chunk.candidates?.[0]?.content?.parts;
           if (!parts) continue;
           for (const part of parts) {
             if (part.inlineData?.data) {
-              if (!audioBase64 && part.inlineData.mimeType) {
+              if (audioChunks.length === 0 && part.inlineData.mimeType) {
                 mimeType = part.inlineData.mimeType;
               }
-              audioBase64 += part.inlineData.data;
+              audioChunks.push(Buffer.from(part.inlineData.data, 'base64'));
             }
-            if (part.text && !lyrics) {
-              lyrics = part.text;
+            if (part.text) {
+              lyrics += part.text;
             }
           }
         }
 
-        if (!audioBase64) {
+        if (audioChunks.length === 0) {
           throw new Error(`Model ${model} completed without returning audio data.`);
         }
+
+        const audioBase64 = Buffer.concat(audioChunks).toString('base64');
 
         return {
           audioBase64,
@@ -312,7 +328,7 @@ export function registerAiStudioRoutes(app: Express, deps: RegisterAiStudioDeps)
     }
   });
 
-  // 3. Create & Edit Images up to 4K (gemini-nano-banana-2.1 via generateContent)
+  // 3. Create & Edit Images up to 4K (gemini-nano-banana-2.1 with resilient fallback)
   app.post('/api/ai/generate-image', async (req: Request, res: Response) => {
     try {
       const promptCheck = validateAiPrompt(req.body?.prompt);
@@ -342,84 +358,119 @@ export function registerAiStudioRoutes(app: Express, deps: RegisterAiStudioDeps)
             }
           : promptCheck.text;
 
-        const config: Record<string, unknown> = {
-          imageConfig: {
-            aspectRatio,
-            imageSize,
-          },
-        };
+        const standardAspects = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
+        const modelChain = [
+          'gemini-nano-banana-2.1',
+          'gemini-3-pro-image',
+          'gemini-3.1-flash-lite-image',
+        ] as const;
 
-        if (useSearchGrounding) {
-          config.tools = [
-            {
-              googleSearch: {
-                searchTypes: {
-                  webSearch: {},
-                  imageSearch: {},
+        let lastErr: unknown = null;
+
+        for (const modelName of modelChain) {
+          const supportsSize =
+            modelName === 'gemini-nano-banana-2.1' || modelName === 'gemini-3-pro-image';
+          const effectiveAspect = supportsSize
+            ? aspectRatio
+            : standardAspects.has(aspectRatio)
+              ? aspectRatio
+              : aspectRatio.startsWith('1:')
+                ? '9:16'
+                : '16:9';
+
+          const config: Record<string, unknown> = {
+            imageConfig: supportsSize
+              ? { aspectRatio: effectiveAspect, imageSize }
+              : { aspectRatio: effectiveAspect },
+          };
+
+          if (useSearchGrounding && modelName === 'gemini-nano-banana-2.1') {
+            config.tools = [
+              {
+                googleSearch: {
+                  searchTypes: {
+                    webSearch: {},
+                    imageSearch: {},
+                  },
                 },
               },
-            },
-          ];
-        }
+            ];
+          } else if (useSearchGrounding && modelName === 'gemini-3-pro-image') {
+            config.tools = [{ googleSearch: {} }];
+          }
 
-        const response = await ai.models.generateContent({
-          model: 'gemini-nano-banana-2.1',
-          contents,
-          config,
-        });
+          try {
+            const response = await executeWithRetry(() =>
+              ai.models.generateContent({
+                model: modelName,
+                contents,
+                config,
+              })
+            );
 
-        let imageBase64 = '';
-        let mimeType = 'image/png';
-        const textParts: string[] = [];
+            let imageBase64 = '';
+            let mimeType = 'image/png';
+            const textParts: string[] = [];
 
-        const parts = response.candidates?.[0]?.content?.parts;
-        if (Array.isArray(parts)) {
-          for (const part of parts) {
-            if (part.inlineData?.data && !imageBase64) {
-              imageBase64 = part.inlineData.data;
-              mimeType = part.inlineData.mimeType || 'image/png';
-            } else if (typeof part.text === 'string' && part.text.trim()) {
-              textParts.push(part.text.trim());
+            const parts = response.candidates?.[0]?.content?.parts;
+            if (Array.isArray(parts)) {
+              for (const part of parts) {
+                if (part.inlineData?.data && !imageBase64) {
+                  imageBase64 = part.inlineData.data;
+                  mimeType = part.inlineData.mimeType || 'image/png';
+                } else if (typeof part.text === 'string' && part.text.trim()) {
+                  textParts.push(part.text.trim());
+                }
+              }
+            }
+
+            if (!imageBase64) {
+              const fallbackText = textParts.join('\n').trim();
+              lastErr = new Error(
+                fallbackText || `Model ${modelName} completed without returning an image.`
+              );
+              continue;
+            }
+
+            const rawChunks = (
+              response.candidates?.[0] as {
+                groundingMetadata?: {
+                  groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
+                };
+              } | undefined
+            )?.groundingMetadata?.groundingChunks;
+
+            const groundingSources = Array.isArray(rawChunks)
+              ? rawChunks
+                  .map((chunk) => ({
+                    title: chunk.web?.title || '',
+                    uri: chunk.web?.uri || '',
+                  }))
+                  .filter((item) => item.uri.startsWith('https://') || item.uri.startsWith('http://'))
+                  .slice(0, 6)
+              : [];
+
+            return {
+              imageBase64,
+              mimeType,
+              text: textParts.join('\n').trim(),
+              model: modelName,
+              aspectRatio: effectiveAspect,
+              imageSize: supportsSize ? imageSize : '1K',
+              edited: Boolean(sourceImageBase64),
+              searchGrounded: useSearchGrounding && supportsSize,
+              groundingSources,
+            };
+          } catch (err) {
+            lastErr = err;
+            const classified = classifyGeminiApiError(err, null);
+            if (!classified.tryNextModel) {
+              throw err;
             }
           }
         }
 
-        if (!imageBase64) {
-          const fallbackText = textParts.join('\n').trim();
-          throw new Error(
-            fallbackText || 'Image generation completed without returning an image.'
-          );
-        }
-
-        const rawChunks = (
-          response.candidates?.[0] as {
-            groundingMetadata?: {
-              groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
-            };
-          } | undefined
-        )?.groundingMetadata?.groundingChunks;
-
-        const groundingSources = Array.isArray(rawChunks)
-          ? rawChunks
-              .map((chunk) => ({
-                title: chunk.web?.title || '',
-                uri: chunk.web?.uri || '',
-              }))
-              .filter((item) => item.uri.startsWith('https://') || item.uri.startsWith('http://'))
-              .slice(0, 6)
-          : [];
-
-        return {
-          imageBase64,
-          mimeType,
-          text: textParts.join('\n').trim(),
-          model: 'gemini-nano-banana-2.1',
-          aspectRatio,
-          imageSize,
-          edited: Boolean(sourceImageBase64),
-          searchGrounded: useSearchGrounding,
-          groundingSources,
-        };
+        throw lastErr ?? new Error('Image generation completed without returning an image.');
       });
 
       res.json(result);
@@ -443,65 +494,92 @@ export function registerAiStudioRoutes(app: Express, deps: RegisterAiStudioDeps)
         return;
       }
 
-      const model = normalizeAiUpscaleModel(req.body?.model);
+      const requestedModel = normalizeAiUpscaleModel(req.body?.model);
       const rawAspect = req.body?.aspectRatio;
       const aspectRatio =
         rawAspect === '9:16' || rawAspect === '1:1' ? rawAspect : '16:9';
       const sourceMimeType = normalizeImageMime(req.body?.sourceMimeType);
-      const imageConfig = resolveAiUpscaleImageConfig(model, aspectRatio);
       const startedAt = Date.now();
 
+      const fallbackChain =
+        requestedModel === 'gemini-3.1-flash-lite-image'
+          ? (['gemini-3.1-flash-lite-image', 'gemini-nano-banana-2.1'] as const)
+          : requestedModel === 'gemini-3-pro-image'
+            ? (['gemini-3-pro-image', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image'] as const)
+            : (['gemini-nano-banana-2.1', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image'] as const);
+
       const { result } = await runWithKeyCandidates(deps, async (ai) => {
-        const response = await ai.models.generateContent({
-          model,
-          contents: {
-            parts: [
-              {
-                inlineData: {
-                  data: sourceImageBase64,
-                  mimeType: sourceMimeType,
+        let lastErr: unknown = null;
+
+        for (const model of fallbackChain) {
+          const imageConfig = resolveAiUpscaleImageConfig(model, aspectRatio);
+          try {
+            const response = await executeWithRetry(() =>
+              ai.models.generateContent({
+                model,
+                contents: {
+                  parts: [
+                    {
+                      inlineData: {
+                        data: sourceImageBase64,
+                        mimeType: sourceMimeType,
+                      },
+                    },
+                    { text: promptCheck.text },
+                  ],
                 },
-              },
-              { text: promptCheck.text },
-            ],
-          },
-          config: {
-            imageConfig,
-          },
-        });
+                config: {
+                  imageConfig,
+                },
+              })
+            );
 
-        let imageBase64 = '';
-        let mimeType = 'image/png';
-        const textParts: string[] = [];
+            let imageBase64 = '';
+            let mimeType = 'image/png';
+            const textParts: string[] = [];
 
-        const parts = response.candidates?.[0]?.content?.parts;
-        if (Array.isArray(parts)) {
-          for (const part of parts) {
-            if (part.inlineData?.data && !imageBase64) {
-              imageBase64 = part.inlineData.data;
-              mimeType = part.inlineData.mimeType || 'image/png';
-            } else if (typeof part.text === 'string' && part.text.trim()) {
-              textParts.push(part.text.trim());
+            const parts = response.candidates?.[0]?.content?.parts;
+            if (Array.isArray(parts)) {
+              for (const part of parts) {
+                if (part.inlineData?.data && !imageBase64) {
+                  imageBase64 = part.inlineData.data;
+                  mimeType = part.inlineData.mimeType || 'image/png';
+                } else if (typeof part.text === 'string' && part.text.trim()) {
+                  textParts.push(part.text.trim());
+                }
+              }
+            }
+
+            if (!imageBase64) {
+              const fallbackText = textParts.join('\n').trim();
+              lastErr = new Error(
+                fallbackText || `Model ${model} completed without returning an upscaled keyframe image.`
+              );
+              continue;
+            }
+
+            return {
+              imageBase64,
+              mimeType,
+              model,
+              aspectRatio,
+              imageSize: imageConfig.imageSize ?? '1K',
+              durationMs: Math.max(1, Date.now() - startedAt),
+              text: textParts.join('\n').trim(),
+            };
+          } catch (err) {
+            lastErr = err;
+            const classified = classifyGeminiApiError(err, null);
+            if (!classified.tryNextModel) {
+              throw err;
             }
           }
         }
 
-        if (!imageBase64) {
-          const fallbackText = textParts.join('\n').trim();
-          throw new Error(
-            fallbackText || `Model ${model} completed without returning an upscaled keyframe image.`
-          );
-        }
-
-        return {
-          imageBase64,
-          mimeType,
-          model,
-          aspectRatio,
-          imageSize: imageConfig.imageSize ?? '1K',
-          durationMs: Math.max(1, Date.now() - startedAt),
-          text: textParts.join('\n').trim(),
-        };
+        throw (
+          lastErr ??
+          new Error(`Model ${requestedModel} completed without returning an upscaled keyframe image.`)
+        );
       });
 
       res.json(result);
@@ -624,8 +702,7 @@ export function attachLiveVoiceWebSocketBridge(
       return;
     }
 
-    const ai = deps.createGeminiClient(candidates[0].apiKey);
-    let liveSession: Awaited<ReturnType<typeof ai.live.connect>> | null = null;
+    let liveSession: Awaited<ReturnType<GoogleGenAI['live']['connect']>> | null = null;
     let closed = false;
 
     const cleanup = () => {
@@ -639,66 +716,84 @@ export function attachLiveVoiceWebSocketBridge(
       liveSession = null;
     };
 
-    try {
-      liveSession = await ai.live.connect({
-        model: 'gemini-3.8-live',
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName,
+    let lastConnectErr: unknown = null;
+    for (let idx = 0; idx < candidates.length; idx++) {
+      const ai = deps.createGeminiClient(candidates[idx].apiKey);
+      try {
+        liveSession = await ai.live.connect({
+          model: 'gemini-3.8-live',
+          config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName,
+                },
               },
             },
+            outputAudioTranscription: {},
+            inputAudioTranscription: {},
+            systemInstruction:
+              'You are TRGVC Voice Director, a concise, upbeat music video and audio visualizer creative collaborator inside TRGVC Studio. Help the artist brainstorm music prompts, lyric lines, visual aesthetics, palettes, beat pacing, and stage direction in clear natural speech.',
           },
-          outputAudioTranscription: {},
-          inputAudioTranscription: {},
-          systemInstruction:
-            'You are TRGVC Voice Director, a concise, upbeat music video and audio visualizer creative collaborator inside TRGVC Studio. Help the artist brainstorm music prompts, lyric lines, visual aesthetics, palettes, beat pacing, and stage direction in clear natural speech.',
-        },
-        callbacks: {
-          onopen: () => {
-            sendSafe({ type: 'ready', model: 'gemini-3.8-live', voice: voiceName });
-          },
-          onmessage: (message: LiveServerMessage) => {
-            const parts = message.serverContent?.modelTurn?.parts;
-            if (Array.isArray(parts)) {
-              for (const part of parts) {
-                const audioData = part.inlineData?.data;
-                if (audioData) {
-                  sendSafe({ type: 'audio', data: audioData });
+          callbacks: {
+            onopen: () => {
+              sendSafe({ type: 'ready', model: 'gemini-3.8-live', voice: voiceName });
+            },
+            onmessage: (message: LiveServerMessage) => {
+              const parts = message.serverContent?.modelTurn?.parts;
+              if (Array.isArray(parts)) {
+                for (const part of parts) {
+                  const audioData = part.inlineData?.data;
+                  if (audioData) {
+                    sendSafe({ type: 'audio', data: audioData });
+                  }
                 }
               }
-            }
-            const inputText = message.serverContent?.inputTranscription?.text;
-            if (inputText) {
-              sendSafe({ type: 'inputTranscript', text: inputText });
-            }
-            const outputText = message.serverContent?.outputTranscription?.text;
-            if (outputText) {
-              sendSafe({ type: 'outputTranscript', text: outputText });
-            }
-            if (message.serverContent?.interrupted) {
-              sendSafe({ type: 'interrupted' });
-            }
-            if (message.serverContent?.turnComplete) {
-              sendSafe({ type: 'turnComplete' });
-            }
+              const inputText = message.serverContent?.inputTranscription?.text;
+              if (inputText) {
+                sendSafe({ type: 'inputTranscript', text: inputText });
+              }
+              const outputText = message.serverContent?.outputTranscription?.text;
+              if (outputText) {
+                sendSafe({ type: 'outputTranscript', text: outputText });
+              }
+              if (message.serverContent?.interrupted) {
+                sendSafe({ type: 'interrupted' });
+              }
+              if (message.serverContent?.turnComplete) {
+                sendSafe({ type: 'turnComplete' });
+              }
+            },
+            onerror: (err: unknown) => {
+              const classified = classifyGeminiApiError(err, null);
+              sendSafe({ type: 'error', error: classified.message });
+            },
+            onclose: () => {
+              sendSafe({ type: 'closed' });
+              if (clientWs.readyState === WebSocket.OPEN) {
+                clientWs.close();
+              }
+            },
           },
-          onerror: (err: unknown) => {
-            const classified = classifyGeminiApiError(err, null);
-            sendSafe({ type: 'error', error: classified.message });
-          },
-          onclose: () => {
-            sendSafe({ type: 'closed' });
-            if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.close();
-            }
-          },
-        },
-      });
-    } catch (err) {
-      const classified = classifyGeminiApiError(err, null);
+        });
+        lastConnectErr = null;
+        break;
+      } catch (err) {
+        lastConnectErr = err;
+        const classified = classifyGeminiApiError(err, buildGeminiKeyDiagnosticInfo(candidates[idx]));
+        if (
+          (classified.code === 'INVALID_KEY' || classified.code === 'PERMISSION_DENIED') &&
+          idx + 1 < candidates.length
+        ) {
+          continue;
+        }
+        break;
+      }
+    }
+
+    if (!liveSession) {
+      const classified = classifyGeminiApiError(lastConnectErr, null);
       sendSafe({ type: 'error', error: classified.message });
       clientWs.close();
       return;

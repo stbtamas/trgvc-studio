@@ -303,16 +303,28 @@ import {
 import type { TemplateTransitionType, VisualizerTemplateId } from './types';
 
 export default function App() {
-  const [config, setConfig] = useState<VisualizerConfig>(() =>
-    loadProjectBackup(DEFAULT_STUDIO_CONFIG)
-  );
-  const [cues, setCues] = useState<LyricCue[]>(DEMO_LYRICS);
+  const [config, setConfig] = useState<VisualizerConfig>(() => {
+    const blankDefault: VisualizerConfig = {
+      ...DEFAULT_STUDIO_CONFIG,
+      trackTitle: '',
+      artistName: '',
+    };
+    const loaded = loadProjectBackup(blankDefault);
+    if (
+      loaded.trackTitle === DEMO_TRACK_META.title &&
+      loaded.artistName === DEMO_TRACK_META.artist
+    ) {
+      return { ...loaded, trackTitle: '', artistName: '' };
+    }
+    return loaded;
+  });
+  const [cues, setCues] = useState<LyricCue[]>([]);
   const configRef = useRef(config);
   const cuesRef = useRef(cues);
   configRef.current = config;
   cuesRef.current = cues;
 
-  const resolvedTrimRef = useRef(resolveAudioTrimRange(config.audioTrim, DEMO_TRACK_META.duration));
+  const resolvedTrimRef = useRef(resolveAudioTrimRange(config.audioTrim, 0));
 
   const {
     audioBlob,
@@ -456,7 +468,7 @@ export default function App() {
 
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const [transcriptionError, setTranscriptionError] = useState<string | null>(null);
-  const [transcriptionMeta, setTranscriptionMeta] = useState<string | null>('Demo Sync');
+  const [transcriptionMeta, setTranscriptionMeta] = useState<string | null>(null);
   const [autoShiftOnDiverge, setAutoShiftOnDiverge] = useState<boolean>(false);
   const [lyricSnapToGrid, setLyricSnapToGrid] = useState<boolean>(true);
   const [lyricGridDivision, setLyricGridDivision] = useState<LyricGridDivision>('beat');
@@ -840,14 +852,23 @@ export default function App() {
         }
       }
 
-      const savedSnapshot = await loadFullProjectRecovery(DEFAULT_STUDIO_CONFIG);
+      const blankDefaultConfig: VisualizerConfig = {
+        ...DEFAULT_STUDIO_CONFIG,
+        trackTitle: '',
+        artistName: '',
+      };
+      const savedSnapshot = await loadFullProjectRecovery(blankDefaultConfig);
       if (cancelled) return;
 
       if (
         savedSnapshot &&
         shouldRestoreRecoverySnapshot(savedSnapshot, interruptedExport, urlFlags.recoveredFromCrash)
       ) {
-        const nextConfig = savedSnapshot.config;
+        const nextConfig =
+          savedSnapshot.config.trackTitle === DEMO_TRACK_META.title &&
+          savedSnapshot.config.artistName === DEMO_TRACK_META.artist
+            ? { ...savedSnapshot.config, trackTitle: '', artistName: '' }
+            : savedSnapshot.config;
 
         setConfig(nextConfig);
         if (savedSnapshot.activeProjectName) {
@@ -855,32 +876,27 @@ export default function App() {
         }
         setActiveSection(savedSnapshot.activeSection);
 
-        const audioToLoad =
-          savedSnapshot.audioBlob && savedSnapshot.audioBlob.size > 0
-            ? savedSnapshot.audioBlob
-            : createDemoWavBlob(DEMO_TRACK_META.duration);
-        const restoredIsDemo =
-          !savedSnapshot.audioBlob || savedSnapshot.audioBlob.size === 0
-            ? true
-            : savedSnapshot.isDemoTrack;
+        const hasSavedUserAudio =
+          Boolean(savedSnapshot.audioBlob && savedSnapshot.audioBlob.size > 0) &&
+          !savedSnapshot.isDemoTrack;
 
-        await loadBlobIntoStudio(
-          audioToLoad,
-          savedSnapshot.fileName || 'trgvc-nocturne-demo.wav',
-          {
-            title: nextConfig.trackTitle || DEMO_TRACK_META.title,
-            artist: nextConfig.artistName || DEMO_TRACK_META.artist,
-            demo: restoredIsDemo,
-          },
-          { preserveSavedFields: true }
-        );
-        if (cancelled) return;
+        if (hasSavedUserAudio && savedSnapshot.audioBlob) {
+          await loadBlobIntoStudio(
+            savedSnapshot.audioBlob,
+            savedSnapshot.fileName || 'restored-audio.wav',
+            {
+              title: nextConfig.trackTitle,
+              artist: nextConfig.artistName,
+              demo: false,
+            },
+            { preserveSavedFields: true }
+          );
+          if (cancelled) return;
+        }
 
-        if (savedSnapshot.cues.length > 0 || !restoredIsDemo) {
+        if (savedSnapshot.cues.length > 0 && !savedSnapshot.isDemoTrack) {
           setCues(savedSnapshot.cues);
-          if (savedSnapshot.cues.length > 0) {
-            setTranscriptionMeta(`${savedSnapshot.cues.length} lines · Auto-Restored`);
-          }
+          setTranscriptionMeta(`${savedSnapshot.cues.length} lines · Auto-Restored`);
         }
         setTimelineMarkers(savedSnapshot.timelineMarkers);
 
@@ -934,17 +950,6 @@ export default function App() {
         });
       }
 
-      const demoBlob = createDemoWavBlob(DEMO_TRACK_META.duration);
-      await loadBlobIntoStudio(
-        demoBlob,
-        'trgvc-nocturne-demo.wav',
-        {
-          title: DEMO_TRACK_META.title,
-          artist: DEMO_TRACK_META.artist,
-          demo: true,
-        },
-        { preserveSavedFields: true }
-      );
       if (!cancelled) {
         hasCompletedInitialRecoveryRef.current = true;
       }
@@ -4507,6 +4512,8 @@ export default function App() {
               onToggleLoop={handleToggleLoop}
               showBeatGuide={showBeatGuide}
               onToggleBeatGuide={() => setShowBeatGuide((prev) => !prev)}
+              hasAudio={Boolean(audioBlob)}
+              onTriggerUploadAudio={() => globalAudioUploadRef.current?.click()}
               onDropAudioFile={handleUploadFile}
               onDropBackgroundImage={handleUploadBackgroundImage}
               waveformPeaks={timelinePeaks}

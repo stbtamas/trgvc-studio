@@ -12,6 +12,7 @@ import {
   PanelRight,
   RotateCcw,
   Shuffle,
+  Upload,
 } from 'lucide-react';
 import { ASPECT_RATIOS } from '../constants/presets';
 import type {
@@ -99,6 +100,8 @@ interface StagePreviewProps {
   onToggleLoop?: () => void;
   showBeatGuide?: boolean;
   onToggleBeatGuide?: () => void;
+  hasAudio?: boolean;
+  onTriggerUploadAudio?: () => void;
   onDropAudioFile?: (file: File) => void;
   onDropBackgroundImage?: (file: File) => void;
   waveformPeaks: number[];
@@ -170,6 +173,8 @@ export function StagePreview({
   onToggleLoop,
   showBeatGuide: controlledShowBeatGuide,
   onToggleBeatGuide,
+  hasAudio = true,
+  onTriggerUploadAudio,
   onDropAudioFile,
   onDropBackgroundImage,
   waveformPeaks,
@@ -803,6 +808,38 @@ export function StagePreview({
                 transform: `${stageMirrorX ? 'scaleX(-1) ' : ''}${stageZoomPct !== 100 ? `scale(${stageZoomPct / 100})` : ''}`.trim() || undefined,
               }}
             />
+
+            {!hasAudio && (
+              <div
+                data-testid="audio-stage-empty-state"
+                className="absolute inset-0 z-10 flex items-center justify-center bg-[#07090e]/72 backdrop-blur-[2px] rounded-xl pointer-events-auto"
+              >
+                <div className="flex flex-col items-center text-center px-6 py-5 max-w-sm rounded-lg bg-[#0d111a]/92 border border-[rgba(234,241,255,0.12)] shadow-2xl space-y-3">
+                  <div className="w-10 h-10 rounded-md bg-[#00d8ff]/12 border border-[#00d8ff]/30 flex items-center justify-center">
+                    <Music2 className="w-5 h-5 text-[#00d8ff]" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[13px] font-semibold text-[#f5f7fb]">
+                      No audio track loaded
+                    </p>
+                    <p className="text-[11px] text-[#9aa3b5] leading-relaxed">
+                      Drop an MP3, WAV, FLAC, or M4A file onto the stage or import from your computer to begin.
+                    </p>
+                  </div>
+                  {onTriggerUploadAudio && (
+                    <button
+                      type="button"
+                      data-testid="audio-stage-import-btn"
+                      onClick={onTriggerUploadAudio}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] bg-[#0099cc] hover:bg-[#00b4ec] text-white text-xs font-semibold transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Import Audio</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {stageGridMode !== 'off' && (
               <div
