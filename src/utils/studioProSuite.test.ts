@@ -135,7 +135,7 @@ test('Color Science: mixHexColors, hue/sat/lum shifts, harmony & colorblind pale
   assert.notEqual(warm.primary, SAMPLE_PALETTE.primary);
 
   const css = exportPaletteAsCssVariables(SAMPLE_PALETTE);
-  assert.match(css, /--vexora-primary: #10b981;/);
+  assert.match(css, /--trgvc-primary: #10b981;/);
   const parsed = parsePaletteFromJson(exportPaletteAsJson(SAMPLE_PALETTE));
   assert.equal(parsed?.primary, SAMPLE_PALETTE.primary);
   assert.equal(parsePaletteFromJson('{invalid'), null);
@@ -213,7 +213,7 @@ test('Lyrics Pro Suite: ASS, CSV, JSON export and WebVTT/SRT parsing & language 
   assert.equal(csv.split('\n').length, 4);
 
   const json = formatJsonLyrics(SAMPLE_CUES, { trackTitle: 'Neon', bpm: 124 });
-  assert.match(json, /"vexora-lyrics-v1"/);
+  assert.match(json, /"trgvc-lyrics-v1"/);
 
   const vttSample = `WEBVTT\n\n00:00:01.000 --> 00:00:03.500\nFirst line\n\n00:00:04.000 --> 00:00:06.500\nSecond line`;
   const parsedVtt = parseWebVtt(vttSample);
@@ -330,8 +330,8 @@ test('Timeline Markers, EDL/Audacity Export, Project Health & Export Calculators
   assert.equal(deduplicateMarkers(dupes, 1.5).length, 2);
   assert.equal(shiftAllMarkers(dupes, 2, 60)[0].timeSec, 7);
 
-  const edl = exportMarkersAsEdl(barMarkers, 'VEXORA_TEST');
-  assert.match(edl, /TITLE: VEXORA_TEST/);
+  const edl = exportMarkersAsEdl(barMarkers, 'TRGVC_TEST');
+  assert.match(edl, /TITLE: TRGVC_TEST/);
   assert.match(edl, /FROM CLIP NAME: Bar 1/);
 
   const audacity = exportMarkersAsAudacityLabels(barMarkers);

@@ -1,5 +1,5 @@
-appId: com.trgvc.vexora.studio
-productName: VEXORA Studio by TRGVC
+appId: com.trgvc.studio
+productName: TRGVC Studio
 copyright: Copyright © TRGVC
 npmRebuild: false
 buildDependenciesFromSource: false
@@ -34,19 +34,19 @@ extraResources:
   - from: windows/stop.ps1
     to: windows/stop.ps1
   - from: build-resources/icon.ico
-    to: windows/vexora-studio-by-trgvc.ico
+    to: windows/trgvc-studio.ico
   - from: .env.example
     to: .env.example
 extraMetadata:
   main: electron/main.cjs
-  name: vexora-studio-by-trgvc
+  name: trgvc-studio
 win:
   target:
     - target: nsis
       arch:
         - x64
   icon: build-resources/icon.ico
-  executableName: VEXORA Studio by TRGVC
+  executableName: TRGVC Studio
   requestedExecutionLevel: asInvoker
 nsis:
   oneClick: false
@@ -54,9 +54,9 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: always
   createStartMenuShortcut: true
-  menuCategory: VEXORA Studio by TRGVC
-  shortcutName: VEXORA Studio by TRGVC
-  uninstallDisplayName: VEXORA Studio by TRGVC
+  menuCategory: TRGVC Studio
+  shortcutName: TRGVC Studio
+  uninstallDisplayName: TRGVC Studio
   artifactName: setup.exe
   installerIcon: build-resources/icon.ico
   uninstallerIcon: build-resources/icon.ico

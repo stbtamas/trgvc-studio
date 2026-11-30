@@ -1,4 +1,4 @@
-export interface VexoraDesktopInfo {
+export interface TrgvcDesktopInfo {
   isNativeDesktop: boolean;
   appName: string;
   appVersion: string;
@@ -11,89 +11,89 @@ export interface VexoraDesktopInfo {
   hasBundledFfmpeg: boolean;
 }
 
-export interface VexoraDesktopSaveFilter {
+export interface TrgvcDesktopSaveFilter {
   name: string;
   extensions: string[];
 }
 
-export interface VexoraDesktopSaveResult {
+export interface TrgvcDesktopSaveResult {
   canceled: boolean;
   filePath?: string;
   bytesWritten?: number;
 }
 
-export type VexoraDesktopWindowAction =
+export type TrgvcDesktopWindowAction =
   | 'minimize'
   | 'maximize'
   | 'close'
   | 'toggle-fullscreen'
   | 'reload';
 
-export interface VexoraDesktopWindowState {
+export interface TrgvcDesktopWindowState {
   isMaximized: boolean;
   isFullScreen: boolean;
 }
 
-export interface VexoraDesktopUpdateProgress {
+export interface TrgvcDesktopUpdateProgress {
   status: 'idle' | 'downloading' | 'installing' | 'ready' | 'error';
   percent: number;
   message: string;
 }
 
-export interface VexoraDesktopPickedMediaFile {
+export interface TrgvcDesktopPickedMediaFile {
   name: string;
   path: string;
   sizeBytes: number;
 }
 
-export interface VexoraDesktopBridge {
+export interface TrgvcDesktopBridge {
   readonly isNativeDesktop: boolean;
   readonly platform: string;
   readonly arch: string;
   readonly electronVersion: string;
   readonly chromeVersion: string;
   readonly nodeVersion: string;
-  getDesktopInfo: () => Promise<VexoraDesktopInfo>;
+  getDesktopInfo: () => Promise<TrgvcDesktopInfo>;
   saveFileDialog: (payload: {
     defaultFilename: string;
     dataBase64: string;
-    filters?: VexoraDesktopSaveFilter[];
-  }) => Promise<VexoraDesktopSaveResult>;
+    filters?: TrgvcDesktopSaveFilter[];
+  }) => Promise<TrgvcDesktopSaveResult>;
   openMediaFilesDialog?: () => Promise<{
     canceled: boolean;
-    files: VexoraDesktopPickedMediaFile[];
+    files: TrgvcDesktopPickedMediaFile[];
   }>;
   getPathForFile?: (file: File) => string;
   openExternal: (url: string) => Promise<{ ok: boolean }>;
   openAppFolder: (folderKey: 'install' | 'logs') => Promise<{ ok: boolean; path?: string }>;
   openApiKeyManager: () => Promise<{ launched: boolean }>;
-  windowControl: (action: VexoraDesktopWindowAction) => Promise<{ ok: boolean }>;
+  windowControl: (action: TrgvcDesktopWindowAction) => Promise<{ ok: boolean }>;
   installGithubUpdate?: (payload: {
     downloadUrl: string;
     version?: string;
     assetName?: string;
   }) => Promise<{ ok: boolean; launched?: boolean; filePath?: string; error?: string; message?: string }>;
-  onWindowStateChange: (callback: (state: VexoraDesktopWindowState) => void) => () => void;
+  onWindowStateChange: (callback: (state: TrgvcDesktopWindowState) => void) => () => void;
   onOpenApiKeyModal?: (callback: () => void) => () => void;
   onOpenUpdateModal?: (callback: () => void) => () => void;
-  onUpdateProgress?: (callback: (state: VexoraDesktopUpdateProgress) => void) => () => void;
+  onUpdateProgress?: (callback: (state: TrgvcDesktopUpdateProgress) => void) => () => void;
 }
 
 declare global {
   interface Window {
-    vexoraDesktop?: VexoraDesktopBridge;
+    trgvcDesktop?: TrgvcDesktopBridge;
   }
 }
 
-export function getVexoraDesktopBridge(): VexoraDesktopBridge | null {
+export function getTrgvcDesktopBridge(): TrgvcDesktopBridge | null {
   if (typeof window === 'undefined') return null;
-  const bridge = window.vexoraDesktop;
+  const bridge = window.trgvcDesktop;
   if (!bridge || bridge.isNativeDesktop !== true) return null;
   return bridge;
 }
 
 export function isNativeWindowsDesktop(): boolean {
-  const bridge = getVexoraDesktopBridge();
+  const bridge = getTrgvcDesktopBridge();
   return Boolean(bridge && bridge.isNativeDesktop);
 }
 
@@ -112,15 +112,15 @@ async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Uses the native Windows Save File dialog when running inside VEXORA Studio by TRGVC.exe,
+ * Uses the native Windows Save File dialog when running inside TRGVC Studio.exe,
  * falling back to standard browser file download when running on the web.
  */
 export async function saveBlobWithDesktopFallback(
   blob: Blob,
   defaultFilename: string,
-  filters?: VexoraDesktopSaveFilter[]
+  filters?: TrgvcDesktopSaveFilter[]
 ): Promise<{ savedNatively: boolean; canceled?: boolean; filePath?: string }> {
-  const bridge = getVexoraDesktopBridge();
+  const bridge = getTrgvcDesktopBridge();
   if (bridge && blob.size <= 200 * 1024 * 1024) {
     try {
       const dataBase64 = await blobToBase64(blob);

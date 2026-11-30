@@ -291,7 +291,7 @@ export function CinemaFxInspectorSection({
           maxLength={42}
           value={fx.watermarkText}
           onChange={(e) => patch({ watermarkText: sanitizeWatermarkText(e.target.value) })}
-          placeholder="e.g. @VEXORA · TRGVC"
+          placeholder="e.g. @TRGVC · STUDIO"
           className="w-full px-2.5 py-1.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.12)] text-xs text-[#f5f5f8] placeholder-[#687185] focus:outline-none focus:border-[#00d8ff]"
         />
         {fx.watermarkText.length > 0 && (

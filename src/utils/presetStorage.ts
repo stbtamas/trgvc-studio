@@ -32,7 +32,7 @@ import {
 import { DEFAULT_CINEMA_FX, normalizeCinemaFx } from './studioCinemaFx';
 import { normalizeWaveformStyle } from './waveformStyle';
 
-export const PRESET_STORAGE_KEY = 'pulseframe:visualizer-presets:v1';
+export const PRESET_STORAGE_KEY = 'trgvc-studio:visualizer-presets:v1';
 
 export interface StorageLike {
   getItem(key: string): string | null;

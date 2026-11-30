@@ -1,4 +1,4 @@
-# VEXORA Studio by TRGVC — Firestore Security Specification (Phase 0)
+# TRGVC Studio — Firestore Security Specification (Phase 0)
 
 ## 1. Data Invariants
 1. **Owner-Isolated Private Profiles (`/users/{userId}`)**:

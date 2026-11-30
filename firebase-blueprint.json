@@ -46,7 +46,7 @@
     },
     "CloudProject": {
       "title": "Cloud Studio Project",
-      "description": "Cloud-synced VEXORA Studio project snapshot storing visualizer config, lyrics cues, and timeline markers (no raw media binaries).",
+      "description": "Cloud-synced TRGVC Studio project snapshot storing visualizer config, lyrics cues, and timeline markers (no raw media binaries).",
       "type": "object",
       "properties": {
         "uid": {
@@ -188,7 +188,7 @@
     },
     "/users/{userId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/CloudProject" },
-      "description": "User-owned cloud-synced VEXORA Studio projects."
+      "description": "User-owned cloud-synced TRGVC Studio projects."
     },
     "/users/{userId}/aiCreations/{creationId}": {
       "schema": { "$ref": "#/entities/AiCreationRecord" },

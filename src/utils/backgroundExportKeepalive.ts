@@ -125,7 +125,7 @@ export function formatBackgroundExportTitle(options: {
   resolutionLabel: string;
   isAudioOnly: boolean;
 }): string {
-  const cleanBase = (options.baseTitle || 'VEXORA Studio').trim();
+  const cleanBase = (options.baseTitle || 'TRGVC Studio').trim();
   if (!options.isBusy) {
     return cleanBase;
   }
@@ -307,7 +307,7 @@ export function createBackgroundExportKeepalive(
           lockAcquiredResolve = resolve;
         });
 
-        const lockReq = env.requestWebLock('vexora-background-export', () => {
+        const lockReq = env.requestWebLock('trgvc-background-export', () => {
           return new Promise<void>((resolveRelease) => {
             if (!state.active || epoch !== acquireEpoch) {
               resolveRelease();

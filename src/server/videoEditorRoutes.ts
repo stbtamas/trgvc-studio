@@ -559,11 +559,11 @@ function sanitizeManifest(raw: unknown): {
     ? parsed.mediaIds.slice(0, 256).map((id) => (typeof id === 'string' && UUID_REGEX.test(id) ? id : null))
     : [];
 
-  const rawFilename = typeof parsed.filename === 'string' ? parsed.filename : 'vexora-video-edit';
+  const rawFilename = typeof parsed.filename === 'string' ? parsed.filename : 'trgvc-video-edit';
   const safeSlug = rawFilename
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'vexora-video-edit';
+    .replace(/^-|-$/g, '') || 'trgvc-video-edit';
 
   const gpuAcceleration = parsed.gpuAcceleration !== false;
   const gpuUtilizationMode: 'balanced' | 'max-gpu' =
@@ -682,7 +682,7 @@ export function registerVideoEditorRoutes(
           .replace(/[^a-z0-9.]/g, '')
           .slice(0, 10) || '.mp4';
       const id = crypto.randomUUID();
-      const workDir = path.join(os.tmpdir(), `vexora-media-${id}`);
+      const workDir = path.join(os.tmpdir(), `trgvc-media-${id}`);
       await fs.promises.mkdir(workDir, { recursive: true });
       const sourcePath = path.join(workDir, `source${ext}`);
       await fs.promises.writeFile(sourcePath, Buffer.alloc(0));
@@ -794,7 +794,7 @@ export function registerVideoEditorRoutes(
       // Never block import with a multi-minute CPU transcode. Proxy creation is strictly opt-in via forceProxy or /build-proxy.
       if (forceProxy) {
         const proxyOutDir = session.workDir || os.tmpdir();
-        const proxyPath = path.join(proxyOutDir, `vexora-proxy-${session.id}.mp4`);
+        const proxyPath = path.join(proxyOutDir, `trgvc-proxy-${session.id}.mp4`);
         const gpuBackend = await resolveActiveGpuBackend();
         const transcode = await transcodeSmoothH264Proxy({
           ffmpegBin,
@@ -868,7 +868,7 @@ export function registerVideoEditorRoutes(
       }
 
       const id = crypto.randomUUID();
-      const workDir = path.join(os.tmpdir(), `vexora-proxy-dir-${id}`);
+      const workDir = path.join(os.tmpdir(), `trgvc-proxy-dir-${id}`);
       await fs.promises.mkdir(workDir, { recursive: true });
 
       const probe = await probeMediaFile(ffprobeBin, resolvedPath, path.basename(resolvedPath));
@@ -961,7 +961,7 @@ export function registerVideoEditorRoutes(
         (await probeMediaFile(ffprobeBin, session.sourcePath, session.originalName));
       session.probe = probe;
       const proxyOutDir = session.workDir || os.tmpdir();
-      const proxyPath = path.join(proxyOutDir, `vexora-proxy-${session.id}.mp4`);
+      const proxyPath = path.join(proxyOutDir, `trgvc-proxy-${session.id}.mp4`);
       const gpuBackend = await resolveActiveGpuBackend();
       const transcode = await transcodeSmoothH264Proxy({
         ffmpegBin,
@@ -1089,7 +1089,7 @@ export function registerVideoEditorRoutes(
         res.status(400).json({ error: 'No video file uploaded for proxy generation.' });
         return;
       }
-      const outPath = path.join(os.tmpdir(), `vexora-proxy-${crypto.randomUUID()}.mp4`);
+      const outPath = path.join(os.tmpdir(), `trgvc-proxy-${crypto.randomUUID()}.mp4`);
       const cleanup = () => {
         void fs.promises.unlink(uploaded.path).catch(() => undefined);
         void fs.promises.unlink(outPath).catch(() => undefined);
@@ -1196,7 +1196,7 @@ export function registerVideoEditorRoutes(
         return;
       }
 
-      const workDir = path.join(os.tmpdir(), `vexora-vedit-${crypto.randomUUID()}`);
+      const workDir = path.join(os.tmpdir(), `trgvc-vedit-${crypto.randomUUID()}`);
       const cleanup = () => {
         for (const f of uploadedVideoFiles) {
           void fs.promises.unlink(f.path).catch(() => undefined);

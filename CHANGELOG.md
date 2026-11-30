@@ -1,15 +1,23 @@
 # Changelog
 
-All notable changes to **SIGNAL — TRGVC Audio Visualizer & Lyric Video Studio** are documented in this file.
+All notable changes to **TRGVC Studio** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [2.0.0] - 2026-11-30
+
+### Changed
+- **Full Rebrand to TRGVC Studio**: Unified web app, `index.html` landing page & interactive tutorial, GitHub `README.md`, Electron native Windows desktop shell (`TRGVC Studio.exe`), Electron Builder NSIS `setup.exe` installer, Start Menu shortcuts, and GitHub auto-updater under **TRGVC Studio**.
+- **Video NLE & Lyrics Upgrades**: Added Transition Duration slider (`0.15s–4.00s`) for Wave & Dip-to-Black transitions, native full-quality preview monitor, Multi-Select & `Shift+Drag` marquee batch deletion, and intelligent `<0.5s` adjacent lyric cue merging.
 
 ---
 
 ## [1.4.0] - 2026-11-18
 
 ### Added
-- **Project JSON Export & Import (`Export Project JSON` / `Import JSON`)**: Added header actions and pure serialization helpers (`signal-trgvc-project/v1`) to download and restore the full studio configuration, timed lyric cues, saved presets, track metadata, and stage UI preferences as portable `.json` files.
+- **Project JSON Export & Import (`Export Project JSON` / `Import JSON`)**: Added header actions and pure serialization helpers to download and restore the full studio configuration, timed lyric cues, saved presets, track metadata, and stage UI preferences as portable `.json` files.
 - **Automatic App Updates (Windows Desktop & Installed PWA)**:
   - Configured `vite-plugin-pwa` (`registerType: 'autoUpdate'`) with Workbox asset precaching, offline studio availability, periodic background update checks, install prompt UI (`PWAInstallButton`), and `192x192` / `512x512` / maskable / Apple touch PNG icons.
   - Added `/api/app/version`, `/api/app/update-manifest`, and `/api/app/update-check` endpoints alongside `windows/update.ps1` and automatic background update checks on launch in `windows/launch.ps1` (preserving `.env` secrets across updates).

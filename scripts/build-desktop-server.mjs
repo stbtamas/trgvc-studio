@@ -24,7 +24,7 @@ async function buildDesktopServer() {
     // Production native desktop mode serves pre-built dist/ directly and never invokes Vite dev middleware
     external: ['vite', 'electron'],
     define: {
-      'process.env.VEXORA_BUNDLED_DESKTOP_SERVER': '"1"',
+      'process.env.TRGVC_BUNDLED_DESKTOP_SERVER': '"1"',
     },
     logLevel: 'warning',
   });

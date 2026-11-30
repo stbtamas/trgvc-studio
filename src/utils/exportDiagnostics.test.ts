@@ -162,7 +162,7 @@ test('formatDiagnosticTimecode, formatSyncDeltaLabel, and formatDiagnosticsAsTex
     ],
     { resolution: '1080×1920', fps: 30, clipDurationSec: 60, pipeline: 'WebCodecs GPU' }
   );
-  assert.ok(text.includes('VEXORA Export Diagnostic Log'));
+  assert.ok(text.includes('TRGVC Studio Export Diagnostic Log'));
   assert.ok(text.includes('1080×1920 @ 30fps'));
   assert.ok(text.includes('00:02.00'));
   assert.ok(text.includes('[GPU #1] Frame 60/1800 rendered'));

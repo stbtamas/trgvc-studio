@@ -23,8 +23,8 @@ export interface QuickFilterPreset {
   lutPreset: PhotoLutPreset;
 }
 
-export const QUICK_FILTER_DRAG_MIME = 'application/x-vexora-quick-filter';
-export const QUICK_FILTER_TEXT_PREFIX = 'vexora-quick-filter:';
+export const QUICK_FILTER_DRAG_MIME = 'application/x-trgvc-quick-filter';
+export const QUICK_FILTER_TEXT_PREFIX = 'trgvc-quick-filter:';
 
 export const QUICK_FILTER_CATEGORIES: ReadonlyArray<{
   id: QuickFilterCategoryId;

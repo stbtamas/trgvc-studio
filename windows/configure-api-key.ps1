@@ -9,7 +9,7 @@ if ((Split-Path -Leaf $InstallDir).ToLowerInvariant() -eq 'resources') {
 }
 # Always store user .env in writable %APPDATA% so installing into C:\Program Files never hits Access Denied
 $ConfigDir = if ($env:APPDATA) {
-  Join-Path $env:APPDATA 'VEXORA Studio by TRGVC'
+  Join-Path $env:APPDATA 'TRGVC Studio'
 } else {
   $InstallDir
 }
@@ -45,7 +45,7 @@ function Test-GeminiApiKeyLive([string]$CandidateKey) {
     return @{ Status = 'invalid'; Message = "Key appears pasted twice ($($clean.Length) chars). Clear the box and paste once." }
   }
   try {
-    $headers = @{ 'x-goog-api-key' = $clean; 'User-Agent' = 'VEXORA-Studio-by-TRGVC' }
+    $headers = @{ 'x-goog-api-key' = $clean; 'User-Agent' = 'TRGVC-Studio' }
     $resp = Invoke-WebRequest -Uri 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1' -Headers $headers -UseBasicParsing -TimeoutSec 8 -ErrorAction Stop
     if ($resp.StatusCode -eq 200) {
       return @{ Status = 'valid'; Message = "Verified OK with Google Gemini API ($($clean.Length) chars)." }
@@ -166,14 +166,14 @@ function Save-GeminiKeyToDotEnv([string]$Path, [string]$KeyValue) {
     Write-GeminiKeyLineToFile -Path $EnvLocalPath -NewLine $newLine -CreateFromExample $false
   }
   # Also keep legacy install folder .env in sync if it still exists on disk
-  $legacyEnv = Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC\.env'
+  $legacyEnv = Join-Path $env:LOCALAPPDATA 'Programs\TRGVC-Studio\.env'
   if ((Test-Path -LiteralPath $legacyEnv) -and ($legacyEnv -ne $Path)) {
     try { Write-GeminiKeyLineToFile -Path $legacyEnv -NewLine $newLine -CreateFromExample $false } catch {}
   }
 }
 
-function Restart-VexoraStudio {
-  $nativeExe = Join-Path $InstallDir 'VEXORA Studio by TRGVC.exe'
+function Restart-TrgvcStudio {
+  $nativeExe = Join-Path $InstallDir 'TRGVC Studio.exe'
   if (Test-Path -LiteralPath $StopScript) {
     try {
       & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $StopScript | Out-Null
@@ -181,7 +181,7 @@ function Restart-VexoraStudio {
   }
   $stopDeadline = (Get-Date).AddSeconds(5)
   while ((Get-Date) -lt $stopDeadline) {
-    $stillRunning = Get-Process -Name 'VEXORA Studio by TRGVC' -ErrorAction SilentlyContinue
+    $stillRunning = Get-Process -Name 'TRGVC Studio' -ErrorAction SilentlyContinue
     if (-not $stillRunning) { break }
     Start-Sleep -Milliseconds 250
   }
@@ -202,7 +202,7 @@ try {
   [System.Windows.Forms.Application]::EnableVisualStyles()
 } catch {
   $existing = Read-ExistingGeminiKey $EnvPath
-  Write-Host 'VEXORA Studio by TRGVC - Configure Gemini API Key' -ForegroundColor Cyan
+  Write-Host 'TRGVC Studio - Configure Gemini API Key' -ForegroundColor Cyan
   if ($existing) {
     Write-Host ("Current key: " + (Format-MaskedKey $existing)) -ForegroundColor Green
   } else {
@@ -219,8 +219,8 @@ try {
   $clean = Sanitize-EnvSecret $plain
   if ($clean) {
     Save-GeminiKeyToDotEnv -Path $EnvPath -KeyValue $clean
-    Write-Host '[OK] Saved to .env. Restarting VEXORA Studio by TRGVC...' -ForegroundColor Green
-    Restart-VexoraStudio
+    Write-Host '[OK] Saved to .env. Restarting TRGVC Studio...' -ForegroundColor Green
+    Restart-TrgvcStudio
   }
   exit 0
 }
@@ -237,7 +237,7 @@ $textWarn    = [System.Drawing.Color]::FromArgb(251, 191, 36)
 $textDanger  = [System.Drawing.Color]::FromArgb(248, 113, 113)
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'VEXORA Studio by TRGVC - Configure Gemini API Key'
+$form.Text = 'TRGVC Studio - Configure Gemini API Key'
 $form.ClientSize = New-Object System.Drawing.Size(540, 344)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
@@ -246,12 +246,9 @@ $form.MinimizeBox = $false
 $form.BackColor = $bgDark
 $form.ForeColor = $textPrimary
 
-$iconPath = Join-Path $PSScriptRoot 'vexora-studio-by-trgvc.ico'
+$iconPath = Join-Path $PSScriptRoot 'trgvc-studio.ico'
 if (-not (Test-Path -LiteralPath $iconPath)) {
-  $iconPath = Join-Path $InstallDir 'windows\vexora-studio-by-trgvc.ico'
-}
-if (-not (Test-Path -LiteralPath $iconPath)) {
-  $iconPath = Join-Path $InstallDir 'windows\vexora-trgvc.ico'
+  $iconPath = Join-Path $InstallDir 'windows\trgvc-studio.ico'
 }
 if (Test-Path -LiteralPath $iconPath) {
   try { $form.Icon = New-Object System.Drawing.Icon($iconPath) } catch {}
@@ -266,7 +263,7 @@ $lblTitle.AutoSize = $true
 $form.Controls.Add($lblTitle)
 
 $lblDesc = New-Object System.Windows.Forms.Label
-$lblDesc.Text = 'Enables AI Auto-Generate Lyrics & AI Creative Studio inside VEXORA Studio by TRGVC. Saved privately in your user AppData folder and applied immediately.'
+$lblDesc.Text = 'Enables AI Auto-Generate Lyrics & AI Creative Studio inside TRGVC Studio. Saved privately in your user AppData folder and applied immediately.'
 $lblDesc.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblDesc.ForeColor = $textMuted
 $lblDesc.Location = New-Object System.Drawing.Point(24, 46)
@@ -379,7 +376,7 @@ $chkShow.Add_CheckedChanged({
 $form.Controls.Add($chkShow)
 
 $chkRestart = New-Object System.Windows.Forms.CheckBox
-$chkRestart.Text = 'Restart VEXORA Studio after saving (optional - applies live)'
+$chkRestart.Text = 'Restart TRGVC Studio after saving (optional - applies live)'
 $chkRestart.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $chkRestart.ForeColor = $textMuted
 $chkRestart.Checked = $false
@@ -412,7 +409,7 @@ $btnRemove.Add_Click({
   $lblFeedback.Text = 'Gemini API key cleared from AppData .env.'
   $lblFeedback.ForeColor = $textWarn
   if ($chkRestart.Checked) {
-    Restart-VexoraStudio
+    Restart-TrgvcStudio
   }
 })
 $form.Controls.Add($btnRemove)
@@ -496,10 +493,10 @@ $btnSave.Add_Click({
     $txtKey.Text = ''
     Refresh-KeyStatusBanner
     if ($chkRestart.Checked) {
-      $lblFeedback.Text = "$($verify.Message) Restarting VEXORA Studio..."
+      $lblFeedback.Text = "$($verify.Message) Restarting TRGVC Studio..."
       $lblFeedback.ForeColor = $textOk
       $form.Refresh()
-      Restart-VexoraStudio
+      Restart-TrgvcStudio
       Start-Sleep -Milliseconds 600
       $form.Close()
     } else {

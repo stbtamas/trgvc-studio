@@ -96,7 +96,7 @@ function sanitizeElectronUserAgentForGoogleAuth(rawUa) {
   const ua = typeof rawUa === 'string' ? rawUa : '';
   return ua
     .replace(/\sElectron\/[^\s]+/gi, '')
-    .replace(/\svexora-studio-by-trgvc\/[^\s]+/gi, '')
+    .replace(/\strgvc-studio\/[^\s]+/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
@@ -151,8 +151,8 @@ function isSafeExternalUrl(rawUrl) {
 /**
  * Strips directory components, control chars, and invalid Windows filename chars.
  */
-function sanitizeSaveFilename(rawName, fallbackName = 'vexora-export.bin') {
-  const fallback = String(fallbackName || 'vexora-export.bin');
+function sanitizeSaveFilename(rawName, fallbackName = 'trgvc-export.bin') {
+  const fallback = String(fallbackName || 'trgvc-export.bin');
   if (typeof rawName !== 'string' || !rawName.trim()) return fallback;
   const base = path.basename(rawName.replace(/\\/g, '/'));
   const cleaned = base

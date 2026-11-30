@@ -16,8 +16,7 @@ const EXCLUDED_TOP_SEGMENTS = new Set([
 
 const EXCLUDED_BASENAMES = new Set([
   '.env',
-  '.signal-server.pid',
-  '.vexora-server.pid',
+  '.trgvc-server.pid',
   'bun.lock',
 ]);
 
@@ -26,8 +25,8 @@ const EXCLUDED_EXTENSIONS = ['.mp4', '.exe', '.log', '.zip'];
 export const WINDOWS_INSTALLER_EXE_NAME = 'setup.exe';
 export const WINDOWS_INSTALLER_LEGACY_EXE_NAME = 'installer.exe';
 export const WINDOWS_INSTALLER_DOWNLOAD_PATH = '/api/installer/setup.exe';
-export const WINDOWS_INSTALLER_ARCHIVE_NAME = 'VEXORA-Studio-by-TRGVC-Windows-Setup-Kit.zip';
-export const WINDOWS_INSTALLER_ROOT_DIR = 'VEXORA Studio by TRGVC';
+export const WINDOWS_INSTALLER_ARCHIVE_NAME = 'TRGVC-Studio-Windows-Setup-Kit.zip';
+export const WINDOWS_INSTALLER_ROOT_DIR = 'TRGVC Studio';
 
 export function shouldIncludeInWindowsInstallerKit(relativePosixPath: string): boolean {
   const clean = relativePosixPath.replace(/\\/g, '/').replace(/^\/+/, '');

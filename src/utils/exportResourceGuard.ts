@@ -6,8 +6,8 @@ export type GpuUtilizationMode = 'balanced' | 'max-gpu';
 
 export type HeapPressureLevel = 'normal' | 'elevated' | 'critical';
 
-export const GUARD_SENSITIVITY_STORAGE_KEY = 'vexora.exportGuardSensitivity.v1';
-export const GPU_UTILIZATION_STORAGE_KEY = 'vexora.exportGpuUtilization.v1';
+export const GUARD_SENSITIVITY_STORAGE_KEY = 'trgvc.exportGuardSensitivity.v1';
+export const GPU_UTILIZATION_STORAGE_KEY = 'trgvc.exportGpuUtilization.v1';
 
 export interface ServerSystemMemorySnapshot {
   totalMb: number;

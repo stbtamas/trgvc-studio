@@ -303,7 +303,7 @@ export function removeMultiTrackSelection<
   };
 }
 
-export const MEDIA_BIN_DRAG_MIME = 'application/x-vexora-media-bin-item';
+export const MEDIA_BIN_DRAG_MIME = 'application/x-trgvc-media-bin-item';
 
 export interface MediaBinDragPayload {
   id: string;

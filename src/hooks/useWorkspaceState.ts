@@ -36,14 +36,17 @@ export function useWorkspaceState() {
   const [studioTheme, setStudioTheme] = useState<StudioThemeMode>(() => {
     if (typeof window === 'undefined') return 'dark';
     try {
-      return window.localStorage.getItem('vexora-studio-theme') === 'light' ? 'light' : 'dark';
+      const stored =
+        window.localStorage.getItem('trgvc-studio-theme') ??
+        window.localStorage.getItem('vexora-studio-theme');
+      return stored === 'light' ? 'light' : 'dark';
     } catch {
       return 'dark';
     }
   });
 
   const [activeSection, setActiveSection] = useState<StudioPrimarySection>(
-    () => window.__vexoraInitialSection ?? 'audio'
+    () => window.__trgvcInitialSection ?? 'audio'
   );
   const [pendingVideoExportJob, setPendingVideoExportJob] =
     useState<VideoEditorExportJob | null>(null);
@@ -75,8 +78,8 @@ export function useWorkspaceState() {
         setActiveSection(next);
       }
     };
-    window.addEventListener('vexora:select-section', handleExternalSectionSelect);
-    return () => window.removeEventListener('vexora:select-section', handleExternalSectionSelect);
+    window.addEventListener('trgvc:select-section', handleExternalSectionSelect);
+    return () => window.removeEventListener('trgvc:select-section', handleExternalSectionSelect);
   }, []);
 
   useEffect(() => {
@@ -95,7 +98,7 @@ export function useWorkspaceState() {
       document.documentElement.classList.toggle('dark', studioTheme === 'dark');
     }
     try {
-      window.localStorage.setItem('vexora-studio-theme', studioTheme);
+      window.localStorage.setItem('trgvc-studio-theme', studioTheme);
     } catch {
       // Ignore storage error
     }

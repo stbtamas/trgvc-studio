@@ -509,7 +509,7 @@ export function AIStudioSuiteModal({
         prompt: musicPrompt.trim(),
         summary: data.lyrics ? data.lyrics.slice(0, 600) : `${musicMode === 'pro' ? 'Full track' : '30s clip'} generated`,
       });
-      onNotify('Music track generated! Click "Load Track Into VEXORA Stage" to visualize it.');
+      onNotify('Music track generated! Click "Load Track Into TRGVC Studio Stage" to visualize it.');
     } catch (err) {
       setMusicError(err instanceof Error ? err.message : 'Music generation failed.');
     } finally {
@@ -816,7 +816,7 @@ export function AIStudioSuiteModal({
       base64,
       mimeType: 'image/png',
       dataUrl,
-      name: 'vexora-stage-frame.png',
+      name: 'trgvc-stage-frame.png',
     };
     if (target === 'music') setMusicRefImage(payload);
     if (target === 'video') {
@@ -1156,7 +1156,7 @@ export function AIStudioSuiteModal({
                   <div>
                     <h3 className="text-sm font-semibold">AI Music Composer</h3>
                     <p className="text-xs text-[var(--studio-ink-muted)] mt-0.5">
-                      Generate original clips or full-length songs and load them directly onto your VEXORA audio visualizer stage.
+                      Generate original clips or full-length songs and load them directly onto your TRGVC Studio audio visualizer stage.
                     </p>
                   </div>
                   <span className="text-[11px] font-mono text-[var(--studio-ink-muted)] shrink-0">
@@ -1335,11 +1335,11 @@ export function AIStudioSuiteModal({
                             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] hover:bg-[var(--studio-accent-strong)] transition-colors"
                           >
                             <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Load Track Into VEXORA Stage</span>
+                            <span>Load Track Into TRGVC Studio Stage</span>
                           </button>
                           <a
                             href={generatedMusic.url}
-                            download={`vexora-lyria-${Date.now()}.wav`}
+                            download={`trgvc-lyria-${Date.now()}.wav`}
                             className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] transition-colors"
                           >
                             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1352,7 +1352,7 @@ export function AIStudioSuiteModal({
                         <Music className="w-7 h-7 text-[var(--studio-ink-muted)] mb-2" aria-hidden="true" />
                         <p className="text-xs font-medium">No track generated yet</p>
                         <p className="text-[11px] text-[var(--studio-ink-muted)] mt-1 max-w-xs">
-                          Enter a musical direction on the left and click Generate to compose directly inside VEXORA Studio.
+                          Enter a musical direction on the left and click Generate to compose directly inside TRGVC Studio.
                         </p>
                       </div>
                     )}
@@ -1758,7 +1758,7 @@ export function AIStudioSuiteModal({
                           </span>
                           <a
                             href={generatedVideo.url}
-                            download={`vexora-omni-video-${Date.now()}.mp4`}
+                            download={`trgvc-omni-video-${Date.now()}.mp4`}
                             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] hover:bg-[var(--studio-accent-strong)] transition-colors"
                           >
                             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2167,7 +2167,7 @@ export function AIStudioSuiteModal({
                                 base64: generatedImage.base64,
                                 mimeType: generatedImage.mimeType,
                                 dataUrl: generatedImage.dataUrl,
-                                name: `vexora-${generatedImage.imageSize.toLowerCase()}-frame.png`,
+                                name: `trgvc-${generatedImage.imageSize.toLowerCase()}-frame.png`,
                               });
                               setVideoAspect(generatedImage.aspectRatio === '9:16' ? '9:16' : '16:9');
                               setActiveTab('video');
@@ -2196,7 +2196,7 @@ export function AIStudioSuiteModal({
                           </button>
                           <a
                             href={generatedImage.dataUrl}
-                            download={`vexora-artwork-${generatedImage.imageSize.toLowerCase()}-${Date.now()}.png`}
+                            download={`trgvc-artwork-${generatedImage.imageSize.toLowerCase()}-${Date.now()}.png`}
                             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] transition-colors"
                           >
                             <Download className="w-3.5 h-3.5" aria-hidden="true" />

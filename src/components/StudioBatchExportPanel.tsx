@@ -452,7 +452,7 @@ export function StudioBatchExportPanel({
                 const added = controller.loadSampleFolder(currentSnapshot);
                 if (added > 0) {
                   setLastUploadReport(
-                    `Loaded ${added} tracks from VEXORA_Demo_Album/ with ${activeTemplateName} + ${activePalette.name}`
+                    `Loaded ${added} tracks from TRGVC_Demo_Album/ with ${activeTemplateName} + ${activePalette.name}`
                   );
                 }
               }}

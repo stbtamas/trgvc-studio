@@ -13,9 +13,9 @@ import './index.css';
 
 declare global {
   interface Window {
-    __vexoraInitialSection?: StudioSectionId;
-    __launchVexoraStudio?: (section?: StudioSectionId) => void;
-    __showVexoraPromo?: (anchorId?: string) => void;
+    __trgvcInitialSection?: StudioSectionId;
+    __launchTrgvcStudio?: (section?: StudioSectionId) => void;
+    __showTrgvcPromo?: (anchorId?: string) => void;
   }
 }
 
@@ -40,9 +40,9 @@ function launchStudio(section?: StudioSectionId) {
     hash: window.location.hash,
     explicit: section ?? null,
   });
-  window.__vexoraInitialSection = targetSection;
+  window.__trgvcInitialSection = targetSection;
 
-  const promoEl = document.getElementById('vexora-promo-page');
+  const promoEl = document.getElementById('trgvc-promo-page');
   const rootEl = document.getElementById('root');
 
   if (promoEl) {
@@ -64,11 +64,11 @@ function launchStudio(section?: StudioSectionId) {
   }
 
   mountStudioRoot();
-  window.dispatchEvent(new CustomEvent('vexora:select-section', { detail: targetSection }));
+  window.dispatchEvent(new CustomEvent('trgvc:select-section', { detail: targetSection }));
 }
 
 function showPromoPage(anchorId?: string) {
-  const promoEl = document.getElementById('vexora-promo-page');
+  const promoEl = document.getElementById('trgvc-promo-page');
   const rootEl = document.getElementById('root');
 
   if (rootEl) {
@@ -97,8 +97,8 @@ function showPromoPage(anchorId?: string) {
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-window.__launchVexoraStudio = launchStudio;
-window.__showVexoraPromo = showPromoPage;
+window.__launchTrgvcStudio = launchStudio;
+window.__showTrgvcPromo = showPromoPage;
 initPromoInteractions();
 
 const autoLaunch = shouldAutoLaunchStudio({

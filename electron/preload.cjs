@@ -2,7 +2,7 @@
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-contextBridge.exposeInMainWorld('vexoraDesktop', Object.freeze({
+contextBridge.exposeInMainWorld('trgvcDesktop', Object.freeze({
   isNativeDesktop: true,
   platform: process.platform,
   arch: process.arch,
@@ -10,11 +10,11 @@ contextBridge.exposeInMainWorld('vexoraDesktop', Object.freeze({
   chromeVersion: process.versions.chrome || '',
   nodeVersion: process.versions.node || '',
 
-  getDesktopInfo: () => ipcRenderer.invoke('vexora:get-desktop-info'),
+  getDesktopInfo: () => ipcRenderer.invoke('trgvc:get-desktop-info'),
 
-  saveFileDialog: (payload) => ipcRenderer.invoke('vexora:save-file', payload),
+  saveFileDialog: (payload) => ipcRenderer.invoke('trgvc:save-file', payload),
 
-  openMediaFilesDialog: () => ipcRenderer.invoke('vexora:open-media-files'),
+  openMediaFilesDialog: () => ipcRenderer.invoke('trgvc:open-media-files'),
 
   getPathForFile: (file) => {
     try {
@@ -27,49 +27,49 @@ contextBridge.exposeInMainWorld('vexoraDesktop', Object.freeze({
     return '';
   },
 
-  openExternal: (url) => ipcRenderer.invoke('vexora:open-external', url),
+  openExternal: (url) => ipcRenderer.invoke('trgvc:open-external', url),
 
-  openAppFolder: (folderKey) => ipcRenderer.invoke('vexora:open-app-folder', folderKey),
+  openAppFolder: (folderKey) => ipcRenderer.invoke('trgvc:open-app-folder', folderKey),
 
-  openApiKeyManager: () => ipcRenderer.invoke('vexora:configure-api-key'),
+  openApiKeyManager: () => ipcRenderer.invoke('trgvc:configure-api-key'),
 
-  windowControl: (action) => ipcRenderer.invoke('vexora:window-control', action),
+  windowControl: (action) => ipcRenderer.invoke('trgvc:window-control', action),
 
-  installGithubUpdate: (payload) => ipcRenderer.invoke('vexora:install-github-update', payload),
+  installGithubUpdate: (payload) => ipcRenderer.invoke('trgvc:install-github-update', payload),
 
   onWindowStateChange: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, state) => callback(state);
-    ipcRenderer.on('vexora:window-state', handler);
+    ipcRenderer.on('trgvc:window-state', handler);
     return () => {
-      ipcRenderer.removeListener('vexora:window-state', handler);
+      ipcRenderer.removeListener('trgvc:window-state', handler);
     };
   },
 
   onOpenApiKeyModal: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = () => callback();
-    ipcRenderer.on('vexora:open-api-key-modal', handler);
+    ipcRenderer.on('trgvc:open-api-key-modal', handler);
     return () => {
-      ipcRenderer.removeListener('vexora:open-api-key-modal', handler);
+      ipcRenderer.removeListener('trgvc:open-api-key-modal', handler);
     };
   },
 
   onOpenUpdateModal: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = () => callback();
-    ipcRenderer.on('vexora:open-update-modal', handler);
+    ipcRenderer.on('trgvc:open-update-modal', handler);
     return () => {
-      ipcRenderer.removeListener('vexora:open-update-modal', handler);
+      ipcRenderer.removeListener('trgvc:open-update-modal', handler);
     };
   },
 
   onUpdateProgress: (callback) => {
     if (typeof callback !== 'function') return () => {};
     const handler = (_event, state) => callback(state);
-    ipcRenderer.on('vexora:update-progress', handler);
+    ipcRenderer.on('trgvc:update-progress', handler);
     return () => {
-      ipcRenderer.removeListener('vexora:update-progress', handler);
+      ipcRenderer.removeListener('trgvc:update-progress', handler);
     };
   },
 }));

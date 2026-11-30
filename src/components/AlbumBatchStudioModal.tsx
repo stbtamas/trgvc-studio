@@ -441,7 +441,7 @@ export function AlbumBatchStudioModal({
             triggerTextDownload(
               JSON.stringify(
                 {
-                  studio: 'VEXORA Studio by TRGVC',
+                  studio: 'TRGVC Studio',
                   album: albumMeta,
                   exportOptions,
                   tracks: selected.map((s) => ({
@@ -518,7 +518,7 @@ export function AlbumBatchStudioModal({
           throw new Error(errJson?.error || `Server export failed (${resp.status})`);
         }
         const blob = await resp.blob();
-        const zipFilename = `${sanitizeFilenameSegment(albumMeta.albumTitle || 'VEXORA_Album')}.zip`;
+        const zipFilename = `${sanitizeFilenameSegment(albumMeta.albumTitle || 'TRGVC_Album')}.zip`;
         triggerBrowserBlobDownload(blob, zipFilename);
 
         setExportProgress({

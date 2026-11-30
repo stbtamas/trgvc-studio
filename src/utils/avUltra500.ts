@@ -334,7 +334,7 @@ const METADATA_TAGGING_SPECS: SpecTuple[] = [
   ['Set Disc 1 of 1 (Single LP)', 'Tags all tracks as Disc 1/1', '1/1', 'meta-album-patch', { discNumber: 1, discTotal: 1 }],
   ['Set Disc 1 of 2 (Double Album)', 'Tags tracks as Disc 1/2', '1/2', 'meta-album-patch', { discNumber: 1, discTotal: 2 }],
   ['Set Disc 2 of 2 (Bonus Disc)', 'Tags tracks as Disc 2/2', '2/2', 'meta-album-patch', { discNumber: 2, discTotal: 2 }],
-  ['Stamp VEXORA Studio Master Comment', 'Writes mastering signature into comment tag', 'NOTE', 'meta-album-patch', { comment: 'Mastered in VEXORA Studio by TRGVC (24-bit)' }],
+  ['Stamp TRGVC Studio Master Comment', 'Writes mastering signature into comment tag', 'NOTE', 'meta-album-patch', { comment: 'Mastered in TRGVC Studio (24-bit)' }],
   ['Stamp Copyright © 2026 All Rights', 'Populates standardized copyright notice across album', '©', 'meta-album-patch', { copyright: '© 2026 All Rights Reserved' }],
   ['Clear Comment Tags Everywhere', 'Strips legacy encoder comments from all tracks', 'CLEAR', 'meta-album-patch', { comment: '' }],
   ['Auto-Fill Composer from Artist', 'Copies Artist name into Composer tag for all tracks', 'COMP', 'meta-copy-artist-composer', {}],
@@ -403,7 +403,7 @@ const MULTI_MEDIA_MUX_SPECS: SpecTuple[] = [
   ['Enable MP4 Fast-Start Web Muxing', 'Relocates MOOV atom to front for instant streaming', 'MOOV', 'export-patch', { fastStartMoov: true }],
   ['Disable MP4 Fast-Start (Local Disk)', 'Skips second-pass MOOV relocation for local speed', 'DISK', 'export-patch', { fastStartMoov: false }],
   ['Duplicate Full Tracklist as Bonus Disc', 'Clones selected tracks as Disc 2 bonus edits', 'DISC 2', 'duplicate-selected', {}],
-  ['Tag All Videos as Official Music Videos', 'Sets genre/comment for video album distribution', 'MV', 'meta-album-patch', { comment: 'Official Music Video Album — VEXORA Studio' }],
+  ['Tag All Videos as Official Music Videos', 'Sets genre/comment for video album distribution', 'MV', 'meta-album-patch', { comment: 'Official Music Video Album — TRGVC Studio' }],
   ['Tag All Pictures as Official Artwork', 'Tags batch for digital booklet / press kit export', 'PRESS', 'meta-album-patch', { comment: 'Official 4K Press Kit & Album Sleeve' }],
   ['Download Album Press Sheet (.txt)', 'Generates formatted plain-text tracklist & credits', 'TXT', 'download-press', {}],
   ['Auto-Balance Mixed Media Durations', 'Caps long videos to 60s and pictures to 8s for reels', 'BAL', 'balance-mixed', {}],
@@ -1263,7 +1263,7 @@ export function executeAvUltra500Feature(
 
     case 'download-json': {
       const payload = {
-        studio: 'VEXORA Studio by TRGVC',
+        studio: 'TRGVC Studio',
         exportedAt: new Date().toISOString(),
         album: albumMeta,
         exportOptions,

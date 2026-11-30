@@ -1,5 +1,5 @@
 /**
- * VEXORA Studio — Video Effect Transitions Engine
+ * TRGVC Studio — Video Effect Transitions Engine
  * Pure logic + 2D Canvas live transition renderer + FFmpeg 4.4+ xfade filtergraph builder.
  * Supports Wave (featured favorite), Wave Vertical, Liquid Ripple, Dip to Black,
  * Dip to White, Cross Dissolve, Directional Wipes, Push Slides, Zoom Punch,
@@ -29,8 +29,8 @@ export interface StudioVideoTransition {
   ffmpegCustomExpr?: string;
 }
 
-export const VIDEO_TRANSITION_DRAG_MIME = 'application/x-vexora-video-transition';
-export const VIDEO_TRANSITION_TEXT_PREFIX = 'vexora-video-transition:';
+export const VIDEO_TRANSITION_DRAG_MIME = 'application/x-trgvc-video-transition';
+export const VIDEO_TRANSITION_TEXT_PREFIX = 'trgvc-video-transition:';
 
 export const STUDIO_VIDEO_TRANSITIONS: readonly StudioVideoTransition[] = [
   {

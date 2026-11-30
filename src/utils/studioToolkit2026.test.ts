@@ -127,7 +127,7 @@ test('WebVTT, Plain Transcript, YouTube Chapters, BPM scale, and Render Sheet ex
     estimatedBpm: 124,
     detectedKeyLabel: 'A minor',
   });
-  assert.ok(sheet.includes('VEXORA Studio Render Sheet'));
+  assert.ok(sheet.includes('TRGVC Studio Render Sheet'));
   assert.ok(sheet.includes('124 BPM · A minor'));
 
   assert.deepEqual(resolveWorkspaceLayoutPanels('stage-focus'), {

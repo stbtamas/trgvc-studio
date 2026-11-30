@@ -47,11 +47,13 @@ interface StudioMega400PanelProps {
   onNotify: (message: string) => void;
 }
 
-const PINNED_STORAGE_KEY = 'vexora.mega400.pinned.v1';
+const PINNED_STORAGE_KEY = 'trgvc.mega400.pinned.v1';
 
 function loadPinnedIds(): string[] {
   try {
-    const raw = window.localStorage.getItem(PINNED_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(PINNED_STORAGE_KEY) ??
+      window.localStorage.getItem('vexora.mega400.pinned.v1');
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];

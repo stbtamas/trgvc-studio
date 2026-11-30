@@ -8,35 +8,35 @@ import {
 test('formatBackgroundExportTitle renders live progress title while exporting and restores base title when idle', () => {
   assert.equal(
     formatBackgroundExportTitle({
-      baseTitle: 'VEXORA Studio',
+      baseTitle: 'TRGVC Studio',
       isBusy: false,
       progressPct: 45,
       resolutionLabel: '4K',
       isAudioOnly: false,
     }),
-    'VEXORA Studio'
+    'TRGVC Studio'
   );
 
   assert.equal(
     formatBackgroundExportTitle({
-      baseTitle: 'VEXORA Studio',
+      baseTitle: 'TRGVC Studio',
       isBusy: true,
       progressPct: 64.4,
       resolutionLabel: '4K',
       isAudioOnly: false,
     }),
-    '[64%] Exporting 4K · VEXORA Studio'
+    '[64%] Exporting 4K · TRGVC Studio'
   );
 
   assert.equal(
     formatBackgroundExportTitle({
-      baseTitle: 'VEXORA Studio',
+      baseTitle: 'TRGVC Studio',
       isBusy: true,
       progressPct: 88,
       resolutionLabel: 'Full HD',
       isAudioOnly: true,
     }),
-    '[88%] Mastering Audio · VEXORA Studio'
+    '[88%] Mastering Audio · TRGVC Studio'
   );
 });
 
@@ -113,7 +113,7 @@ test('createBackgroundExportKeepalive acquires silent Web Audio, Web Lock, and W
   assert.equal(acquired.wakeLockActive, true);
   assert.equal(audioStarted, true);
   assert.ok(audioGain > 0 && audioGain < 0.0001);
-  assert.equal(webLockName, 'vexora-background-export');
+  assert.equal(webLockName, 'trgvc-background-export');
   assert.equal(wakeLockRequests, 1);
   assert.ok(visibilityCb !== null);
 

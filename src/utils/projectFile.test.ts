@@ -14,7 +14,7 @@ test('buildProjectJsonFilename produces safe lowercase .json filenames', () => {
     buildProjectJsonFilename("When the Lights Don't Lie"),
     'when-the-lights-don-t-lie-project.json'
   );
-  assert.equal(buildProjectJsonFilename('   '), 'signal-project-project.json');
+  assert.equal(buildProjectJsonFilename('   '), 'trgvc-project-project.json');
 });
 
 test('serializeProjectJson and parseProjectImportJson round-trip config, cues, and custom settings', () => {

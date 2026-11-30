@@ -1,4 +1,4 @@
-#vexora-promo-page {
+#trgvc-promo-page {
   --vp-bg: #0a0c10;
   --vp-surface: #11141c;
   --vp-surface-alt: #161a24;
@@ -21,9 +21,9 @@
   overflow-x: hidden;
 }
 
-#vexora-promo-page *,
-#vexora-promo-page *::before,
-#vexora-promo-page *::after {
+#trgvc-promo-page *,
+#trgvc-promo-page *::before,
+#trgvc-promo-page *::after {
   box-sizing: border-box;
 }
 

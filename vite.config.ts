@@ -23,10 +23,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'VEXORA Studio by TRGVC',
-          short_name: 'VEXORA Studio',
+          name: 'TRGVC Studio',
+          short_name: 'TRGVC Studio',
           description:
-            'VEXORA Studio by TRGVC — beat-reactive audio visualizer and synced lyric video studio with GPU .mp4 export.',
+            'TRGVC Studio — beat-reactive audio visualizer, multi-track video NLE, darkroom, and synced lyric video studio with GPU .mp4 export.',
           theme_color: '#07090e',
           background_color: '#07090e',
           display: 'standalone',

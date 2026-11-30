@@ -224,7 +224,7 @@ export function formatDiagnosticsAsText(
   }
 ): string {
   const headerLines = [
-    'VEXORA Export Diagnostic Log',
+    'TRGVC Studio Export Diagnostic Log',
     summary
       ? `Target: ${summary.resolution ?? 'unknown'} @ ${summary.fps ?? 30}fps · Clip: ${
           typeof summary.clipDurationSec === 'number'

@@ -174,10 +174,10 @@ export function UpdateCenterModal({
                   )}
                   <h3 className="text-xs font-semibold text-[#f5f5f8]">
                     {hasGithubUpdate
-                      ? `VEXORA v${serverUpdate.latestVersion} is ready to install`
+                      ? `TRGVC Studio v${serverUpdate.latestVersion} is ready to install`
                       : swUpdateReady
                         ? 'Updated Studio Web Bundle Ready'
-                        : `You are running VEXORA v${appVersion}`}
+                        : `You are running TRGVC Studio v${appVersion}`}
                   </h3>
                 </div>
                 <p className="text-[11px] text-[#b7bfd1] leading-relaxed">
@@ -388,7 +388,7 @@ export function UpdateCenterModal({
                   type="text"
                   value={repoInput}
                   onChange={(e) => setRepoInput(e.target.value)}
-                  placeholder="e.g. TRGVC/vexora-studio"
+                  placeholder="e.g. TRGVC/trgvc-studio"
                   className="flex-1 px-3 py-1.5 rounded-md bg-[#111520] border border-[rgba(234,241,255,0.14)] text-xs text-[#f5f5f8] placeholder-[#6f788c] focus:outline-none focus:border-[#00d8ff]"
                 />
                 <button

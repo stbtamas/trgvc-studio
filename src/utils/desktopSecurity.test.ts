@@ -53,17 +53,17 @@ test('isAllowedAuthPopupUrl and initial handoff allow Firebase & Google OAuth po
 
 test('sanitizeElectronUserAgentForGoogleAuth removes Electron token to prevent Google 403 disallowed_useragent', () => {
   const raw =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) vexora-studio-by-trgvc/2.0.0 Chrome/136.0.0.0 Electron/45.5.0 Safari/537.36';
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) trgvc-studio/2.0.0 Chrome/136.0.0.0 Electron/45.5.0 Safari/537.36';
   const cleaned = desktopSecurity.sanitizeElectronUserAgentForGoogleAuth(raw);
   assert.doesNotMatch(cleaned, /Electron\//i);
-  assert.doesNotMatch(cleaned, /vexora-studio-by-trgvc\//i);
+  assert.doesNotMatch(cleaned, /trgvc-studio\//i);
   assert.match(cleaned, /Chrome\/136\.0\.0\.0/);
   assert.match(cleaned, /Safari\/537\.36/);
 });
 
 test('isAllowedGithubUpdateUrl and shouldSendGithubAuthHeader permit GitHub CDN redirects safely without leaking tokens', () => {
   assert.equal(
-    desktopSecurity.isAllowedGithubUpdateUrl('https://github.com/TRGVC/vexora-studio/releases/download/v2.1.0/setup.exe'),
+    desktopSecurity.isAllowedGithubUpdateUrl('https://github.com/TRGVC/trgvc-studio/releases/download/v2.1.0/setup.exe'),
     true
   );
   assert.equal(
@@ -79,11 +79,11 @@ test('isAllowedGithubUpdateUrl and shouldSendGithubAuthHeader permit GitHub CDN 
     true
   );
   assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('https://evil-githubusercontent.com/setup.exe'), false);
-  assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('http://github.com/TRGVC/vexora'), false);
+  assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('http://github.com/TRGVC/trgvc-studio'), false);
   assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('https://evil.example.com/setup.exe'), false);
 
-  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://github.com/TRGVC/vexora/releases/download/v2.1.0/setup.exe'), true);
-  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://api.github.com/repos/TRGVC/vexora/releases/latest'), true);
+  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://github.com/TRGVC/trgvc-studio/releases/download/v2.1.0/setup.exe'), true);
+  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://api.github.com/repos/TRGVC/trgvc-studio/releases/latest'), true);
   assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://release-assets.githubusercontent.com/asset/123'), false);
   assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://objects.githubusercontent.com/asset/123'), false);
 });
@@ -101,12 +101,12 @@ test('sanitizeSaveFilename strips directory traversal and Windows invalid filena
     desktopSecurity.sanitizeSaveFilename('../../Windows/System32/bad:file*.mp4'),
     'bad_file_.mp4'
   );
-  assert.equal(desktopSecurity.sanitizeSaveFilename('...'), 'vexora-export.bin');
+  assert.equal(desktopSecurity.sanitizeSaveFilename('...'), 'trgvc-export.bin');
   assert.equal(desktopSecurity.sanitizeSaveFilename('my-track-4k.mp4'), 'my-track-4k.mp4');
 });
 
 test('resolveAllowedAppFolder restricts access strictly to allowlisted install and logs folders', () => {
-  const base = path.resolve('/tmp/vexora-install');
+  const base = path.resolve('/tmp/trgvc-install');
   assert.equal(desktopSecurity.resolveAllowedAppFolder('install', base), base);
   assert.equal(desktopSecurity.resolveAllowedAppFolder('logs', base), path.join(base, 'logs'));
   assert.equal(desktopSecurity.resolveAllowedAppFolder('../System32', base), null);

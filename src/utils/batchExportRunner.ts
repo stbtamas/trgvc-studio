@@ -154,7 +154,7 @@ export function createSampleBatchAudioFolderFiles(): BatchDiscoveredFile[] {
   const specs = [
     {
       name: '01 - Midnight_Signal.wav',
-      relativePath: 'VEXORA_Demo_Album/01 - Midnight_Signal.wav',
+      relativePath: 'TRGVC_Demo_Album/01 - Midnight_Signal.wav',
       durationSec: 4.5,
       bpm: 124,
       rootHz: 110,
@@ -162,7 +162,7 @@ export function createSampleBatchAudioFolderFiles(): BatchDiscoveredFile[] {
     },
     {
       name: '02 - Neon_Pulse_Horizon.wav',
-      relativePath: 'VEXORA_Demo_Album/02 - Neon_Pulse_Horizon.wav',
+      relativePath: 'TRGVC_Demo_Album/02 - Neon_Pulse_Horizon.wav',
       durationSec: 4.5,
       bpm: 132,
       rootHz: 130.81,
@@ -170,7 +170,7 @@ export function createSampleBatchAudioFolderFiles(): BatchDiscoveredFile[] {
     },
     {
       name: '03 - Velvet_Afterglow.wav',
-      relativePath: 'VEXORA_Demo_Album/03 - Velvet_Afterglow.wav',
+      relativePath: 'TRGVC_Demo_Album/03 - Velvet_Afterglow.wav',
       durationSec: 4.5,
       bpm: 116,
       rootHz: 98,
@@ -541,7 +541,7 @@ export async function renderBatchExportJob(
     startForm.append('gpuAcceleration', jobConfig.exportGpuAcceleration ? 'true' : 'false');
     startForm.append('clipStart', '0');
     startForm.append('clipDuration', String(clipDurationSec));
-    startForm.append('filename', opts.job.trackTitle || 'vexora-batch');
+    startForm.append('filename', opts.job.trackTitle || 'trgvc-batch');
     startForm.append('inputKind', 'mjpeg');
     startForm.append('segmentCount', '1');
 
@@ -697,7 +697,7 @@ export async function renderBatchExportJob(
     const mimeType =
       outputBlob.type || (ext === 'webm' ? 'video/webm' : 'video/mp4');
     const encoderLabel =
-      finishRes.headers.get('X-Vexora-Encoder') ||
+      finishRes.headers.get('X-Trgvc-Encoder') ||
       startMeta.gpuLabel ||
       (opts.format === 'mp4-hevc' ? 'HEVC H.265' : opts.format === 'webm-vp9' ? 'VP9 WebM' : 'H.264 MP4');
 

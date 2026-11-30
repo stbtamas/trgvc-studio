@@ -41,7 +41,7 @@ const SHOWCASE_DATA: Record<string, ShowcaseItem> = {
     src: '/promo/screen-ai-studio.png',
     alt: 'AI Creative Lab featuring Lyria 3 music generation and 4K Image Lab',
     title: 'TRGVC AI Creative Lab',
-    desc: 'Compose music with Lyria 3, generate and upscale 4K artwork, create video clips, and transcribe voice directly into your VEXORA timeline.',
+    desc: 'Compose music with Lyria 3, generate and upscale 4K artwork, create video clips, and transcribe voice directly into your TRGVC Studio timeline.',
     section: 'ai',
   },
 };
@@ -50,7 +50,7 @@ let promoInitialized = false;
 
 export function initPromoInteractions(): void {
   if (promoInitialized) return;
-  const promoRoot = document.getElementById('vexora-promo-page');
+  const promoRoot = document.getElementById('trgvc-promo-page');
   if (!promoRoot) return;
   promoInitialized = true;
 
@@ -61,7 +61,7 @@ export function initPromoInteractions(): void {
       img.dataset.fallbackApplied = '1';
       const box = document.createElement('div');
       box.className = 'vp-img-fallback';
-      box.textContent = img.alt || 'VEXORA Studio by TRGVC';
+      box.textContent = img.alt || 'TRGVC Studio';
       img.replaceWith(box);
     });
   });
@@ -160,8 +160,8 @@ export function initPromoInteractions(): void {
     el.addEventListener('click', (ev) => {
       ev.preventDefault();
       const raw = (el.getAttribute('data-launch-studio') || 'audio') as StudioSectionId;
-      if (typeof window.__launchVexoraStudio === 'function') {
-        window.__launchVexoraStudio(raw);
+      if (typeof window.__launchTrgvcStudio === 'function') {
+        window.__launchTrgvcStudio(raw);
       } else {
         window.location.hash = raw === 'audio' ? '#studio' : `#studio-${raw}`;
       }

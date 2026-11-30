@@ -365,7 +365,7 @@ export function resolveWritableUserConfigDir(options?: {
   const platform = options?.platform ?? process.platform;
   const fallbackDir = options?.fallbackDir ?? process.cwd();
 
-  const explicit = (env.VEXORA_USER_CONFIG_DIR || '').trim();
+  const explicit = (env.TRGVC_USER_CONFIG_DIR || '').trim();
   if (explicit) {
     return path.resolve(explicit);
   }
@@ -373,7 +373,7 @@ export function resolveWritableUserConfigDir(options?: {
   if (platform === 'win32') {
     const appData = (env.APPDATA || '').trim();
     if (appData) {
-      return path.resolve(appData, 'VEXORA Studio by TRGVC');
+      return path.resolve(appData, 'TRGVC Studio');
     }
   }
 
@@ -948,7 +948,7 @@ export function classifyGeminiApiError(
       httpStatus: 500,
       code: 'MISSING_KEY',
       message:
-        'Gemini API key is not configured. In AI Studio, add GEMINI_API_KEY under Settings > Secrets; on Windows desktop, open Start Menu > VEXORA Studio by TRGVC > Configure Gemini API Key (or set GEMINI_API_KEY in .env) — changes apply immediately.',
+        'Gemini API key is not configured. In AI Studio, add GEMINI_API_KEY under Settings > Secrets; on Windows desktop, open Start Menu > TRGVC Studio > Configure Gemini API Key (or set GEMINI_API_KEY in .env) — changes apply immediately.',
       retryable: false,
       tryNextModel: false,
     };

@@ -4,7 +4,7 @@ import { cloneVisualizerConfig, type SavedVisualizerPreset } from './presetStora
 import { sanitizeProjectConfig } from './projectBackup';
 import { sanitizeTimelineMarkers } from './timelineEditor';
 
-export const PROJECT_FILE_SCHEMA = 'signal-trgvc-project/v1' as const;
+export const PROJECT_FILE_SCHEMA = 'trgvc-studio-project/v1' as const;
 
 export interface SignalProjectCustomSettings {
   savedPresets: SavedVisualizerPreset[];
@@ -81,12 +81,12 @@ function sanitizeLyricCues(rawCues: unknown): LyricCue[] {
 }
 
 export function buildProjectJsonFilename(trackTitle?: string): string {
-  const raw = String(trackTitle || 'signal-project').trim().toLowerCase();
+  const raw = String(trackTitle || 'trgvc-project').trim().toLowerCase();
   const slug = raw
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 48);
-  return `${slug || 'signal-project'}-project.json`;
+  return `${slug || 'trgvc-project'}-project.json`;
 }
 
 export function buildProjectExportPayload(input: BuildProjectFileInput): SignalProjectFileV1 {
@@ -137,11 +137,11 @@ export function parseProjectImportJson(
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    throw new Error('Invalid JSON file. Could not parse SIGNAL project data.');
+    throw new Error('Invalid JSON file. Could not parse TRGVC Studio project data.');
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Selected file is not a valid SIGNAL project JSON object.');
+    throw new Error('Selected file is not a valid TRGVC Studio project JSON object.');
   }
 
   const obj = parsed as Record<string, unknown>;

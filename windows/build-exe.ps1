@@ -3,7 +3,7 @@ $SourceRoot = Split-Path -Parent $PSScriptRoot
 
 Write-Host ''
 Write-Host '============================================================' -ForegroundColor Cyan
-Write-Host '  Building VEXORA Studio by TRGVC setup.exe (Electron Builder)' -ForegroundColor White
+Write-Host '  Building TRGVC Studio setup.exe (Electron Builder)' -ForegroundColor White
 Write-Host '============================================================' -ForegroundColor Cyan
 Write-Host ''
 
@@ -45,5 +45,5 @@ if (-not (Test-Path -LiteralPath $outputExe)) {
 $sizeMb = [Math]::Round(((Get-Item -LiteralPath $outputExe).Length / 1MB), 2)
 Write-Host ''
 Write-Host "[OK] Created native Electron Builder Windows installer: $outputExe ($sizeMb MB)" -ForegroundColor Green
-Write-Host '     Double-click release\setup.exe on any Windows 10/11 (x64) PC to install VEXORA Studio by TRGVC.' -ForegroundColor Gray
+Write-Host '     Double-click release\setup.exe on any Windows 10/11 (x64) PC to install TRGVC Studio.' -ForegroundColor Gray
 Write-Host ''

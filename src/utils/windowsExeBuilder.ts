@@ -11,7 +11,7 @@ import { WINDOWS_INSTALLER_ROOT_DIR } from './windowsInstallerKit';
  *   `CreateProcessW`, `WaitForSingleObject`, `CloseHandle`, `ExitProcess`)
  * - Silent `CREATE_NO_WINDOW` launch of embedded PowerShell bootstrap (`-EncodedCommand`) that
  *   opens `installer.exe` with shared read access, extracts the appended ZIP payload into
- *   `%TEMP%\VEXORA-Setup-<pid>` with canonical path-traversal validation, launches the native
+ *   `%TEMP%\TRGVC-Setup-<pid>` with canonical path-traversal validation, launches the native
  *   GUI setup (`windows\setup-gui.ps1`, falling back to `windows\install.ps1 -Unattended`),
  *   and removes temporary staging files on completion.
  * - Appended PKZIP payload whose Central Directory & EOCD offsets are shifted by the PE stub
@@ -45,7 +45,7 @@ const PROC_INFO_RVA = DATA_RVA + 0x4080; // 24 bytes PROCESS_INFORMATION
 const SIZE_OF_IMAGE = 0x8000; // DATA_RVA (0x3000) + alignUp(0x4100, 0x1000) = 0x8000
 export const PE64_STUB_BYTE_LENGTH = DATA_RAW_OFFSET + DATA_RAW_SIZE; // 0x2600 = 9728 bytes
 
-const ENV_VAR_NAME = 'VEXORA_INSTALLER_EXE';
+const ENV_VAR_NAME = 'TRGVC_INSTALLER_EXE';
 
 const KERNEL32_IMPORTS = [
   'GetModuleFileNameW',
@@ -110,9 +110,9 @@ export function buildOneClickBootstrapScript(
     '$t=$null',
     'try{',
     'Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem',
-    '$x=$env:VEXORA_INSTALLER_EXE',
+    '$x=$env:TRGVC_INSTALLER_EXE',
     "if(!$x -or !(Test-Path -Lit $x)){throw 'Unable to locate setup.exe.'}",
-    "$t=Join-Path $env:TEMP ('VEXORA-Setup-'+$PID)",
+    "$t=Join-Path $env:TEMP ('TRGVC-Setup-'+$PID)",
     '[IO.Directory]::CreateDirectory($t)|Out-Null',
     "$r=([IO.Path]::GetFullPath($t)).TrimEnd('\\')+'\\'",
     "$f=[IO.File]::Open($x,'Open','Read','ReadWrite')",
@@ -134,7 +134,7 @@ export function buildOneClickBootstrapScript(
     "if(Test-Path -Lit $g){& $g}elseif(Test-Path -Lit $s){& $s -Unattended}else{throw 'Setup script missing.'}",
     '}catch{',
     '$m=$_.Exception.Message',
-    "try{Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show($m,'VEXORA Studio by TRGVC Installer',0,16)|Out-Null}catch{}",
+    "try{Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show($m,'TRGVC Studio Installer',0,16)|Out-Null}catch{}",
     'exit 1',
     '}finally{',
     'if($t -and (Test-Path -Lit $t)){Remove-Item -Lit $t -Recurse -Force -EA 0}',
@@ -278,7 +278,7 @@ function buildTextSection(
   emit(0x41, 0xb8, 0x00, 0x10, 0x00, 0x00); // mov r8d, 0x1000 (4096)
   emitCallIat(iat.GetModuleFileNameW);
 
-  // 2. SetEnvironmentVariableW(L"VEXORA_INSTALLER_EXE", exePathBuf)
+  // 2. SetEnvironmentVariableW(L"TRGVC_INSTALLER_EXE", exePathBuf)
   emitLeaRip('rcx', envVarNameRva); // lea rcx, [rip + envVarName]
   emitLeaRip('rdx', EXE_PATH_BUF_RVA); // lea rdx, [rip + exePathBuf]
   emitCallIat(iat.SetEnvironmentVariableW);
@@ -504,7 +504,7 @@ export function buildPe64InstallerStub(options?: BuildWindowsExeOptions): Buffer
 
 /**
  * Builds a complete, single-file, one-click Windows PE32+ self-extracting `install.exe`
- * containing the embedded ZIP payload of VEXORA by TRGVC Studio.
+ * containing the embedded ZIP payload of TRGVC Studio.
  */
 export function buildWindowsSelfExtractingExe(
   entries: ZipEntryInput[],

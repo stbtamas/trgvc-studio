@@ -32,11 +32,11 @@ const RESOLVED_SCRIPT_DIR =
   typeof __dirname !== 'undefined'
     ? __dirname
     : path.dirname(fileURLToPath(import.meta.url));
-const APP_ROOT_DIR = process.env.VEXORA_APP_ROOT
-  ? path.resolve(process.env.VEXORA_APP_ROOT)
+const APP_ROOT_DIR = process.env.TRGVC_APP_ROOT
+  ? path.resolve(process.env.TRGVC_APP_ROOT)
   : RESOLVED_SCRIPT_DIR;
-const ENV_ROOT_DIR = process.env.VEXORA_ENV_DIR
-  ? path.resolve(process.env.VEXORA_ENV_DIR)
+const ENV_ROOT_DIR = process.env.TRGVC_ENV_DIR
+  ? path.resolve(process.env.TRGVC_ENV_DIR)
   : APP_ROOT_DIR;
 const USER_CONFIG_DIR = resolveWritableUserConfigDir({
   env: process.env,
@@ -157,7 +157,7 @@ function canEditLocalGeminiKey(req: express.Request): boolean {
     origin: req.headers.origin,
     host: req.headers.host,
     method: req.method,
-    isElectronDesktop: process.env.VEXORA_DESKTOP_RUNTIME === 'electron',
+    isElectronDesktop: process.env.TRGVC_DESKTOP_RUNTIME === 'electron',
   });
 }
 
@@ -207,13 +207,13 @@ registerExportRoutes(app, {
   ffmpegRuntime,
 });
 
-// Register VEXORA AI Studio endpoints (Transcribe Mic, Lyria Music, Nano Banana 2.1 Image, Omni Flash Video)
+// Register TRGVC Studio AI endpoints (Transcribe Mic, Lyria Music, Nano Banana 2.1 Image, Omni Flash Video)
 registerAiStudioRoutes(app, {
   resolveKeyCandidates: resolveActiveGeminiKeyCandidates,
   createGeminiClient: createGeminiClientForKey,
 });
 
-// Register VEXORA Video Editor multi-format endpoints
+// Register TRGVC Studio Video Editor multi-format endpoints
 registerVideoEditorRoutes(app, {
   ffmpegBin: ffmpegRuntime.ffmpegBin,
   ffprobeBin: ffmpegRuntime.ffprobeBin,
@@ -225,7 +225,7 @@ registerVideoEditorRoutes(app, {
   },
 });
 
-// Register VEXORA Album & Multi-File Batch endpoints
+// Register TRGVC Studio Album & Multi-File Batch endpoints
 registerAlbumBatchRoutes(app, {
   ffmpegBin: ffmpegRuntime.ffmpegBin,
   ffprobeBin: ffmpegRuntime.ffprobeBin,
@@ -339,7 +339,7 @@ async function startServer() {
     const address = httpServer.address();
     const activePort = typeof address === 'object' && address ? address.port : PORT;
     console.log(
-      `VEXORA Studio by TRGVC server running at http://localhost:${activePort} (listening on ${LISTEN_HOST}:${activePort})`
+      `TRGVC Studio server running at http://localhost:${activePort} (listening on ${LISTEN_HOST}:${activePort})`
     );
   });
 

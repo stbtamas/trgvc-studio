@@ -26,7 +26,7 @@ import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
 import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
-import { getVexoraDesktopBridge } from './utils/desktopBridge';
+import { getTrgvcDesktopBridge } from './utils/desktopBridge';
 import { prepareSafeExportGpuMemory } from './utils/safeExportGc';
 import {
   applyHardwareOptimizationToConfig,
@@ -528,7 +528,7 @@ export default function App() {
 
   // Listen for native Electron desktop menu shortcuts (Help -> Check for GitHub Updates / API Key)
   useEffect(() => {
-    const bridge = getVexoraDesktopBridge();
+    const bridge = getTrgvcDesktopBridge();
     if (!bridge) return;
     const unsubUpdate = bridge.onOpenUpdateModal?.(() => {
       setIsUpdateCenterOpen(true);
@@ -558,7 +558,7 @@ export default function App() {
   const [recoveredFromExportCrash, setRecoveredFromExportCrash] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
-      return window.sessionStorage.getItem('vexora-export-crash-recovered') === '1';
+      return window.sessionStorage.getItem('trgvc-export-crash-recovered') === '1';
     } catch {
       return false;
     }
@@ -823,7 +823,7 @@ export default function App() {
       if (crashedDuringExport) {
         setRecoveredFromExportCrash(true);
         try {
-          window.sessionStorage.setItem('vexora-export-crash-recovered', '1');
+          window.sessionStorage.setItem('trgvc-export-crash-recovered', '1');
         } catch {
           // Ignore storage error
         }
@@ -1569,11 +1569,11 @@ export default function App() {
       releaseVisualizerEffectBuffers(snapPeaks);
 
       const dataUrl = snapCanvas.toDataURL('image/png');
-      const safeSlug = (activeConfig.trackTitle || 'vexora-stage')
+      const safeSlug = (activeConfig.trackTitle || 'trgvc-stage')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '')
-        .slice(0, 40) || 'vexora-stage';
+        .slice(0, 40) || 'trgvc-stage';
       const link = document.createElement('a');
       link.href = dataUrl;
       link.download = `${safeSlug}-frame.png`;
@@ -2912,7 +2912,7 @@ export default function App() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${(config.trackTitle || 'vexora').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.vtt`;
+          a.download = `${(config.trackTitle || 'trgvc').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.vtt`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
@@ -2932,7 +2932,7 @@ export default function App() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${(config.trackTitle || 'vexora').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-lyrics.txt`;
+          a.download = `${(config.trackTitle || 'trgvc').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-lyrics.txt`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
@@ -3133,7 +3133,7 @@ export default function App() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${(config.trackTitle || 'vexora').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-render-sheet.md`;
+          a.download = `${(config.trackTitle || 'trgvc').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-render-sheet.md`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
@@ -3766,7 +3766,7 @@ export default function App() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${(config.trackTitle || 'vexora-lyrics').replace(/\s+/g, '_')}.ass`;
+          a.download = `${(config.trackTitle || 'trgvc-lyrics').replace(/\s+/g, '_')}.ass`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
@@ -3785,7 +3785,7 @@ export default function App() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${(config.trackTitle || 'vexora-lyrics').replace(/\s+/g, '_')}.csv`;
+          a.download = `${(config.trackTitle || 'trgvc-lyrics').replace(/\s+/g, '_')}.csv`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
@@ -3856,12 +3856,12 @@ export default function App() {
         category: 'Timeline',
         keywords: 'edl davinci resolve premiere export markers',
         onSelect: () => {
-          const content = exportMarkersAsEdl(timelineMarkers, config.trackTitle || 'VEXORA_STUDIO', config.exportFps);
+          const content = exportMarkersAsEdl(timelineMarkers, config.trackTitle || 'TRGVC_STUDIO', config.exportFps);
           const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${(config.trackTitle || 'vexora-cut').replace(/\s+/g, '_')}.edl`;
+          a.download = `${(config.trackTitle || 'trgvc-cut').replace(/\s+/g, '_')}.edl`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
@@ -3880,7 +3880,7 @@ export default function App() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${(config.trackTitle || 'vexora-labels').replace(/\s+/g, '_')}_audacity.txt`;
+          a.download = `${(config.trackTitle || 'trgvc-labels').replace(/\s+/g, '_')}_audacity.txt`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
@@ -4102,7 +4102,7 @@ export default function App() {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `${(config.trackTitle || 'vexora').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-render-sheet.md`;
+            a.download = `${(config.trackTitle || 'trgvc').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-render-sheet.md`;
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
@@ -4376,7 +4376,7 @@ export default function App() {
                         }
                       }
                       setActiveSection('audio');
-                      showTemporaryProjectFeedback('ok', `Loaded "${title}" onto VEXORA Stage`);
+                      showTemporaryProjectFeedback('ok', `Loaded "${title}" onto TRGVC Studio Stage`);
                     });
                   }}
                   onApplyBackgroundImage={(file) => {
@@ -4839,7 +4839,7 @@ export default function App() {
                   artist: config.artistName || 'TRGVC',
                   demo: false,
                 }).then(() => {
-                  showTemporaryProjectFeedback('ok', `Loaded "${cleanTitle}" onto VEXORA Stage`);
+                  showTemporaryProjectFeedback('ok', `Loaded "${cleanTitle}" onto TRGVC Studio Stage`);
                 });
               }}
               onLoadImageToStage={(file) => {
@@ -4873,7 +4873,7 @@ export default function App() {
                       setTranscriptionMeta(`${lyricCues.length} lines · Lyria AI`);
                     }
                   }
-                  showTemporaryProjectFeedback('ok', `Loaded "${title}" onto VEXORA Stage`);
+                  showTemporaryProjectFeedback('ok', `Loaded "${title}" onto TRGVC Studio Stage`);
                 });
               }}
               onApplyBackgroundImage={(file) => {
@@ -4925,8 +4925,8 @@ export default function App() {
                 <div className="space-y-0.5 min-w-0">
                   <div className="font-semibold text-[#f5f5f8]">
                     {autoUpdate.serverUpdate.updateAvailable
-                      ? `VEXORA v${autoUpdate.serverUpdate.latestVersion} available on GitHub`
-                      : 'New VEXORA Studio update ready'}
+                      ? `TRGVC Studio v${autoUpdate.serverUpdate.latestVersion} available on GitHub`
+                      : 'New TRGVC Studio update ready'}
                   </div>
                   <p className="text-[11px] text-[#a7b0c4] line-clamp-2 leading-snug">
                     {autoUpdate.installProgress.status !== 'idle'

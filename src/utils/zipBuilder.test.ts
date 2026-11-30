@@ -9,7 +9,7 @@ test('computeCrc32 matches standard IEEE 802.3 CRC-32 check vector', () => {
 
 test('normalizeZipEntryPath converts backslashes and strips leading slashes', () => {
   assert.equal(normalizeZipEntryPath('\\windows\\install.ps1'), 'windows/install.ps1');
-  assert.equal(normalizeZipEntryPath('/Install-SIGNAL-Windows.cmd'), 'Install-SIGNAL-Windows.cmd');
+  assert.equal(normalizeZipEntryPath('/Install-TRGVC-Studio.cmd'), 'Install-TRGVC-Studio.cmd');
 });
 
 test('createZipBuffer writes valid local headers, central directory, and EOCD signatures', () => {
@@ -36,7 +36,7 @@ test('createZipBuffer shifts Central Directory and EOCD offsets when baseOffset 
   const stubPrefix = Buffer.alloc(512, 0x90);
   const payload = Buffer.from('hello-sfx', 'utf8');
   const zip = createZipBuffer(
-    [{ name: 'VEXORA-TRGVC-Studio/test.txt', data: payload }],
+    [{ name: 'TRGVC-Studio/test.txt', data: payload }],
     { baseOffset: stubPrefix.length }
   );
   const combined = Buffer.concat([stubPrefix, zip]);

@@ -1,6 +1,6 @@
 param(
   [switch]$Unattended,
-  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA Studio by TRGVC'),
+  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\TRGVC Studio'),
   [string]$LiveLogPath = '',
   [switch]$NoDesktopShortcut,
   [switch]$SkipLaunch
@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $SourceRoot = Split-Path -Parent $PSScriptRoot
-$NativeExeName = 'VEXORA Studio by TRGVC.exe'
+$NativeExeName = 'TRGVC Studio.exe'
 $NativeExePath = Join-Path $InstallDir $NativeExeName
 $ResourcesAppDir = Join-Path $InstallDir 'resources\app'
 $RuntimeDir = Join-Path $InstallDir 'runtime'
@@ -66,7 +66,7 @@ function Invoke-NativeCli {
 }
 
 function Resolve-LatestStableElectronRelease {
-  $headers = @{ 'User-Agent' = 'VEXORA-Studio-by-TRGVC-Installer' }
+  $headers = @{ 'User-Agent' = 'TRGVC-Studio-Installer' }
   # 1. Try official Electron Releases metadata feed (most reliable, no GitHub API rate limit)
   try {
     $releases = Invoke-RestMethod -Uri 'https://releases.electronjs.org/releases.json' -Headers $headers -TimeoutSec 20
@@ -117,7 +117,7 @@ function Verify-ElectronZipChecksum {
     [string]$ShaUrl
   )
   try {
-    $headers = @{ 'User-Agent' = 'VEXORA-Studio-by-TRGVC-Installer' }
+    $headers = @{ 'User-Agent' = 'TRGVC-Studio-Installer' }
     $shaText = (Invoke-WebRequest -Uri $ShaUrl -Headers $headers -UseBasicParsing -TimeoutSec 15).Content
     $expectedHash = ''
     foreach ($line in ($shaText -split "\r?\n")) {
@@ -153,7 +153,7 @@ function Ensure-NativeDesktopRuntime {
   }
 
   Write-SetupLog -Progress 16 -Message "Downloading Native Windows Desktop Engine (v$($release.Version) x64)..." -Color Cyan
-  $tmpDir = Join-Path $env:TEMP ('vexora-desktop-engine-' + [Guid]::NewGuid().ToString('N'))
+  $tmpDir = Join-Path $env:TEMP ('trgvc-desktop-engine-' + [Guid]::NewGuid().ToString('N'))
   $zipPath = Join-Path $tmpDir $release.ZipName
   $extractDir = Join-Path $tmpDir 'ext'
   New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
@@ -170,13 +170,13 @@ function Ensure-NativeDesktopRuntime {
       throw 'Downloaded native desktop runtime archive did not contain electron.exe.'
     }
 
-    # Remove default Electron demo archive so VEXORA Studio launches directly from resources\app
+    # Remove default Electron demo archive so TRGVC Studio launches directly from resources\app
     $defaultAsar = Join-Path $extractDir 'resources\default_app.asar'
     if (Test-Path -LiteralPath $defaultAsar) {
       Remove-Item -LiteralPath $defaultAsar -Force -ErrorAction SilentlyContinue
     }
 
-    # Rename electron.exe -> VEXORA Studio by TRGVC.exe so Windows Taskbar & Task Manager show the true native app
+    # Rename electron.exe -> TRGVC Studio.exe so Windows Taskbar & Task Manager show the true native app
     $renamedExe = Join-Path $extractDir $NativeExeName
     Move-Item -LiteralPath $electronExe -Destination $renamedExe -Force
 
@@ -215,7 +215,7 @@ function Ensure-PortableFfmpeg {
   }
 
   Write-SetupLog -Progress 46 -Message 'Downloading portable FFmpeg for H.265 / 4K GPU video export...' -Color Cyan
-  $tmpDir = Join-Path $env:TEMP ('vexora-ffmpeg-' + [Guid]::NewGuid().ToString('N'))
+  $tmpDir = Join-Path $env:TEMP ('trgvc-ffmpeg-' + [Guid]::NewGuid().ToString('N'))
   $zipPath = Join-Path $tmpDir 'ffmpeg.zip'
   New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
 
@@ -291,14 +291,14 @@ function Convert-PngToIco {
 }
 
 try {
-  Write-SetupLog -Progress 6 -Message 'Preparing VEXORA Studio by TRGVC Native Windows installation...' -Color Cyan
+  Write-SetupLog -Progress 6 -Message 'Preparing TRGVC Studio Native Windows installation...' -Color Cyan
 
-  # 1. Stop any running native VEXORA Studio desktop instance or legacy background server
+  # 1. Stop any running native TRGVC Studio desktop instance or legacy background server
   $bundledStopScript = Join-Path $SourceRoot 'windows\stop.ps1'
   $installedStopScript = Join-Path $InstallDir 'windows\stop.ps1'
   $stopScript = if (Test-Path -LiteralPath $bundledStopScript) { $bundledStopScript } elseif (Test-Path -LiteralPath $installedStopScript) { $installedStopScript } else { $null }
   if ($stopScript) {
-    Write-SetupLog -Progress 10 -Message 'Stopping any previous VEXORA Studio process...' -Color Yellow
+    Write-SetupLog -Progress 10 -Message 'Stopping any previous TRGVC Studio process...' -Color Yellow
     & powershell -NoProfile -ExecutionPolicy Bypass -File $stopScript | Out-Null
   }
 
@@ -309,8 +309,7 @@ try {
     $preservedEnv = ([System.IO.File]::ReadAllText($existingEnvPath, [System.Text.Encoding]::UTF8) -replace '^\uFEFF', '')
   } else {
     $legacyInstallDirs = @(
-      (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC'),
-      (Join-Path $env:LOCALAPPDATA 'Programs\SIGNAL-TRGVC')
+      (Join-Path $env:LOCALAPPDATA 'Programs\TRGVC-Studio')
     )
     foreach ($legacyDir in $legacyInstallDirs) {
       $legacyEnv = Join-Path $legacyDir '.env'
@@ -325,14 +324,14 @@ try {
     }
   }
 
-  # 3. Install genuine Native Windows Desktop Engine (Electron x64 -> VEXORA Studio by TRGVC.exe)
+  # 3. Install genuine Native Windows Desktop Engine (Electron x64 -> TRGVC Studio.exe)
   Ensure-NativeDesktopRuntime
 
   # 4. Install optional portable FFmpeg for GPU HEVC / 4K export
   Ensure-PortableFfmpeg
 
   # 5. Stage packaged native application into <InstallDir>\resources\app
-  Write-SetupLog -Progress 64 -Message 'Installing VEXORA Studio native app payload into resources\app...' -Color Cyan
+  Write-SetupLog -Progress 64 -Message 'Installing TRGVC Studio native app payload into resources\app...' -Color Cyan
   New-Item -ItemType Directory -Path $ResourcesAppDir -Force | Out-Null
 
   # Ensure pre-built bundles exist; if installing from raw unbuilt GitHub checkout, install dev build tools & build them now
@@ -348,7 +347,7 @@ try {
         $nodeZipName = "node-$portableNodeVer-win-x64.zip"
         $nodeUrl = "https://nodejs.org/dist/$portableNodeVer/$nodeZipName"
         Write-SetupLog -Progress 65 -Message "Node.js not found — downloading temporary Node.js $portableNodeVer to build from source..." -Color Cyan
-        $tempBuildNodeDir = Join-Path $env:TEMP ('vexora-build-node-' + [Guid]::NewGuid().ToString('N'))
+        $tempBuildNodeDir = Join-Path $env:TEMP ('trgvc-build-node-' + [Guid]::NewGuid().ToString('N'))
         $nodeZipPath = Join-Path $tempBuildNodeDir $nodeZipName
         $nodeExtDir = Join-Path $tempBuildNodeDir 'ext'
         New-Item -ItemType Directory -Path $tempBuildNodeDir -Force | Out-Null
@@ -425,8 +424,8 @@ try {
   }
 
   $desktopPkgJson = @{
-    name        = 'vexora-studio-by-trgvc'
-    productName = 'VEXORA Studio by TRGVC'
+    name        = 'trgvc-studio'
+    productName = 'TRGVC Studio'
     version     = $pkgVersion
     private     = $true
     main        = 'electron/main.cjs'
@@ -441,7 +440,7 @@ try {
   if ($LASTEXITCODE -ge 8) {
     throw "Failed copying Windows management scripts (robocopy exit $LASTEXITCODE)."
   }
-  foreach ($rootFile in @('.env.example', 'Launch-VEXORA-Studio-by-TRGVC.cmd')) {
+  foreach ($rootFile in @('.env.example', 'Launch-TRGVC-Studio.cmd')) {
     $srcRootFile = Join-Path $SourceRoot $rootFile
     if (Test-Path -LiteralPath $srcRootFile) {
       Copy-Item -LiteralPath $srcRootFile -Destination (Join-Path $InstallDir $rootFile) -Force
@@ -464,8 +463,8 @@ try {
     }
   }
 
-  $setupGeminiKey = [string]$env:VEXORA_SETUP_GEMINI_KEY
-  Remove-Item Env:\VEXORA_SETUP_GEMINI_KEY -ErrorAction SilentlyContinue
+  $setupGeminiKey = [string]$env:TRGVC_SETUP_GEMINI_KEY
+  Remove-Item Env:\TRGVC_SETUP_GEMINI_KEY -ErrorAction SilentlyContinue
   if (-not [string]::IsNullOrWhiteSpace($setupGeminiKey)) {
     $cleanKey = ($setupGeminiKey -replace '[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]', '' -replace '[\r\n\x00-\x1F\x7F]', '' -replace '\u00A0', ' ').Trim()
     if ($cleanKey -match '^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY|API_KEY)\s*=\s*(.+)$') {
@@ -507,34 +506,20 @@ try {
     }
   }
 
-  # 7. Generate native 256x256 Windows .ico & create direct Desktop + Start Menu shortcuts to VEXORA Studio by TRGVC.exe
+  # 7. Generate native 256x256 Windows .ico & create direct Desktop + Start Menu shortcuts to TRGVC Studio.exe
   Write-SetupLog -Progress 90 -Message 'Creating native Desktop & Start Menu shortcuts...' -Color Cyan
   $logoPng = Join-Path $ResourcesAppDir 'public\assets\aistudio\logoback_18eb1053.png'
   if (-not (Test-Path -LiteralPath $logoPng)) {
     $logoPng = Join-Path $ResourcesAppDir 'public\pwa-512x512.png'
   }
-  $iconIco = Join-Path $InstallDir 'windows\vexora-studio-by-trgvc.ico'
+  $iconIco = Join-Path $InstallDir 'windows\trgvc-studio.ico'
   $hasIco = Convert-PngToIco -PngPath $logoPng -IcoPath $iconIco
 
   $wshShell = New-Object -ComObject WScript.Shell
   $desktopDir = [Environment]::GetFolderPath('Desktop')
   $programsMenuRoot = [Environment]::GetFolderPath('Programs')
-  $startMenuDir = Join-Path $programsMenuRoot 'VEXORA Studio by TRGVC'
+  $startMenuDir = Join-Path $programsMenuRoot 'TRGVC Studio'
   New-Item -ItemType Directory -Path $startMenuDir -Force | Out-Null
-
-  # Clean up obsolete legacy shortcuts
-  foreach ($oldDesktopLnk in @('VEXORA TRGVC.lnk', 'VEXORA Studio.lnk', 'SIGNAL.lnk', 'SIGNAL Studio.lnk')) {
-    $oldPath = Join-Path $desktopDir $oldDesktopLnk
-    if (Test-Path -LiteralPath $oldPath) {
-      Remove-Item -LiteralPath $oldPath -Force -ErrorAction SilentlyContinue
-    }
-  }
-  foreach ($oldMenuName in @('VEXORA TRGVC', 'VEXORA Studio', 'SIGNAL', 'SIGNAL Studio')) {
-    $oldMenuDir = Join-Path $programsMenuRoot $oldMenuName
-    if (Test-Path -LiteralPath $oldMenuDir) {
-      Remove-Item -LiteralPath $oldMenuDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-  }
 
   $vbsApiKeyConfig = Join-Path $InstallDir 'windows\configure-api-key-silent.vbs'
 
@@ -560,19 +545,19 @@ try {
   # Direct native executable shortcuts (ZERO browser / ZERO wscript launcher!)
   if (-not $NoDesktopShortcut) {
     New-ShortcutFile `
-      -ShortcutPath (Join-Path $desktopDir 'VEXORA Studio by TRGVC.lnk') `
+      -ShortcutPath (Join-Path $desktopDir 'TRGVC Studio.lnk') `
       -TargetPath $NativeExePath `
       -Arguments '' `
       -WorkingDirectory $InstallDir `
-      -Description 'Launch VEXORA Studio by TRGVC (Native Windows Desktop App)'
+      -Description 'Launch TRGVC Studio (Native Windows Desktop App)'
   }
 
   New-ShortcutFile `
-    -ShortcutPath (Join-Path $startMenuDir 'VEXORA Studio by TRGVC.lnk') `
+    -ShortcutPath (Join-Path $startMenuDir 'TRGVC Studio.lnk') `
     -TargetPath $NativeExePath `
     -Arguments '' `
     -WorkingDirectory $InstallDir `
-    -Description 'Launch VEXORA Studio by TRGVC (Native Windows Desktop App)'
+    -Description 'Launch TRGVC Studio (Native Windows Desktop App)'
 
   New-ShortcutFile `
     -ShortcutPath (Join-Path $startMenuDir 'Configure Gemini API Key.lnk') `
@@ -582,23 +567,23 @@ try {
     -Description 'Add, update, or remove your Gemini API key for AI Creative Studio'
 
   New-ShortcutFile `
-    -ShortcutPath (Join-Path $startMenuDir 'Check for VEXORA Updates.lnk') `
+    -ShortcutPath (Join-Path $startMenuDir 'Check for TRGVC Studio Updates.lnk') `
     -TargetPath 'powershell.exe' `
     -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\update.ps1')`" -Force" `
     -WorkingDirectory $InstallDir `
-    -Description 'Check for and install VEXORA Studio by TRGVC updates'
+    -Description 'Check for and install TRGVC Studio updates'
 
   New-ShortcutFile `
-    -ShortcutPath (Join-Path $startMenuDir 'Uninstall VEXORA Studio by TRGVC.lnk') `
+    -ShortcutPath (Join-Path $startMenuDir 'Uninstall TRGVC Studio.lnk') `
     -TargetPath 'powershell.exe' `
     -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $InstallDir 'windows\uninstall.ps1')`"" `
     -WorkingDirectory $InstallDir `
-    -Description 'Uninstall VEXORA Studio by TRGVC'
+    -Description 'Uninstall TRGVC Studio'
 
   # 8. Register in Windows Installed Apps (per-user, no Admin UAC prompt)
-  $uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VEXORA Studio by TRGVC'
+  $uninstallRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TRGVC Studio'
   New-Item -Path $uninstallRegPath -Force | Out-Null
-  Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'VEXORA Studio by TRGVC'
+  Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayName' -Value 'TRGVC Studio'
   Set-ItemProperty -Path $uninstallRegPath -Name 'Publisher' -Value 'TRGVC'
   Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value $pkgVersion
   Set-ItemProperty -Path $uninstallRegPath -Name 'InstallLocation' -Value $InstallDir
@@ -615,7 +600,7 @@ try {
     Write-SetupLog -Progress 97 -Message "Launching native $NativeExeName..." -Color Cyan
     Start-Process -FilePath $NativeExePath -WorkingDirectory $InstallDir
   }
-  Write-SetupLog -Progress 100 -Message '[OK] Native Windows installation complete! VEXORA Studio by TRGVC is ready.' -Color Green
+  Write-SetupLog -Progress 100 -Message '[OK] Native Windows installation complete! TRGVC Studio is ready.' -Color Green
 } catch {
   Write-SetupLog -Message "[ERROR] $($_.Exception.Message)" -Color Red
   exit 1

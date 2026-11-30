@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { getVexoraDesktopBridge } from '../utils/desktopBridge';
+import { getTrgvcDesktopBridge } from '../utils/desktopBridge';
 
 interface GeminiKeyStatusResponse {
   configured: boolean;
@@ -47,7 +47,7 @@ export function ApiKeySettingsModal({
     text: string;
   } | null>(null);
 
-  const desktopBridge = getVexoraDesktopBridge();
+  const desktopBridge = getTrgvcDesktopBridge();
 
   const fetchStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -285,7 +285,7 @@ export function ApiKeySettingsModal({
         <div className="p-4 space-y-3.5 text-xs">
           <p className="text-[var(--studio-ink-secondary)] leading-relaxed">
             Enables AI Auto-Generate Lyrics, Lyria Music, Live Voice, Video &amp; Image Lab inside
-            VEXORA Studio. Saved privately in your user profile folder — never shared and applied{' '}
+            TRGVC Studio. Saved privately in your user profile folder — never shared and applied{' '}
             <strong className="text-[var(--studio-ink)]">immediately without restarting</strong>.
           </p>
 
@@ -332,7 +332,7 @@ export function ApiKeySettingsModal({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label
-                    htmlFor="vexora-gemini-key-input"
+                    htmlFor="trgvc-gemini-key-input"
                     className="text-[11.5px] font-semibold text-[var(--studio-ink)]"
                   >
                     Paste your Gemini API Key
@@ -362,7 +362,7 @@ export function ApiKeySettingsModal({
                 <div className="flex items-center gap-1.5">
                   <div className="relative flex-1 min-w-0">
                     <input
-                      id="vexora-gemini-key-input"
+                      id="trgvc-gemini-key-input"
                       data-testid="api-key-input"
                       type={showKey ? 'text' : 'password'}
                       value={apiKeyInput}

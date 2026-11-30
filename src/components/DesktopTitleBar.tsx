@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { FolderOpen, KeyRound, Maximize2, Minimize2 } from 'lucide-react';
 import {
-  getVexoraDesktopBridge,
-  type VexoraDesktopInfo,
-  type VexoraDesktopWindowState,
+  getTrgvcDesktopBridge,
+  type TrgvcDesktopInfo,
+  type TrgvcDesktopWindowState,
 } from '../utils/desktopBridge';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
 
@@ -17,9 +17,9 @@ interface DesktopTitleBarProps {
  * Electron desktop app. Reserves the right 142px for Windows native caption buttons.
  */
 export function DesktopTitleBar({ projectTitle, onOpenApiKeySettings }: DesktopTitleBarProps) {
-  const bridge = getVexoraDesktopBridge();
-  const [info, setInfo] = useState<VexoraDesktopInfo | null>(null);
-  const [winState, setWinState] = useState<VexoraDesktopWindowState>({
+  const bridge = getTrgvcDesktopBridge();
+  const [info, setInfo] = useState<TrgvcDesktopInfo | null>(null);
+  const [winState, setWinState] = useState<TrgvcDesktopWindowState>({
     isMaximized: false,
     isFullScreen: false,
   });
@@ -56,7 +56,7 @@ export function DesktopTitleBar({ projectTitle, onOpenApiKeySettings }: DesktopT
   return (
     <div
       data-testid="native-desktop-titlebar"
-      className={`vexora-drag-region h-8 shrink-0 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between px-2.5 select-none ${
+      className={`trgvc-drag-region h-8 shrink-0 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between px-2.5 select-none ${
         isWin ? 'pr-[142px]' : ''
       }`}
     >
@@ -76,7 +76,7 @@ export function DesktopTitleBar({ projectTitle, onOpenApiKeySettings }: DesktopT
         </span>
       </div>
 
-      <div className="vexora-no-drag flex items-center gap-1 shrink-0">
+      <div className="trgvc-no-drag flex items-center gap-1 shrink-0">
         <button
           type="button"
           data-testid="desktop-titlebar-api-key-btn"

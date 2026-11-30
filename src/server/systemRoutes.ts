@@ -44,7 +44,7 @@ export function registerSystemRoutes(
     res.json({
       ok: true,
       version: APP_VERSION,
-      runtime: process.env.VEXORA_DESKTOP_RUNTIME || 'web',
+      runtime: process.env.TRGVC_DESKTOP_RUNTIME || 'web',
       instanceTag: serverInstanceTag,
       geminiConfigured: Boolean(keyStatus.apiKey),
       geminiKeySource: keyStatus.source,

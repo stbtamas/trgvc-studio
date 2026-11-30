@@ -648,10 +648,10 @@ textarea:focus-visible {
 }
 
 /* Native Windows Electron desktop titlebar drag regions */
-.vexora-drag-region {
+.trgvc-drag-region {
   -webkit-app-region: drag;
 }
 
-.vexora-no-drag {
+.trgvc-no-drag {
   -webkit-app-region: no-drag;
 }

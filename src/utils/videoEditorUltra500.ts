@@ -1,5 +1,5 @@
 /**
- * VEXORA Studio — 500 Additional Pro Video Editing Features & Performance Optimizations
+ * TRGVC Studio — 500 Additional Pro Video Editing Features & Performance Optimizations
  * Pure, decoupled TypeScript module (zero DOM dependencies) extending Video Editor Studio
  * from 200 to 700 dedicated NLE & video engine tools (#201–#700):
  *
@@ -521,12 +521,12 @@ const TITLES_GRAPHICS_SPECS: FeatureTuple[] = [
   ['Accent: Cyber Mint (#2dd4bf)', 'Sets title accent bar to bright teal-mint', 'MINT', 'title-patch', { accentColor: '#2dd4bf' }],
   ['Accent: Sunset Coral (#fb7185)', 'Sets title accent bar to warm coral rose', 'CORAL', 'title-patch', { accentColor: '#fb7185' }],
   ['Accent: Electric Lime (#84cc16)', 'Sets title accent bar to high-vis neon lime', 'LIME', 'title-patch', { accentColor: '#84cc16' }],
-  ['Slate: Official Music Video Intro', 'Sets centered Official Music Video title slate', 'MV', 'title-patch', { enabled: true, position: 'center', headline: 'OFFICIAL MUSIC VIDEO', subtitle: 'DIRECTED IN VEXORA STUDIO', accentColor: '#31a8ff' }],
+  ['Slate: Official Music Video Intro', 'Sets centered Official Music Video title slate', 'MV', 'title-patch', { enabled: true, position: 'center', headline: 'OFFICIAL MUSIC VIDEO', subtitle: 'DIRECTED IN TRGVC STUDIO', accentColor: '#31a8ff' }],
   ['Slate: 4K Remastered Edition', 'Applies 4K Remastered archival badge slate', '4K', 'title-patch', { enabled: true, position: 'lower-third', headline: '4K UHD REMASTER', subtitle: '24-BIT STUDIO AUDIO MASTER', accentColor: '#f59e0b' }],
   ['Slate: Client Rough Cut Review', 'Enables timecode + Rough Cut review stamp', 'REV', 'title-patch', { enabled: true, position: 'top', headline: 'ROUGH CUT — FOR REVIEW ONLY', subtitle: 'DO NOT DISTRIBUTE', showTimecodeBurnIn: true, accentColor: '#ef4444' }],
   ['Slate: Chapter 01 Opening Card', 'Creates clean centered Chapter 01 divider card', 'CH 1', 'title-patch', { enabled: true, position: 'center', headline: 'CHAPTER 01', subtitle: 'THE OPENING SEQUENCE', accentColor: '#ffffff' }],
   ['Slate: Chapter 02 Act Two Card', 'Creates centered Act II story divider card', 'CH 2', 'title-patch', { enabled: true, position: 'center', headline: 'ACT II', subtitle: 'RISING TENSION', accentColor: '#31a8ff' }],
-  ['Slate: Finale & End Credits Card', 'Creates clean centered closing credits slate', 'END', 'title-patch', { enabled: true, position: 'center', headline: 'FINALE', subtitle: 'PRODUCED BY TRGVC · VEXORA STUDIO', accentColor: '#a855f7' }],
+  ['Slate: Finale & End Credits Card', 'Creates clean centered closing credits slate', 'END', 'title-patch', { enabled: true, position: 'center', headline: 'FINALE', subtitle: 'PRODUCED IN TRGVC STUDIO', accentColor: '#a855f7' }],
   ['Slate: Live Session Performance', 'Lower-third card for live studio performances', 'LIVE', 'title-patch', { enabled: true, position: 'lower-third', headline: 'LIVE STUDIO SESSION', subtitle: 'RECORDED IN 4K · STEREO MASTER', accentColor: '#10b981' }],
   ['Slate: Behind The Scenes (BTS)', 'Top-bar documentary BTS label', 'BTS', 'title-patch', { enabled: true, position: 'top', headline: 'BEHIND THE SCENES', subtitle: 'EXCLUSIVE STUDIO FOOTAGE', accentColor: '#f59e0b' }],
   ['Slate: Director Cut Identification', 'Lower-third Director Cut credit card', 'DIR', 'title-patch', { enabled: true, position: 'lower-third', headline: "DIRECTOR'S CUT", subtitle: 'EXTENDED EDITION', accentColor: '#ffffff' }],
@@ -548,7 +548,7 @@ const TITLES_GRAPHICS_SPECS: FeatureTuple[] = [
   ['Clear Subtitle Line Only', 'Removes secondary subtitle for single-line minimal title', '1-LINE', 'title-patch', { subtitle: '' }],
   ['Broadcast QC Overlay Pack', 'Turns on Safe Guides + Timecode Burn-In together', 'QC', 'title-patch', { showSafeGuides: true, showTimecodeBurnIn: true }],
   ['Clean Master Feed (Zero Overlays)', 'Disables titles, timecode & safe guides for clean export', 'CLEAN', 'title-patch', { enabled: false, showSafeGuides: false, showTimecodeBurnIn: false }],
-  ['Watermark Corner Studio Lock', 'Compact VEXORA Studio watermark in bottom-right', 'BUG', 'title-patch', { enabled: true, position: 'bottom-right', headline: 'VEXORA STUDIO', subtitle: 'BY TRGVC', accentColor: '#31a8ff' }],
+  ['Watermark Corner Studio Lock', 'Compact TRGVC Studio watermark in bottom-right', 'BUG', 'title-patch', { enabled: true, position: 'bottom-right', headline: 'TRGVC STUDIO', subtitle: 'OFFICIAL MASTER', accentColor: '#31a8ff' }],
   ['Color-Match Accent to Cinema Grade', 'Matches title accent bar to current color palette', 'MATCH', 'title-match-grade', {}],
   ['Reset All Title & Guide Settings', 'Restores title overlay controls to clean defaults', 'RESET', 'title-reset', {}],
 ];
@@ -577,7 +577,7 @@ const AUDIO_VIDEO_SPECS: FeatureTuple[] = [
   ['Batch Duck All Clips to 35%', 'Ducks all camera tracks to 35% for narration', 'DUCK', 'clip-all-patch', { volumePct: 35, muted: false }],
   ['Batch Boost Quiet Clips (+25%)', 'Raises every clip volume by +25% safely capped', '+25%', 'clip-all-vol-delta', { delta: 25 }],
   ['Batch Trim Loud Clips (-20%)', 'Reduces every clip volume by -20% for headroom', '-20%', 'clip-all-vol-delta', { delta: -20 }],
-  ['Swap Audio with VEXORA Studio Track', 'Replaces video audio with active studio music master', 'SWAP', 'export-patch', { replaceWithStudioAudio: true }],
+  ['Swap Audio with TRGVC Studio Track', 'Replaces video audio with active studio music master', 'SWAP', 'export-patch', { replaceWithStudioAudio: true }],
   ['Use Native Video Clip Audio', 'Keeps original camera/video audio tracks in render', 'ORIG', 'export-patch', { replaceWithStudioAudio: false }],
   ['Master Audio Fade-In: 0.2s Anti-Click', 'Tiny 200ms de-click ramp at sequence start', '0.2s', 'export-patch', { audioFadeInSec: 0.2 }],
   ['Master Audio Fade-In: 0.5s Snappy', 'Clean 0.5s audio ramp at video opening', '0.5s', 'export-patch', { audioFadeInSec: 0.5 }],
@@ -1201,7 +1201,7 @@ export function executeVideoUltra500Feature(
     }
 
     case 'title-from-clip': {
-      const title = activeClip?.name || 'VEXORA STUDIO CUT';
+      const title = activeClip?.name || 'TRGVC STUDIO CUT';
       return {
         applied: true,
         nextTitleOverlay: { ...titleOverlay, enabled: true, headline: title.toUpperCase() },
@@ -1628,8 +1628,8 @@ export function executeVideoUltra500Feature(
         applied: true,
         summary: 'Generated CMX 3600 EDL timeline export',
         downloadFile: {
-          filename: 'vexora-sequence.edl',
-          content: exportVideoTimelineAsEdl(clips, 'VEXORA_STUDIO_CUT', exportOptions.fps),
+          filename: 'trgvc-sequence.edl',
+          content: exportVideoTimelineAsEdl(clips, 'TRGVC_STUDIO_CUT', exportOptions.fps),
           mime: 'text/plain',
         },
       };
@@ -1640,8 +1640,8 @@ export function executeVideoUltra500Feature(
         applied: true,
         summary: 'Generated Apple Final Cut Pro XML (.fcpxml) export',
         downloadFile: {
-          filename: 'vexora-sequence.fcpxml',
-          content: exportVideoTimelineAsFcpxml(clips, 'VEXORA_STUDIO_CUT', exportOptions.fps),
+          filename: 'trgvc-sequence.fcpxml',
+          content: exportVideoTimelineAsFcpxml(clips, 'TRGVC_STUDIO_CUT', exportOptions.fps),
           mime: 'application/xml',
         },
       };
@@ -1656,8 +1656,8 @@ export function executeVideoUltra500Feature(
         applied: true,
         summary: 'Downloaded reproducible FFmpeg CLI script',
         downloadFile: {
-          filename: 'vexora-render.sh',
-          content: `#!/usr/bin/env bash\nset -euo pipefail\n# Generated by VEXORA Studio by TRGVC\n${cmd}\n`,
+          filename: 'trgvc-render.sh',
+          content: `#!/usr/bin/env bash\nset -euo pipefail\n# Generated by TRGVC Studio\n${cmd}\n`,
           mime: 'text/x-shellscript',
         },
       };
@@ -1668,10 +1668,10 @@ export function executeVideoUltra500Feature(
         applied: true,
         summary: 'Downloaded Video Editor sequence specification (.json)',
         downloadFile: {
-          filename: 'vexora-video-sequence.json',
+          filename: 'trgvc-video-sequence.json',
           content: JSON.stringify(
             {
-              studio: 'VEXORA Studio by TRGVC',
+              studio: 'TRGVC Studio',
               exportedAt: new Date().toISOString(),
               totalDurationSec: computeTimelineTotalDurationSec(clips),
               clips,
@@ -1692,7 +1692,7 @@ export function executeVideoUltra500Feature(
     case 'download-qc-report': {
       const totalDur = computeTimelineTotalDurationSec(clips);
       const report = [
-        'VEXORA STUDIO BY TRGVC — VIDEO RENDER QC REPORT',
+        'TRGVC STUDIO — VIDEO RENDER QC REPORT',
         `Generated: ${new Date().toISOString()}`,
         `Format: ${exportOptions.formatId} | Canvas: ${exportOptions.width}x${exportOptions.height} @ ${exportOptions.fps}fps | ${exportOptions.bitrateMbps} Mbps`,
         `Clips: ${clips.length} | Total Effective Duration: ${totalDur.toFixed(2)}s`,
@@ -1709,7 +1709,7 @@ export function executeVideoUltra500Feature(
         applied: true,
         summary: 'Generated broadcast Video QC report (.txt)',
         downloadFile: {
-          filename: 'vexora-video-qc-report.txt',
+          filename: 'trgvc-video-qc-report.txt',
           content: `${report}\n`,
           mime: 'text/plain',
         },

@@ -1,5 +1,5 @@
 /**
- * VEXORA Studio — Pro Multi-Track NLE Timeline Logic (Premiere Pro CC-Style)
+ * TRGVC Studio — Pro Multi-Track NLE Timeline Logic (Premiere Pro CC-Style)
  * Pure, decoupled TypeScript module (zero DOM dependencies) powering:
  * - Dynamic multi-track Video (V1, V2, V3...), Picture (P1, P2...), Titles (T1), and Audio (A1, A2, A3...) lanes
  * - Zoomable SMPTE timecode ruler tick calculation

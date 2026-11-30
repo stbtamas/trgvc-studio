@@ -737,13 +737,13 @@ export function LyricsPanel({
 
   const handleExportVtt = () => {
     if (cues.length === 0) return;
-    downloadTextFile(formatWebVtt(cues), 'vexora-lyrics.vtt', 'text/vtt;charset=utf-8');
+    downloadTextFile(formatWebVtt(cues), 'trgvc-lyrics.vtt', 'text/vtt;charset=utf-8');
     flashSnapFeedback('Exported WebVTT (.vtt)');
   };
 
   const handleExportTxt = () => {
     if (cues.length === 0) return;
-    downloadTextFile(formatPlainTranscript(cues), 'vexora-transcript.txt', 'text/plain;charset=utf-8');
+    downloadTextFile(formatPlainTranscript(cues), 'trgvc-transcript.txt', 'text/plain;charset=utf-8');
     flashSnapFeedback('Exported plain transcript (.txt)');
   };
 

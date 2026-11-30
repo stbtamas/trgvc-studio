@@ -80,7 +80,7 @@ test('embedded .data command line decodes to hardened silent GUI one-click insta
   const encoded = cmdLine.split('-EncodedCommand ')[1];
   const decodedScript = Buffer.from(encoded, 'base64').toString('utf16le');
   assert.equal(decodedScript, buildOneClickBootstrapScript(WINDOWS_INSTALLER_ROOT_DIR));
-  assert.ok(decodedScript.includes('$env:VEXORA_INSTALLER_EXE'));
+  assert.ok(decodedScript.includes('$env:TRGVC_INSTALLER_EXE'));
   assert.ok(decodedScript.includes('GetFullPath'));
   assert.ok(decodedScript.includes('StartsWith($r,[StringComparison]::OrdinalIgnoreCase)'));
   assert.ok(decodedScript.includes(`${WINDOWS_INSTALLER_ROOT_DIR}\\windows\\setup-gui.ps1`));
@@ -90,8 +90,8 @@ test('embedded .data command line decodes to hardened silent GUI one-click insta
 });
 
 test('buildWindowsSelfExtractingExe appends a valid offset-adjusted PKZIP archive after the PE stub', () => {
-  const installScript = Buffer.from('Write-Host "Installing VEXORA"\r\n', 'utf8');
-  const pkgJson = Buffer.from('{"name":"vexora-studio","version":"1.4.0"}', 'utf8');
+  const installScript = Buffer.from('Write-Host "Installing TRGVC Studio"\r\n', 'utf8');
+  const pkgJson = Buffer.from('{"name":"trgvc-studio","version":"2.0.0"}', 'utf8');
 
   const exe = buildWindowsSelfExtractingExe([
     { name: `${WINDOWS_INSTALLER_ROOT_DIR}/windows/install.ps1`, data: installScript },

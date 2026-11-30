@@ -260,7 +260,7 @@ export function ProjectManagerModal({
                 <div className="space-y-1">
                   <h3 className="text-sm font-semibold">Sign in with Google for Cloud Sync</h3>
                   <p className="text-xs text-[var(--studio-ink-muted)] max-w-md mx-auto">
-                    Persist your VEXORA Studio presets, mastering chains, synced lyric cues, and AI creation history securely in Firestore across sessions.
+                    Persist your TRGVC Studio presets, mastering chains, synced lyric cues, and AI creation history securely in Firestore across sessions.
                   </p>
                 </div>
                 <button

@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $InstallDir = Split-Path -Parent $PSScriptRoot
-$NativeExePath = Join-Path $InstallDir 'VEXORA Studio by TRGVC.exe'
+$NativeExePath = Join-Path $InstallDir 'TRGVC Studio.exe'
 
 if (-not (Test-Path -LiteralPath $NativeExePath)) {
-  throw "Native desktop executable not found at $NativeExePath. Please run setup.exe to install VEXORA Studio by TRGVC."
+  throw "Native desktop executable not found at $NativeExePath. Please run setup.exe to install TRGVC Studio."
 }
 
 # Hydrate GEMINI_API_KEY from Windows User/Machine env vars if configured in System Settings

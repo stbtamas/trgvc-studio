@@ -565,7 +565,7 @@ export function useBatchExportQueue({
       const zipBytes = createBrowserZipBytes(entries);
       const zipBlob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
       const stamp = new Date().toISOString().slice(0, 10);
-      triggerBlobDownload(zipBlob, `vexora-batch-export-${stamp}.zip`);
+      triggerBlobDownload(zipBlob, `trgvc-batch-export-${stamp}.zip`);
       notifyRef.current?.(
         `Downloaded ZIP archive with ${completed.length} rendered visualizer videos`
       );

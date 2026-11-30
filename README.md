@@ -1,6 +1,6 @@
-# VEXORA Studio by TRGVC — Audio Visualizer, Premiere-Style Video NLE, Photo Darkroom & AI Lab
+# TRGVC Studio — Audio Visualizer, Premiere-Style Video NLE, Photo Darkroom & AI Lab
 
-**VEXORA Studio by TRGVC** (`v2.0.0`) is a unified native Windows desktop and web production suite combining four dedicated creative studios in one workstation:
+**TRGVC Studio** (`v2.0.0`) is a unified native Windows desktop and web production suite combining four dedicated creative studios in one workstation:
 
 1. **Audio Visualizer & Essential Lyrics Studio** — 18+ beat-reactive templates, Cinema FX, mastering chain, Flow Mode, AI transcription, and intelligent `<0.5s` adjacent lyric cue merging.
 2. **Premiere-Style Multi-Track Video NLE** — instant zero-CPU 50GB+ / 1TB import, multi-track drag-and-drop (`V1/V2/V3+`, `P1+`, `T1`, `A1/A2/A3+`), Wave & Dip-to-Black transitions with duration control, Multi-Select & `Shift+Drag` marquee deletion, native HQ preview, and 100% GPU hardware export.
@@ -11,7 +11,7 @@
 
 ## Table of Contents
 
-1. [Tutorial: How to Install & Update VEXORA Studio](#1-tutorial-how-to-install--update-vexora-studio)
+1. [Tutorial: How to Install & Update TRGVC Studio](#1-tutorial-how-to-install--update-trgvc-studio)
    - [Option A — Run Instantly in Your Browser (or Install as Offline PWA)](#option-a--run-instantly-in-your-browser-or-install-as-offline-pwa)
    - [Option B — Native Windows 10/11 Desktop Installer (`setup.exe`)](#option-b--native-windows-1011-desktop-installer-setupexe)
    - [Option C — Direct In-App Updates (GitHub Auto-Update Center)](#option-c--direct-in-app-updates-github-auto-update-center)
@@ -28,12 +28,12 @@
 
 ---
 
-## 1. Tutorial: How to Install & Update VEXORA Studio
+## 1. Tutorial: How to Install & Update TRGVC Studio
 
 ### Option A — Run Instantly in Your Browser (or Install as Offline PWA)
 1. Open the app URL (or `http://localhost:3000` when running locally) in **Google Chrome** or **Microsoft Edge** for full WebCodecs GPU acceleration and `OffscreenCanvas` worker rendering.
-2. Click **Launch VEXORA Studio** on the landing page to enter the workstation immediately with the built-in demo session.
-3. *(Optional)* Click the **Install** icon in the browser address bar to install VEXORA Studio as a standalone offline-capable desktop PWA.
+2. Click **Launch TRGVC Studio** on the landing page to enter the workstation immediately with the built-in demo session.
+3. *(Optional)* Click the **Install** icon in the browser address bar to install TRGVC Studio as a standalone offline-capable desktop PWA.
 
 ### Option B — Native Windows 10/11 Desktop Installer (`setup.exe`)
 Install the self-contained 64-bit Windows desktop application (**no external Node.js, npm, or browser required**):
@@ -49,13 +49,13 @@ Install the self-contained 64-bit Windows desktop application (**no external Nod
      This builds the production bundle and outputs **`release/setup.exe`** (NSIS installer with multi-size icon, Start Menu & Desktop shortcuts, and Windows Installed Apps uninstaller).
 2. **Install**:
    - Double-click **`setup.exe`** *(if Windows SmartScreen prompts for an unsigned build, click **More info → Run anyway**)*.
-   - Pick your install folder (defaults to per-user `%LOCALAPPDATA%\Programs\VEXORA Studio by TRGVC`, no administrator elevation needed).
-   - Launch **VEXORA Studio by TRGVC** from your Desktop or Start Menu.
+   - Pick your install folder (defaults to per-user `%LOCALAPPDATA%\Programs\TRGVC Studio`, no administrator elevation needed).
+   - Launch **TRGVC Studio** from your Desktop or Start Menu.
 
 ### Option C — Direct In-App Updates (GitHub Auto-Update Center)
-VEXORA Studio supports direct in-app updates from GitHub Releases in both the native Windows desktop app and browser/local server sessions:
+TRGVC Studio supports direct in-app updates from GitHub Releases in both the native Windows desktop app and browser/local server sessions:
 
-1. Inside VEXORA Studio, open **Help → Check for GitHub Updates...** (or click the **Updates** badge in the top studio bar).
+1. Inside TRGVC Studio, open **Help → Check for GitHub Updates...** (or click the **Updates** badge in the top studio bar).
 2. Under **GitHub Releases Source**, enter your repository slug (for example `owner/repo` or `https://github.com/owner/repo`) and click **Save & Check**.
 3. Keep **Automatically check GitHub Releases on startup** enabled to receive non-blocking update banners whenever a newer `v*` tag is published.
 4. When a newer release appears, click **Update Now to vX.Y.Z**:
@@ -69,7 +69,7 @@ VEXORA Studio supports direct in-app updates from GitHub Releases in both the na
 ```bash
 # 1. Clone the repository and install dependencies
 git clone <your-repo-url>
-cd vexora-studio-by-trgvc
+cd trgvc-studio
 npm install
 
 # 2. (Optional) Configure .env for AI Lab / Auto-Lyrics or private GitHub repos
@@ -87,7 +87,7 @@ Open **`http://localhost:3000`** in Chrome or Edge.
 ## 2. Tutorial: How to Use Each Studio (Step-by-Step)
 
 ### Studio 1 — Audio Visualizer & Synced Lyrics
-1. **Load Audio & Cover Art**: Drag and drop any audio file (`MP3`, `WAV`, `FLAC`, `M4A`, `OGG`) onto the stage or click **Import Audio**. VEXORA detects **BPM** and **Musical Key** automatically and extracts a matching color palette from album artwork.
+1. **Load Audio & Cover Art**: Drag and drop any audio file (`MP3`, `WAV`, `FLAC`, `M4A`, `OGG`) onto the stage or click **Import Audio**. TRGVC Studio detects **BPM** and **Musical Key** automatically and extracts a matching color palette from album artwork.
 2. **Design the Stage**: Open **Visualizer Style** to pick from **18+ beat-reactive templates** (including 6 *Empty Core* center-aperture styles), choose a waveform overlay, adjust **Cinema & Atmosphere FX** (vignette, 35mm film grain, scanlines, beat camera punch, bloom, motion blur), and configure **Template Transitions** (`Cut`, `Fade`, `Zoom`, `Slide`).
 3. **Master Audio**: Open the **Audio Mastering** controls to dial in 3-band EQ, 4-mode dynamics compression, `-14 LUFS` loudness normalization, stereo pan, and fades with live A/B bypass.
 4. **Sync & Smooth Lyrics (`Essential Lyrics` panel)**:
@@ -177,8 +177,8 @@ Press **`?`** for the searchable shortcuts modal or **`Ctrl+K` / `Cmd+K`** for t
 
 All visualizers, Cinema FX, Video NLE editing, Picture Darkroom Quick Filters, mastering, manual/LRC lyrics, and 4K GPU exports work **100% offline** with no API key. To enable **AI Auto-Lyrics** and **AI Creative Lab**, obtain a key from **[Google AI Studio — API Keys](https://aistudio.google.com/apikey)**:
 
-- **Inside the App**: Open **Settings → Gemini API Key** (or **File → Configure Gemini API Key...** in Windows Desktop) and paste your key. It is stored privately on the server / local `%APPDATA%\VEXORA Studio by TRGVC\.env` and never exposed to client bundles.
-- **Start Menu (Windows)**: Open **Start Menu → VEXORA Studio by TRGVC → Configure Gemini API Key**.
+- **Inside the App**: Open **Settings → Gemini API Key** (or **File → Configure Gemini API Key...** in Windows Desktop) and paste your key. It is stored privately on the server / local `%APPDATA%\TRGVC Studio\.env` and never exposed to client bundles.
+- **Start Menu (Windows)**: Open **Start Menu → TRGVC Studio → Configure Gemini API Key**.
 - **Local Development (`.env`)**: Set `GEMINI_API_KEY="AIza..."` in `.env` and restart `npm run dev`.
 
 ---

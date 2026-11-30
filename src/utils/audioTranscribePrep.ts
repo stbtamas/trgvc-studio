@@ -219,7 +219,7 @@ export function formatClientTranscriptionError(rawError: string | undefined | nu
     looksLikeRawGoogleJson &&
     (upper.includes('API_KEY_INVALID') || upper.includes('API KEY NOT VALID'))
   ) {
-    return 'Google rejected the Gemini API key (API_KEY_INVALID). On Windows desktop, reinstall the latest VEXORA Studio by TRGVC setup.exe (which removes older background servers) and open Start Menu > VEXORA Studio by TRGVC > Configure Gemini API Key to verify your key with "Test Key". In Google AI Studio, verify GEMINI_API_KEY under Settings > Secrets.';
+    return 'Google rejected the Gemini API key (API_KEY_INVALID). On Windows desktop, reinstall the latest TRGVC Studio setup.exe (which removes older background servers) and open Start Menu > TRGVC Studio > Configure Gemini API Key to verify your key with "Test Key". In Google AI Studio, verify GEMINI_API_KEY under Settings > Secrets.';
   }
 
   if (looksLikeRawGoogleJson) {

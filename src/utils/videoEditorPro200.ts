@@ -1,5 +1,5 @@
 /**
- * VEXORA Studio — Pro Video Editor & 200-Feature Multi-Format NLE Engine
+ * TRGVC Studio — Pro Video Editor & 200-Feature Multi-Format NLE Engine
  * Pure, deterministic TypeScript logic (zero DOM dependency) covering:
  * - 12 Multi-Format Video Containers & Codecs (MP4 HEVC/H.264/AV1, WebM VP9, MOV Studio/ProRes 422, MKV HEVC/H.264, AVI MJPEG, MPEG-TS, GIF, WebP)
  * - 40 Cinema Color Grade & Film LUT Presets
@@ -313,7 +313,7 @@ export interface VideoTitleOverlaySettings {
 export const DEFAULT_VIDEO_TITLE_OVERLAY: VideoTitleOverlaySettings = {
   enabled: false,
   templateId: 'title-lower-third',
-  headline: 'VEXORA STUDIO CUT',
+  headline: 'TRGVC STUDIO CUT',
   subtitle: '4K MASTER SEQUENCE',
   position: 'lower-third',
   accentColor: '#31a8ff',
@@ -615,14 +615,14 @@ export interface VideoTitleTemplate {
 }
 
 export const VIDEO_TITLE_TEMPLATES: readonly VideoTitleTemplate[] = [
-  { id: 'title-lower-third', name: 'Broadcast Lower-Third', position: 'lower-third', accentColor: '#31a8ff', headlineDefault: 'VEXORA STUDIO', subtitleDefault: 'OFFICIAL STUDIO SESSION', description: 'Clean Adobe-style lower-third nameplate.' },
-  { id: 'title-cinema-center', name: 'Theatrical Center Title', position: 'center', accentColor: '#f5f5f8', headlineDefault: 'MIDNIGHT SIGNAL', subtitleDefault: 'DIRECTED & EDITED IN VEXORA', description: 'Wide-tracked film opening title card.' },
+  { id: 'title-lower-third', name: 'Broadcast Lower-Third', position: 'lower-third', accentColor: '#31a8ff', headlineDefault: 'TRGVC STUDIO', subtitleDefault: 'OFFICIAL STUDIO SESSION', description: 'Clean Adobe-style lower-third nameplate.' },
+  { id: 'title-cinema-center', name: 'Theatrical Center Title', position: 'center', accentColor: '#f5f5f8', headlineDefault: 'MIDNIGHT SIGNAL', subtitleDefault: 'DIRECTED & EDITED IN TRGVC STUDIO', description: 'Wide-tracked film opening title card.' },
   { id: 'title-chapter-card', name: 'Chapter Marker Slate', position: 'center', accentColor: '#38bdf8', headlineDefault: 'CHAPTER 01', subtitleDefault: 'THE OPENING MOVEMENT', description: 'Editorial chapter divider overlay.' },
   { id: 'title-social-hook', name: 'Viral Hook Header', position: 'top', accentColor: '#f59e0b', headlineDefault: 'WAIT FOR THE DROP', subtitleDefault: 'FULL 4K AUDIO REMIX', description: 'Top-third retention hook for Shorts & Reels.' },
   { id: 'title-music-credit', name: 'MTV Music Credit Bug', position: 'lower-third', accentColor: '#e2e8f0', headlineDefault: 'ARTIST — TRACK TITLE', subtitleDefault: 'ALBUM · LABEL · 2026', description: 'Classic bottom-left music video track ID.' },
   { id: 'title-interview-id', name: 'Documentary Speaker ID', position: 'lower-third', accentColor: '#10b981', headlineDefault: 'ALEX MERCER', subtitleDefault: 'MASTERING ENGINEER', description: 'Clean non-fiction speaker identification.' },
   { id: 'title-breaking-bar', name: 'Live Broadcast Chyron', position: 'lower-third', accentColor: '#ef4444', headlineDefault: 'LIVE STUDIO FEED', subtitleDefault: 'SIGNAL LOCKED · 4K 60FPS', description: 'High-contrast news/live broadcast chyron.' },
-  { id: 'title-watermark-bug', name: 'Corner Channel Watermark', position: 'bottom-right', accentColor: '#94a3b8', headlineDefault: 'VEXORA STUDIO', subtitleDefault: 'BY TRGVC', description: 'Subtle bottom-right brand watermark.' },
+  { id: 'title-watermark-bug', name: 'Corner Channel Watermark', position: 'bottom-right', accentColor: '#94a3b8', headlineDefault: 'TRGVC STUDIO', subtitleDefault: 'OFFICIAL MASTER', description: 'Subtle bottom-right brand watermark.' },
   { id: 'title-end-cta', name: 'Subscribe & Listen Outro', position: 'center', accentColor: '#31a8ff', headlineDefault: 'STREAM THE FULL TRACK', subtitleDefault: 'OUT NOW ON ALL PLATFORMS', description: 'End-screen call-to-action card.' },
   { id: 'title-lyric-quote', name: 'Editorial Lyric Pull-Quote', position: 'center', accentColor: '#e0f2fe', headlineDefault: 'EVERY SIGNAL FINDS ITS ECHO', subtitleDefault: 'VERSE II', description: 'Centered typographic pull-quote slate.' },
   { id: 'title-tour-date', name: 'Tour Date Announcement', position: 'center', accentColor: '#f97316', headlineDefault: 'WORLD TOUR 2026', subtitleDefault: 'LONDON · BERLIN · TOKYO', description: 'Bold concert promo typography.' },
@@ -638,7 +638,7 @@ export const VIDEO_TITLE_TEMPLATES: readonly VideoTitleTemplate[] = [
   { id: 'title-album-drop', name: 'Album Release Card', position: 'center', accentColor: '#60a5fa', headlineDefault: 'NEW ALBUM OUT NOW', subtitleDefault: '12 TRACKS · DELUXE EDITION', description: 'Full-frame album promo title.' },
   { id: 'title-tutorial-step', name: 'Tutorial Step Callout', position: 'top', accentColor: '#4ade80', headlineDefault: 'STEP 01 · PREPARE AUDIO', subtitleDefault: 'PRO WORKFLOW GUIDE', description: 'Clear numbered step header for tutorials.' },
   { id: 'title-split-caption', name: 'Kinetic Bold Caption', position: 'lower-third', accentColor: '#facc15', headlineDefault: 'HIGH-IMPACT CAPTIONS', subtitleDefault: 'SYNCED FOR RETENTION', description: 'Punchy creator subtitle bar.' },
-  { id: 'title-clean-slate', name: 'Director Clapper Slate', position: 'center', accentColor: '#ffffff', headlineDefault: 'PROD: VEXORA · ROLL A01', subtitleDefault: 'SCENE 01 · TAKE 01 · 24FPS', description: 'Classic film production clapperboard slate.' },
+  { id: 'title-clean-slate', name: 'Director Clapper Slate', position: 'center', accentColor: '#ffffff', headlineDefault: 'PROD: TRGVC STUDIO · ROLL A01', subtitleDefault: 'SCENE 01 · TAKE 01 · 24FPS', description: 'Classic film production clapperboard slate.' },
 ];
 
 // ============================================================================
@@ -725,7 +725,7 @@ export const VIDEO_NLE_TOOLS: readonly VideoNleToolSpec[] = [
   { id: 'nle-fade-in-out', name: 'Apply 0.8s Audio/Video Fades', category: 'audio-sync', description: 'Adds smooth 0.8s entrance and exit fades to selected clip.' },
   { id: 'nle-mute-toggle', name: 'Mute / Unmute Clip Audio', category: 'audio-sync', description: 'Silences original camera audio for clean B-roll overlays.' },
   { id: 'nle-normalize-vol', name: 'Normalize All Clip Volumes', category: 'audio-sync', description: 'Levels every clip on the timeline to uniform 100% unity gain.' },
-  { id: 'nle-sync-studio-audio', name: 'Replace Audio with Studio Track', category: 'audio-sync', description: 'Links your VEXORA Studio music/master track to the video export.' },
+  { id: 'nle-sync-studio-audio', name: 'Replace Audio with Studio Track', category: 'audio-sync', description: 'Links your TRGVC Studio music/master track to the video export.' },
   { id: 'nle-timecode-burn', name: 'Toggle SMPTE Timecode Burn-In', category: 'broadcast', description: 'Overlays live HH:MM:SS:FF review timecode onto the monitor.' },
   { id: 'nle-safe-guides', name: 'Toggle Action/Title Safe Guides', category: 'broadcast', description: 'Displays 90% action-safe and 80% title-safe broadcast guides.' },
   { id: 'nle-deinterlace-toggle', name: 'Toggle YADIF Deinterlace', category: 'broadcast', description: 'Enables hardware-clean broadcast deinterlacing on export.' },
@@ -1659,7 +1659,7 @@ export function estimateTranscodeOutputSizeMb(
 
 export function exportVideoTimelineAsEdl(
   clips: readonly VideoClipItem[],
-  title = 'VEXORA_VIDEO_SEQUENCE',
+  title = 'TRGVC_VIDEO_SEQUENCE',
   fps = 30
 ): string {
   const slots = buildTimelineLayout(clips);
@@ -1682,7 +1682,7 @@ export function exportVideoTimelineAsEdl(
 
 export function exportVideoTimelineAsFcpxml(
   clips: readonly VideoClipItem[],
-  title = 'VEXORA Video Sequence',
+  title = 'TRGVC Video Sequence',
   width = 1920,
   height = 1080,
   fps = 30
@@ -1704,7 +1704,7 @@ export function exportVideoTimelineAsFcpxml(
     `    <format id="r1" name="FFVideoFormat${height}p${fps}" frameDuration="1/${fps}s" width="${width}" height="${height}" />`,
     '  </resources>',
     '  <library>',
-    '    <event name="VEXORA Studio Export">',
+    '    <event name="TRGVC Studio Export">',
     `      <project name="${esc(title)}">`,
     `        <sequence format="r1" duration="${totalSec.toFixed(2)}s">`,
     '          <spine>',
@@ -1727,7 +1727,7 @@ export function buildVideoEditorCliPreview(input: {
   const spec = getVideoEditorFormatSpec(input.exportOptions.formatId);
   const args = buildVideoEditorFfmpegArgs({
     inputPath: `"${input.clip.name || 'input.mp4'}"`,
-    outputPath: `"vexora-edit.${spec.extension}"`,
+    outputPath: `"trgvc-edit.${spec.extension}"`,
     replacementAudioPath: input.exportOptions.replaceWithStudioAudio ? '"studio-master.wav"' : null,
     clip: input.clip,
     grade: input.grade,

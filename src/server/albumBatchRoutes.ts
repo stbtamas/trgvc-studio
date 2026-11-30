@@ -652,7 +652,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
       const filesMap = (req.files as Record<string, Express.Multer.File[]> | undefined) ?? {};
       const mediaFiles = filesMap.files ?? [];
       const coverFile = filesMap.cover?.[0] ?? null;
-      const workDir = path.join(os.tmpdir(), `vexora-album-${crypto.randomUUID()}`);
+      const workDir = path.join(os.tmpdir(), `trgvc-album-${crypto.randomUUID()}`);
 
       const cleanupAll = async () => {
         await Promise.all([
@@ -791,7 +791,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
         if (exportOptions.includeManifestJson) {
           const manifestJson = JSON.stringify(
             {
-              studio: 'VEXORA Studio by TRGVC',
+              studio: 'TRGVC Studio',
               exportedAt: new Date().toISOString(),
               album: albumMeta,
               exportOptions,
@@ -815,7 +815,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
         }
 
         const zipBuffer = createZipBuffer(zipEntries);
-        const zipName = `${sanitizeFilenameSegment(albumMeta.albumTitle || 'VEXORA_Album', 'VEXORA_Album')}.zip`;
+        const zipName = `${sanitizeFilenameSegment(albumMeta.albumTitle || 'TRGVC_Album', 'TRGVC_Album')}.zip`;
 
         res.setHeader('Content-Type', 'application/zip');
         res.setHeader('Content-Length', String(zipBuffer.length));

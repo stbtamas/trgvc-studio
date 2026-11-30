@@ -694,7 +694,7 @@ export function buildProjectRenderSheet(options: {
   const chapters = formatYouTubeChapters(markers);
 
   return [
-    `# VEXORA Studio Render Sheet`,
+    `# TRGVC Studio Render Sheet`,
     ``,
     `- **Track**: ${config.trackTitle || 'Untitled'} — ${config.artistName || 'Unknown Artist'}`,
     `- **Source Audio**: ${fileName} (${durStr})`,

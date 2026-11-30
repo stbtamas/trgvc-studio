@@ -85,7 +85,7 @@ export function registerSettingsRoutes(
           method: 'GET',
           headers: {
             'x-goog-api-key': clean,
-            'User-Agent': 'VEXORA-Studio-by-TRGVC',
+            'User-Agent': 'TRGVC-Studio',
           },
           signal: controller.signal,
         }

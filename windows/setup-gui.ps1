@@ -1,5 +1,5 @@
 param(
-  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA Studio by TRGVC')
+  [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\TRGVC Studio')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +38,7 @@ function Test-SetupGeminiKeyLive([string]$CandidateKey) {
     return @{ Status = 'invalid'; Message = "Key appears pasted twice ($($clean.Length) chars). Clear and paste once." }
   }
   try {
-    $headers = @{ 'x-goog-api-key' = $clean; 'User-Agent' = 'VEXORA-Studio-by-TRGVC' }
+    $headers = @{ 'x-goog-api-key' = $clean; 'User-Agent' = 'TRGVC-Studio' }
     $resp = Invoke-WebRequest -Uri 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1' -Headers $headers -UseBasicParsing -TimeoutSec 8 -ErrorAction Stop
     if ($resp.StatusCode -eq 200) {
       return @{ Status = 'valid'; Message = "Verified OK with Google Gemini API ($($clean.Length) chars)." }
@@ -71,8 +71,7 @@ function Test-SetupGeminiKeyLive([string]$CandidateKey) {
 function Test-HasSavedGeminiKey([string]$TargetDir) {
   $candidateDirs = @(
     $TargetDir,
-    (Join-Path $env:LOCALAPPDATA 'Programs\VEXORA-TRGVC'),
-    (Join-Path $env:LOCALAPPDATA 'Programs\SIGNAL-TRGVC')
+    (Join-Path $env:LOCALAPPDATA 'Programs\TRGVC-Studio')
   )
   foreach ($dir in $candidateDirs) {
     $envFile = Join-Path $dir '.env'
@@ -117,7 +116,7 @@ $textOk      = [System.Drawing.Color]::FromArgb(52, 211, 153)
 $hasExistingKey = Test-HasSavedGeminiKey $InstallDir
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'VEXORA Studio by TRGVC v2.0.0 — Windows Setup'
+$form.Text = 'TRGVC Studio v2.0.0 — Windows Setup'
 $form.ClientSize = New-Object System.Drawing.Size(560, 424)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
 $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedDialog
@@ -128,7 +127,7 @@ $form.ForeColor = $textPrimary
 
 # Shared Header
 $lblBrand = New-Object System.Windows.Forms.Label
-$lblBrand.Text = 'VEXORA Studio by TRGVC'
+$lblBrand.Text = 'TRGVC Studio'
 $lblBrand.Font = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
 $lblBrand.ForeColor = $textPrimary
 $lblBrand.Location = New-Object System.Drawing.Point(24, 18)
@@ -136,7 +135,7 @@ $lblBrand.AutoSize = $true
 $form.Controls.Add($lblBrand)
 
 $lblSub = New-Object System.Windows.Forms.Label
-$lblSub.Text = 'Native Windows Desktop Application (VEXORA Studio by TRGVC.exe · No Browser) · v2.0.0'
+$lblSub.Text = 'Native Windows Desktop Application (TRGVC Studio.exe · No Browser) · v2.0.0'
 $lblSub.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblSub.ForeColor = $textMuted
 $lblSub.Location = New-Object System.Drawing.Point(24, 46)
@@ -266,7 +265,7 @@ $btnTestSetupKey.Add_Click({
 $apiCard.Controls.Add($btnTestSetupKey)
 
 $lblLaterTip = New-Object System.Windows.Forms.Label
-$lblLaterTip.Text = 'You can also add or change your key anytime later via Start Menu > VEXORA Studio by TRGVC > Configure Gemini API Key.'
+$lblLaterTip.Text = 'You can also add or change your key anytime later via Start Menu > TRGVC Studio > Configure Gemini API Key.'
 $lblLaterTip.Font = New-Object System.Drawing.Font('Segoe UI', 8)
 $lblLaterTip.ForeColor = $textMuted
 $lblLaterTip.Location = New-Object System.Drawing.Point(14, 136)
@@ -302,7 +301,7 @@ $btnBrowseDir.FlatAppearance.BorderColor = $borderCol
 $btnBrowseDir.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $btnBrowseDir.Add_Click({
   $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-  $dlg.Description = 'Choose where to install VEXORA Studio by TRGVC'
+  $dlg.Description = 'Choose where to install TRGVC Studio'
   $dlg.ShowNewFolderButton = $true
   if (-not [string]::IsNullOrWhiteSpace($txtInstallDir.Text)) {
     $dlg.SelectedPath = $txtInstallDir.Text
@@ -324,7 +323,7 @@ $chkDesktopShortcut.AutoSize = $true
 $setupPanel.Controls.Add($chkDesktopShortcut)
 
 $chkLaunchAfter = New-Object System.Windows.Forms.CheckBox
-$chkLaunchAfter.Text = 'Launch VEXORA Studio by TRGVC after install'
+$chkLaunchAfter.Text = 'Launch TRGVC Studio after install'
 $chkLaunchAfter.Checked = $true
 $chkLaunchAfter.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $chkLaunchAfter.ForeColor = $textMuted
@@ -348,7 +347,7 @@ $btnCancelSetup.Add_Click({
 $setupPanel.Controls.Add($btnCancelSetup)
 
 $btnStartInstall = New-Object System.Windows.Forms.Button
-$btnStartInstall.Text = 'Install VEXORA Studio by TRGVC'
+$btnStartInstall.Text = 'Install TRGVC Studio'
 $btnStartInstall.Location = New-Object System.Drawing.Point(312, 290)
 $btnStartInstall.Size = New-Object System.Drawing.Size(224, 36)
 $btnStartInstall.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
@@ -369,7 +368,7 @@ $progressPanel.Visible = $false
 $form.Controls.Add($progressPanel)
 
 $lblStatus = New-Object System.Windows.Forms.Label
-$lblStatus.Text = 'Preparing VEXORA Studio by TRGVC installation...'
+$lblStatus.Text = 'Preparing TRGVC Studio installation...'
 $lblStatus.Font = New-Object System.Drawing.Font('Segoe UI', 9.5, [System.Drawing.FontStyle]::Regular)
 $lblStatus.ForeColor = $accentCyan
 $lblStatus.Location = New-Object System.Drawing.Point(24, 12)
@@ -430,7 +429,7 @@ $btnAction.FlatAppearance.BorderColor = $borderCol
 $btnAction.Add_Click({ $form.Close() })
 $progressPanel.Controls.Add($btnAction)
 
-$liveLogFile = Join-Path $env:TEMP ("vexora-install-live-" + $PID + ".log")
+$liveLogFile = Join-Path $env:TEMP ("trgvc-install-live-" + $PID + ".log")
 $script:childProc = $null
 $script:lastLineCount = 0
 $script:currentPct = 5
@@ -491,7 +490,7 @@ $pollTimer.Add_Tick({
     $script:installExitCode = $script:childProc.ExitCode
     if ($script:installExitCode -eq 0) {
       Update-ProgressVisual 100
-      $lblStatus.Text = 'VEXORA Studio by TRGVC installed and launching!'
+      $lblStatus.Text = 'TRGVC Studio installed and launching!'
       $lblStatus.ForeColor = $textOk
       $fillPanel.BackColor = $textOk
       $btnAction.Text = 'Done'
@@ -556,9 +555,9 @@ $btnStartInstall.Add_Click({
   $psi.RedirectStandardError = $false
   # Pass optional Gemini API key strictly via child-process environment variable (never CLI args or logs)
   if (-not [string]::IsNullOrWhiteSpace($enteredKey)) {
-    $psi.EnvironmentVariables['VEXORA_SETUP_GEMINI_KEY'] = $enteredKey
-  } elseif ($psi.EnvironmentVariables.ContainsKey('VEXORA_SETUP_GEMINI_KEY')) {
-    $psi.EnvironmentVariables.Remove('VEXORA_SETUP_GEMINI_KEY')
+    $psi.EnvironmentVariables['TRGVC_SETUP_GEMINI_KEY'] = $enteredKey
+  } elseif ($psi.EnvironmentVariables.ContainsKey('TRGVC_SETUP_GEMINI_KEY')) {
+    $psi.EnvironmentVariables.Remove('TRGVC_SETUP_GEMINI_KEY')
   }
 
   $script:childProc = [System.Diagnostics.Process]::Start($psi)

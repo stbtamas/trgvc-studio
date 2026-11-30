@@ -654,7 +654,7 @@ export function attachLiveVoiceWebSocketBridge(
           outputAudioTranscription: {},
           inputAudioTranscription: {},
           systemInstruction:
-            'You are VEXORA Voice Director, a concise, upbeat music video and audio visualizer creative collaborator inside VEXORA Studio by TRGVC. Help the artist brainstorm music prompts, lyric lines, visual aesthetics, palettes, beat pacing, and stage direction in clear natural speech.',
+            'You are TRGVC Voice Director, a concise, upbeat music video and audio visualizer creative collaborator inside TRGVC Studio. Help the artist brainstorm music prompts, lyric lines, visual aesthetics, palettes, beat pacing, and stage direction in clear natural speech.',
         },
         callbacks: {
           onopen: () => {

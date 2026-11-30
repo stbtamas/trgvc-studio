@@ -140,7 +140,7 @@ import {
   type MediaBinAssetItem,
   type MediaBinImportProgress,
 } from './VideoMediaBin';
-import { getVexoraDesktopBridge } from '../utils/desktopBridge';
+import { getTrgvcDesktopBridge } from '../utils/desktopBridge';
 import {
   CHUNKED_INGEST_CHUNK_BYTES,
   formatMediaFileSize,
@@ -380,7 +380,7 @@ function drawProceduralDemoFrame(
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
   ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText(`VEXORA DEMO REEL · CAM A${clipIndex + 1}`, 18, 24);
+  ctx.fillText(`TRGVC DEMO REEL · CAM A${clipIndex + 1}`, 18, 24);
   ctx.restore();
 }
 
@@ -408,7 +408,7 @@ function drawDemoPicturePlate(
     ctx.fillStyle = '#ffffff';
     ctx.font = `700 ${Math.max(11, Math.round(h * 0.14))}px Inter, system-ui, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('VEXORA', w * 0.5, h * 0.78);
+    ctx.fillText('TRGVC', w * 0.5, h * 0.78);
   } else {
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, '#312e81');
@@ -534,7 +534,7 @@ function drawTitleOverlay(
   title: VideoTitleOverlaySettings
 ): void {
   if (!title.enabled) return;
-  const headline = (title.headline || 'VEXORA STUDIO').trim();
+  const headline = (title.headline || 'TRGVC STUDIO').trim();
   const subtitle = (title.subtitle || '').trim();
   const accent = title.accentColor || '#31a8ff';
 
@@ -2193,7 +2193,7 @@ export function VideoEditorModal({
 
     try {
       // 1. Check if Electron Desktop can resolve a zero-copy disk path for dropped File
-      const bridge = getVexoraDesktopBridge();
+      const bridge = getTrgvcDesktopBridge();
       const localPath = bridge?.getPathForFile?.(file) || '';
       if (localPath && serverCapabilities.supportsLocalZeroCopy) {
         await handleImportDesktopLocalPath(
@@ -2327,7 +2327,7 @@ export function VideoEditorModal({
 
   // Trigger native Desktop zero-copy multi-file dialog when running in Electron, or standard web picker
   const handleTriggerVideoImport = async () => {
-    const bridge = getVexoraDesktopBridge();
+    const bridge = getTrgvcDesktopBridge();
     if (bridge?.openMediaFilesDialog && serverCapabilities.supportsLocalZeroCopy) {
       try {
         const picked = await bridge.openMediaFilesDialog();
@@ -2950,7 +2950,7 @@ export function VideoEditorModal({
             ...prev,
             replaceWithStudioAudio: !prev.replaceWithStudioAudio,
           }));
-          showNotice('Toggled VEXORA Studio audio track replacement');
+          showNotice('Toggled TRGVC Studio audio track replacement');
           break;
         }
         case 'nle-timecode-burn': {
@@ -2980,7 +2980,7 @@ export function VideoEditorModal({
         }
         case 'nle-export-edl': {
           const edl = exportVideoTimelineAsEdl(clips, studioTrackTitle, exportOptions.fps);
-          downloadTextArtifact(edl, 'vexora-video-sequence.edl', 'text/plain;charset=utf-8');
+          downloadTextArtifact(edl, 'trgvc-video-sequence.edl', 'text/plain;charset=utf-8');
           showNotice('Downloaded CMX 3600 .EDL edit list');
           break;
         }
@@ -2992,7 +2992,7 @@ export function VideoEditorModal({
             exportOptions.height,
             exportOptions.fps
           );
-          downloadTextArtifact(xml, 'vexora-video-sequence.fcpxml', 'application/xml;charset=utf-8');
+          downloadTextArtifact(xml, 'trgvc-video-sequence.fcpxml', 'application/xml;charset=utf-8');
           showNotice('Downloaded DaVinci / Final Cut .FCPXML timeline');
           break;
         }
@@ -3177,7 +3177,7 @@ export function VideoEditorModal({
       } else {
         setExportProgressLabel('Capturing Studio Demo Reel frames...');
         const demoBlob = await captureProceduralDemoBlob();
-        fd.append('video', demoBlob, 'vexora-demo-reel.webm');
+        fd.append('video', demoBlob, 'trgvc-demo-reel.webm');
         exportClips = clips.map((c) => ({
           ...c,
           fileIndex: 0,
@@ -3197,7 +3197,7 @@ export function VideoEditorModal({
         grade,
         transform,
         exportOptions,
-        filename: `${studioTrackTitle || 'vexora'}-edit`,
+        filename: `${studioTrackTitle || 'trgvc'}-edit`,
       };
       fd.append('manifest', JSON.stringify(manifest));
 
@@ -3218,10 +3218,10 @@ export function VideoEditorModal({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const slug = (studioTrackTitle || 'vexora-edit')
+      const slug = (studioTrackTitle || 'trgvc-edit')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'vexora-edit';
+        .replace(/^-|-$/g, '') || 'trgvc-edit';
       a.download = `${slug}-${activeFormatSpec.id}.${activeFormatSpec.extension}`;
       document.body.appendChild(a);
       a.click();

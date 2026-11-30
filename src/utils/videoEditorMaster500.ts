@@ -1,5 +1,5 @@
 /**
- * VEXORA Studio — 500 Additional Pro NLE Video Editing Tools (#701–#1200)
+ * TRGVC Studio — 500 Additional Pro NLE Video Editing Tools (#701–#1200)
  * Pure, decoupled TypeScript module (zero DOM dependencies) expanding Video Editor Studio
  * from 700 to 1,200 dedicated video editing tools across 10 fresh categories of 50 tools each:
  *
@@ -612,7 +612,7 @@ const AUDIO_MIX_DEFS: Array<{
   { name: 'Unmute Selected Clip Audio', description: 'Restores audio on the currently selected clip', badge: 'Unmute', payload: { kind: 'clip-mute', muted: false } },
   { name: 'Mute All Clips on Track V1', description: 'Silences all source camera audio (great for music videos)', badge: 'Mute All', payload: { kind: 'batch-mute', muted: true } },
   { name: 'Unmute All Clips on Track V1', description: 'Restores original audio on every clip on Track V1', badge: 'Unmute All', payload: { kind: 'batch-mute', muted: false } },
-  { name: 'Swap Audio to VEXORA Studio Track', description: 'Replaces source video audio with your loaded VEXORA master track', badge: 'Studio Trk', payload: { kind: 'swap-studio-audio', enabled: true } },
+  { name: 'Swap Audio to TRGVC Studio Track', description: 'Replaces source video audio with your loaded TRGVC Studio master track', badge: 'Studio Trk', payload: { kind: 'swap-studio-audio', enabled: true } },
   { name: 'Restore Source Video Audio Track', description: 'Switches audio output back to original video clip sound', badge: 'Src Audio', payload: { kind: 'swap-studio-audio', enabled: false } },
   ...[0.25, 0.5, 1.0, 1.5, 2.0, 3.0].map((sec) => ({
     name: `Audio & Video Fade-In ${sec}s`,
@@ -641,20 +641,20 @@ const AUDIO_MIX_DEFS: Array<{
 const GRAPHICS_SPEC: ReadonlyArray<
   [string, string, Partial<VideoTitleOverlaySettings>]
 > = [
-  ['Lower-Third: Host Nameplate', 'Clean studio presenter lower-third on bottom left', { enabled: true, position: 'lower-third', templateId: 'title-lower-third', headline: 'HOST NAME', subtitle: 'VEXORA Studio Presenter', accentColor: '#31a8ff' }],
+  ['Lower-Third: Host Nameplate', 'Clean studio presenter lower-third on bottom left', { enabled: true, position: 'lower-third', templateId: 'title-lower-third', headline: 'HOST NAME', subtitle: 'TRGVC Studio Presenter', accentColor: '#31a8ff' }],
   ['Lower-Third: Guest Interview Card', 'Warm editorial guest credit banner', { enabled: true, position: 'lower-third', templateId: 'title-lower-third', headline: 'FEATURED GUEST', subtitle: 'Creative Director · Live Session', accentColor: '#f59e0b' }],
   ['Lower-Third: Music Track Credit', 'Now Playing song & artist corner slate', { enabled: true, position: 'bottom-right', templateId: 'title-lower-third', headline: 'NOW PLAYING', subtitle: 'Official Studio Master · 4K', accentColor: '#10b981' }],
   ['Lower-Third: Location Stamp', 'Clean travel documentary city & date banner', { enabled: true, position: 'lower-third', templateId: 'title-lower-third', headline: 'TOKYO, JAPAN', subtitle: '4K Documentary Reel', accentColor: '#38bdf8' }],
-  ['Center Hero Title: Feature Film', 'Bold centered opening title card', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'A VEXORA ORIGINAL', subtitle: 'DIRECTED & EDITED IN STUDIO', accentColor: '#e2e8f0' }],
+  ['Center Hero Title: Feature Film', 'Bold centered opening title card', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'A TRGVC ORIGINAL', subtitle: 'DIRECTED & EDITED IN STUDIO', accentColor: '#e2e8f0' }],
   ['Center Hero Title: Music Video', 'High-impact music video main title drop', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'OFFICIAL MUSIC VIDEO', subtitle: 'MASTERED IN 4K ULTRA HD', accentColor: '#ec4899' }],
   ['Center Hero Title: Episode Intro', 'YouTube / Podcast episode opener card', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'EPISODE 01', subtitle: 'BEHIND THE STUDIO SESSIONS', accentColor: '#31a8ff' }],
   ['Center Hero Title: Breaking Chapter', 'Clean chapter divider title slide', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'CHAPTER ONE', subtitle: 'THE BEGINNING', accentColor: '#f59e0b' }],
-  ['Top Banner: Subscribe & Follow CTA', 'Non-intrusive top call-to-action header', { enabled: true, position: 'top', templateId: 'title-top-banner', headline: 'SUBSCRIBE FOR NEW RELEASES', subtitle: '@VEXORASTUDIO', accentColor: '#ef4444' }],
+  ['Top Banner: Subscribe & Follow CTA', 'Non-intrusive top call-to-action header', { enabled: true, position: 'top', templateId: 'title-top-banner', headline: 'SUBSCRIBE FOR NEW RELEASES', subtitle: '@TRGVCSTUDIO', accentColor: '#ef4444' }],
   ['Top Banner: Live Session Watermark', 'Crisp top broadcast session indicator', { enabled: true, position: 'top', templateId: 'title-top-banner', headline: 'LIVE STUDIO SESSION', subtitle: 'DIRECT MASTER FEED', accentColor: '#22c55e' }],
   ['Top Banner: Tutorial Step Header', 'Clear numbered step bar for how-to videos', { enabled: true, position: 'top', templateId: 'title-top-banner', headline: 'STEP 01 · TIMELINE SETUP', subtitle: 'MULTI-CLIP WORKFLOW', accentColor: '#38bdf8' }],
   ['End-Screen: Thanks for Watching', 'Polished centered closing thank-you card', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'THANKS FOR WATCHING', subtitle: 'LIKE · COMMENT · SUBSCRIBE', accentColor: '#31a8ff' }],
   ['End-Screen: Next Episode Teaser', 'Retention-focused next video callout', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'UP NEXT', subtitle: 'WATCH THE FULL ALBUM SESSION', accentColor: '#a855f7' }],
-  ['End-Screen: Brand Sign-Off', 'Minimalist studio credit closing card', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'VEXORA STUDIO', subtitle: 'CREATED BY TRGVC', accentColor: '#e2e8f0' }],
+  ['End-Screen: Brand Sign-Off', 'Minimalist studio credit closing card', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'TRGVC STUDIO', subtitle: 'OFFICIAL PRODUCTION', accentColor: '#e2e8f0' }],
   ['Promo Card: New Release Out Now', 'Bold album or single launch announcement', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'OUT NOW EVERYWHERE', subtitle: 'STREAMING ON ALL PLATFORMS', accentColor: '#10b981' }],
   ['Promo Card: Limited Launch Drop', 'High-contrast product launch headline', { enabled: true, position: 'center', templateId: 'title-cinema-center', headline: 'NEW COLLECTION', subtitle: 'AVAILABLE NOW', accentColor: '#f97316' }],
   ['Shorts Hook: Watch Till The End', 'High-retention vertical Shorts opener', { enabled: true, position: 'top', templateId: 'title-top-banner', headline: 'WAIT FOR THE DROP', subtitle: 'TURN SOUND ON', accentColor: '#facc15' }],
@@ -753,7 +753,7 @@ const EXTRA_WORKFLOW_ACTIONS: ReadonlyArray<{
 }> = [
   { name: 'Fast Client Rough-Cut Setup (50% Proxy + TC)', description: 'Enables 50% proxy speed and SMPTE timecode burn-in for review', badge: 'RoughCut', payload: { kind: 'macro-roughcut' } },
   { name: 'Final Master QC Mode (100% HD + Safe Guides)', description: 'Restores 100% monitor resolution and turns on broadcast safe guides', badge: 'QC Mode', payload: { kind: 'macro-qc' } },
-  { name: 'One-Click Music Video Sync Setup', description: 'Mutes clip camera audio and swaps timeline to VEXORA studio track', badge: 'MV Sync', payload: { kind: 'macro-mv-sync' } },
+  { name: 'One-Click Music Video Sync Setup', description: 'Mutes clip camera audio and swaps timeline to TRGVC Studio track', badge: 'MV Sync', payload: { kind: 'macro-mv-sync' } },
   { name: 'Multi-Cam Podcast PiP Quick-Start', description: 'Adds a V2 guest split-screen layer and cozy studio grade', badge: '2-Cam', payload: { kind: 'macro-podcast-2cam' } },
   { name: 'Reaction Video Quick-Start (Corner Cam)', description: 'Adds bottom-right V2 Reaction Cam + 16:9 YouTube master setup', badge: 'Reaction', payload: { kind: 'macro-reaction' } },
   { name: 'Instant 3-Clip Montage Sandbox', description: 'Loads 3 demo clips, equalizes to 3s, and applies cross dissolves', badge: 'Sandbox', payload: { kind: 'macro-sandbox', clips: 3 } },
@@ -1498,7 +1498,7 @@ export function executeVideoMaster500Feature(
       return {
         applied: true,
         downloadFile: {
-          filename: 'vexora-youtube-chapters.txt',
+          filename: 'trgvc-youtube-chapters.txt',
           content: exportMarkersAsChaptersText(ctx.markers),
           mime: 'text/plain',
         },
@@ -1750,7 +1750,7 @@ export function executeVideoMaster500Feature(
       return {
         applied: true,
         nextExportOptions: { ...ctx.exportOptions, replaceWithStudioAudio: Boolean(p.enabled) },
-        summary: p.enabled ? 'Synced video timeline to VEXORA Studio Audio Track' : 'Restored original video source audio',
+        summary: p.enabled ? 'Synced video timeline to TRGVC Studio Audio Track' : 'Restored original video source audio',
       };
 
     case 'clip-fade':
@@ -1870,7 +1870,7 @@ export function executeVideoMaster500Feature(
         applied: true,
         nextClips: ctx.clips.map((c) => ({ ...c, muted: true })),
         nextExportOptions: { ...ctx.exportOptions, replaceWithStudioAudio: true },
-        summary: 'Muted source video clips & linked VEXORA Studio master soundtrack',
+        summary: 'Muted source video clips & linked TRGVC Studio master soundtrack',
       };
 
     case 'macro-podcast-2cam':
@@ -1998,8 +1998,8 @@ export function executeVideoMaster500Feature(
       return {
         applied: true,
         downloadFile: {
-          filename: 'vexora-timeline.edl',
-          content: exportVideoTimelineAsEdl(ctx.clips, 'VEXORA_PRO_TIMELINE', ctx.exportOptions.fps),
+          filename: 'trgvc-timeline.edl',
+          content: exportVideoTimelineAsEdl(ctx.clips, 'TRGVC_PRO_TIMELINE', ctx.exportOptions.fps),
           mime: 'text/plain',
         },
         summary: 'Exported CMX 3600 EDL timeline file',
@@ -2009,10 +2009,10 @@ export function executeVideoMaster500Feature(
       return {
         applied: true,
         downloadFile: {
-          filename: 'vexora-timeline.fcpxml',
+          filename: 'trgvc-timeline.fcpxml',
           content: exportVideoTimelineAsFcpxml(
             ctx.clips,
-            'VEXORA Pro Timeline',
+            'TRGVC Pro Timeline',
             1920,
             1080,
             ctx.exportOptions.fps
@@ -2026,7 +2026,7 @@ export function executeVideoMaster500Feature(
       return {
         applied: true,
         downloadFile: {
-          filename: 'vexora-ffmpeg-render.sh',
+          filename: 'trgvc-ffmpeg-render.sh',
           content: `#!/usr/bin/env bash\n${buildVideoEditorCliPreview({
             clip: activeClip ?? ctx.clips[0],
             grade: ctx.grade,

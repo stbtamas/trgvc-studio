@@ -10,7 +10,7 @@ export interface PromoLaunchContext {
 
 /**
  * Determines whether the app should bypass the promotional landing page and boot
- * directly into the interactive VEXORA Studio workspace.
+ * directly into the interactive TRGVC Studio workspace.
  */
 export function shouldAutoLaunchStudio(ctx: PromoLaunchContext): boolean {
   const params = new URLSearchParams(ctx.search || '');

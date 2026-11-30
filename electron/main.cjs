@@ -21,8 +21,8 @@ const {
 const https = require('node:https');
 const os = require('node:os');
 
-const APP_DISPLAY_NAME = 'VEXORA Studio by TRGVC';
-const APP_USER_MODEL_ID = 'com.trgvc.vexora.studio';
+const APP_DISPLAY_NAME = 'TRGVC Studio';
+const APP_USER_MODEL_ID = 'com.trgvc.studio';
 const MAX_IPC_SAVE_BYTES = 250 * 1024 * 1024; // 250 MB safety bound for direct IPC save dialogs
 
 // Safe hardware GPU & HEVC acceleration flags for native desktop rendering.
@@ -122,7 +122,7 @@ function buildCrashRecoveryDataUrl(port, reason) {
 </head>
 <body>
   <div class="card">
-    <h1>VEXORA Studio Recovered From Graphics Crash</h1>
+    <h1>TRGVC Studio Recovered From Graphics Crash</h1>
     <p>Chromium's graphics or renderer process restarted during a heavy export. Your project, audio track, and lyrics were auto-saved and will be restored immediately in Safe Low-VRAM mode.</p>
     <div class="meta">Reason: ${safeReason}</div>
     <a class="btn" href="${safeUrl}">Restore Project &amp; Reopen Studio</a>
@@ -134,10 +134,10 @@ function buildCrashRecoveryDataUrl(port, reason) {
 
 function resolveAppIconPath() {
   const candidates = [
-    path.join(INSTALL_ROOT_DIR, 'resources', 'windows', 'vexora-studio-by-trgvc.ico'),
-    path.join(INSTALL_ROOT_DIR, 'windows', 'vexora-studio-by-trgvc.ico'),
+    path.join(INSTALL_ROOT_DIR, 'resources', 'windows', 'trgvc-studio.ico'),
+    path.join(INSTALL_ROOT_DIR, 'windows', 'trgvc-studio.ico'),
     path.join(UNPACKED_APP_ROOT_DIR, 'build-resources', 'icon.ico'),
-    path.join(UNPACKED_APP_ROOT_DIR, 'windows', 'vexora-studio-by-trgvc.ico'),
+    path.join(UNPACKED_APP_ROOT_DIR, 'windows', 'trgvc-studio.ico'),
     path.join(UNPACKED_APP_ROOT_DIR, 'public', 'pwa-512x512.png'),
     path.join(UNPACKED_APP_ROOT_DIR, 'public', 'pwa-192x192.png'),
     path.join(UNPACKED_APP_ROOT_DIR, 'public', 'assets', 'aistudio', 'logoback_18eb1053.png'),
@@ -249,7 +249,7 @@ async function waitForServerReady(port, timeoutMs = 20000) {
     }
     await new Promise((r) => setTimeout(r, 150));
   }
-  throw new Error('Timed out waiting for the embedded VEXORA Studio engine to start.');
+  throw new Error('Timed out waiting for the embedded TRGVC Studio engine to start.');
 }
 
 async function startEmbeddedBackend() {
@@ -282,10 +282,10 @@ async function startEmbeddedBackend() {
     NODE_ENV: 'production',
     HOST: '127.0.0.1',
     PORT: String(port),
-    VEXORA_APP_ROOT: UNPACKED_APP_ROOT_DIR,
-    VEXORA_ENV_DIR: INSTALL_ROOT_DIR,
-    VEXORA_USER_CONFIG_DIR: userConfigDir,
-    VEXORA_DESKTOP_RUNTIME: 'electron',
+    TRGVC_APP_ROOT: UNPACKED_APP_ROOT_DIR,
+    TRGVC_ENV_DIR: INSTALL_ROOT_DIR,
+    TRGVC_USER_CONFIG_DIR: userConfigDir,
+    TRGVC_DESKTOP_RUNTIME: 'electron',
   };
 
   // Prepend bundled portable FFmpeg binary folder on Windows
@@ -420,10 +420,10 @@ function createSplashWindow() {
 </head>
 <body>
   <div class="brand-row">
-    <div class="vx-tile">Vx</div>
+    <div class="vx-tile">TG</div>
     <div>
       <div class="badge">Windows Native Desktop · v${APP_VERSION}</div>
-      <h1>VEXORA Studio by TRGVC</h1>
+      <h1>TRGVC Studio</h1>
     </div>
   </div>
   <p>Initializing GPU media &amp; studio workspace engine...</p>
@@ -450,7 +450,7 @@ function buildDesktopMenu() {
           label: 'Configure Gemini API Key...',
           click: () => {
             if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send('vexora:open-api-key-modal');
+              mainWindow.webContents.send('trgvc:open-api-key-modal');
             } else {
               launchApiKeyManager();
             }
@@ -472,7 +472,7 @@ function buildDesktopMenu() {
           },
         },
         { type: 'separator' },
-        { role: 'quit', label: 'Exit VEXORA Studio' },
+        { role: 'quit', label: 'Exit TRGVC Studio' },
       ],
     },
     {
@@ -505,7 +505,7 @@ function buildDesktopMenu() {
           label: 'Check for GitHub Updates...',
           click: () => {
             if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send('vexora:open-update-modal');
+              mainWindow.webContents.send('trgvc:open-update-modal');
             }
           },
         },
@@ -569,7 +569,7 @@ function launchApiKeyManager() {
 
 function broadcastWindowState(win) {
   if (!win || win.isDestroyed()) return;
-  win.webContents.send('vexora:window-state', {
+  win.webContents.send('trgvc:window-state', {
     isMaximized: win.isMaximized(),
     isFullScreen: win.isFullScreen(),
   });
@@ -723,7 +723,7 @@ function createMainWindow(port) {
       .showMessageBox(win, {
         type: 'warning',
         title: `${APP_DISPLAY_NAME} — Busy Renderer`,
-        message: 'VEXORA Studio is temporarily unresponsive.',
+        message: 'TRGVC Studio is temporarily unresponsive.',
         detail:
           'A heavy render or GPU operation paused the interface. You can keep waiting or reload safely — your auto-saved project will be restored automatically.',
         buttons: ['Keep Waiting', 'Reload & Restore Project'],
@@ -750,7 +750,7 @@ function registerIpcHandlers() {
     }
   };
 
-  ipcMain.handle('vexora:get-desktop-info', (event) => {
+  ipcMain.handle('trgvc:get-desktop-info', (event) => {
     assertTrustedSender(event);
     const ffmpegBin = path.join(INSTALL_ROOT_DIR, 'runtime', 'ffmpeg', 'bin', 'ffmpeg.exe');
     return {
@@ -767,12 +767,12 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle('vexora:save-file', async (event, payload) => {
+  ipcMain.handle('trgvc:save-file', async (event, payload) => {
     assertTrustedSender(event);
     if (!payload || typeof payload !== 'object') {
       throw new Error('Invalid save payload.');
     }
-    const safeFilename = sanitizeSaveFilename(payload.defaultFilename, 'vexora-export.bin');
+    const safeFilename = sanitizeSaveFilename(payload.defaultFilename, 'trgvc-export.bin');
     const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
     const estimatedBytes = Math.ceil((dataBase64.length * 3) / 4);
     if (!dataBase64 || estimatedBytes > MAX_IPC_SAVE_BYTES) {
@@ -806,7 +806,7 @@ function registerIpcHandlers() {
     return { canceled: false, filePath: result.filePath, bytesWritten: buffer.length };
   });
 
-  ipcMain.handle('vexora:open-media-files', async (event) => {
+  ipcMain.handle('trgvc:open-media-files', async (event) => {
     assertTrustedSender(event);
     const result = await dialog.showOpenDialog(mainWindow || undefined, {
       title: 'Import Production Video / RAW Media Files (Zero-Copy)',
@@ -846,7 +846,7 @@ function registerIpcHandlers() {
     return { canceled: false, files: picked };
   });
 
-  ipcMain.handle('vexora:open-external', async (event, url) => {
+  ipcMain.handle('trgvc:open-external', async (event, url) => {
     assertTrustedSender(event);
     if (!isSafeExternalUrl(url)) {
       throw new Error('Blocked unsafe external URL.');
@@ -855,7 +855,7 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('vexora:open-app-folder', async (event, folderKey) => {
+  ipcMain.handle('trgvc:open-app-folder', async (event, folderKey) => {
     assertTrustedSender(event);
     if (folderKey === 'logs') ensureLogsDir();
     const target = resolveAllowedAppFolder(folderKey, INSTALL_ROOT_DIR);
@@ -866,12 +866,12 @@ function registerIpcHandlers() {
     return { ok: !err, path: target };
   });
 
-  ipcMain.handle('vexora:configure-api-key', (event) => {
+  ipcMain.handle('trgvc:configure-api-key', (event) => {
     assertTrustedSender(event);
     return { launched: launchApiKeyManager() };
   });
 
-  ipcMain.handle('vexora:window-control', (event, action) => {
+  ipcMain.handle('trgvc:window-control', (event, action) => {
     assertTrustedSender(event);
     if (!isAllowedWindowAction(action) || !mainWindow || mainWindow.isDestroyed()) {
       return { ok: false };
@@ -897,12 +897,12 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('vexora:install-github-update', async (event, payload) => {
+  ipcMain.handle('trgvc:install-github-update', async (event, payload) => {
     assertTrustedSender(event);
     const sendProgress = (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         const normalizedStatus = state.status || state.phase || 'downloading';
-        mainWindow.webContents.send('vexora:update-progress', {
+        mainWindow.webContents.send('trgvc:update-progress', {
           ...state,
           status: normalizedStatus,
           phase: normalizedStatus,
@@ -923,7 +923,7 @@ function registerIpcHandlers() {
         throw new Error('Blocked update download URL outside GitHub.');
       }
 
-      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-gh-update-'));
+      const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'trgvc-gh-update-'));
       let urlPathname = '';
       try {
         urlPathname = new URL(downloadUrl).pathname.toLowerCase();
@@ -939,7 +939,7 @@ function registerIpcHandlers() {
           urlPathname.endsWith('.zip') ||
           urlPathname.includes('/zipball/'));
       const filename = sanitizeSaveFilename(
-        assetNameRaw || (isExe ? `VEXORA-Setup-${version}.exe` : `VEXORA-Update-${version}.zip`),
+        assetNameRaw || (isExe ? `TRGVC-Studio-Setup-${version}.exe` : `TRGVC-Studio-Update-${version}.zip`),
         isExe ? 'setup.exe' : 'update.zip'
       );
       const destPath = path.resolve(tempRoot, filename);
@@ -959,7 +959,7 @@ function registerIpcHandlers() {
           }
 
           const reqHeaders = {
-            'User-Agent': 'VEXORA-Studio-by-TRGVC-Updater',
+            'User-Agent': 'TRGVC-Studio-Updater',
             Accept: 'application/octet-stream',
           };
           const ghToken = (process.env.GITHUB_TOKEN || '').trim();
@@ -1068,7 +1068,7 @@ function registerIpcHandlers() {
           sendProgress({
             status: 'installing',
             percent: 98,
-            message: `Preparing VEXORA v${version} installer...`,
+            message: `Preparing TRGVC Studio v${version} installer...`,
           });
 
           // Brief pause so Windows Defender finishes scanning the newly downloaded .exe
@@ -1104,7 +1104,7 @@ function registerIpcHandlers() {
             });
           }
 
-          const launchMessage = `VEXORA v${version} installer launched — studio will close so the upgrade can complete.`;
+          const launchMessage = `TRGVC Studio v${version} installer launched — studio will close so the upgrade can complete.`;
           sendProgress({
             status: 'ready',
             percent: 100,

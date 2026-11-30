@@ -1,6 +1,6 @@
 {
-  "name": "vexora-studio-by-trgvc",
-  "description": "VEXORA Studio by TRGVC — Native Windows Audio Visualizer, Mastering & Lyric Video Studio",
+  "name": "trgvc-studio",
+  "description": "TRGVC Studio — Native Windows Audio Visualizer, Mastering, Video NLE & Lyric Video Studio",
   "author": "TRGVC",
   "private": true,
   "version": "2.0.0",

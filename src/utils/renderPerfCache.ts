@@ -232,8 +232,8 @@ export class AdaptiveFramePacer {
 // 4. COMMAND PALETTE RECENTS & PINNED FAVORITES PERSISTENCE
 // ============================================================================
 
-const RECENT_COMMANDS_KEY = 'vexora.commandRecents.v1';
-const PINNED_COMMANDS_KEY = 'vexora.commandPinned.v1';
+const RECENT_COMMANDS_KEY = 'trgvc.commandRecents.v1';
+const PINNED_COMMANDS_KEY = 'trgvc.commandPinned.v1';
 const MAX_RECENT_COMMANDS = 10;
 
 export function loadRecentCommandIds(storage?: Storage): string[] {

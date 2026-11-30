@@ -12,16 +12,16 @@ import {
 
 const REPO_ROOT = process.cwd();
 
-test('exports expected single-file setup.exe and VEXORA Studio by TRGVC kit constants', () => {
+test('exports expected single-file setup.exe and TRGVC Studio kit constants', () => {
   assert.equal(WINDOWS_INSTALLER_EXE_NAME, 'setup.exe');
   assert.equal(WINDOWS_INSTALLER_DOWNLOAD_PATH, '/api/installer/setup.exe');
-  assert.equal(WINDOWS_INSTALLER_ROOT_DIR, 'VEXORA Studio by TRGVC');
-  assert.equal(WINDOWS_INSTALLER_ARCHIVE_NAME, 'VEXORA-Studio-by-TRGVC-Windows-Setup-Kit.zip');
+  assert.equal(WINDOWS_INSTALLER_ROOT_DIR, 'TRGVC Studio');
+  assert.equal(WINDOWS_INSTALLER_ARCHIVE_NAME, 'TRGVC-Studio-Windows-Setup-Kit.zip');
 });
 
 test('includes native Electron desktop shell, bundled desktop server, prebuilt dist, and Windows setup scripts', () => {
-  assert.equal(shouldIncludeInWindowsInstallerKit('Install-VEXORA-Studio-by-TRGVC.cmd'), true);
-  assert.equal(shouldIncludeInWindowsInstallerKit('Launch-VEXORA-Studio-by-TRGVC.cmd'), true);
+  assert.equal(shouldIncludeInWindowsInstallerKit('Install-TRGVC-Studio.cmd'), true);
+  assert.equal(shouldIncludeInWindowsInstallerKit('Launch-TRGVC-Studio.cmd'), true);
   assert.equal(shouldIncludeInWindowsInstallerKit('electron/main.cjs'), true);
   assert.equal(shouldIncludeInWindowsInstallerKit('electron/preload.cjs'), true);
   assert.equal(shouldIncludeInWindowsInstallerKit('electron/desktopSecurity.cjs'), true);
@@ -61,7 +61,7 @@ test('Windows setup GUI & post-install API key menu enforce masked input, env-va
 
   // Setup GUI masks input, passes key strictly via child EnvironmentVariables (not CLI args), offers folder picker & shortcut toggles
   assert.match(setupGui, /UseSystemPasswordChar\s*=\s*\$true/);
-  assert.match(setupGui, /EnvironmentVariables\['VEXORA_SETUP_GEMINI_KEY'\]/);
+  assert.match(setupGui, /EnvironmentVariables\['TRGVC_SETUP_GEMINI_KEY'\]/);
   assert.doesNotMatch(setupGui, /\$psi\.Arguments.*enteredKey/);
   assert.match(setupGui, /https:\/\/aistudio\.google\.com\/apikey/);
   assert.match(setupGui, /FolderBrowserDialog/);
@@ -69,7 +69,7 @@ test('Windows setup GUI & post-install API key menu enforce masked input, env-va
   assert.match(setupGui, /-SkipLaunch/);
 
   // install.ps1 clears env var immediately, registers Start Menu shortcut, honors shortcut/launch flags, and never logs the raw key
-  assert.match(installPs1, /Remove-Item\s+Env:\\VEXORA_SETUP_GEMINI_KEY/);
+  assert.match(installPs1, /Remove-Item\s+Env:\\TRGVC_SETUP_GEMINI_KEY/);
   assert.match(installPs1, /Configure Gemini API Key\.lnk/);
   assert.match(installPs1, /configure-api-key-silent\.vbs/);
   assert.match(installPs1, /\[switch\]\$NoDesktopShortcut/);
@@ -83,7 +83,7 @@ test('Windows setup GUI & post-install API key menu enforce masked input, env-va
   assert.match(configPs1, /Save && Apply/);
   assert.doesNotMatch(configPs1, /[—•â€]/);
   assert.match(configPs1, /stop\.ps1/);
-  assert.match(configPs1, /VEXORA Studio by TRGVC\.exe/);
+  assert.match(configPs1, /TRGVC Studio\.exe/);
   assert.match(configPs1, /Remove Key/);
   assert.match(configVbs, /configure-api-key\.ps1/);
 });
@@ -102,13 +102,13 @@ test('Windows installer & launcher build a true native Windows desktop app (zero
   assert.doesNotMatch(installPs1, /msedge\.exe|chrome\.exe|--app=/i);
 
   // Direct native Electron Windows executable installation & shortcut target
-  assert.match(installPs1, /VEXORA Studio by TRGVC\.exe/);
+  assert.match(installPs1, /TRGVC Studio\.exe/);
   assert.match(installPs1, /Ensure-NativeDesktopRuntime/);
   assert.match(installPs1, /Verify-ElectronZipChecksum/);
   assert.match(installPs1, /resources\\app/);
   assert.match(installPs1, /dist-desktop\\server\.cjs/);
   assert.match(installPs1, /-TargetPath\s+\$NativeExePath/);
-  assert.match(launchPs1, /VEXORA Studio by TRGVC\.exe/);
+  assert.match(launchPs1, /TRGVC Studio\.exe/);
 
   // Hardened native Electron desktop shell settings
   assert.match(electronMain, /nodeIntegration:\s*false/);
@@ -128,7 +128,7 @@ test('Windows installer & launcher build a true native Windows desktop app (zero
 
   // Process cleanup & live API key verification preserved
   assert.match(installPs1, /\$bundledStopScript\s*=\s*Join-Path\s+\$SourceRoot\s+'windows\\stop\.ps1'/);
-  assert.match(stopPs1, /VEXORA Studio by TRGVC\.exe/);
+  assert.match(stopPs1, /TRGVC Studio\.exe/);
   assert.match(stopPs1, /Win32_Process/);
 });
 
@@ -165,8 +165,8 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.equal(pkgJson.scripts?.['build:icon'], 'node scripts/generate-win-icon.mjs');
 
   // electron-builder.yml configures native NSIS x64 setup.exe with icon.ico, installer.nsh, extraResources, and zero node_modules bloat
-  assert.match(electronBuilderYml, /appId:\s*com\.trgvc\.vexora\.studio/);
-  assert.match(electronBuilderYml, /productName:\s*VEXORA Studio by TRGVC/);
+  assert.match(electronBuilderYml, /appId:\s*com\.trgvc\.studio/);
+  assert.match(electronBuilderYml, /productName:\s*TRGVC Studio/);
   assert.match(electronBuilderYml, /output:\s*release/);
   assert.match(electronBuilderYml, /buildResources:\s*build-resources/);
   assert.match(electronBuilderYml, /artifactName:\s*setup\.exe/);
@@ -187,12 +187,12 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.match(installerNsh, /!macro\s+customInstall/);
   assert.match(installerNsh, /!macro\s+customUnInstall/);
   assert.match(installerNsh, /Configure Gemini API Key\.lnk/);
-  assert.match(installerNsh, /IfFileExists\s+"\$APPDATA\\VEXORA Studio by TRGVC\\\.env"/);
+  assert.match(installerNsh, /IfFileExists\s+"\$APPDATA\\TRGVC Studio\\\.env"/);
 
-  // electron/main.cjs passes VEXORA_USER_CONFIG_DIR from app.getPath('userData') and triggers in-app modal via IPC
+  // electron/main.cjs passes TRGVC_USER_CONFIG_DIR from app.getPath('userData') and triggers in-app modal via IPC
   assert.match(electronMain, /app\.getPath\('userData'\)/);
-  assert.match(electronMain, /VEXORA_USER_CONFIG_DIR:\s*userConfigDir/);
-  assert.match(electronMain, /vexora:open-api-key-modal/);
+  assert.match(electronMain, /TRGVC_USER_CONFIG_DIR:\s*userConfigDir/);
+  assert.match(electronMain, /trgvc:open-api-key-modal/);
 
   // build-exe.ps1 delegates to Electron Builder instead of manual IExpress packaging
   assert.match(buildExePs1, /build:setup-exe/);

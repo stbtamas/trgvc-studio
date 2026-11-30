@@ -213,7 +213,7 @@ export function parseGithubTagFromRedirectUrl(locationUrl: string): string | nul
 }
 
 /**
- * Normalizes either a VEXORA/SIGNAL update-manifest.json object or a GitHub Releases API response.
+ * Normalizes either a TRGVC Studio update-manifest.json object or a GitHub Releases API response.
  */
 export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null {
   if (!raw || typeof raw !== 'object') return null;

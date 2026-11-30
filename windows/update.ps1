@@ -34,22 +34,22 @@ function Parse-SemverTuple {
 }
 
 $envPath = Join-Path $InstallDir '.env'
-$autoUpdateSetting = Read-DotEnvValue -EnvPath $envPath -Key 'SIGNAL_AUTO_UPDATE'
+$autoUpdateSetting = Read-DotEnvValue -EnvPath $envPath -Key 'TRGVC_AUTO_UPDATE'
 if ($BackgroundCheck -and $autoUpdateSetting -eq 'false') {
   exit 0
 }
 
 if ([string]::IsNullOrWhiteSpace($ManifestUrl)) {
-  $ManifestUrl = $env:SIGNAL_UPDATE_MANIFEST_URL
+  $ManifestUrl = $env:TRGVC_UPDATE_MANIFEST_URL
 }
 if ([string]::IsNullOrWhiteSpace($ManifestUrl)) {
-  $ManifestUrl = Read-DotEnvValue -EnvPath $envPath -Key 'SIGNAL_UPDATE_MANIFEST_URL'
+  $ManifestUrl = Read-DotEnvValue -EnvPath $envPath -Key 'TRGVC_UPDATE_MANIFEST_URL'
 }
 
 if ([string]::IsNullOrWhiteSpace($ManifestUrl)) {
   if (-not $BackgroundCheck) {
-    Write-Host '[INFO] No SIGNAL_UPDATE_MANIFEST_URL configured in .env.' -ForegroundColor Yellow
-    Write-Host '       Set SIGNAL_UPDATE_MANIFEST_URL="https://<your-host>/api/app/update-manifest" or your GitHub Releases API URL in .env to enable remote Windows auto-updates.' -ForegroundColor Gray
+    Write-Host '[INFO] No TRGVC_UPDATE_MANIFEST_URL configured in .env.' -ForegroundColor Yellow
+    Write-Host '       Set TRGVC_UPDATE_MANIFEST_URL="https://<your-host>/api/app/update-manifest" or your GitHub Releases API URL in .env to enable remote Windows auto-updates.' -ForegroundColor Gray
   }
   exit 0
 }
@@ -81,7 +81,7 @@ if ($BackgroundCheck -and -not $Force -and (Test-Path $stateFile)) {
 }
 
 try {
-  $headers = @{ 'User-Agent' = 'VEXORA-Studio-by-TRGVC-Updater' }
+  $headers = @{ 'User-Agent' = 'TRGVC-Studio-Updater' }
   $manifest = Invoke-RestMethod -Uri $ManifestUrl -Headers $headers -TimeoutSec 12
 } catch {
   if (-not $BackgroundCheck) {
@@ -128,19 +128,19 @@ Set-Content -Path $stateFile -Value $statePayload -Encoding UTF8
 
 if (-not $hasUpdate) {
   if (-not $BackgroundCheck) {
-    Write-Host "[OK] SIGNAL is already up to date (v$currentVerStr)." -ForegroundColor Green
+    Write-Host "[OK] TRGVC Studio is already up to date (v$currentVerStr)." -ForegroundColor Green
   }
   exit 0
 }
 
-Write-Host "[..] Updating SIGNAL v$currentVerStr -> v$($remoteVer.ToString())..." -ForegroundColor Cyan
+Write-Host "[..] Updating TRGVC Studio v$currentVerStr -> v$($remoteVer.ToString())..." -ForegroundColor Cyan
 
-$workDir = Join-Path $env:TEMP ('signal-update-' + [Guid]::NewGuid().ToString('N'))
+$workDir = Join-Path $env:TEMP ('trgvc-update-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 
 try {
   $pkgPath = Join-Path $workDir 'update-package.bin'
-  Invoke-WebRequest -Uri $downloadUrl -Headers @{ 'User-Agent' = 'VEXORA-Studio-by-TRGVC-Updater' } -OutFile $pkgPath -TimeoutSec 120
+  Invoke-WebRequest -Uri $downloadUrl -Headers @{ 'User-Agent' = 'TRGVC-Studio-Updater' } -OutFile $pkgPath -TimeoutSec 120
 
   $extractDir = Join-Path $workDir 'extracted'
   New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
@@ -165,7 +165,7 @@ try {
     } finally { $zip.Dispose() }
   } finally { $fs.Dispose() }
 
-  # Support both installer.exe / kit zip (VEXORA-TRGVC-Studio/...) and GitHub zipball root folder
+  # Support both installer.exe / kit zip (TRGVC Studio/...) and GitHub zipball root folder
   $payloadRoot = $extractDir
   $topDirs = Get-ChildItem -Path $extractDir -Directory
   if ($topDirs.Count -eq 1 -and -not (Test-Path (Join-Path $extractDir 'package.json'))) {
@@ -211,8 +211,8 @@ try {
 
   # Refresh packaged resources\app\package.json version & Electron main entry
   $desktopPkgJson = @{
-    name        = 'vexora-studio-by-trgvc'
-    productName = 'VEXORA Studio by TRGVC'
+    name        = 'trgvc-studio'
+    productName = 'TRGVC Studio'
     version     = ($remoteVer.ToString())
     private     = $true
     main        = 'electron/main.cjs'
@@ -242,17 +242,17 @@ try {
     }
   }
 
-  foreach ($regKey in @('VEXORA Studio by TRGVC', 'VEXORA-TRGVC', 'SIGNAL-TRGVC')) {
+  foreach ($regKey in @('TRGVC Studio', 'TRGVC-Studio')) {
     $uninstallRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$regKey"
     if (Test-Path $uninstallRegPath) {
       Set-ItemProperty -Path $uninstallRegPath -Name 'DisplayVersion' -Value ($remoteVer.ToString())
     }
   }
 
-  Write-Host "[OK] Updated VEXORA Studio by TRGVC to v$($remoteVer.ToString())!" -ForegroundColor Green
+  Write-Host "[OK] Updated TRGVC Studio to v$($remoteVer.ToString())!" -ForegroundColor Green
 
   if (-not $BackgroundCheck) {
-    Write-Host '[..] Relaunching native VEXORA Studio by TRGVC...' -ForegroundColor Cyan
+    Write-Host '[..] Relaunching native TRGVC Studio...' -ForegroundColor Cyan
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
   }
 } finally {

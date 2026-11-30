@@ -3940,7 +3940,7 @@ export function drawWaveformStyleLayer(
 }
 
 // ============================================================================
-// VEXORA v2.0 New Studio Visualizer Templates
+// TRGVC Studio v2.0 New Studio Visualizer Templates
 // ============================================================================
 
 /**

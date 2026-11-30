@@ -7,7 +7,7 @@ import {
   isNewerVersion,
   normalizeDesktopUpdateProgress,
 } from './appVersion';
-import { getVexoraDesktopBridge } from './desktopBridge';
+import { getTrgvcDesktopBridge } from './desktopBridge';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -158,14 +158,14 @@ export function useAppAutoUpdate() {
         updateAvailable: true,
         autoUpdateEnabled: true,
         manifestConfigured: true,
-        githubRepo: 'TRGVC/vexora-studio',
-        releaseName: `VEXORA Studio v${previewVersion}`,
+        githubRepo: 'TRGVC/trgvc-studio',
+        releaseName: `TRGVC Studio v${previewVersion}`,
         tagName: `v${previewVersion}`,
-        assetName: `VEXORA-Setup-${previewVersion}.exe`,
+        assetName: `TRGVC-Studio-Setup-${previewVersion}.exe`,
         assetSizeBytes: 118_400_000,
-        downloadUrl: `https://github.com/TRGVC/vexora-studio/releases/download/v${previewVersion}/setup.exe`,
-        installerUrl: `https://github.com/TRGVC/vexora-studio/releases/download/v${previewVersion}/setup.exe`,
-        changelogUrl: `https://github.com/TRGVC/vexora-studio/releases/tag/v${previewVersion}`,
+        downloadUrl: `https://github.com/TRGVC/trgvc-studio/releases/download/v${previewVersion}/setup.exe`,
+        installerUrl: `https://github.com/TRGVC/trgvc-studio/releases/download/v${previewVersion}/setup.exe`,
+        changelogUrl: `https://github.com/TRGVC/trgvc-studio/releases/tag/v${previewVersion}`,
         notes:
           'Safe Export pre-flight GPU texture GC, faster NVENC encoding, and direct GitHub in-app updates.',
         canInstallInApp: true,
@@ -220,7 +220,7 @@ export function useAppAutoUpdate() {
 
   // Subscribe to native Electron updater progress events if running inside Windows Desktop app
   useEffect(() => {
-    const bridge = getVexoraDesktopBridge();
+    const bridge = getTrgvcDesktopBridge();
     if (!bridge?.onUpdateProgress) return;
     return bridge.onUpdateProgress((progress) => {
       const normalized = normalizeDesktopUpdateProgress(progress);
@@ -417,12 +417,12 @@ export function useAppAutoUpdate() {
     }
 
     // 2. Native Electron Windows Desktop path: download + verify + launch installer directly
-    const bridge = getVexoraDesktopBridge();
+    const bridge = getTrgvcDesktopBridge();
     if (bridge?.installGithubUpdate) {
       setInstallProgress({
         status: 'downloading',
         percent: 8,
-        message: `Downloading VEXORA v${version} from GitHub...`,
+        message: `Downloading TRGVC Studio v${version} from GitHub...`,
       });
       try {
         const result = await bridge.installGithubUpdate({
@@ -443,7 +443,7 @@ export function useAppAutoUpdate() {
           percent: 100,
           message:
             result.message ||
-            `VEXORA v${version} installer launched. Studio will close to complete the upgrade.`,
+            `TRGVC Studio v${version} installer launched. Studio will close to complete the upgrade.`,
           filePath: result.filePath,
         });
         return { ok: true };
@@ -461,7 +461,7 @@ export function useAppAutoUpdate() {
     setInstallProgress({
       status: 'downloading',
       percent: 10,
-      message: `Starting direct download of VEXORA v${version}...`,
+      message: `Starting direct download of TRGVC Studio v${version}...`,
     });
     try {
       const res = await fetch('/api/app/update-install', {
@@ -508,7 +508,7 @@ export function useAppAutoUpdate() {
               browserDownloadTriggered = true;
               const link = document.createElement('a');
               link.href = job.downloadReadyPath;
-              link.download = job.assetName || assetName || `VEXORA-${version}`;
+              link.download = job.assetName || assetName || `TRGVC-Studio-${version}`;
               link.rel = 'noopener noreferrer';
               document.body.appendChild(link);
               link.click();
@@ -531,7 +531,7 @@ export function useAppAutoUpdate() {
       if (res.status === 403 && typeof document !== 'undefined') {
         const link = document.createElement('a');
         link.href = targetUrl;
-        link.download = assetName || `VEXORA-${version}`;
+        link.download = assetName || `TRGVC-Studio-${version}`;
         link.rel = 'noopener noreferrer';
         document.body.appendChild(link);
         link.click();
@@ -539,7 +539,7 @@ export function useAppAutoUpdate() {
         setInstallProgress({
           status: 'ready',
           percent: 100,
-          message: `Started direct GitHub download for VEXORA v${version}. Run the downloaded installer to upgrade.`,
+          message: `Started direct GitHub download for TRGVC Studio v${version}. Run the downloaded installer to upgrade.`,
         });
         return { ok: true };
       }

@@ -486,7 +486,7 @@ export function pcm16Base64ToFloat32(base64: string): Float32Array<ArrayBuffer> 
 
 /**
  * Convert raw microphone transcript text into clean chronological LyricCue lines
- * so users can insert dictated or recorded vocals straight into VEXORA Studio's timeline.
+ * so users can insert dictated or recorded vocals straight into TRGVC Studio's timeline.
  */
 export function transcriptTextToLyricCues(
   rawText: string,

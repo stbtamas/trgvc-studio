@@ -41,7 +41,7 @@ function downloadEmergencyProjectBackup(): void {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `VEXORA_Emergency_Recovery_${Date.now()}.json`;
+    link.download = `TRGVC_Studio_Emergency_Recovery_${Date.now()}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -76,7 +76,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <div className="flex items-center gap-2.5 text-amber-400">
             <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
             <div>
-              <h1 className="text-sm font-semibold text-[#f3f5f8]">VEXORA Studio Crash Guard</h1>
+              <h1 className="text-sm font-semibold text-[#f3f5f8]">TRGVC Studio Crash Guard</h1>
               <p className="text-[11px] text-[#98a2b3]">
                 Prevented a blank screen — your project audio, lyrics, and settings are auto-saved locally.
               </p>

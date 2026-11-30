@@ -310,12 +310,12 @@ export function warmOrCoolPalette(palette: PalettePreset, warmth: number): Palet
 export function exportPaletteAsCssVariables(palette: PalettePreset): string {
   return [
     `:root {`,
-    `  --vexora-palette-id: "${palette.id}";`,
-    `  --vexora-bg: ${palette.background};`,
-    `  --vexora-surface: ${palette.surface};`,
-    `  --vexora-primary: ${palette.primary};`,
-    `  --vexora-secondary: ${palette.secondary};`,
-    `  --vexora-text: ${palette.text};`,
+    `  --trgvc-palette-id: "${palette.id}";`,
+    `  --trgvc-bg: ${palette.background};`,
+    `  --trgvc-surface: ${palette.surface};`,
+    `  --trgvc-primary: ${palette.primary};`,
+    `  --trgvc-secondary: ${palette.secondary};`,
+    `  --trgvc-text: ${palette.text};`,
     `}`,
   ].join('\n');
 }
@@ -910,7 +910,7 @@ export function formatAssSubtitles(
   cues: readonly LyricCue[],
   meta?: { title?: string; width?: number; height?: number; fontName?: string }
 ): string {
-  const title = meta?.title || 'VEXORA Studio Subtitles';
+  const title = meta?.title || 'TRGVC Studio Subtitles';
   const resX = meta?.width || 1920;
   const resY = meta?.height || 1080;
   const font = meta?.fontName || 'Plus Jakarta Sans';
@@ -956,7 +956,7 @@ export function formatJsonLyrics(
 ): string {
   return JSON.stringify(
     {
-      format: 'vexora-lyrics-v1',
+      format: 'trgvc-lyrics-v1',
       trackTitle: meta?.trackTitle ?? '',
       artistName: meta?.artistName ?? '',
       bpm: meta?.bpm ?? null,
@@ -1924,7 +1924,7 @@ function formatSmpteTimecode(sec: number, fps = 30): string {
 
 export function exportMarkersAsEdl(
   markers: readonly TimelineMarker[],
-  title = 'VEXORA_STUDIO_CUT',
+  title = 'TRGVC_STUDIO_CUT',
   fps = 30
 ): string {
   const sorted = sortTimelineMarkers(markers);
@@ -2205,7 +2205,7 @@ export function buildSocialCaptionPack(params: {
     `Tempo: ${Math.round(params.bpm)} BPM${params.musicalKey ? ` · Key: ${params.musicalKey}` : ''}`,
     ...chapterLines,
     '',
-    'Visualized in VEXORA Studio by TRGVC',
+    'Visualized in TRGVC Studio',
     '#MusicVisualizer #LyricVideo #NewMusic #AudioReactive',
   ]
     .filter((l, i, arr) => !(l === '' && arr[i - 1] === ''))

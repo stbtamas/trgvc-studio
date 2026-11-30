@@ -98,7 +98,7 @@ export function registerUpdateRoutes(
     }
 
     const envRepo = (process.env.GITHUB_UPDATE_REPO || '').trim();
-    const envManifest = (process.env.SIGNAL_UPDATE_MANIFEST_URL || '').trim();
+    const envManifest = (process.env.TRGVC_UPDATE_MANIFEST_URL || '').trim();
     const inferredFromManifest = envManifest ? parseGithubRepoInput(envManifest)?.slug || '' : '';
     const pkgRepo = readPackageJsonGithubRepo();
     const githubRepo = fileRepo || envRepo || inferredFromManifest || pkgRepo;
@@ -124,7 +124,7 @@ export function registerUpdateRoutes(
 
   function buildGithubApiHeaders(targetUrl?: string): Record<string, string> {
     const headers: Record<string, string> = {
-      'User-Agent': 'VEXORA-Studio-by-TRGVC',
+      'User-Agent': 'TRGVC-Studio',
       Accept: 'application/vnd.github+json',
     };
     const ghToken = (process.env.GITHUB_TOKEN || '').trim();
@@ -177,7 +177,7 @@ export function registerUpdateRoutes(
       const redirRes = await fetch(htmlLatestUrl, {
         method: 'GET',
         redirect: 'manual',
-        headers: { 'User-Agent': 'VEXORA-Studio-by-TRGVC' },
+        headers: { 'User-Agent': 'TRGVC-Studio' },
         signal: AbortSignal.timeout(10000),
       });
       const loc = redirRes.headers.get('location') || '';
@@ -191,7 +191,7 @@ export function registerUpdateRoutes(
           const headRes = await fetch(exeCandidate, {
             method: 'HEAD',
             redirect: 'manual',
-            headers: { 'User-Agent': 'VEXORA-Studio-by-TRGVC' },
+            headers: { 'User-Agent': 'TRGVC-Studio' },
             signal: AbortSignal.timeout(6000),
           });
           hasSetupExe =
@@ -231,7 +231,7 @@ export function registerUpdateRoutes(
         throw new Error('Blocked redirect to an unapproved host outside GitHub.');
       }
       const headers: Record<string, string> = {
-        'User-Agent': 'VEXORA-Studio-by-TRGVC-Updater',
+        'User-Agent': 'TRGVC-Studio-Updater',
         Accept: 'application/octet-stream',
       };
       const ghToken = (process.env.GITHUB_TOKEN || '').trim();
@@ -289,7 +289,7 @@ export function registerUpdateRoutes(
       version: APP_VERSION,
       releasedAt: new Date().toISOString(),
       downloadUrl: `${baseUrl}${WINDOWS_INSTALLER_DOWNLOAD_PATH}`,
-      notes: 'VEXORA Studio by TRGVC update package.',
+      notes: 'TRGVC Studio update package.',
     });
   });
 
@@ -298,7 +298,7 @@ export function registerUpdateRoutes(
     res.json({
       ...cfg,
       currentVersion: APP_VERSION,
-      runtimeMode: process.env.VEXORA_DESKTOP_RUNTIME === 'electron' ? 'desktop' : 'web',
+      runtimeMode: process.env.TRGVC_DESKTOP_RUNTIME === 'electron' ? 'desktop' : 'web',
       platform: process.platform,
     });
   });
@@ -351,9 +351,9 @@ export function registerUpdateRoutes(
 
     const parsedSavedRepo = savedCfg.githubRepo ? parseGithubRepoInput(savedCfg.githubRepo) : null;
     const activeRepo = parsedQueryRepo || parsedSavedRepo;
-    const envManifestUrl = (process.env.SIGNAL_UPDATE_MANIFEST_URL || '').trim();
+    const envManifestUrl = (process.env.TRGVC_UPDATE_MANIFEST_URL || '').trim();
     const manifestUrl = activeRepo ? activeRepo.apiLatestReleaseUrl : envManifestUrl;
-    const runtimeMode = process.env.VEXORA_DESKTOP_RUNTIME === 'electron' ? 'desktop' : 'web';
+    const runtimeMode = process.env.TRGVC_DESKTOP_RUNTIME === 'electron' ? 'desktop' : 'web';
 
     if (!manifestUrl) {
       if (savedCfg.githubRepo && !parsedSavedRepo) {
@@ -367,7 +367,7 @@ export function registerUpdateRoutes(
           runtimeMode,
           canInstallInApp: runtimeMode === 'desktop' || process.platform === 'win32',
           checkedAt: new Date().toISOString(),
-          message: `GitHub repository "${savedCfg.githubRepo}" is incomplete — enter the full "owner/repo" (e.g. "${savedCfg.githubRepo}/vexora-studio") below and click Save & Check.`,
+          message: `GitHub repository "${savedCfg.githubRepo}" is incomplete — enter the full "owner/repo" (e.g. "${savedCfg.githubRepo}/trgvc-studio") below and click Save & Check.`,
         });
         return;
       }
@@ -475,7 +475,7 @@ export function registerUpdateRoutes(
         checkedAt: new Date().toISOString(),
         message: updateAvailable
           ? `New GitHub release v${manifest.version} is available.`
-          : `VEXORA Studio by TRGVC v${APP_VERSION} is up to date.`,
+          : `TRGVC Studio v${APP_VERSION} is up to date.`,
       });
     } catch (err) {
       res.json({
@@ -520,7 +520,7 @@ export function registerUpdateRoutes(
       return;
     }
     const safeDownloadName =
-      activeUpdateInstallJob.assetName || path.basename(filePath) || 'VEXORA-Update.bin';
+      activeUpdateInstallJob.assetName || path.basename(filePath) || 'TRGVC-Studio-Update.bin';
     res.download(filePath, safeDownloadName);
   });
 
@@ -559,19 +559,20 @@ export function registerUpdateRoutes(
       status: 'downloading',
       percent: 5,
       version,
-      message: `Downloading VEXORA v${version} from GitHub...`,
+      message: `Downloading TRGVC Studio v${version} from GitHub...`,
       updatedAt: new Date().toISOString(),
     };
 
     void (async () => {
       try {
-        const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'vexora-update-'));
+        const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'trgvc-update-'));
         const assetKind = detectAssetKind(downloadUrl, assetName);
         const isExe = assetKind === 'exe';
         const isZip = assetKind === 'zip';
         const safeName = path
           .basename(
-            assetName || (isExe ? `VEXORA-Setup-${version}.exe` : `VEXORA-Update-${version}.zip`)
+            assetName ||
+              (isExe ? `TRGVC-Studio-Setup-${version}.exe` : `TRGVC-Studio-Update-${version}.zip`)
           )
           .replace(/[^a-zA-Z0-9._-]/g, '_');
         const destPath = path.resolve(tempDir, safeName);
@@ -649,7 +650,7 @@ export function registerUpdateRoutes(
             version,
             assetName: safeName,
             filePath: destPath,
-            message: `Launching VEXORA v${version} setup installer...`,
+            message: `Launching TRGVC Studio v${version} setup installer...`,
             updatedAt: new Date().toISOString(),
           };
 
@@ -684,7 +685,7 @@ export function registerUpdateRoutes(
             assetName: safeName,
             filePath: destPath,
             launched: true,
-            message: `VEXORA v${version} installer launched! Follow the setup window to complete your upgrade.`,
+            message: `TRGVC Studio v${version} installer launched! Follow the setup window to complete your upgrade.`,
             updatedAt: new Date().toISOString(),
           };
           return;
@@ -698,7 +699,7 @@ export function registerUpdateRoutes(
           filePath: destPath,
           launched: false,
           downloadReadyPath: '/api/app/update-install/download',
-          message: `Verified VEXORA v${version} (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB) — saving to your Downloads folder.`,
+          message: `Verified TRGVC Studio v${version} (${(receivedBytes / (1024 * 1024)).toFixed(1)} MB) — saving to your Downloads folder.`,
           updatedAt: new Date().toISOString(),
         };
       } catch (err) {

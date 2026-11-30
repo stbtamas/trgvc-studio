@@ -360,7 +360,7 @@ export function StudioProToolsModal({
         fps: config.exportFps,
         codec,
         audioKbps: 320,
-        outputFilename: `${(config.trackTitle || 'vexora-master').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.mp4`,
+        outputFilename: `${(config.trackTitle || 'trgvc-master').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.mp4`,
       }),
     [dims.width, dims.height, config.exportFps, codec, config.trackTitle]
   );
@@ -402,7 +402,7 @@ export function StudioProToolsModal({
     const chain = buildFfmpegAudioMasterFilter(config.audioMaster, durationSec || 60);
     return buildAdvancedAudioFfmpegCommand({
       inputFile: 'input_master.wav',
-      outputFile: `${(config.trackTitle || 'vexora-audio').toLowerCase().replace(/[^a-z0-9]+/g, '-')}_${audioSampleRate / 1000}k_${audioBitDepth}bit.wav`,
+      outputFile: `${(config.trackTitle || 'trgvc-audio').toLowerCase().replace(/[^a-z0-9]+/g, '-')}_${audioSampleRate / 1000}k_${audioBitDepth}bit.wav`,
       sampleRateHz: audioSampleRate,
       bitDepth: audioBitDepth,
       ditherMethod: audioDither,
@@ -547,7 +547,7 @@ export function StudioProToolsModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="VEXORA Studio Pro Workbench"
+      aria-label="TRGVC Studio Pro Workbench"
       data-testid="studio-pro-tools-modal"
       onClick={onClose}
       className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-4"
@@ -1148,7 +1148,7 @@ export function StudioProToolsModal({
                       type="button"
                       onClick={() => {
                         downloadTextFile(
-                          `${(config.trackTitle || 'vexora-lyrics').replace(/\s+/g, '_')}.ass`,
+                          `${(config.trackTitle || 'trgvc-lyrics').replace(/\s+/g, '_')}.ass`,
                           formatAssSubtitles(cues, {
                             title: config.trackTitle,
                             width: dims.width,
@@ -1166,7 +1166,7 @@ export function StudioProToolsModal({
                       type="button"
                       onClick={() => {
                         downloadTextFile(
-                          `${(config.trackTitle || 'vexora-lyrics').replace(/\s+/g, '_')}.csv`,
+                          `${(config.trackTitle || 'trgvc-lyrics').replace(/\s+/g, '_')}.csv`,
                           formatCsvLyrics(cues),
                           'text/csv;charset=utf-8'
                         );
@@ -1181,7 +1181,7 @@ export function StudioProToolsModal({
                       type="button"
                       onClick={() => {
                         downloadTextFile(
-                          `${(config.trackTitle || 'vexora-lyrics').replace(/\s+/g, '_')}.lyrics.json`,
+                          `${(config.trackTitle || 'trgvc-lyrics').replace(/\s+/g, '_')}.lyrics.json`,
                           formatJsonLyrics(cues, {
                             trackTitle: config.trackTitle,
                             artistName: config.artistName,
@@ -2376,8 +2376,8 @@ export function StudioProToolsModal({
                       type="button"
                       onClick={() => {
                         downloadTextFile(
-                          `${(config.trackTitle || 'vexora-cut').replace(/\s+/g, '_')}.edl`,
-                          exportMarkersAsEdl(markers, config.trackTitle || 'VEXORA_STUDIO', config.exportFps)
+                          `${(config.trackTitle || 'trgvc-cut').replace(/\s+/g, '_')}.edl`,
+                          exportMarkersAsEdl(markers, config.trackTitle || 'TRGVC_STUDIO', config.exportFps)
                         );
                         onNotify('Exported CMX 3600 .EDL for DaVinci / Premiere');
                       }}
@@ -2390,7 +2390,7 @@ export function StudioProToolsModal({
                       type="button"
                       onClick={() => {
                         downloadTextFile(
-                          `${(config.trackTitle || 'vexora-labels').replace(/\s+/g, '_')}_audacity.txt`,
+                          `${(config.trackTitle || 'trgvc-labels').replace(/\s+/g, '_')}_audacity.txt`,
                           exportMarkersAsAudacityLabels(markers)
                         );
                         onNotify('Exported Audacity Labels (.txt)');

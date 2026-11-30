@@ -46,7 +46,7 @@ test('shouldAutoLaunchStudio launches studio directly for autostart, studio hash
     shouldAutoLaunchStudio({
       search: '',
       hash: '',
-      userAgent: 'Mozilla/5.0 VEXORA Electron/45.5.0 Chrome/130.0',
+      userAgent: 'Mozilla/5.0 TRGVC-Studio Electron/45.5.0 Chrome/130.0',
     }),
     true
   );

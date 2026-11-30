@@ -257,11 +257,11 @@ export const DEFAULT_ALBUM_METADATA: AlbumMetadata = {
   albumArtist: 'TRGVC',
   year: '2026',
   genre: 'Electronic / Synthwave',
-  publisher: 'VEXORA Records',
-  copyright: '© 2026 TRGVC / VEXORA Studio',
+  publisher: 'TRGVC Records',
+  copyright: '© 2026 TRGVC Studio',
   discNumber: 1,
   discTotal: 1,
-  comment: 'Mastered in VEXORA Studio by TRGVC',
+  comment: 'Mastered in TRGVC Studio',
   coverArtName: null,
   coverArtUrl: null,
 };
@@ -448,7 +448,7 @@ export function createTrackItemFromFile(
       year: albumMeta.year || '2026',
       genre: albumMeta.genre || 'Electronic',
       composer: albumMeta.albumArtist || 'TRGVC',
-      publisher: albumMeta.publisher || 'VEXORA Records',
+      publisher: albumMeta.publisher || 'TRGVC Records',
       isrc: '',
       bpm: 124,
       musicalKey: 'A Minor',
@@ -807,7 +807,7 @@ export function generateAlbumM3u8(
 ): string {
   const lines = [
     '#EXTM3U',
-    `#PLAYLIST:${sanitizeMetadataValue(albumMeta.albumTitle || 'VEXORA Album')}`,
+    `#PLAYLIST:${sanitizeMetadataValue(albumMeta.albumTitle || 'TRGVC Album')}`,
   ];
   for (const item of items) {
     if (!item.selected) continue;
@@ -831,7 +831,7 @@ export function generateAlbumCueSheet(
   const lines: string[] = [
     `REM GENRE "${safeQuote(albumMeta.genre || 'Electronic')}"`,
     `REM DATE ${sanitizeMetadataValue(albumMeta.year || '2026', 8)}`,
-    `REM COMMENT "${safeQuote(albumMeta.comment || 'VEXORA Studio Master')}"`,
+    `REM COMMENT "${safeQuote(albumMeta.comment || 'TRGVC Studio Master')}"`,
     `PERFORMER "${safeQuote(albumMeta.albumArtist || 'TRGVC')}"`,
     `TITLE "${safeQuote(albumMeta.albumTitle || 'Album')}"`,
   ];

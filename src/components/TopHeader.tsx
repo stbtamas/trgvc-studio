@@ -769,7 +769,7 @@ export function TopHeader({
                   type="button"
                   role="menuitem"
                   data-testid="menu-view-instructions"
-                  onClick={() => runMenuAction(() => window.__showVexoraPromo?.('instructions'))}
+                  onClick={() => runMenuAction(() => window.__showTrgvcPromo?.('instructions'))}
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
@@ -781,7 +781,7 @@ export function TopHeader({
                   type="button"
                   role="menuitem"
                   data-testid="menu-view-promo-page"
-                  onClick={() => runMenuAction(() => window.__showVexoraPromo?.())}
+                  onClick={() => runMenuAction(() => window.__showTrgvcPromo?.())}
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
@@ -1070,7 +1070,7 @@ export function TopHeader({
             type="button"
             data-testid="header-update-btn"
             onClick={onOpenUpdateCenter}
-            title={`VEXORA v${latestUpdateVersion || 'new'} available on GitHub — click to update now`}
+            title={`TRGVC Studio v${latestUpdateVersion || 'new'} available on GitHub — click to update now`}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:text-white bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 rounded-[4px] transition-colors whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />

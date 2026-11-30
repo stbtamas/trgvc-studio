@@ -285,7 +285,7 @@ export function VideoTimelinePro({
     const seed = replaceWithStudioAudio
       ? `studio-${studioTrackTitle}`
       : clips.map((c) => `${c.id}-${c.trimStartSec}-${c.trimEndSec}`).join('|');
-    return buildDeterministicWaveformBars(seed || 'vexora-audio', 120);
+    return buildDeterministicWaveformBars(seed || 'trgvc-audio', 120);
   }, [clips, replaceWithStudioAudio, studioTrackTitle]);
 
   const v1Locked = Boolean(tracks.find((t) => t.id === 'v1')?.locked);
@@ -1188,14 +1188,14 @@ export function VideoTimelinePro({
                       draggingTrackIdRef.current = track.id;
                       setDraggingTrackId(track.id);
                       e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('application/x-vexora-track-reorder', track.id);
+                      e.dataTransfer.setData('application/x-trgvc-track-reorder', track.id);
                     }}
                     onDragOver={(e) => {
                       const activeSrc =
                         draggingTrackIdRef.current ||
                         draggingTrackId ||
-                        (e.dataTransfer.types.includes('application/x-vexora-track-reorder')
-                          ? (e.dataTransfer.getData('application/x-vexora-track-reorder') as TimelineTrackId)
+                        (e.dataTransfer.types.includes('application/x-trgvc-track-reorder')
+                          ? (e.dataTransfer.getData('application/x-trgvc-track-reorder') as TimelineTrackId)
                           : null);
                       if (!activeSrc || activeSrc === track.id || isT1) return;
                       const srcObj = tracks.find((t) => t.id === activeSrc);
@@ -1213,7 +1213,7 @@ export function VideoTimelinePro({
                       const activeSrc =
                         draggingTrackIdRef.current ||
                         draggingTrackId ||
-                        (e.dataTransfer.getData('application/x-vexora-track-reorder') as TimelineTrackId);
+                        (e.dataTransfer.getData('application/x-trgvc-track-reorder') as TimelineTrackId);
                       if (!activeSrc || activeSrc === track.id || isT1 || !onReorderTracks) return;
                       const srcObj = tracks.find((t) => t.id === activeSrc);
                       if (!srcObj) return;
@@ -1937,7 +1937,7 @@ export function VideoTimelinePro({
                           {track.muted
                             ? 'A1 Audio Track Muted'
                             : replaceWithStudioAudio
-                              ? `VEXORA Studio Track · ${studioTrackTitle}`
+                              ? `TRGVC Studio Track · ${studioTrackTitle}`
                               : `Sequence Source Audio · ${clips.length} ${
                                   clips.length === 1 ? 'clip' : 'clips'
                                 }`}

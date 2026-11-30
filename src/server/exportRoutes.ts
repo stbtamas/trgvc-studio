@@ -122,7 +122,7 @@ interface CompletedExportDownload {
   expiresAt: number;
 }
 
-const STREAM_TEMP_ROOT = path.resolve(os.tmpdir(), 'vexora-stream-exports');
+const STREAM_TEMP_ROOT = path.resolve(os.tmpdir(), 'trgvc-stream-exports');
 const MAX_COMPLETED_EXPORT_DOWNLOADS = 6;
 const COMPLETED_EXPORT_TTL_MS = 15 * 60 * 1000;
 const DOWNLOAD_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

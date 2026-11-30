@@ -15,7 +15,7 @@ import {
   WINDOWS_INSTALLER_DOWNLOAD_PATH,
   WINDOWS_INSTALLER_EXE_NAME,
 } from '../utils/windowsInstallerKit';
-import { getVexoraDesktopBridge, type VexoraDesktopInfo } from '../utils/desktopBridge';
+import { getTrgvcDesktopBridge, type TrgvcDesktopInfo } from '../utils/desktopBridge';
 
 interface InstallerPackageInfo {
   filename: string;
@@ -59,10 +59,10 @@ export function WindowsInstallerModal({
   onOpenApiKeySettings,
 }: WindowsInstallerModalProps) {
   const [pkgInfo, setPkgInfo] = useState<InstallerPackageInfo | null>(null);
-  const [desktopInfo, setDesktopInfo] = useState<VexoraDesktopInfo | null>(null);
+  const [desktopInfo, setDesktopInfo] = useState<TrgvcDesktopInfo | null>(null);
   const [downloadStarted, setDownloadStarted] = useState(false);
 
-  const desktopBridge = getVexoraDesktopBridge();
+  const desktopBridge = getTrgvcDesktopBridge();
 
   useEffect(() => {
     if (!isOpen) {
@@ -163,7 +163,7 @@ export function WindowsInstallerModal({
           )}
 
           <p className="leading-relaxed text-[#f5f5f8]/90">
-            Install <strong className="text-[#f5f5f8]">VEXORA Studio by TRGVC.exe</strong> as a
+            Install <strong className="text-[#f5f5f8]">TRGVC Studio.exe</strong> as a
             standalone native Windows 10/11 (64-bit) desktop application —{' '}
             <strong className="text-[#00d8ff]">not a web browser app</strong>. Runs in its own
             dedicated native window with GPU acceleration, embedded studio backend, and zero Edge or
@@ -195,7 +195,7 @@ export function WindowsInstallerModal({
                 <code className="font-mono text-[#00d8ff]">{activeFilename}</code> (if Windows
                 SmartScreen prompts, click <em>More info &rarr; Run anyway</em>). Choose your
                 install folder, optionally paste your Gemini API key, and click{' '}
-                <strong className="text-[#f5f5f8]">Install VEXORA Studio by TRGVC</strong>.
+                <strong className="text-[#f5f5f8]">Install TRGVC Studio</strong>.
               </li>
             </ol>
           </div>
@@ -225,7 +225,7 @@ export function WindowsInstallerModal({
                   <strong className="text-[#f5f5f8]">API Key</strong> in the native window title bar
                   or open{' '}
                   <code className="font-mono text-[#00d8ff]">
-                    Start Menu &rarr; VEXORA Studio by TRGVC &rarr; Configure Gemini API Key
+                    Start Menu &rarr; TRGVC Studio &rarr; Configure Gemini API Key
                   </code>{' '}
                   anytime.
                 </span>
@@ -238,7 +238,7 @@ export function WindowsInstallerModal({
               <Check className="w-3.5 h-3.5 mt-0.5 text-emerald-400 shrink-0" aria-hidden="true" />
               <span>
                 Installs genuine standalone{' '}
-                <code className="font-mono text-[#d0d6e4]">VEXORA Studio by TRGVC.exe</code>{' '}
+                <code className="font-mono text-[#d0d6e4]">TRGVC Studio.exe</code>{' '}
                 (SHA-256 verified Electron x64 engine) — zero Edge/Chrome windows, zero manual
                 Node.js or <code className="font-mono text-[#d0d6e4]">npm install</code>, and
                 automatic portable FFmpeg for GPU 4K/HEVC export.

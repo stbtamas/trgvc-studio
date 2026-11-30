@@ -52,7 +52,7 @@ test('parseDotEnvGeminiKey handles UTF-8 BOM, duplicate lines, and inline commen
 });
 
 test('resolveGeminiApiKey hot-reloads .env changes immediately without restart and handles removal cleanly', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-key-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trgvc-key-test-'));
   try {
     const envPath = path.join(tmpDir, '.env');
 
@@ -184,7 +184,7 @@ test('sanitizeGeminiApiKey handles zero-width chars, smart quotes, escaped quote
 });
 
 test('resolveGeminiApiKeyCandidates returns deduplicated multi-source candidates for automatic fallback', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-key-candidates-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trgvc-key-candidates-'));
   try {
     fs.writeFileSync(path.join(tmpDir, '.env.local'), 'GEMINI_API_KEY="AIzaSyOldLocalKey1234567890123456789012"\n', 'utf8');
     fs.writeFileSync(path.join(tmpDir, '.env'), 'GEMINI_API_KEY="AIzaSyFreshDotEnvKey1234567890123456789"\n', 'utf8');
@@ -251,32 +251,32 @@ test('classifyGeminiApiError catches localized API_KEY_INVALID via details[].rea
   assert.equal(unsupportedSysInstr.tryNextModel, true);
 });
 
-test('resolveWritableUserConfigDir prefers VEXORA_USER_CONFIG_DIR and Windows APPDATA over read-only Program Files', () => {
+test('resolveWritableUserConfigDir prefers TRGVC_USER_CONFIG_DIR and Windows APPDATA over read-only Program Files', () => {
   const explicitDir = resolveWritableUserConfigDir({
-    env: { VEXORA_USER_CONFIG_DIR: '/tmp/vexora-custom-config', APPDATA: 'C:\\Users\\Demo\\AppData\\Roaming' },
+    env: { TRGVC_USER_CONFIG_DIR: '/tmp/trgvc-custom-config', APPDATA: 'C:\\Users\\Demo\\AppData\\Roaming' },
     platform: 'win32',
     fallbackDir: '/app',
   });
-  assert.equal(explicitDir, path.resolve('/tmp/vexora-custom-config'));
+  assert.equal(explicitDir, path.resolve('/tmp/trgvc-custom-config'));
 
   const winAppDataDir = resolveWritableUserConfigDir({
     env: { APPDATA: '/tmp/mock-appdata' },
     platform: 'win32',
-    fallbackDir: '/program-files/vexora',
+    fallbackDir: '/program-files/trgvc',
   });
-  assert.equal(winAppDataDir, path.resolve('/tmp/mock-appdata', 'VEXORA Studio by TRGVC'));
+  assert.equal(winAppDataDir, path.resolve('/tmp/mock-appdata', 'TRGVC Studio'));
 
   const linuxFallback = resolveWritableUserConfigDir({
     env: {},
     platform: 'linux',
-    fallbackDir: '/tmp/vexora-linux',
+    fallbackDir: '/tmp/trgvc-linux',
   });
-  assert.equal(linuxFallback, path.resolve('/tmp/vexora-linux'));
+  assert.equal(linuxFallback, path.resolve('/tmp/trgvc-linux'));
 });
 
 test('resolveGeminiApiKeyCandidates prioritizes userConfigDir .env before appDir and cwd', () => {
-  const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-user-cfg-'));
-  const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vexora-app-dir-'));
+  const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trgvc-user-cfg-'));
+  const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trgvc-app-dir-'));
   try {
     fs.writeFileSync(path.join(userDir, '.env'), 'GEMINI_API_KEY="AIzaSyUserAppDataKey1234567890123456789"\n', 'utf8');
     fs.writeFileSync(path.join(appDir, '.env'), 'GEMINI_API_KEY="AIzaSyLegacyAppDirKey123456789012345678"\n', 'utf8');
