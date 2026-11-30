@@ -4194,6 +4194,22 @@ export default function App() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {firebaseAuthErrorDetails?.code === 'auth/unauthorized-domain' &&
+                typeof window !== 'undefined' &&
+                window.location.hostname && (
+                  <button
+                    type="button"
+                    data-testid="auth-copy-domain-btn"
+                    onClick={() => {
+                      const host = window.location.hostname;
+                      void navigator.clipboard?.writeText(host);
+                      showTemporaryProjectFeedback('ok', `Copied "${host}" to clipboard`);
+                    }}
+                    className="px-2.5 py-1 text-[11px] font-medium rounded-[4px] bg-white/10 hover:bg-white/15 border border-white/15 text-white transition-colors"
+                  >
+                    Copy {window.location.hostname}
+                  </button>
+                )}
               {firebaseAuthErrorDetails?.consoleSettingsUrl && (
                 <a
                   href={firebaseAuthErrorDetails.consoleSettingsUrl}

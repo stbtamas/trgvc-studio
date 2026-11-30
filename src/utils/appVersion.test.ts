@@ -202,3 +202,49 @@ test('detectAssetKind, parseGithubTagFromRedirectUrl, normalizeDesktopUpdateProg
   );
 });
 
+test('parseGithubExpandedAssetsHtml and parseGithubReleasesAtom resolve GitHub releases with zero REST API calls', async () => {
+  const { parseGithubExpandedAssetsHtml, parseGithubReleasesAtom } = await import('./appVersion');
+
+  const html = `
+    <ul>
+      <li><a href="/TRGVC/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-2.3.0.zip">zip</a></li>
+      <li><a href="/TRGVC/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-Setup-2.3.0.exe">exe</a></li>
+      <li><a href="/evil/other/releases/download/v2.3.0/malware.exe">evil</a></li>
+    </ul>
+  `;
+  const assets = parseGithubExpandedAssetsHtml(html, 'TRGVC', 'trgvc-studio', 'v2.3.0');
+  assert.equal(
+    assets.installerUrl,
+    'https://github.com/TRGVC/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-Setup-2.3.0.exe'
+  );
+  assert.equal(assets.installerName, 'TRGVC-Studio-Setup-2.3.0.exe');
+  assert.equal(
+    assets.zipDownloadUrl,
+    'https://github.com/TRGVC/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-2.3.0.zip'
+  );
+
+  const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <id>tag:github.com,2008:Repository/123/v2.1.0</id>
+        <updated>2026-11-28T10:00:00Z</updated>
+        <link rel="alternate" type="text/html" href="https://github.com/TRGVC/trgvc-studio/releases/tag/v2.1.0"/>
+        <title>TRGVC Studio v2.1.0</title>
+        <content type="html">&lt;p&gt;Unified header &amp;amp; faster GPU export.&lt;/p&gt;</content>
+      </entry>
+      <entry>
+        <id>tag:github.com,2008:Repository/123/v2.3.0</id>
+        <updated>2026-11-30T14:00:00Z</updated>
+        <link rel="alternate" type="text/html" href="https://github.com/TRGVC/trgvc-studio/releases/tag/v2.3.0"/>
+        <title>TRGVC Studio v2.3.0</title>
+        <content type="html">&lt;p&gt;Zero-rate-limit updater &amp;amp; unified desktop chrome.&lt;/p&gt;</content>
+      </entry>
+    </feed>`;
+  const atomRelease = parseGithubReleasesAtom(atomXml, 'TRGVC', 'trgvc-studio');
+  assert.equal(atomRelease?.version, '2.3.0');
+  assert.equal(atomRelease?.tag, 'v2.3.0');
+  assert.equal(atomRelease?.title, 'TRGVC Studio v2.3.0');
+  assert.match(atomRelease?.notes || '', /Zero-rate-limit updater & unified desktop chrome/);
+});
+
+

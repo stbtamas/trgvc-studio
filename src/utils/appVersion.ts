@@ -212,6 +212,156 @@ export function parseGithubTagFromRedirectUrl(locationUrl: string): string | nul
   }
 }
 
+export interface ParsedGithubWebAssets {
+  installerUrl?: string;
+  installerName?: string;
+  zipDownloadUrl?: string;
+  zipName?: string;
+}
+
+/**
+ * Parses GitHub's public `/releases/expanded_assets/<tag>` HTML fragment (which does NOT count
+ * against the 60/hr unauthenticated GitHub REST API rate limit) to locate `.exe` and `.zip`
+ * release assets for direct download.
+ */
+export function parseGithubExpandedAssetsHtml(
+  html: string,
+  owner: string,
+  repo: string,
+  tag: string
+): ParsedGithubWebAssets {
+  if (typeof html !== 'string' || !html) return {};
+  const escapedOwner = owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedRepo = repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hrefRe = new RegExp(
+    `href=["'](/${escapedOwner}/${escapedRepo}/releases/download/[^"'#?]+)["']`,
+    'gi'
+  );
+
+  const seen = new Set<string>();
+  const assets: Array<{ url: string; name: string }> = [];
+  let match: RegExpExecArray | null;
+  while ((match = hrefRe.exec(html)) !== null) {
+    const relPath = match[1];
+    if (seen.has(relPath)) continue;
+    seen.add(relPath);
+    const fullUrl = `https://github.com${relPath}`;
+    if (!isAllowedGithubDownloadUrl(fullUrl)) continue;
+    const rawSegment = relPath.split('/').pop() || '';
+    let decodedName = rawSegment;
+    try {
+      decodedName = decodeURIComponent(rawSegment);
+    } catch {
+      decodedName = rawSegment;
+    }
+    if (!decodedName) continue;
+    assets.push({ url: fullUrl, name: decodedName });
+  }
+
+  // Prefer setup.exe, then *setup*.exe, then any .exe
+  const exeAsset =
+    assets.find((a) => a.name.toLowerCase() === 'setup.exe') ??
+    assets.find((a) => /setup.*\.exe$/i.test(a.name)) ??
+    assets.find((a) => a.name.toLowerCase().endsWith('.exe'));
+
+  const zipAsset = assets.find((a) => a.name.toLowerCase().endsWith('.zip'));
+
+  return {
+    installerUrl: exeAsset?.url,
+    installerName: exeAsset?.name,
+    zipDownloadUrl:
+      zipAsset?.url ||
+      `https://github.com/${owner}/${repo}/archive/refs/tags/${encodeURIComponent(tag)}.zip`,
+    zipName: zipAsset?.name || `${repo}-${tag}.zip`,
+  };
+}
+
+export interface ParsedGithubAtomRelease {
+  tag: string;
+  version: string;
+  title?: string;
+  updatedAt?: string;
+  notes?: string;
+  changelogUrl: string;
+}
+
+function decodeHtmlEntitiesPass(input: string): string {
+  return input
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+}
+
+function decodeBasicXmlEntities(input: string): string {
+  // Pass 1: unwrap Atom XML escaping (e.g. &lt;p&gt;...&amp;amp;...&lt;/p&gt;)
+  const xmlDecoded = decodeHtmlEntitiesPass(input);
+  // Strip HTML tags from <content type="html">, then unwrap inner HTML entities
+  return decodeHtmlEntitiesPass(xmlDecoded.replace(/<[^>]+>/g, ' '))
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Parses GitHub's public `/releases.atom` Atom XML feed (zero API rate limit) to extract
+ * the highest valid semantic version release (including pre-releases) along with its title,
+ * date, and plain-text notes.
+ */
+export function parseGithubReleasesAtom(
+  xml: string,
+  owner: string,
+  repo: string
+): ParsedGithubAtomRelease | null {
+  if (typeof xml !== 'string' || !xml.includes('<entry')) return null;
+
+  const entryRe = /<entry\b[^>]*>([\s\S]*?)<\/entry>/gi;
+  const candidates: ParsedGithubAtomRelease[] = [];
+  let entryMatch: RegExpExecArray | null;
+
+  while ((entryMatch = entryRe.exec(xml)) !== null) {
+    const block = entryMatch[1];
+    const linkMatch = /<link\b[^>]*href=["']([^"']+)["'][^>]*\/?>/i.exec(block);
+    const linkUrl = linkMatch?.[1] || '';
+    const tagFromLink = linkUrl ? parseGithubTagFromRedirectUrl(linkUrl) : null;
+
+    let tag = tagFromLink;
+    if (!tag) {
+      const idMatch = /<id>([^<]+)<\/id>/i.exec(block);
+      const idRaw = idMatch?.[1] || '';
+      const idTag = idRaw.split('/').pop()?.trim() || '';
+      if (idTag && parseSemver(idTag)) tag = idTag;
+    }
+    if (!tag) continue;
+    const parsed = parseSemver(tag);
+    if (!parsed) continue;
+
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(block);
+    const updatedMatch = /<updated>([^<]+)<\/updated>/i.exec(block);
+    const contentMatch = /<content[^>]*>([\s\S]*?)<\/content>/i.exec(block);
+
+    const title = titleMatch ? decodeBasicXmlEntities(titleMatch[1]).slice(0, 140) : undefined;
+    const updatedAt = updatedMatch?.[1]?.trim();
+    const notes = contentMatch
+      ? decodeBasicXmlEntities(contentMatch[1]).slice(0, 900)
+      : undefined;
+
+    candidates.push({
+      tag,
+      version: `${parsed.major}.${parsed.minor}.${parsed.patch}`,
+      title: title || `Release ${tag}`,
+      updatedAt,
+      notes: notes || undefined,
+      changelogUrl: `https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(tag)}`,
+    });
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => compareSemver(b.version, a.version));
+  return candidates[0];
+}
+
 /**
  * Normalizes either a TRGVC Studio update-manifest.json object or a GitHub Releases API response.
  */

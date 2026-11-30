@@ -233,17 +233,22 @@ export function useAppAutoUpdate() {
     });
   }, []);
 
-  const checkForUpdates = useCallback(async (repoOverride?: string) => {
+  const checkForUpdates = useCallback(async (repoOverride?: string, force = true) => {
     setIsChecking(true);
     try {
       if ('serviceWorker' in navigator) {
         const reg = await navigator.serviceWorker.getRegistration();
         await reg?.update().catch(() => undefined);
       }
-      const query = repoOverride?.trim()
-        ? `?repo=${encodeURIComponent(repoOverride.trim())}`
-        : '';
-      const res = await fetch(`/api/app/update-check${query}`);
+      const params = new URLSearchParams();
+      if (repoOverride?.trim()) {
+        params.set('repo', repoOverride.trim());
+      }
+      if (force) {
+        params.set('force', '1');
+      }
+      const qs = params.toString();
+      const res = await fetch(`/api/app/update-check${qs ? `?${qs}` : ''}`);
       if (res.ok) {
         const data = (await res.json()) as ServerUpdateStatus;
         setServerUpdate((prev) => {
@@ -306,7 +311,7 @@ export function useAppAutoUpdate() {
         // Proceed with standard update-check fallback
       }
       if (!cancelled) {
-        await checkForUpdates();
+        await checkForUpdates(undefined, false);
       }
     };
 

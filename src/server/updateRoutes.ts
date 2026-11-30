@@ -9,6 +9,8 @@ import {
   isAllowedGithubDownloadUrl,
   isNewerVersion,
   normalizeUpdateManifest,
+  parseGithubExpandedAssetsHtml,
+  parseGithubReleasesAtom,
   parseGithubRepoInput,
   parseGithubTagFromRedirectUrl,
   selectBestGithubRelease,
@@ -134,91 +136,230 @@ export function registerUpdateRoutes(
     return headers;
   }
 
-  async function fetchGithubReleaseWithFallback(
+  const releaseCache = new Map<
+    string,
+    { fetchedAt: number; result: { manifest: AppUpdateManifest | null; noReleasesYet?: boolean } }
+  >();
+  const RELEASE_CACHE_TTL_MS = 60_000;
+
+  async function fetchGithubReleaseViaWeb(
     repo: ParsedGithubRepo
   ): Promise<{ manifest: AppUpdateManifest | null; noReleasesYet?: boolean }> {
-    const latestRes = await fetch(repo.apiLatestReleaseUrl, {
-      headers: buildGithubApiHeaders(repo.apiLatestReleaseUrl),
-      signal: AbortSignal.timeout(10000),
-    });
+    const webHeaders = {
+      'User-Agent': 'TRGVC-Studio',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    };
 
-    if (latestRes.ok) {
-      const raw: unknown = await latestRes.json();
-      const manifest = normalizeUpdateManifest(raw);
-      if (!manifest) {
-        throw new Error('Latest release did not include a valid semantic version tag (e.g., v2.1.0).');
-      }
-      return { manifest };
-    }
-
-    // Fallback 1: Repo may only have pre-releases (so /releases/latest returns 404)
-    if (latestRes.status === 404) {
-      const listUrl = `https://api.github.com/repos/${repo.owner}/${repo.repo}/releases?per_page=10`;
-      const listRes = await fetch(listUrl, {
-        headers: buildGithubApiHeaders(listUrl),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (listRes.ok) {
-        const listData: unknown = await listRes.json();
-        if (Array.isArray(listData) && listData.length > 0) {
-          const picked = selectBestGithubRelease(listData);
-          if (picked) return { manifest: picked };
-        }
-        return { manifest: null, noReleasesYet: true };
-      }
-      if (listRes.status === 404) {
-        return { manifest: null, noReleasesYet: true };
-      }
-    }
-
-    // Fallback 2: GitHub unauthenticated API rate limit (403/429) — use non-API HTML redirect
-    if (latestRes.status === 403 || latestRes.status === 429) {
-      const htmlLatestUrl = `https://github.com/${repo.owner}/${repo.repo}/releases/latest`;
+    // 1. Follow /releases/latest redirect (zero API rate limit)
+    const htmlLatestUrl = `https://github.com/${repo.owner}/${repo.repo}/releases/latest`;
+    let tag: string | null = null;
+    try {
       const redirRes = await fetch(htmlLatestUrl, {
         method: 'GET',
         redirect: 'manual',
-        headers: { 'User-Agent': 'TRGVC-Studio' },
+        headers: webHeaders,
         signal: AbortSignal.timeout(10000),
       });
-      const loc = redirRes.headers.get('location') || '';
-      const tag = loc
-        ? parseGithubTagFromRedirectUrl(new URL(loc, htmlLatestUrl).toString())
-        : null;
-      if (tag) {
-        const exeCandidate = `https://github.com/${repo.owner}/${repo.repo}/releases/download/${encodeURIComponent(tag)}/setup.exe`;
-        let hasSetupExe = false;
-        try {
-          const headRes = await fetch(exeCandidate, {
-            method: 'HEAD',
-            redirect: 'manual',
-            headers: { 'User-Agent': 'TRGVC-Studio' },
-            signal: AbortSignal.timeout(6000),
-          });
-          hasSetupExe =
-            headRes.status === 200 || (headRes.status >= 300 && headRes.status < 400);
-        } catch {
-          hasSetupExe = false;
-        }
-        const zipFallback = `https://github.com/${repo.owner}/${repo.repo}/archive/refs/tags/${encodeURIComponent(tag)}.zip`;
-        const downloadUrl = hasSetupExe ? exeCandidate : zipFallback;
-        const manifest = normalizeUpdateManifest({
-          version: tag,
-          downloadUrl,
-          installerUrl: hasSetupExe ? exeCandidate : undefined,
-          zipDownloadUrl: zipFallback,
-          assetName: hasSetupExe ? 'setup.exe' : `${repo.repo}-${tag}.zip`,
-          releaseName: `Release ${tag}`,
-          changelogUrl: `https://github.com/${repo.owner}/${repo.repo}/releases/tag/${encodeURIComponent(tag)}`,
-          notes: 'Detected via GitHub Releases fallback (API rate-limit bypass).',
-        });
-        if (manifest) return { manifest };
+      if (redirRes.status === 404) {
+        return { manifest: null, noReleasesYet: true };
       }
-      throw new Error(
-        'GitHub API rate limit reached (HTTP 403). Try again shortly or set GITHUB_TOKEN in your environment.'
-      );
+      const loc = redirRes.headers.get('location') || '';
+      if (loc) {
+        tag = parseGithubTagFromRedirectUrl(new URL(loc, htmlLatestUrl).toString());
+      }
+    } catch {
+      // Continue to Atom feed fallback below
     }
 
-    throw new Error(`GitHub API returned HTTP ${latestRes.status}.`);
+    // 2. Read official releases.atom feed (zero API rate limit; covers prereleases, notes & dates)
+    let atomInfo: ReturnType<typeof parseGithubReleasesAtom> = null;
+    try {
+      const atomUrl = `https://github.com/${repo.owner}/${repo.repo}/releases.atom`;
+      const atomRes = await fetch(atomUrl, {
+        headers: { 'User-Agent': 'TRGVC-Studio', Accept: 'application/atom+xml,application/xml,*/*' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (atomRes.ok) {
+        const xml = await atomRes.text();
+        atomInfo = parseGithubReleasesAtom(xml, repo.owner, repo.repo);
+      }
+    } catch {
+      // Non-fatal if Atom feed is unavailable
+    }
+
+    if (!tag && atomInfo?.tag) {
+      tag = atomInfo.tag;
+    }
+
+    if (!tag) {
+      return { manifest: null, noReleasesYet: true };
+    }
+
+    // 3. Discover exact release assets (.exe / .zip) from GitHub's zero-rate-limit expanded_assets fragment
+    let parsedAssets: ReturnType<typeof parseGithubExpandedAssetsHtml> = {};
+    try {
+      const assetsUrl = `https://github.com/${repo.owner}/${repo.repo}/releases/expanded_assets/${encodeURIComponent(tag)}`;
+      const assetsRes = await fetch(assetsUrl, {
+        headers: webHeaders,
+        signal: AbortSignal.timeout(10000),
+      });
+      if (assetsRes.ok) {
+        const html = await assetsRes.text();
+        parsedAssets = parseGithubExpandedAssetsHtml(html, repo.owner, repo.repo, tag);
+      }
+    } catch {
+      // Fall back to direct setup.exe probe / source tag zip below
+    }
+
+    let installerUrl = parsedAssets.installerUrl;
+    let installerName = parsedAssets.installerName;
+
+    if (!installerUrl) {
+      const exeCandidate = `https://github.com/${repo.owner}/${repo.repo}/releases/download/${encodeURIComponent(tag)}/setup.exe`;
+      try {
+        const headRes = await fetch(exeCandidate, {
+          method: 'HEAD',
+          redirect: 'manual',
+          headers: { 'User-Agent': 'TRGVC-Studio' },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (headRes.status === 200 || (headRes.status >= 300 && headRes.status < 400)) {
+          installerUrl = exeCandidate;
+          installerName = 'setup.exe';
+        }
+      } catch {
+        // No setup.exe asset at default path
+      }
+    }
+
+    const zipFallback =
+      parsedAssets.zipDownloadUrl ||
+      `https://github.com/${repo.owner}/${repo.repo}/archive/refs/tags/${encodeURIComponent(tag)}.zip`;
+    const downloadUrl = installerUrl || zipFallback;
+    const assetName = installerUrl
+      ? installerName || 'setup.exe'
+      : parsedAssets.zipName || `${repo.repo}-${tag}.zip`;
+
+    const manifest = normalizeUpdateManifest({
+      version: tag,
+      releasedAt: atomInfo?.updatedAt || new Date().toISOString(),
+      downloadUrl,
+      installerUrl,
+      zipDownloadUrl: zipFallback,
+      assetName,
+      releaseName:
+        atomInfo && atomInfo.tag === tag && atomInfo.title ? atomInfo.title : `Release ${tag}`,
+      changelogUrl: `https://github.com/${repo.owner}/${repo.repo}/releases/tag/${encodeURIComponent(tag)}`,
+      notes:
+        atomInfo && atomInfo.tag === tag && atomInfo.notes
+          ? atomInfo.notes
+          : undefined,
+    });
+
+    if (!manifest) {
+      return { manifest: null, noReleasesYet: true };
+    }
+    return { manifest };
+  }
+
+  async function fetchGithubReleaseWithFallback(
+    repo: ParsedGithubRepo,
+    bypassCache = false
+  ): Promise<{ manifest: AppUpdateManifest | null; noReleasesYet?: boolean }> {
+    const cacheKey = repo.slug.toLowerCase();
+    const cached = releaseCache.get(cacheKey);
+    if (!bypassCache && cached && Date.now() - cached.fetchedAt < RELEASE_CACHE_TTL_MS) {
+      return cached.result;
+    }
+
+    const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+
+    // Without GITHUB_TOKEN, prefer zero-rate-limit GitHub web endpoints FIRST so users never hit
+    // the 60 req/hr unauthenticated GitHub REST API HTTP 403 limit.
+    if (!ghToken) {
+      try {
+        const webResult = await fetchGithubReleaseViaWeb(repo);
+        releaseCache.set(cacheKey, { fetchedAt: Date.now(), result: webResult });
+        return webResult;
+      } catch {
+        // Fall through to REST API only if web endpoints failed
+      }
+    }
+
+    try {
+      const latestRes = await fetch(repo.apiLatestReleaseUrl, {
+        headers: buildGithubApiHeaders(repo.apiLatestReleaseUrl),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (latestRes.ok) {
+        const raw: unknown = await latestRes.json();
+        const manifest = normalizeUpdateManifest(raw);
+        if (!manifest) {
+          throw new Error(
+            'Latest release did not include a valid semantic version tag (e.g., v2.1.0).'
+          );
+        }
+        const result = { manifest };
+        releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
+        return result;
+      }
+
+      // Repo may only have pre-releases (so /releases/latest returns 404)
+      if (latestRes.status === 404) {
+        const listUrl = `https://api.github.com/repos/${repo.owner}/${repo.repo}/releases?per_page=10`;
+        const listRes = await fetch(listUrl, {
+          headers: buildGithubApiHeaders(listUrl),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (listRes.ok) {
+          const listData: unknown = await listRes.json();
+          if (Array.isArray(listData) && listData.length > 0) {
+            const picked = selectBestGithubRelease(listData);
+            if (picked) {
+              const result = { manifest: picked };
+              releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
+              return result;
+            }
+          }
+          const result = { manifest: null, noReleasesYet: true };
+          releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
+          return result;
+        }
+        if (listRes.status === 404) {
+          const result = { manifest: null, noReleasesYet: true };
+          releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
+          return result;
+        }
+      }
+
+      // On invalid/expired token (401), API rate limit (403/429), or transient 5xx,
+      // fall back cleanly to zero-rate-limit public GitHub web endpoints.
+      if (
+        latestRes.status === 401 ||
+        latestRes.status === 403 ||
+        latestRes.status === 429 ||
+        latestRes.status >= 500
+      ) {
+        const webResult = await fetchGithubReleaseViaWeb(repo);
+        releaseCache.set(cacheKey, { fetchedAt: Date.now(), result: webResult });
+        return webResult;
+      }
+
+      throw new Error(`GitHub returned HTTP ${latestRes.status}.`);
+    } catch (err) {
+      try {
+        const webResult = await fetchGithubReleaseViaWeb(repo);
+        releaseCache.set(cacheKey, { fetchedAt: Date.now(), result: webResult });
+        return webResult;
+      } catch {
+        // Keep original error or stale cache below
+      }
+      if (cached) {
+        return cached.result;
+      }
+      throw err;
+    }
   }
 
   async function fetchGithubAssetFollowingSafeRedirects(
@@ -239,12 +380,24 @@ export function registerUpdateRoutes(
         headers.Authorization = `Bearer ${ghToken}`;
       }
 
-      const response = await fetch(currentUrl, {
+      let response = await fetch(currentUrl, {
         method: 'GET',
         redirect: 'manual',
         headers,
         signal: AbortSignal.timeout(timeoutMs),
       });
+
+      // If an invalid/expired GITHUB_TOKEN caused HTTP 401 on a public release asset, retry anonymously
+      if (response.status === 401 && headers.Authorization) {
+        const anonHeaders = { ...headers };
+        delete anonHeaders.Authorization;
+        response = await fetch(currentUrl, {
+          method: 'GET',
+          redirect: 'manual',
+          headers: anonHeaders,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      }
 
       if (response.status >= 300 && response.status < 400) {
         const loc = response.headers.get('location');
@@ -328,6 +481,7 @@ export function registerUpdateRoutes(
         githubRepo: normalizedSlug,
         autoCheck,
       });
+      releaseCache.clear();
       res.json({ ok: true, ...saved });
     } catch (err) {
       res.status(500).json({
@@ -351,7 +505,22 @@ export function registerUpdateRoutes(
 
     const parsedSavedRepo = savedCfg.githubRepo ? parseGithubRepoInput(savedCfg.githubRepo) : null;
     const activeRepo = parsedQueryRepo || parsedSavedRepo;
-    const envManifestUrl = (process.env.TRGVC_UPDATE_MANIFEST_URL || '').trim();
+    const rawEnvManifestUrl = (process.env.TRGVC_UPDATE_MANIFEST_URL || '').trim();
+    let envManifestUrl = '';
+    if (rawEnvManifestUrl) {
+      try {
+        const parsedManifest = new URL(rawEnvManifestUrl);
+        if (
+          parsedManifest.protocol === 'https:' ||
+          (parsedManifest.protocol === 'http:' &&
+            (parsedManifest.hostname === 'localhost' || parsedManifest.hostname === '127.0.0.1'))
+        ) {
+          envManifestUrl = parsedManifest.toString();
+        }
+      } catch {
+        // Ignore invalid non-URL placeholder values in TRGVC_UPDATE_MANIFEST_URL
+      }
+    }
     const manifestUrl = activeRepo ? activeRepo.apiLatestReleaseUrl : envManifestUrl;
     const runtimeMode = process.env.TRGVC_DESKTOP_RUNTIME === 'electron' ? 'desktop' : 'web';
 
@@ -415,7 +584,8 @@ export function registerUpdateRoutes(
     try {
       let manifest: AppUpdateManifest | null = null;
       if (activeRepo) {
-        const result = await fetchGithubReleaseWithFallback(activeRepo);
+        const bypassCache = req.query?.force === '1' || req.query?.force === 'true';
+        const result = await fetchGithubReleaseWithFallback(activeRepo, bypassCache);
         if (result.noReleasesYet || !result.manifest) {
           res.json({
             currentVersion: APP_VERSION,
