@@ -20,6 +20,9 @@ import { UpdateCenterModal } from './components/UpdateCenterModal';
 import { HardwareOptimizerModal } from './components/HardwareOptimizerModal';
 import { BatchExportFloatingIndicator } from './components/BatchExportFloatingIndicator';
 import { useBatchExportQueue } from './hooks/useBatchExportQueue';
+import { useStudioModals } from './hooks/useStudioModals';
+import { useWorkspaceState } from './hooks/useWorkspaceState';
+import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
 import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
@@ -305,28 +308,152 @@ export default function App() {
     loadProjectBackup(DEFAULT_STUDIO_CONFIG)
   );
   const [cues, setCues] = useState<LyricCue[]>(DEMO_LYRICS);
-  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string>('');
-  const [fileName, setFileName] = useState<string>('trgvc-nocturne-demo.wav');
-  const [isDemoTrack, setIsDemoTrack] = useState<boolean>(true);
-  const [duration, setDuration] = useState<number>(DEMO_TRACK_META.duration);
-  const [currentTime, setCurrentTime] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [isMuted, setIsMuted] = useState<boolean>(false);
-  const [isLooping, setIsLooping] = useState<boolean>(false);
+  const configRef = useRef(config);
+  const cuesRef = useRef(cues);
+  configRef.current = config;
+  cuesRef.current = cues;
+
+  const resolvedTrimRef = useRef(resolveAudioTrimRange(config.audioTrim, DEMO_TRACK_META.duration));
+
+  const {
+    audioBlob,
+    setAudioBlob,
+    audioUrl,
+    setAudioUrl,
+    fileName,
+    setFileName,
+    isDemoTrack,
+    setIsDemoTrack,
+    duration,
+    setDuration,
+    currentTime,
+    setCurrentTime,
+    isPlaying,
+    setIsPlaying,
+    isMuted,
+    setIsMuted,
+    isLooping,
+    setIsLooping,
+    suggestedBpm,
+    setSuggestedBpm,
+    estimatedBpm,
+    setEstimatedBpm,
+    detectedKey,
+    setDetectedKey,
+    decodedAudio,
+    setDecodedAudio,
+    fullTrackPeaks,
+    setFullTrackPeaks,
+    timelinePeaks,
+    setTimelinePeaks,
+    timelineMarkers,
+    setTimelineMarkers,
+    playbackRate,
+    setPlaybackRate,
+    abLoop,
+    setAbLoop,
+    abLoopRef,
+    audioRef,
+    audioCtxRef,
+    analyserRef,
+    mediaDestRef,
+    masterFadeGainRef,
+    beatFadeGainNodeRef,
+    isPlayingRef,
+    isLoopingRef,
+    durationRef,
+    ensureAudioGraph,
+    ensureAudioDestinationStream,
+    handleTogglePlay,
+    handleSeek,
+    handleSeekAndPlay,
+    handlePause,
+    handleToggleMute,
+    handleToggleLoop,
+  } = useAudioPlayback({ config, configRef, resolvedTrimRef });
+
+  const {
+    isExportOpen,
+    setIsExportOpen,
+    isExporting,
+    setIsExporting,
+    exportInitialMode,
+    setExportInitialMode,
+    isProjectManagerOpen,
+    setIsProjectManagerOpen,
+    isWindowsInstallerOpen,
+    setIsWindowsInstallerOpen,
+    isApiKeySettingsOpen,
+    setIsApiKeySettingsOpen,
+    isUpdateCenterOpen,
+    setIsUpdateCenterOpen,
+    isUpdateBannerDismissed,
+    setIsUpdateBannerDismissed,
+    isShortcutsOpen,
+    setIsShortcutsOpen,
+    isCommandPaletteOpen,
+    setIsCommandPaletteOpen,
+    isHardwareOptimizerOpen,
+    setIsHardwareOptimizerOpen,
+    isProToolsOpen,
+    setIsProToolsOpen,
+    proToolsTab,
+    setProToolsTab,
+    isAiStudioOpen,
+    setIsAiStudioOpen,
+    aiStudioTab,
+    setAiStudioTab,
+    isVideoEditorOpen,
+    setIsVideoEditorOpen,
+    isAlbumBatchOpen,
+    setIsAlbumBatchOpen,
+    isModalOccludedRef,
+  } = useStudioModals();
+
+  const {
+    savedProjects,
+    setSavedProjects,
+    activeProjectName,
+    setActiveProjectName,
+    isCinemaMode,
+    setIsCinemaMode,
+    handleToggleCinemaMode,
+    safeAreaMode,
+    setSafeAreaMode,
+    handleCycleSafeAreaMode,
+    stageGridMode,
+    setStageGridMode,
+    stageZoomPct,
+    setStageZoomPct,
+    stageMirrorX,
+    setStageMirrorX,
+    studioTheme,
+    setStudioTheme,
+    activeSection,
+    setActiveSection,
+    pendingVideoExportJob,
+    setPendingVideoExportJob,
+    pictureImportPayload,
+    setPictureImportPayload,
+    aiExternalEditImage,
+    setAiExternalEditImage,
+    mobilePane,
+    setMobilePane,
+    isDesktop,
+    showInspector,
+    setShowInspector,
+    showLyricsPanel,
+    setShowLyricsPanel,
+    requestedExpand,
+    setRequestedExpand,
+    lyricsRevealTick,
+    setLyricsRevealTick,
+    projectSyncFeedback,
+    setProjectSyncFeedback,
+    showTemporaryProjectFeedback,
+  } = useWorkspaceState();
+
   const [showBeatGuide, setShowBeatGuide] = useState<boolean>(true);
-  const [suggestedBpm, setSuggestedBpm] = useState<number>(120);
-  const [estimatedBpm, setEstimatedBpm] = useState<number>(120);
-  const [detectedKey, setDetectedKey] = useState<DetectedMusicalKey | null>(null);
-  const [decodedAudio, setDecodedAudio] = useState<DecodedAudioData | null>(null);
-  const [fullTrackPeaks, setFullTrackPeaks] = useState<number[]>(() =>
-    Array.from({ length: 72 }, (_, i) => 0.25 + 0.55 * Math.abs(Math.sin(i * 0.28)))
-  );
-  const [timelinePeaks, setTimelinePeaks] = useState<number[]>(() =>
-    Array.from({ length: 360 }, (_, i) => 0.25 + 0.55 * Math.abs(Math.sin(i * 0.12)))
-  );
-  const [timelineMarkers, setTimelineMarkers] = useState<TimelineMarker[]>([]);
-  const [playbackRate, setPlaybackRate] = useState<TimelinePlaybackRate>(1);
 
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const [transcriptionError, setTranscriptionError] = useState<string | null>(null);
@@ -340,33 +467,11 @@ export default function App() {
     message: string;
   } | null>(null);
 
-  const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
-  const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [exportInitialMode, setExportInitialMode] = useState<ExportStreamMode>('both');
-  const [isProjectManagerOpen, setIsProjectManagerOpen] = useState<boolean>(false);
-  const [savedProjects, setSavedProjects] = useState<SavedStudioProject[]>(() =>
-    readSavedProjects()
-  );
-  const [activeProjectName, setActiveProjectName] = useState<string | null>(null);
-  const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
-  const [isApiKeySettingsOpen, setIsApiKeySettingsOpen] = useState<boolean>(false);
-  const [isUpdateCenterOpen, setIsUpdateCenterOpen] = useState<boolean>(false);
-  const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState<boolean>(false);
-  const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
-  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
-  const [isHardwareOptimizerOpen, setIsHardwareOptimizerOpen] = useState<boolean>(false);
   const [hardwareReport, setHardwareReport] = useState<SystemHardwareReport | null>(null);
   const [isHardwareScanning, setIsHardwareScanning] = useState<boolean>(false);
   const [isHardwareAutoTuned, setIsHardwareAutoTuned] = useState<boolean>(
     () => !hasManualGpuProfileOverride()
   );
-  const [isProToolsOpen, setIsProToolsOpen] = useState<boolean>(false);
-  const [proToolsTab, setProToolsTab] = useState<StudioProToolsTab>('mega400');
-  const [isAiStudioOpen, setIsAiStudioOpen] = useState<boolean>(false);
-  const [aiStudioTab, setAiStudioTab] = useState<AIStudioTab>('music');
-  const [isVideoEditorOpen, setIsVideoEditorOpen] = useState<boolean>(false);
-  const [isAlbumBatchOpen, setIsAlbumBatchOpen] = useState<boolean>(false);
-  const isModalOccludedRef = useRef<boolean>(false);
   const {
     user: firebaseUser,
     authBusy: firebaseAuthBusy,
@@ -391,27 +496,10 @@ export default function App() {
     summary: string;
   } | null>(null);
   const lastAutoCorrectedSigRef = useRef<string | null>(null);
-  const [isCinemaMode, setIsCinemaMode] = useState<boolean>(false);
-  const preCinemaPanelsRef = useRef<{ inspector: boolean; lyrics: boolean } | null>(null);
-  const [safeAreaMode, setSafeAreaMode] = useState<SafeAreaGuideMode>('off');
-  const [stageGridMode, setStageGridMode] = useState<StageGridOverlayMode>('off');
-  const [stageZoomPct, setStageZoomPct] = useState<number>(100);
-  const [stageMirrorX, setStageMirrorX] = useState<boolean>(false);
-  const [studioTheme, setStudioTheme] = useState<StudioThemeMode>(() => {
-    if (typeof window === 'undefined') return 'dark';
-    try {
-      return window.localStorage.getItem('vexora-studio-theme') === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
   const isDocHiddenRef = useRef<boolean>(
     typeof document !== 'undefined' ? document.hidden : false
   );
   const lastLiveDrawMsRef = useRef<number>(0);
-  const [abLoop, setAbLoop] = useState<ABLoopRegion>(EMPTY_AB_LOOP);
-  const abLoopRef = useRef<ABLoopRegion>(abLoop);
-  abLoopRef.current = abLoop;
   const lastMetricsRef = useRef<AudioMetrics>({
     bass: 0,
     mid: 0,
@@ -422,11 +510,6 @@ export default function App() {
     beatPhase: 0,
     estimatedBpm: 120,
   });
-  const [projectSyncFeedback, setProjectSyncFeedback] = useState<{
-    kind: 'ok' | 'error';
-    message: string;
-  } | null>(null);
-  const projectFeedbackTimerRef = useRef<number | null>(null);
   const globalAudioUploadRef = useRef<HTMLInputElement | null>(null);
   const globalBgUploadRef = useRef<HTMLInputElement | null>(null);
   const autoUpdate = useAppAutoUpdate();
@@ -436,7 +519,12 @@ export default function App() {
     if (autoUpdate.serverUpdate.updateAvailable || autoUpdate.swUpdateReady) {
       setIsUpdateBannerDismissed(false);
     }
-  }, [autoUpdate.serverUpdate.latestVersion, autoUpdate.serverUpdate.updateAvailable, autoUpdate.swUpdateReady]);
+  }, [
+    autoUpdate.serverUpdate.latestVersion,
+    autoUpdate.serverUpdate.updateAvailable,
+    autoUpdate.swUpdateReady,
+    setIsUpdateBannerDismissed,
+  ]);
 
   // Listen for native Electron desktop menu shortcuts (Help -> Check for GitHub Updates / API Key)
   useEffect(() => {
@@ -453,43 +541,8 @@ export default function App() {
       unsubUpdate?.();
       unsubApiKey?.();
     };
-  }, [autoUpdate.checkForUpdates]);
-  const [activeSection, setActiveSection] = useState<StudioPrimarySection>(
-    () => window.__vexoraInitialSection ?? 'audio'
-  );
-  useEffect(() => {
-    const handleExternalSectionSelect = (event: Event) => {
-      const next = (event as CustomEvent<StudioPrimarySection>).detail;
-      if (next === 'audio' || next === 'video' || next === 'picture' || next === 'ai') {
-        setActiveSection(next);
-      }
-    };
-    window.addEventListener('vexora:select-section', handleExternalSectionSelect);
-    return () => window.removeEventListener('vexora:select-section', handleExternalSectionSelect);
-  }, []);
-  const [pendingVideoExportJob, setPendingVideoExportJob] =
-    useState<VideoEditorExportJob | null>(null);
-  const [pictureImportPayload, setPictureImportPayload] = useState<{
-    id: string;
-    dataUrl: string;
-    name: string;
-  } | null>(null);
-  const [aiExternalEditImage, setAiExternalEditImage] = useState<{
-    id: string;
-    dataUrl: string;
-    name: string;
-  } | null>(null);
-  const [mobilePane, setMobilePane] = useState<MobilePaneId>('stage');
-  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
-  );
-  const [showInspector, setShowInspector] = useState<boolean>(true);
-  const [showLyricsPanel, setShowLyricsPanel] = useState<boolean>(true);
-  const [requestedExpand, setRequestedExpand] = useState<{
-    ids: InspectorSectionId[];
-    tick: number;
-  } | null>(null);
-  const [lyricsRevealTick, setLyricsRevealTick] = useState<number>(0);
+  }, [autoUpdate.checkForUpdates, setIsApiKeySettingsOpen, setIsUpdateCenterOpen]);
+
   const prefersReducedMotion = Boolean(useReducedMotion());
 
   const [bgImageUrl, setBgImageUrl] = useState<string | null>(null);
@@ -515,52 +568,11 @@ export default function App() {
   const [backdropPaletteSource, setBackdropPaletteSource] = useState<'preset' | 'album-art'>('preset');
   const [isSyncingAlbumArt, setIsSyncingAlbumArt] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(min-width: 768px)');
-    setIsDesktop(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  // Web Audio graph refs (created once per audio element)
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const mediaDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
-  const highPassNodeRef = useRef<BiquadFilterNode | null>(null);
-  const lowPassNodeRef = useRef<BiquadFilterNode | null>(null);
-  const analysisGainNodeRef = useRef<GainNode | null>(null);
-  // Pro Audio Editor audible mastering chain refs
-  const masterLowShelfRef = useRef<BiquadFilterNode | null>(null);
-  const masterMidPeakRef = useRef<BiquadFilterNode | null>(null);
-  const masterHighShelfRef = useRef<BiquadFilterNode | null>(null);
-  const masterCompressorRef = useRef<DynamicsCompressorNode | null>(null);
-  const masterPannerRef = useRef<StereoPannerNode | null>(null);
-  const masterGainNodeRef = useRef<GainNode | null>(null);
-  const masterFadeGainRef = useRef<GainNode | null>(null);
-  const beatFadeGainNodeRef = useRef<GainNode | null>(null);
 
   const resolvedTrim = resolveAudioTrimRange(config.audioTrim, duration);
-
-  // Latest state refs for 60fps canvas animation loop without tearing down RAF
-  const configRef = useRef(config);
-  const cuesRef = useRef(cues);
-  const isPlayingRef = useRef(isPlaying);
-  const isLoopingRef = useRef(isLooping);
-  const durationRef = useRef(duration);
   const rhythmProfileRef = useRef<AudioRhythmProfile | null>(null);
-  const resolvedTrimRef = useRef(resolvedTrim);
   const bgImageElRef = useRef(bgImageEl);
-  configRef.current = config;
-  cuesRef.current = cues;
-  isPlayingRef.current = isPlaying;
-  isLoopingRef.current = isLooping;
-  durationRef.current = duration;
   resolvedTrimRef.current = resolvedTrim;
   bgImageElRef.current = bgImageEl;
 
@@ -954,181 +966,6 @@ export default function App() {
     };
   }, [loadBlobIntoStudio]);
 
-  const ensureAudioGraph = useCallback(async (): Promise<AnalyserNode | null> => {
-    const audioEl = audioRef.current;
-    if (!audioEl) return null;
-
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-
-    if (!audioCtxRef.current) {
-      const ctx = new AudioCtx();
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.82;
-
-      const source = ctx.createMediaElementSource(audioEl);
-      const mediaDest = ctx.createMediaStreamDestination();
-
-      // Audible Pro Audio Editor mastering chain: EQ -> Compressor -> Pan -> Master Gain -> Fade Envelope
-      const masterLowShelf = ctx.createBiquadFilter();
-      masterLowShelf.type = 'lowshelf';
-      masterLowShelf.frequency.value = 120;
-
-      const masterMidPeak = ctx.createBiquadFilter();
-      masterMidPeak.type = 'peaking';
-      masterMidPeak.frequency.value = 1200;
-      masterMidPeak.Q.value = 1.0;
-
-      const masterHighShelf = ctx.createBiquadFilter();
-      masterHighShelf.type = 'highshelf';
-      masterHighShelf.frequency.value = 6500;
-
-      const masterCompressor = ctx.createDynamicsCompressor();
-      const masterPanner =
-        typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
-      const masterGain = ctx.createGain();
-      const masterFadeGain = ctx.createGain();
-      const beatFadeGain = ctx.createGain();
-
-      source.connect(masterLowShelf);
-      masterLowShelf.connect(masterMidPeak);
-      masterMidPeak.connect(masterHighShelf);
-      masterHighShelf.connect(masterCompressor);
-      if (masterPanner) {
-        masterCompressor.connect(masterPanner);
-        masterPanner.connect(masterGain);
-      } else {
-        masterCompressor.connect(masterGain);
-      }
-      masterGain.connect(masterFadeGain);
-      masterFadeGain.connect(beatFadeGain);
-      beatFadeGain.connect(ctx.destination);
-      beatFadeGain.connect(mediaDest);
-
-      // Dedicated Visualizer Frequency Filter chain feeding the AnalyserNode
-      const highPass = ctx.createBiquadFilter();
-      highPass.type = 'highpass';
-      highPass.frequency.value = configRef.current.audioEffects.highPassHz;
-
-      const lowPass = ctx.createBiquadFilter();
-      lowPass.type = 'lowpass';
-      lowPass.frequency.value = configRef.current.audioEffects.lowPassHz;
-
-      const analysisGain = ctx.createGain();
-      analysisGain.gain.value = configRef.current.audioEffects.gain;
-
-      source.connect(highPass);
-      highPass.connect(lowPass);
-      lowPass.connect(analysisGain);
-      analysisGain.connect(analyser);
-
-      audioCtxRef.current = ctx;
-      analyserRef.current = analyser;
-      sourceNodeRef.current = source;
-      mediaDestRef.current = mediaDest;
-      highPassNodeRef.current = highPass;
-      lowPassNodeRef.current = lowPass;
-      analysisGainNodeRef.current = analysisGain;
-      masterLowShelfRef.current = masterLowShelf;
-      masterMidPeakRef.current = masterMidPeak;
-      masterHighShelfRef.current = masterHighShelf;
-      masterCompressorRef.current = masterCompressor;
-      masterPannerRef.current = masterPanner;
-      masterGainNodeRef.current = masterGain;
-      masterFadeGainRef.current = masterFadeGain;
-      beatFadeGainNodeRef.current = beatFadeGain;
-
-      // Apply initial mastering settings immediately
-      const m = normalizeAudioMaster(configRef.current.audioMaster);
-      const bypassed = m.bypass;
-      masterLowShelf.gain.value = bypassed ? 0 : m.bassDb;
-      masterMidPeak.gain.value = bypassed ? 0 : m.midDb;
-      masterHighShelf.gain.value = bypassed ? 0 : m.trebleDb;
-      if (masterPanner) masterPanner.pan.value = bypassed ? 0 : m.pan;
-      masterGain.gain.value = bypassed ? 1 : dbToLinearGain(m.volumeDb);
-      const compSpec = AUDIO_COMPRESSOR_PRESETS[m.compressor] ?? AUDIO_COMPRESSOR_PRESETS.off;
-      masterCompressor.threshold.value = bypassed || m.compressor === 'off' ? 0 : compSpec.thresholdDb;
-      masterCompressor.ratio.value = bypassed || m.compressor === 'off' ? 1 : compSpec.ratio;
-      masterCompressor.attack.value = compSpec.attackSec;
-      masterCompressor.release.value = compSpec.releaseSec;
-      masterCompressor.knee.value = compSpec.kneeDb;
-    }
-
-    if (audioCtxRef.current.state === 'suspended') {
-      await audioCtxRef.current.resume().catch(() => undefined);
-    }
-
-    return analyserRef.current;
-  }, []);
-
-  // Sync live Visualizer Frequency Filter nodes
-  useEffect(() => {
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const { highPassHz, lowPassHz, gain } = config.audioEffects;
-
-    if (highPassNodeRef.current) {
-      highPassNodeRef.current.frequency.setTargetAtTime(highPassHz, now, 0.015);
-    }
-    if (lowPassNodeRef.current) {
-      lowPassNodeRef.current.frequency.setTargetAtTime(lowPassHz, now, 0.015);
-    }
-    if (analysisGainNodeRef.current) {
-      analysisGainNodeRef.current.gain.setTargetAtTime(gain, now, 0.015);
-    }
-  }, [config.audioEffects]);
-
-  // Sync live Pro Audio Editor Mastering nodes
-  useEffect(() => {
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const m = normalizeAudioMaster(config.audioMaster);
-    const bypassed = m.bypass;
-
-    if (masterLowShelfRef.current) {
-      masterLowShelfRef.current.gain.setTargetAtTime(bypassed ? 0 : m.bassDb, now, 0.02);
-    }
-    if (masterMidPeakRef.current) {
-      masterMidPeakRef.current.gain.setTargetAtTime(bypassed ? 0 : m.midDb, now, 0.02);
-    }
-    if (masterHighShelfRef.current) {
-      masterHighShelfRef.current.gain.setTargetAtTime(bypassed ? 0 : m.trebleDb, now, 0.02);
-    }
-    if (masterPannerRef.current) {
-      masterPannerRef.current.pan.setTargetAtTime(bypassed ? 0 : m.pan, now, 0.02);
-    }
-    if (masterGainNodeRef.current) {
-      masterGainNodeRef.current.gain.setTargetAtTime(
-        bypassed ? 1 : dbToLinearGain(m.volumeDb),
-        now,
-        0.02
-      );
-    }
-    if (masterCompressorRef.current) {
-      const compSpec = AUDIO_COMPRESSOR_PRESETS[m.compressor] ?? AUDIO_COMPRESSOR_PRESETS.off;
-      const activeComp = !bypassed && m.compressor !== 'off';
-      masterCompressorRef.current.threshold.setTargetAtTime(
-        activeComp ? compSpec.thresholdDb : 0,
-        now,
-        0.02
-      );
-      masterCompressorRef.current.ratio.setTargetAtTime(activeComp ? compSpec.ratio : 1, now, 0.02);
-      masterCompressorRef.current.attack.setTargetAtTime(compSpec.attackSec, now, 0.02);
-      masterCompressorRef.current.release.setTargetAtTime(compSpec.releaseSec, now, 0.02);
-      masterCompressorRef.current.knee.setTargetAtTime(compSpec.kneeDb, now, 0.02);
-    }
-  }, [config.audioMaster]);
-
-  const ensureAudioDestinationStream = useCallback(async (): Promise<MediaStream | null> => {
-    await ensureAudioGraph();
-    return mediaDestRef.current?.stream ?? null;
-  }, [ensureAudioGraph]);
-
   // Initialize dedicated OffscreenCanvas render worker once for the stage <canvas>
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1157,19 +994,6 @@ export default function App() {
   useEffect(() => {
     stageControllerRef.current?.setBackgroundImage(bgImageEl);
   }, [bgImageEl]);
-
-  // Persist & apply 2026 Studio Theme (Obsidian Dark vs Daylight Light)
-  useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.classList.toggle('studio-light', studioTheme === 'light');
-      document.documentElement.classList.toggle('dark', studioTheme === 'dark');
-    }
-    try {
-      window.localStorage.setItem('vexora-studio-theme', studioTheme);
-    } catch {
-      // Ignore storage error
-    }
-  }, [studioTheme]);
 
   // Whenever the user switches presets/palettes, transition the studio backdrop to that preset palette
   useEffect(() => {
@@ -1618,51 +1442,6 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, isExporting, drawSingleFrame]);
 
-  const handleTogglePlay = useCallback(async () => {
-    const audioEl = audioRef.current;
-    if (!audioEl || !audioUrl) return;
-
-    if (audioEl.paused) {
-      await ensureAudioGraph();
-      const activeTrim = resolvedTrimRef.current;
-      if (
-        audioEl.currentTime < activeTrim.startSec - 0.05 ||
-        audioEl.currentTime >= activeTrim.endSec - 0.05
-      ) {
-        audioEl.currentTime = activeTrim.startSec;
-        setCurrentTime(activeTrim.startSec);
-      }
-      await audioEl.play().catch(() => undefined);
-      setIsPlaying(true);
-    } else {
-      audioEl.pause();
-      setIsPlaying(false);
-    }
-  }, [audioUrl, ensureAudioGraph]);
-
-  const handleSeek = useCallback((timeSec: number) => {
-    const audioEl = audioRef.current;
-    if (!audioEl) return;
-    const max = Math.max(0, durationRef.current);
-    const clamped = Math.max(0, Math.min(max, Number.isFinite(timeSec) ? timeSec : 0));
-    audioEl.currentTime = clamped;
-    setCurrentTime(clamped);
-  }, []);
-
-  const showTemporaryProjectFeedback = useCallback(
-    (kind: 'ok' | 'error', message: string) => {
-      if (projectFeedbackTimerRef.current !== null) {
-        window.clearTimeout(projectFeedbackTimerRef.current);
-      }
-      setProjectSyncFeedback({ kind, message });
-      projectFeedbackTimerRef.current = window.setTimeout(() => {
-        setProjectSyncFeedback(null);
-        projectFeedbackTimerRef.current = null;
-      }, 2800);
-    },
-    []
-  );
-
   const pushHistoryCheckpoint = useCallback((force = false) => {
     const now = performance.now();
     if (!force && now - lastHistoryPushMsRef.current < 350) return;
@@ -1735,30 +1514,6 @@ export default function App() {
     updateConfigWithHistory(patch, true);
     showTemporaryProjectFeedback('ok', 'Look remixed');
   }, [updateConfigWithHistory, showTemporaryProjectFeedback]);
-
-  const handleToggleCinemaMode = useCallback(() => {
-    setIsCinemaMode((prev) => {
-      if (!prev) {
-        preCinemaPanelsRef.current = { inspector: showInspector, lyrics: showLyricsPanel };
-        setShowInspector(false);
-        setShowLyricsPanel(false);
-        return true;
-      }
-      const restored = preCinemaPanelsRef.current;
-      setShowInspector(restored ? restored.inspector : true);
-      setShowLyricsPanel(restored ? restored.lyrics : true);
-      preCinemaPanelsRef.current = null;
-      return false;
-    });
-  }, [showInspector, showLyricsPanel]);
-
-  const handleCycleSafeAreaMode = useCallback(() => {
-    setSafeAreaMode((prev) => {
-      if (prev === 'off') return 'broadcast-16-9';
-      if (prev === 'broadcast-16-9') return 'reels-9-16';
-      return 'off';
-    });
-  }, []);
 
   const handleCaptureSnapshot = useCallback(() => {
     try {
@@ -2123,34 +1878,6 @@ export default function App() {
     lyricGridDivision,
     estimatedBpm,
   ]);
-
-  const handleSeekAndPlay = async (startSec: number) => {
-    const audioEl = audioRef.current;
-    if (!audioEl) return;
-    await ensureAudioGraph();
-    audioEl.currentTime = startSec;
-    setCurrentTime(startSec);
-    await audioEl.play();
-    setIsPlaying(true);
-  };
-
-  const handlePause = () => {
-    if (audioRef.current && !audioRef.current.paused) {
-      audioRef.current.pause();
-    }
-    setIsPlaying(false);
-  };
-
-  const handleToggleMute = () => {
-    const audioEl = audioRef.current;
-    if (!audioEl) return;
-    audioEl.muted = !audioEl.muted;
-    setIsMuted(audioEl.muted);
-  };
-
-  const handleToggleLoop = () => {
-    setIsLooping((prev) => !prev);
-  };
 
   const handleUploadFile = async (file: File) => {
     const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');

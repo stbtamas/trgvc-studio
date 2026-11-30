@@ -391,10 +391,10 @@ test('buildHevcMjpegFfmpegArgs supports RTX NVENC p4-hq with 32 surfaces and CUD
   assert.ok(args.includes('-temporal-aq'));
 });
 
-test('export media upload limit is configured for 100 GB (102,400 MB)', () => {
-  assert.equal(EXPORT_MAX_UPLOAD_GB, 100);
-  assert.equal(EXPORT_MAX_UPLOAD_MB, 102_400);
-  assert.equal(EXPORT_MAX_UPLOAD_BYTES, 107_374_182_400);
+test('export media upload limit is configured for 1 TB (1,048,576 MB)', () => {
+  assert.equal(EXPORT_MAX_UPLOAD_GB, 1024);
+  assert.equal(EXPORT_MAX_UPLOAD_MB, 1_048_576);
+  assert.equal(EXPORT_MAX_UPLOAD_BYTES, 1_099_511_627_776);
 });
 
 test('formatExportFileSize formats KB, MB, and GB cleanly', () => {

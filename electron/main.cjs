@@ -47,8 +47,16 @@ if (!gotSingleInstanceLock) {
 
 const APP_ROOT_DIR = path.resolve(__dirname, '..');
 
+function resolveUnpackedAppRoot() {
+  const unpacked = APP_ROOT_DIR.replace(/app\.asar([\\/]?)$/i, 'app.asar.unpacked$1');
+  if (unpacked !== APP_ROOT_DIR && fs.existsSync(unpacked)) {
+    return unpacked;
+  }
+  return APP_ROOT_DIR;
+}
+
 function resolveInstallRootDir() {
-  // Packaged layout: <InstallDir>/resources/app/electron/main.cjs
+  // Packaged layout: <InstallDir>/resources/app(.asar)/electron/main.cjs
   const parentName = path.basename(path.dirname(APP_ROOT_DIR)).toLowerCase();
   if (parentName === 'resources') {
     return path.resolve(APP_ROOT_DIR, '..', '..');
@@ -56,9 +64,10 @@ function resolveInstallRootDir() {
   return APP_ROOT_DIR;
 }
 
+const UNPACKED_APP_ROOT_DIR = resolveUnpackedAppRoot();
 const INSTALL_ROOT_DIR = resolveInstallRootDir();
 const LOGS_DIR = path.join(INSTALL_ROOT_DIR, 'logs');
-const SERVER_BUNDLE_PATH = path.join(APP_ROOT_DIR, 'dist-desktop', 'server.cjs');
+const SERVER_BUNDLE_PATH = path.join(UNPACKED_APP_ROOT_DIR, 'dist-desktop', 'server.cjs');
 const WINDOW_ICON_PATH = resolveAppIconPath();
 
 let mainWindow = null;
@@ -127,10 +136,11 @@ function resolveAppIconPath() {
   const candidates = [
     path.join(INSTALL_ROOT_DIR, 'resources', 'windows', 'vexora-studio-by-trgvc.ico'),
     path.join(INSTALL_ROOT_DIR, 'windows', 'vexora-studio-by-trgvc.ico'),
-    path.join(APP_ROOT_DIR, 'build-resources', 'icon.ico'),
-    path.join(APP_ROOT_DIR, 'windows', 'vexora-studio-by-trgvc.ico'),
-    path.join(APP_ROOT_DIR, 'public', 'pwa-512x512.png'),
-    path.join(APP_ROOT_DIR, 'public', 'assets', 'aistudio', 'logoback_18eb1053.png'),
+    path.join(UNPACKED_APP_ROOT_DIR, 'build-resources', 'icon.ico'),
+    path.join(UNPACKED_APP_ROOT_DIR, 'windows', 'vexora-studio-by-trgvc.ico'),
+    path.join(UNPACKED_APP_ROOT_DIR, 'public', 'pwa-512x512.png'),
+    path.join(UNPACKED_APP_ROOT_DIR, 'public', 'pwa-192x192.png'),
+    path.join(UNPACKED_APP_ROOT_DIR, 'public', 'assets', 'aistudio', 'logoback_18eb1053.png'),
   ];
   for (const candidate of candidates) {
     try {
@@ -272,7 +282,7 @@ async function startEmbeddedBackend() {
     NODE_ENV: 'production',
     HOST: '127.0.0.1',
     PORT: String(port),
-    VEXORA_APP_ROOT: APP_ROOT_DIR,
+    VEXORA_APP_ROOT: UNPACKED_APP_ROOT_DIR,
     VEXORA_ENV_DIR: INSTALL_ROOT_DIR,
     VEXORA_USER_CONFIG_DIR: userConfigDir,
     VEXORA_DESKTOP_RUNTIME: 'electron',

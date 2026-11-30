@@ -23,6 +23,9 @@ import {
   X,
 } from 'lucide-react';
 import { ASPECT_RATIOS, VISUALIZER_TEMPLATES } from '../constants/presets';
+import { ExportFormatPanel } from './export-modal/ExportFormatPanel';
+import { MemoryGuardPanel } from './export-modal/MemoryGuardPanel';
+import { ExportDeliveryOptimizerCard } from './export-modal/ExportDeliveryOptimizerCard';
 import type {
   ExportAudioFormatId,
   ExportAudioQuality,
@@ -3168,395 +3171,50 @@ export function ExportModal({
           className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden studio-scroll grid grid-cols-1 lg:grid-cols-12"
         >
           {/* COLUMN 1: FORMAT, RESOLUTION, FPS & CLIP RANGE */}
-          <div className="lg:col-span-4 p-4 space-y-3 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
-            {/* Format Selector */}
-            {isAudioOnly ? (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                    Audio Export Format
-                  </span>
-                  <span className="text-[10.5px] text-[#7c8599]">Est. encode time</span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {EXPORT_AUDIO_FORMATS.map((fmt) => {
-                    const active = audioFormat === fmt.id;
-                    const fmtEst = estimateExportTiming({
-                      totalFrames: 0,
-                      width: dimensions.width,
-                      height: dimensions.height,
-                      gpuAccelerated: exportGpuAcceleration,
-                      streamMode: 'audio-only',
-                      audioFormat: fmt.id,
-                      clipDurationSec: clipDuration,
-                      hasAudioMastering,
-                    });
-                    return (
-                      <button
-                        key={fmt.id}
-                        type="button"
-                        disabled={isBusy}
-                        data-testid={`export-audio-format-${fmt.id}`}
-                        aria-pressed={active}
-                        onClick={() => setAudioFormat(fmt.id)}
-                        className={`p-2 rounded-md border text-left transition-colors ${
-                          active
-                            ? 'bg-[#141c2b] border-[#00d8ff] text-[#f5f5f8]'
-                            : 'bg-[#07090e] border-[rgba(234,241,255,0.1)] text-[#a0a5b4] hover:border-[rgba(234,241,255,0.22)] hover:text-[#f5f5f8]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-[11.5px] font-semibold text-[#f5f5f8] truncate">{fmt.label}</span>
-                          <span className="text-[10px] font-mono tabular-nums text-[#00d8ff] shrink-0">
-                            {formatEtaDuration(fmtEst.estimatedTotalSec)}
-                          </span>
-                        </div>
-                        <p className="text-[10.5px] text-[#8d96aa] mt-0.5 line-clamp-1" title={fmt.description}>
-                          {fmt.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                    Video Format &amp; Codec
-                  </span>
-                  <span className="text-[10.5px] text-[#7c8599]">Est. render time</span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {EXPORT_VIDEO_FORMATS.map((fmt) => {
-                    const active = videoFormat === fmt.id;
-                    const fmtEst = estimateExportTiming({
-                      totalFrames: plannedTotalFrames,
-                      width: dimensions.width,
-                      height: dimensions.height,
-                      gpuAccelerated: exportGpuAcceleration,
-                      hasWebCodecs:
-                        fmt.supportsWebCodecsCopy &&
-                        Boolean(webCodecsProbe) &&
-                        (fmt.id === 'mp4-hevc' || webCodecsProbe?.codec === 'h264'),
-                      hasServerGpu: Boolean(capabilities?.gpuAvailable),
-                      streamMode,
-                      videoFormat: fmt.id,
-                      clipDurationSec: clipDuration,
-                      hasAudioMastering,
-                      aiUpscaleExtraSec: aiUpscaleOverheadSec,
-                    });
-                    return (
-                      <button
-                        key={fmt.id}
-                        type="button"
-                        disabled={isBusy}
-                        data-testid={`export-video-format-${fmt.id}`}
-                        aria-pressed={active}
-                        onClick={() => setVideoFormat(fmt.id)}
-                        className={`p-2 rounded-md border text-left transition-colors ${
-                          active
-                            ? 'bg-[#141c2b] border-[#00d8ff] text-[#f5f5f8]'
-                            : 'bg-[#07090e] border-[rgba(234,241,255,0.1)] text-[#a0a5b4] hover:border-[rgba(234,241,255,0.22)] hover:text-[#f5f5f8]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-[11.5px] font-semibold text-[#f5f5f8] truncate">{fmt.label}</span>
-                          <span className="text-[10px] font-mono tabular-nums text-[#00d8ff] shrink-0">
-                            {formatMinutesHoursDuration(fmtEst.estimatedTotalSec)}
-                          </span>
-                        </div>
-                        <p className="text-[10.5px] text-[#8d96aa] mt-0.5 line-clamp-1" title={fmt.description}>
-                          {fmt.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Resolution + Frame Rate + Embedded Audio (Video Modes) */}
-            {!isAudioOnly && (
-              <>
-                <div className="space-y-1.5 pt-2.5 border-t border-[rgba(234,241,255,0.08)]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                      Resolution
-                    </span>
-                    <span
-                      data-testid="export-modal-resolution"
-                      className="inline-flex items-center gap-1.5 font-mono tabular-nums text-[11px] text-[#f5f5f8] whitespace-nowrap"
-                    >
-                      {aiUpscaleSettings.enabled && (
-                        <span
-                          data-testid="export-ai-4k-badge"
-                          className="inline-flex items-center gap-0.5 text-[10px] font-sans font-semibold text-[#00d8ff]"
-                        >
-                          <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
-                          <span>AI 4K ·</span>
-                        </span>
-                      )}
-                      <span>
-                        {dimensions.width}×{dimensions.height} ({ratioMeta.label})
-                      </span>
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1 bg-[#07090e] p-1 rounded-md border border-[rgba(234,241,255,0.1)]">
-                    {EXPORT_RESOLUTIONS.map((res) => {
-                      const active = exportResolution === res.id;
-                      const tierDims = getResolutionDimensions(aspectRatio, res.id);
-                      return (
-                        <button
-                          key={res.id}
-                          type="button"
-                          disabled={isBusy}
-                          data-testid={`export-res-${res.id}`}
-                          title={`${res.label} (${res.qualityTag}) · ${tierDims.width} × ${tierDims.height}`}
-                          aria-pressed={active}
-                          onClick={() => onChangeResolution(res.id)}
-                          className={`py-1 px-1.5 rounded text-[11.5px] font-medium transition-colors whitespace-nowrap ${
-                            active
-                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
-                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                          }`}
-                        >
-                          {res.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p
-                    data-testid="export-target-bitrate"
-                    className="text-[10.5px] font-mono tabular-nums text-[#8d96aa] truncate"
-                    title={`${dimensions.label} (${dimensions.qualityTag}) · ${targetBitrateLabel} · ${dimensions.totalPixels.toLocaleString()} px (${dimensions.megapixelsLabel}) · ${audioModeText}`}
-                  >
-                    {dimensions.qualityTag} · {targetBitrateLabel} · {dimensions.megapixelsLabel} · {audioModeText}
-                  </p>
-                </div>
-
-                {/* Frame Rate & Embedded Audio Side-by-Side */}
-                <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-[rgba(234,241,255,0.08)]">
-                  <div className="space-y-1">
-                    <span className="block text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                      Frame Rate
-                    </span>
-                    <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
-                      {EXPORT_FPS_OPTIONS.map((fpsOption) => {
-                        const active = exportFps === fpsOption;
-                        return (
-                          <button
-                            key={fpsOption}
-                            type="button"
-                            disabled={isBusy}
-                            data-testid={`export-fps-${fpsOption}`}
-                            aria-pressed={active}
-                            onClick={() => onChangeFps(fpsOption)}
-                            className={`py-1 px-1.5 rounded text-[11px] font-mono tabular-nums font-medium transition-colors whitespace-nowrap ${
-                              active
-                                ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
-                                : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                            }`}
-                          >
-                            {fpsOption} FPS
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {!isVideoOnly && (videoFormat === 'mp4-hevc' || videoFormat === 'mp4-h264') && (
-                    <div className="space-y-1">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                        <Volume2 className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
-                        <span>Audio Track</span>
-                      </span>
-                      <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
-                        {(
-                          [
-                            {
-                              id: 'original',
-                              label: 'Original',
-                              title: 'Preserve original audio quality (stream copy or lossless ALAC)',
-                            },
-                            {
-                              id: 'aac-320',
-                              label: 'AAC 320k',
-                              title: 'High-bitrate AAC 320 kbps for social/mobile compatibility',
-                            },
-                          ] as const
-                        ).map((opt) => {
-                          const active = exportAudioQuality === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              disabled={isBusy}
-                              data-testid={`export-audio-${opt.id}`}
-                              title={opt.title}
-                              aria-pressed={active}
-                              onClick={() => onChangeAudioQuality(opt.id)}
-                              className={`py-1 px-1.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-                                active
-                                  ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
-                                  : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-
-            {/* Clip Range */}
-            <div className="space-y-1.5 pt-2.5 border-t border-[rgba(234,241,255,0.08)]">
-              <span className="block text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                Clip Range
-              </span>
-              <div className="grid grid-cols-3 gap-1 bg-[#07090e] p-0.5 rounded-md border border-[rgba(234,241,255,0.1)]">
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  data-testid="export-range-full"
-                  aria-pressed={rangeMode === 'full'}
-                  onClick={() => setRangeMode('full')}
-                  className={`py-1.5 px-1.5 text-[11px] font-medium rounded transition-colors truncate ${
-                    rangeMode === 'full'
-                      ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
-                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                  }`}
-                >
-                  {resolvedTrim.isTrimmed
-                    ? `Trim (${formatTimecode(resolvedTrim.trimmedDuration)})`
-                    : `Full (${formatTimecode(duration)})`}
-                </button>
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  data-testid="export-range-custom"
-                  aria-pressed={rangeMode === 'custom'}
-                  onClick={() => setRangeMode('custom')}
-                  className={`py-1.5 px-1.5 text-[11px] font-medium rounded transition-colors truncate ${
-                    rangeMode === 'custom'
-                      ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
-                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                  }`}
-                >
-                  Custom
-                </button>
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  data-testid="export-range-preview"
-                  aria-pressed={rangeMode === 'preview'}
-                  onClick={() => setRangeMode('preview')}
-                  className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 text-[11px] font-medium rounded transition-colors truncate ${
-                    rangeMode === 'preview'
-                      ? 'bg-[#00d8ff]/15 text-[#00d8ff] border border-[#00d8ff]/60'
-                      : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                  }`}
-                >
-                  <PlayCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                  <span className="truncate">5s Test</span>
-                </button>
-              </div>
-
-              {rangeMode === 'custom' && (
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div>
-                    <label htmlFor="export-start" className="block text-[10.5px] text-[#a0a5b4] mb-0.5">
-                      Start (sec)
-                    </label>
-                    <input
-                      id="export-start"
-                      type="number"
-                      min={minBound}
-                      max={Math.max(minBound, maxBound - 1)}
-                      step={0.5}
-                      disabled={isBusy}
-                      value={startSec}
-                      onChange={(e) => setStartSec(Number(e.target.value))}
-                      className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="export-end" className="block text-[10.5px] text-[#a0a5b4] mb-0.5">
-                      End (sec)
-                    </label>
-                    <input
-                      id="export-end"
-                      type="number"
-                      min={Math.min(maxBound, minBound + 1)}
-                      max={maxBound}
-                      step={0.5}
-                      disabled={isBusy}
-                      value={endSec}
-                      onChange={(e) => setEndSec(Number(e.target.value))}
-                      className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {rangeMode === 'preview' && (
-                <div
-                  data-testid="export-preview-buffer-controls"
-                  className="rounded-md bg-[#07090e] border border-[#00d8ff]/35 p-2.5 space-y-2 mt-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] text-[#c5cde0]">
-                      {previewWindow.durationSec.toFixed(0)}s sync verification buffer
-                    </span>
-                    {firstLyricAnchor && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        data-testid="export-preview-lyric-anchor-btn"
-                        onClick={() => setPreviewBufferStartSec(firstLyricAnchor.startSec)}
-                        className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#141a26] hover:bg-[#1c2537] border border-[#00d8ff]/40 text-[#00d8ff] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        1st Lyric ({formatTimecode(firstLyricAnchor.startSec)})
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 items-end">
-                    <div>
-                      <label htmlFor="export-preview-start" className="block text-[10px] text-[#a0a5b4] mb-0.5">
-                        Start (sec)
-                      </label>
-                      <input
-                        id="export-preview-start"
-                        data-testid="export-preview-start-input"
-                        type="number"
-                        min={previewBoundMin}
-                        max={Math.max(previewBoundMin, Number((previewBoundMax - previewWindow.durationSec).toFixed(2)))}
-                        step={0.5}
-                        disabled={isBusy}
-                        value={previewWindow.startSec}
-                        onChange={(e) => setPreviewBufferStartSec(Number(e.target.value))}
-                        className="w-full px-2 py-1 text-xs font-mono tabular-nums bg-[#0b0e16] border border-[rgba(234,241,255,0.14)] rounded text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
-                      />
-                    </div>
-                    <div className="px-2 py-1 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] text-[11px] font-mono tabular-nums text-center">
-                      <span data-testid="export-preview-window-readout" className="text-[#00d8ff] font-semibold">
-                        {formatTimecode(previewWindow.startSec)}–{formatTimecode(previewWindow.endSec)}
-                      </span>
-                    </div>
-                  </div>
-                  {previewWindow.anchoredLyricText && (
-                    <p data-testid="export-preview-lyric-snippet" className="text-[10.5px] text-[#9be8ff] truncate">
-                      Lyric: &ldquo;{previewWindow.anchoredLyricText}&rdquo;
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <ExportFormatPanel
+            isAudioOnly={isAudioOnly}
+            isVideoOnly={isVideoOnly}
+            isBusy={isBusy}
+            streamMode={streamMode}
+            audioFormat={audioFormat}
+            onChangeAudioFormat={setAudioFormat}
+            videoFormat={videoFormat}
+            onChangeVideoFormat={setVideoFormat}
+            aspectRatio={config.aspectRatio}
+            ratioLabel={ratioMeta.label}
+            exportResolution={exportResolution}
+            onChangeResolution={onChangeResolution}
+            dimensions={dimensions}
+            aiUpscaleEnabled={aiUpscaleSettings.enabled}
+            aiUpscaleOverheadSec={aiUpscaleOverheadSec}
+            targetBitrateLabel={targetBitrateLabel}
+            audioModeText={audioModeText}
+            exportFps={exportFps}
+            onChangeFps={onChangeFps}
+            exportAudioQuality={exportAudioQuality}
+            onChangeAudioQuality={onChangeAudioQuality}
+            exportGpuAcceleration={exportGpuAcceleration}
+            webCodecsProbe={webCodecsProbe}
+            capabilities={capabilities}
+            plannedTotalFrames={plannedTotalFrames}
+            clipDuration={clipDuration}
+            hasAudioMastering={hasAudioMastering}
+            rangeMode={rangeMode}
+            onChangeRangeMode={setRangeMode}
+            resolvedTrim={resolvedTrim}
+            duration={duration}
+            minBound={minBound}
+            maxBound={maxBound}
+            startSec={startSec}
+            endSec={endSec}
+            onChangeStartSec={setStartSec}
+            onChangeEndSec={setEndSec}
+            previewWindow={previewWindow}
+            previewBoundMin={previewBoundMin}
+            previewBoundMax={previewBoundMax}
+            firstLyricAnchor={firstLyricAnchor}
+            onChangePreviewBufferStartSec={setPreviewBufferStartSec}
+          />
 
           {/* COLUMN 2: HARDWARE ENGINE, SAFE MODE, AI UPSCALE & DELIVERY OPTIMIZER */}
           <div className="lg:col-span-4 p-4 space-y-3 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
@@ -3740,174 +3398,21 @@ export function ExportModal({
                 </div>
 
                 {/* RAM & GPU Memory Guard — Manual Sensitivity + Hard RAM Ceiling (Full Quality Preserved) */}
-                <div
-                  data-testid="export-memory-guard-card"
-                  className="p-2.5 rounded-md border border-emerald-400/25 bg-emerald-500/[0.045] space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8] select-none">
-                      <ShieldCheck
-                        className="w-3.5 h-3.5 shrink-0 text-emerald-400"
-                        aria-hidden="true"
-                      />
-                      <span>RAM &amp; GPU Memory Guard</span>
-                    </div>
-                    <span className="text-[10px] font-mono tabular-nums text-emerald-300/95 shrink-0">
-                      Limit {resourceBudget.systemRamCeilingPct}% RAM
-                    </span>
-                  </div>
-
-                  {/* Manual Sensitivity Selector: Aggressive / Standard / Relaxed */}
-                  <div
-                    className="grid grid-cols-3 gap-1 bg-[#070a10] p-0.5 rounded border border-[rgba(234,241,255,0.12)]"
-                    role="radiogroup"
-                    aria-label="RAM and GPU Memory Guard sensitivity"
-                  >
-                    {MEMORY_GUARD_SENSITIVITY_ORDER.map((level) => {
-                      const prof = MEMORY_GUARD_SENSITIVITY_PROFILES[level];
-                      const active = guardSensitivity === level;
-                      return (
-                        <button
-                          key={level}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          disabled={isBusy}
-                          data-testid={`export-guard-sensitivity-${level}`}
-                          title={prof.description}
-                          onClick={() => {
-                            setGuardSensitivity(level);
-                            saveGuardSensitivity(level);
-                            if (level === 'aggressive') {
-                              setGpuPipelinePreference('server-nvenc');
-                            }
-                          }}
-                          className={`py-1 px-1.5 rounded text-[10.5px] font-medium transition-colors whitespace-nowrap disabled:opacity-45 ${
-                            active
-                              ? level === 'aggressive'
-                                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/55'
-                                : level === 'standard'
-                                  ? 'bg-[#00d8ff]/15 text-[#8cecff] border border-[#00d8ff]/50'
-                                  : 'bg-amber-500/15 text-amber-200 border border-amber-400/45'
-                              : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
-                          }`}
-                        >
-                          {prof.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <p
-                    data-testid="export-guard-sensitivity-desc"
-                    className="text-[10px] text-[#9aa3b5] leading-snug"
-                  >
-                    {activeGuardProfile.description}
-                  </p>
-
-                  {/* Live PC System RAM & Hard Ceiling Meter */}
-                  {serverMemory && (
-                    <div
-                      data-testid="export-memory-guard-meter"
-                      className="space-y-1 pt-0.5"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums">
-                        <span className="text-[#c5cde0]">
-                          PC RAM: {(serverMemory.usedMb / 1024).toFixed(1)} /{' '}
-                          {(serverMemory.totalMb / 1024).toFixed(1)} GB (
-                          {Math.round(serverMemory.usedRatio * 100)}%)
-                        </span>
-                        <span
-                          className={
-                            resourceBudget.systemPressureLevel === 'critical'
-                              ? 'text-rose-300'
-                              : resourceBudget.systemPressureLevel === 'elevated'
-                                ? 'text-amber-300'
-                                : 'text-emerald-300/90'
-                          }
-                        >
-                          {(serverMemory.freeMb / 1024).toFixed(1)} GB free
-                        </span>
-                      </div>
-                      <div className="relative h-1.5 w-full rounded-full bg-[#090d14] border border-[rgba(234,241,255,0.1)] overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-300 ${
-                            resourceBudget.systemPressureLevel === 'critical'
-                              ? 'bg-rose-400'
-                              : resourceBudget.systemPressureLevel === 'elevated'
-                                ? 'bg-amber-400'
-                                : 'bg-emerald-400'
-                          }`}
-                          style={{
-                            width: `${Math.min(100, Math.max(4, Math.round(serverMemory.usedRatio * 100)))}%`,
-                          }}
-                        />
-                        <div
-                          aria-hidden="true"
-                          title={`Memory Guard pause ceiling: ${resourceBudget.systemRamCeilingPct}%`}
-                          className="absolute top-0 bottom-0 w-0.5 bg-[#f5f5f8]/80"
-                          style={{ left: `${resourceBudget.systemRamCeilingPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {recoveredFromExportCrash && (
-                    <div
-                      data-testid="export-crash-recovery-notice"
-                      className="text-[10px] text-amber-300/95 leading-snug border-l-2 border-amber-400/70 pl-2"
-                    >
-                      Crash recovery active: Aggressive Guard &amp; Server GPU/FFmpeg encoder engaged at full requested quality.
-                    </div>
-                  )}
-
-                  <div
-                    data-testid="export-memory-guard-budget"
-                    className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-emerald-300/95"
-                  >
-                    <span className="truncate">
-                      {resourceBudget.maxWorkers}× worker · {resourceBudget.chunkFrameCount}f burst · recycle {resourceBudget.workerRecycleFrames}f
-                    </span>
-                    <span className="shrink-0">
-                      {isBusy && (workerRecycleCount > 0 || memoryPauseCount > 0)
-                        ? `Recycled ${workerRecycleCount}×${memoryPauseCount > 0 ? ` · Guard ${memoryPauseCount}×` : ''}`
-                        : `~${resourceBudget.estimatedPeakBufferMb} MB peak`}
-                    </span>
-                  </div>
-
-                  <div className="pt-1.5 border-t border-[rgba(234,241,255,0.08)] flex items-center justify-between gap-2">
-                    <div
-                      data-testid="export-gc-status"
-                      className="text-[10px] text-[#98a1b5] truncate min-w-0 flex-1"
-                    >
-                      {lastGcReport ? (
-                        <span className="text-emerald-300">{lastGcReport.summary}</span>
-                      ) : (
-                        (() => {
-                          const stats = getOffscreenTextureRegistryStats();
-                          return `Pre-flight GPU GC ready (${stats.textureCount} cached · ~${stats.estimatedVramMb.toFixed(1)} MB)`;
-                        })()
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="export-purge-gpu-btn"
-                      disabled={isBusy || isPurgingGpuCache}
-                      onClick={async () => {
-                        setIsPurgingGpuCache(true);
-                        try {
-                          const report = await prepareSafeExportGpuMemory({ yieldTicks: 2 });
-                          setLastGcReport(report);
-                        } finally {
-                          setIsPurgingGpuCache(false);
-                        }
-                      }}
-                      className="px-2 py-0.5 rounded bg-[#151b29] hover:bg-[#1e273b] border border-[rgba(234,241,255,0.16)] text-[10px] font-medium text-[#d6dff2] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      {isPurgingGpuCache ? 'Purging...' : 'Purge GPU Cache'}
-                    </button>
-                  </div>
-                </div>
+                <MemoryGuardPanel
+                  guardSensitivity={guardSensitivity}
+                  onChangeGuardSensitivity={setGuardSensitivity}
+                  onForceServerGpuPipeline={() => setGpuPipelinePreference('server-nvenc')}
+                  resourceBudget={resourceBudget}
+                  serverMemory={serverMemory}
+                  recoveredFromExportCrash={recoveredFromExportCrash}
+                  isBusy={isBusy}
+                  workerRecycleCount={workerRecycleCount}
+                  memoryPauseCount={memoryPauseCount}
+                  lastGcReport={lastGcReport}
+                  onChangeLastGcReport={setLastGcReport}
+                  isPurgingGpuCache={isPurgingGpuCache}
+                  onChangeIsPurgingGpuCache={setIsPurgingGpuCache}
+                />
 
                 {/* Automated 4K AI Keyframe Upscaling */}
                 <ExportAiUpscaleSection
@@ -3927,102 +3432,22 @@ export function ExportModal({
                 />
 
                 {/* Pro Audio/Video Delivery Optimizer */}
-                <div
-                  data-testid="export-av-optimizer-card"
-                  className="p-2.5 rounded-md border border-[rgba(234,241,255,0.1)] bg-[#07090e] space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
-                      <Sliders className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                      <span>Delivery Presets &amp; Size Solver</span>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="export-av-optimizer-toggle"
-                      disabled={isBusy}
-                      onClick={() => setShowAvOptimizer((v) => !v)}
-                      className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] text-[#00d8ff] transition-colors"
-                    >
-                      {showAvOptimizer ? 'Hide' : 'Open'}
-                    </button>
-                  </div>
-
-                  {showAvOptimizer && (() => {
-                    const clipLenSec = Math.max(1, clipEnd - clipStart);
-                    const sizePlan = computeBitrateForTargetFileSizeMb(exportTargetMb, clipLenSec, 192);
-                    const hwPlan = planHardwareEncodingOptimization({
-                      width: dimensions.width,
-                      height: dimensions.height,
-                      fps: exportFps,
-                      cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8,
-                      hasWebCodecs: Boolean(webCodecsProbe),
-                      hasServerGpu: Boolean(capabilities?.gpuAvailable),
-                      darkBackground: true,
-                    });
-                    const quickIds = ['yt-4k60', 'yt-1080p60', 'tiktok-hd60', 'discord-10mb', 'discord-50mb', 'broadcast-rec709'];
-                    return (
-                      <div data-testid="export-av-optimizer-body" className="space-y-2 pt-2 border-t border-[rgba(234,241,255,0.09)]">
-                        <div className="grid grid-cols-3 gap-1">
-                          {quickIds.map((id) => {
-                            const prof = VIDEO_DELIVERY_PROFILES.find((p) => p.id === id);
-                            if (!prof) return null;
-                            return (
-                              <button
-                                key={id}
-                                type="button"
-                                disabled={isBusy}
-                                data-testid={`export-quick-delivery-${id}`}
-                                onClick={() => {
-                                  onChangeResolution(prof.exportResolution);
-                                  onChangeFps(prof.exportFps);
-                                  if (prof.codec === 'hevc') setVideoFormat('mp4-hevc');
-                                  else if (prof.codec === 'vp9') setVideoFormat('webm-vp9');
-                                  else setVideoFormat('mp4-h264');
-                                  if (prof.maxFileMb) setExportTargetMb(prof.maxFileMb);
-                                }}
-                                className="px-1.5 py-1 rounded bg-[#0c101a] hover:bg-[#141b2c] border border-[rgba(234,241,255,0.1)] hover:border-[#00d8ff]/45 text-left transition-colors"
-                              >
-                                <div className="text-[10.5px] font-medium text-[#f5f5f8] truncate">{prof.name}</div>
-                                <div className="text-[9px] font-mono text-[#8d96aa] truncate">{prof.exportResolution.toUpperCase()} · {prof.exportFps}fps</div>
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        <div className="p-2 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] space-y-1">
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-[10px] font-mono uppercase text-[#8d96aa]">
-                              Size Solver ({Math.round(clipLenSec)}s)
-                            </span>
-                            <div className="flex items-center gap-1">
-                              {[10, 16, 50, 100].map((mb) => (
-                                <button
-                                  key={mb}
-                                  type="button"
-                                  onClick={() => setExportTargetMb(mb)}
-                                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono border ${
-                                    exportTargetMb === mb
-                                      ? 'bg-[#00d8ff]/20 border-[#00d8ff]/50 text-[#00d8ff]'
-                                      : 'bg-[#111521] border-[rgba(234,241,255,0.1)] text-[#98a1b5]'
-                                  }`}
-                                >
-                                  {mb}MB
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[#cbd3e3]">
-                            <span>Bitrate: <strong className="text-[#00d8ff]">{sizePlan.videoBitrateMbps} Mbps</strong></span>
-                            <span>Rec: <strong className="text-[#f5f5f8]">{sizePlan.recommendedResolution.toUpperCase()}</strong></span>
-                          </div>
-                          <p className="text-[9.5px] text-[#8d96aa] leading-snug">
-                            Advisor: {hwPlan.recommendedWorkers}w · {hwPlan.ringBufferFrames}f buffer (~{hwPlan.estimatedFrameMemoryMb} MB) · Thermal: {hwPlan.thermalRisk}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
+                <ExportDeliveryOptimizerCard
+                  isBusy={isBusy}
+                  showAvOptimizer={showAvOptimizer}
+                  onToggleShowAvOptimizer={() => setShowAvOptimizer((v) => !v)}
+                  clipStart={clipStart}
+                  clipEnd={clipEnd}
+                  exportTargetMb={exportTargetMb}
+                  onChangeExportTargetMb={setExportTargetMb}
+                  dimensions={dimensions}
+                  exportFps={exportFps}
+                  hasWebCodecs={Boolean(webCodecsProbe)}
+                  hasServerGpu={Boolean(capabilities?.gpuAvailable)}
+                  onChangeResolution={onChangeResolution}
+                  onChangeFps={onChangeFps}
+                  onChangeVideoFormat={setVideoFormat}
+                />
               </>
             ) : (
               /* Audio-Only Mastering & Stem Details in Column 2 */

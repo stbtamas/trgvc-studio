@@ -7,6 +7,8 @@ import {
   shouldAutoLaunchStudio,
   type StudioSectionId,
 } from './utils/promoShell';
+import { initPromoInteractions } from './promoInit';
+import './styles/promo.css';
 import './index.css';
 
 declare global {
@@ -97,6 +99,7 @@ function showPromoPage(anchorId?: string) {
 
 window.__launchVexoraStudio = launchStudio;
 window.__showVexoraPromo = showPromoPage;
+initPromoInteractions();
 
 const autoLaunch = shouldAutoLaunchStudio({
   search: window.location.search,

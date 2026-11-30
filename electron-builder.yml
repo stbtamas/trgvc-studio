@@ -6,13 +6,21 @@ buildDependenciesFromSource: false
 directories:
   buildResources: build-resources
   output: release
-asar: false
+asar: true
+asarUnpack:
+  - dist-desktop/server.cjs
+  - dist/**/*
+  - public/**/*
+  - package.json
+  - metadata.json
+  - firebase-applet-config.json
 files:
   - dist/**/*
   - dist-desktop/server.cjs
   - electron/**/*
   - firebase-applet-config.json
   - metadata.json
+  - public/pwa-192x192.png
   - public/pwa-512x512.png
   - public/assets/**/*
   - .env.example

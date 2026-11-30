@@ -152,6 +152,12 @@ import {
   PRODUCTION_MAX_MULTI_FILES,
 } from '../utils/mediaIngestEngine';
 import type { VideoEditorExportJob } from '../utils/videoEditorExportBridge';
+import {
+  VideoEditorHeader,
+  type VideoEditorInspectorTabId,
+} from './video-editor/VideoEditorHeader';
+import { VideoEditorVerticalToolbar } from './video-editor/VideoEditorVerticalToolbar';
+import { VideoToolsCatalogPanel } from './video-editor/VideoToolsCatalogPanel';
 
 export interface VideoEditorModalProps {
   isOpen: boolean;
@@ -163,7 +169,7 @@ export interface VideoEditorModalProps {
   onNotify?: (message: string) => void;
 }
 
-type InspectorTabId = 'edit' | 'transitions' | 'color' | 'titles' | 'tools200' | 'export';
+type InspectorTabId = VideoEditorInspectorTabId;
 
 interface UploadedVideoAsset {
   file: File | null;
@@ -610,17 +616,6 @@ function downloadTextArtifact(content: string, filename: string, mime: string): 
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const FEATURE_GROUP_FILTERS: ReadonlyArray<{ id: 'all' | ProVideoFeatureGroup; label: string }> = [
-  { id: 'all', label: 'All (200)' },
-  { id: 'color-grade', label: 'Color (40)' },
-  { id: 'transition', label: 'Transitions (24)' },
-  { id: 'speed', label: 'Speed (24)' },
-  { id: 'crop', label: 'Crop (24)' },
-  { id: 'vfx', label: 'VFX (24)' },
-  { id: 'title', label: 'Titles (24)' },
-  { id: 'format-recipe', label: 'Formats (20)' },
-  { id: 'nle-tool', label: 'NLE (20)' },
-];
 
 export function VideoEditorModal({
   isOpen,
@@ -3363,172 +3358,25 @@ export function VideoEditorModal({
         }
       >
         {/* ADOBE PREMIERE PRO CC TOP WORKSPACE BAR */}
-        <header className="h-9 px-3 border-b border-[#2f2f2f] bg-[#1d1d1d] flex items-center justify-between gap-2 shrink-0">
-          {/* Left: Premiere-style Monogram & Sequence Name */}
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center justify-center w-5 h-5 rounded-[3px] bg-[#1a1830] border border-[#9999ff]/60 text-[#b2b2ff] text-[10px] font-bold tracking-tight shrink-0">
-              Pr
-            </span>
-            <h2
-              id="video-editor-modal-title"
-              className="text-[12px] font-semibold text-[#e4e4e4] truncate leading-none"
-            >
-              {studioTrackTitle || 'Sequence 01'}
-            </h2>
-          </div>
-
-          {/* Center: Premiere Pro CC Workspace Switcher (Editing | Color | Effects | Audio | Export) */}
-          <nav
-            aria-label="Premiere workspace presets"
-            data-testid="premiere-workspace-switcher"
-            className="hidden md:flex items-center gap-0.5 h-full"
-          >
-            {(
-              [
-                { id: 'editing', label: 'Editing', tab: 'edit' as InspectorTabId },
-                { id: 'transitions', label: 'Transitions', tab: 'transitions' as InspectorTabId },
-                { id: 'color', label: 'Color', tab: 'color' as InspectorTabId },
-                { id: 'graphics', label: 'Graphics', tab: 'titles' as InspectorTabId },
-                { id: 'effects', label: 'Effects', tab: 'tools200' as InspectorTabId },
-              ] as const
-            ).map((ws) => {
-              const isActive = activeTab === ws.tab;
-              return (
-                <button
-                  key={ws.id}
-                  type="button"
-                  onClick={() => setActiveTab(ws.tab)}
-                  className={`relative h-full px-3 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'text-[#2d8ceb] font-semibold'
-                      : 'text-[#a3a3a3] hover:text-[#e4e4e4]'
-                  }`}
-                >
-                  {ws.label}
-                  {isActive && (
-                    <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-[#2d8ceb]" />
-                  )}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={handleOpenInExportMediaStudio}
-              className="relative h-full px-3 text-[11px] font-medium text-[#a3a3a3] hover:text-[#2d8ceb] transition-colors whitespace-nowrap"
-            >
-              Export
-            </button>
-          </nav>
-
-          {/* Right: Aspect Ratio, Instant Import, Safe Guides & Export Media Studio GPU CTA */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              data-testid="video-editor-bin-toggle"
-              aria-pressed={showMediaBin}
-              onClick={() => setShowMediaBin((v) => !v)}
-              title="Toggle Project Bin panel"
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border transition-colors whitespace-nowrap ${
-                showMediaBin
-                  ? 'bg-[#233245] border-[#2d8ceb]/70 text-[#8fc7ff]'
-                  : 'bg-[#262626] border-[#383838] text-[#a3a3a3] hover:text-[#e4e4e4]'
-              }`}
-            >
-              <FolderOpen className="w-3 h-3" />
-              <span className="hidden xl:inline">Project</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="video-editor-import-btn"
-              disabled={isImporting}
-              onClick={() => void handleTriggerVideoImport()}
-              title="Instant zero-CPU import (supports 50GB+ & 1TB raw files)"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[#262626] hover:bg-[#323232] border border-[#3e3e3e] text-[#e4e4e4] transition-colors whitespace-nowrap"
-            >
-              {isImporting ? (
-                <Loader2 className="w-3 h-3 animate-spin text-[#2d8ceb]" />
-              ) : (
-                <Upload className="w-3 h-3 text-[#2d8ceb]" />
-              )}
-              <span>{isImporting ? 'Indexing...' : 'Import'}</span>
-            </button>
-
-            {/* Compact Aspect Ratio Switcher */}
-            <div
-              role="group"
-              aria-label="Sequence aspect ratio"
-              className="hidden xl:inline-flex items-center rounded-[3px] bg-[#141414] border border-[#2f2f2f] p-0.5"
-            >
-              {(['16:9', '9:16', '1:1'] as const).map((aspect) => (
-                <button
-                  key={aspect}
-                  type="button"
-                  onClick={() => setTransform((prev) => ({ ...prev, targetAspect: aspect }))}
-                  className={`px-1.5 py-0.5 text-[10px] font-mono rounded-[2px] transition-colors ${
-                    transform.targetAspect === aspect
-                      ? 'bg-[#2d8ceb] text-white font-semibold'
-                      : 'text-[#8e8e8e] hover:text-[#e4e4e4]'
-                  }`}
-                >
-                  {aspect}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              aria-pressed={titleOverlay.showSafeGuides}
-              onClick={() => runNleAction('nle-safe-guides')}
-              title="Toggle Safe Margins"
-              aria-label="Toggle Broadcast Safe Area Guides"
-              className={`p-1 rounded-[3px] border transition-colors ${
-                titleOverlay.showSafeGuides
-                  ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
-                  : 'bg-[#262626] border-[#383838] text-[#8e8e8e] hover:text-[#e4e4e4]'
-              }`}
-            >
-              <Frame className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={titleOverlay.showTimecodeBurnIn}
-              onClick={() => runNleAction('nle-timecode-burn')}
-              title="Toggle SMPTE Timecode Overlay"
-              aria-label="Toggle SMPTE Timecode Burn-In"
-              className={`p-1 rounded-[3px] border transition-colors ${
-                titleOverlay.showTimecodeBurnIn
-                  ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
-                  : 'bg-[#262626] border-[#383838] text-[#8e8e8e] hover:text-[#e4e4e4]'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="video-editor-open-export-studio-btn"
-              onClick={handleOpenInExportMediaStudio}
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[3px] bg-[#2d8ceb] hover:bg-[#419bf5] text-white transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export Media Studio</span>
-            </button>
-
-            {!isDocked && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close Video Editor Studio"
-                data-testid="video-editor-close-btn"
-                className="p-1 rounded-[3px] text-[#8e8e8e] hover:text-[#e4e4e4] hover:bg-[#2a2a2a] transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        </header>
+        <VideoEditorHeader
+          studioTrackTitle={studioTrackTitle}
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          showMediaBin={showMediaBin}
+          onToggleMediaBin={() => setShowMediaBin((v) => !v)}
+          isImporting={isImporting}
+          onTriggerImport={() => void handleTriggerVideoImport()}
+          targetAspect={transform.targetAspect}
+          onChangeTargetAspect={(aspect) =>
+            setTransform((prev) => ({ ...prev, targetAspect: aspect }))
+          }
+          showSafeGuides={titleOverlay.showSafeGuides}
+          showTimecodeBurnIn={titleOverlay.showTimecodeBurnIn}
+          onRunNleAction={runNleAction}
+          onOpenExportStudio={handleOpenInExportMediaStudio}
+          isDocked={isDocked}
+          onClose={onClose}
+        />
 
         {/* AUTHENTIC ADOBE PREMIERE PRO CC 4-QUADRANT DOCKED WORKSTATION */}
         <div
@@ -3872,118 +3720,42 @@ export function VideoEditorModal({
             } lg:row-start-2 min-h-0 min-w-0 flex border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden`}
           >
             {/* Premiere Pro CC Vertical Editing Tool Bar */}
-            <div
-              role="toolbar"
-              aria-label="Premiere vertical editing tools"
-              data-testid="premiere-vertical-toolbar"
-              className="w-9 shrink-0 bg-[#232323] border-r border-[#2f2f2f] py-1.5 flex flex-col items-center gap-1 select-none"
-            >
-              <button
-                type="button"
-                aria-pressed={toolMode === 'select' && !multiSelectMode}
-                onClick={() => {
-                  setToolMode('select');
-                  setMultiSelectMode(false);
-                }}
-                title="Selection Tool (V)"
-                className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
-                  toolMode === 'select' && !multiSelectMode
-                    ? 'bg-[#2d8ceb] text-white'
-                    : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
-                }`}
-              >
-                <MousePointer2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                data-testid="premiere-vertical-multiselect-btn"
-                aria-pressed={multiSelectMode}
-                onClick={() => {
-                  setToolMode('select');
-                  setMultiSelectMode((m) => !m);
-                }}
-                title="Multi-Select Mode (Click clips or Shift+drag marquee)"
-                aria-label="Multi-Select Mode"
-                className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
-                  multiSelectMode
-                    ? 'bg-[#2d8ceb] text-white'
-                    : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
-                }`}
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-pressed={toolMode === 'razor'}
-                onClick={() => {
-                  setToolMode('razor');
-                  setMultiSelectMode(false);
-                }}
-                title="Razor Tool (C)"
-                className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
-                  toolMode === 'razor'
-                    ? 'bg-[#2d8ceb] text-white'
-                    : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
-                }`}
-              >
-                <Scissors className="w-3.5 h-3.5" />
-              </button>
-              <span className="w-5 h-px bg-[#333333] my-0.5" />
-              <button
-                type="button"
-                aria-pressed={snapEnabled}
-                onClick={() => setSnapEnabled((s) => !s)}
-                title="Snap in Timeline (S)"
-                className={`w-7 h-7 rounded-[3px] flex items-center justify-center transition-colors ${
-                  snapEnabled
-                    ? 'bg-[#233245] text-[#2d8ceb] border border-[#2d8ceb]/50'
-                    : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
-                }`}
-              >
-                <Magnet className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  pushTimelineHistory();
-                  const mk: TimelineMarker = {
-                    id: `mk-${Date.now()}`,
-                    timeSec: Number(playheadSec.toFixed(2)),
-                    label: `Marker ${markers.length + 1}`,
-                    color: '#f59e0b',
-                  };
-                  setMarkers((prev) => [...prev, mk].sort((a, b) => a.timeSec - b.timeSec));
-                  showNotice(`Added "${mk.label}" at ${mk.timeSec.toFixed(2)}s`);
-                }}
-                title="Add Marker (M)"
-                className="w-7 h-7 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-amber-300 hover:bg-[#323232] transition-colors"
-              >
-                <Flag className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={handleAddDemoClip}
-                title="Append Clip to V1"
-                className="w-7 h-7 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-white hover:bg-[#323232] transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                data-testid="premiere-vertical-trash-btn"
-                disabled={
-                  clips.length === 0 &&
-                  selectedOverlayIds.length === 0 &&
-                  selectedAudioIds.length === 0
-                }
-                onClick={handleDeleteCurrentSelection}
-                title="Delete Selected Timeline Items (Delete / Backspace)"
-                aria-label="Delete Selected Timeline Items"
-                className="w-7 h-7 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-red-300 hover:bg-red-500/20 disabled:opacity-30 transition-colors mt-auto"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <VideoEditorVerticalToolbar
+              toolMode={toolMode}
+              multiSelectMode={multiSelectMode}
+              snapEnabled={snapEnabled}
+              canDeleteSelection={
+                clips.length > 0 ||
+                selectedOverlayIds.length > 0 ||
+                selectedAudioIds.length > 0
+              }
+              onSelectPointerTool={() => {
+                setToolMode('select');
+                setMultiSelectMode(false);
+              }}
+              onToggleMultiSelectMode={() => {
+                setToolMode('select');
+                setMultiSelectMode((m) => !m);
+              }}
+              onSelectRazorTool={() => {
+                setToolMode('razor');
+                setMultiSelectMode(false);
+              }}
+              onToggleSnap={() => setSnapEnabled((s) => !s)}
+              onAddMarker={() => {
+                pushTimelineHistory();
+                const mk: TimelineMarker = {
+                  id: `mk-${Date.now()}`,
+                  timeSec: Number(playheadSec.toFixed(2)),
+                  label: `Marker ${markers.length + 1}`,
+                  color: '#f59e0b',
+                };
+                setMarkers((prev) => [...prev, mk].sort((a, b) => a.timeSec - b.timeSec));
+                showNotice(`Added "${mk.label}" at ${mk.timeSec.toFixed(2)}s`);
+              }}
+              onAddDemoClip={handleAddDemoClip}
+              onDeleteSelection={handleDeleteCurrentSelection}
+            />
 
             {/* Pro Multi-Track NLE Timeline (Premiere Pro CC style: V1/V2/V3+, P1+, T1, A1/A2/A3+) */}
             <VideoTimelinePro
@@ -5013,407 +4785,35 @@ export function VideoEditorModal({
 
               {/* TAB 4: 1,200 VIDEO PRO TOOLS (+500 PRO NLE +500 ULTRA +200 CLASSIC) */}
               {activeTab === 'tools200' && (
-                <div className="space-y-2.5" data-testid="video-500-panel">
-                  {/* Clean 3-Suite Segmented Switcher */}
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
-                    <button
-                      type="button"
-                      data-testid="video-tools-mode-master500"
-                      onClick={() => setToolsCatalogMode('master500')}
-                      className={`py-1.5 px-1.5 rounded-[3px] text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
-                        toolsCatalogMode === 'master500'
-                          ? 'bg-[var(--studio-accent)] text-white'
-                          : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                      }`}
-                    >
-                      Pro NLE (500)
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="video-tools-mode-ultra500"
-                      onClick={() => setToolsCatalogMode('ultra500')}
-                      className={`py-1.5 px-1.5 rounded-[3px] text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
-                        toolsCatalogMode === 'ultra500'
-                          ? 'bg-[var(--studio-accent)] text-white'
-                          : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                      }`}
-                    >
-                      Ultra Opt (500)
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="video-tools-mode-classic200"
-                      onClick={() => setToolsCatalogMode('classic200')}
-                      className={`py-1.5 px-1.5 rounded-[3px] text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
-                        toolsCatalogMode === 'classic200'
-                          ? 'bg-[var(--studio-accent)] text-white'
-                          : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                      }`}
-                    >
-                      Classic (200)
-                    </button>
-                  </div>
-
-                  {toolsCatalogMode === 'master500' ? (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="relative flex-1">
-                          <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="search"
-                            value={master500Search}
-                            data-testid="video-1200-search"
-                            aria-label="Search 500 Pro NLE video tools (#701 to #1200)"
-                            placeholder="Search Pro NLE tools (B-Roll, markers, TikTok, ducking...)"
-                            onChange={(e) => setMaster500Search(e.target.value)}
-                            className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
-                          />
-                        </div>
-                        <span
-                          data-testid="video-1200-count"
-                          className="text-[11px] font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0"
-                        >
-                          {filteredMaster500Features.length} / {VIDEO_MASTER_500_FEATURES.length}
-                        </span>
-                      </div>
-
-                      {/* 10 Category Filter Buttons */}
-                      <div className="flex flex-wrap gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setMaster500Category('all')}
-                          className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
-                            master500Category === 'all'
-                              ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                              : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                          }`}
-                        >
-                          All (500)
-                        </button>
-                        {VIDEO_MASTER_500_CATEGORIES.map((cat) => (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            data-testid={`video-1200-cat-${cat.id}`}
-                            onClick={() => setMaster500Category(cat.id)}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
-                              master500Category === cat.id
-                                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                                : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                            }`}
-                          >
-                            {cat.shortLabel} (50)
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Pinned Quick Actions */}
-                      {pinnedMaster500Ids.length > 0 &&
-                        !master500Search &&
-                        master500Category === 'all' && (
-                          <div className="flex flex-wrap items-center gap-1">
-                            <span className="text-[10px] text-[var(--studio-ink-muted)] shrink-0">
-                              Quick:
-                            </span>
-                            {pinnedMaster500Ids.map((pid) => {
-                              const feat = VIDEO_MASTER_500_FEATURES.find((f) => f.id === pid);
-                              if (!feat) return null;
-                              const shortTitle =
-                                feat.name.length > 22 ? `${feat.badge} · ${feat.name.split(':')[0]}` : feat.name;
-                              return (
-                                <button
-                                  key={pid}
-                                  type="button"
-                                  title={feat.name}
-                                  onClick={() => handleApplyMaster500Feature(pid)}
-                                  className="px-2 py-0.5 text-[10px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-white border border-[var(--studio-border)] whitespace-nowrap transition-colors"
-                                >
-                                  {shortTitle}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                      {/* Scrollable 500 Pro NLE Tools (#701–#1200) */}
-                      <div
-                        data-testid="video-1200-list"
-                        className="space-y-1 max-h-[520px] overflow-y-auto pr-0.5"
-                      >
-                        {filteredMaster500Features.map((item) => {
-                          const applied = lastAppliedMaster500Id === item.id;
-                          const isPinned = pinnedMaster500Ids.includes(item.id);
-                          return (
-                            <div
-                              key={item.id}
-                              data-testid={`video-1200-item-${item.localIndex}`}
-                              className={`w-full px-2.5 py-2 rounded-[4px] border flex items-center justify-between gap-2 transition-colors ${
-                                applied
-                                  ? 'bg-[#15283d] border-[#31a8ff] text-white'
-                                  : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
-                              }`}
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[11.5px] font-semibold truncate">
-                                  {item.name}
-                                </div>
-                                <div className="flex items-center gap-1.5 text-[10px] text-[var(--studio-ink-muted)] mt-0.5 truncate">
-                                  <span className="font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0">
-                                    #{item.number}
-                                  </span>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-mono text-emerald-300/90 shrink-0">
-                                    {item.badge}
-                                  </span>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="truncate">{item.description}</span>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  aria-label={`Pin ${item.name}`}
-                                  onClick={() => togglePinMaster500(item.id)}
-                                  className={`p-1 rounded hover:bg-[var(--studio-hover)] ${
-                                    isPinned ? 'text-amber-400' : 'text-[var(--studio-ink-muted)]'
-                                  }`}
-                                >
-                                  <Pin className="w-3 h-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  data-testid={`video-1200-apply-${item.localIndex}`}
-                                  onClick={() => handleApplyMaster500Feature(item.id)}
-                                  className="px-2.5 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
-                                >
-                                  {applied ? 'Applied' : 'Apply'}
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  ) : toolsCatalogMode === 'ultra500' ? (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="relative flex-1">
-                          <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="search"
-                            value={ultra500Search}
-                            data-testid="video-500-search"
-                            aria-label="Search 500 Ultra video editing features and optimizations"
-                            placeholder="Search 500 Ultra tools (proxy, ramp, LUT, 4K...)"
-                            onChange={(e) => setUltra500Search(e.target.value)}
-                            className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
-                          />
-                        </div>
-                        <span
-                          data-testid="video-500-count"
-                          className="text-[11px] font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0"
-                        >
-                          {filteredUltra500Features.length} / {VIDEO_ULTRA_500_FEATURES.length}
-                        </span>
-                      </div>
-
-                      {/* 10 Category Filter Buttons (50 each) */}
-                      <div className="flex flex-wrap gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setUltra500Category('all')}
-                          className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
-                            ultra500Category === 'all'
-                              ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                              : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                          }`}
-                        >
-                          All (500)
-                        </button>
-                        {VIDEO_ULTRA_500_CATEGORIES.map((cat) => (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            data-testid={`video-500-cat-${cat.id}`}
-                            onClick={() => setUltra500Category(cat.id)}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
-                              ultra500Category === cat.id
-                                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                                : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                            }`}
-                          >
-                            {cat.shortLabel} (50)
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Pinned Quick Actions */}
-                      {pinnedUltra500Ids.length > 0 && !ultra500Search && ultra500Category === 'all' && (
-                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                          <span className="text-[10px] text-[var(--studio-ink-muted)] shrink-0">
-                            Quick:
-                          </span>
-                          {pinnedUltra500Ids.map((pid) => {
-                            const feat = VIDEO_ULTRA_500_FEATURES.find((f) => f.id === pid);
-                            if (!feat) return null;
-                            return (
-                              <button
-                                key={pid}
-                                type="button"
-                                onClick={() => handleApplyUltra500Feature(pid)}
-                                className="px-2 py-0.5 text-[10px] rounded bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-white border border-[var(--studio-border)] whitespace-nowrap shrink-0 transition-colors"
-                              >
-                                {feat.name}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Scrollable 500-Feature Interactive List */}
-                      <div
-                        data-testid="video-500-list"
-                        className="space-y-1 max-h-[520px] overflow-y-auto pr-0.5"
-                      >
-                        {filteredUltra500Features.map((item) => {
-                          const applied = lastAppliedUltra500Id === item.id;
-                          const isPinned = pinnedUltra500Ids.includes(item.id);
-                          return (
-                            <div
-                              key={item.id}
-                              data-testid={`video-500-item-${item.localIndex}`}
-                              className={`w-full px-2.5 py-2 rounded-[4px] border flex items-center justify-between gap-2 transition-colors ${
-                                applied
-                                  ? 'bg-[#15283d] border-[#31a8ff] text-white'
-                                  : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
-                              }`}
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[11.5px] font-semibold truncate">
-                                  {item.name}
-                                </div>
-                                <div className="flex items-center gap-1.5 text-[10px] text-[var(--studio-ink-muted)] mt-0.5 truncate">
-                                  <span className="font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0">
-                                    #{item.number}
-                                  </span>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-mono text-emerald-300/90 shrink-0">
-                                    {item.badge}
-                                  </span>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="truncate">{item.description}</span>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  aria-label={`Pin ${item.name}`}
-                                  onClick={() => togglePinUltra500(item.id)}
-                                  className={`p-1 rounded hover:bg-[var(--studio-hover)] ${
-                                    isPinned ? 'text-amber-400' : 'text-[var(--studio-ink-muted)]'
-                                  }`}
-                                >
-                                  <Pin className="w-3 h-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  data-testid={`video-500-apply-${item.localIndex}`}
-                                  onClick={() => handleApplyUltra500Feature(item.id)}
-                                  className="px-2.5 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
-                                >
-                                  {applied ? 'Applied' : 'Apply'}
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="relative flex-1">
-                          <Search className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="search"
-                            value={featureSearch}
-                            data-testid="video-200-search"
-                            aria-label="Search 200 classic video editing features"
-                            placeholder="Search 200 classic video features (LUT, ProRes, GIF, split...)"
-                            onChange={(e) => setFeatureSearch(e.target.value)}
-                            className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
-                          />
-                        </div>
-                        <span
-                          data-testid="video-200-count"
-                          className="text-[11px] font-mono tabular-nums text-[var(--studio-accent-strong)] shrink-0"
-                        >
-                          {filteredFeatures.length} / {PRO_VIDEO_200_FEATURES.length}
-                        </span>
-                      </div>
-
-                      {/* Category Filter Strip */}
-                      <div className="flex flex-wrap gap-1">
-                        {FEATURE_GROUP_FILTERS.map((gf) => (
-                          <button
-                            key={gf.id}
-                            type="button"
-                            onClick={() => setFeatureGroupFilter(gf.id)}
-                            className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
-                              featureGroupFilter === gf.id
-                                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
-                                : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                            }`}
-                          >
-                            {gf.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Interactive Classic 200-Feature Catalog */}
-                      <div
-                        data-testid="video-200-list"
-                        className="space-y-1 max-h-[480px] overflow-y-auto pr-0.5"
-                      >
-                        {filteredFeatures.map((item) => {
-                          const applied = lastAppliedFeatureId === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => applyProFeature(item)}
-                              className={`w-full px-2.5 py-2 rounded-[4px] border text-left flex items-start justify-between gap-2 transition-colors ${
-                                applied
-                                  ? 'bg-[#15283d] border-[#31a8ff] text-white'
-                                  : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-mono text-[10px] text-[var(--studio-accent-strong)] shrink-0">
-                                    #{String(item.number).padStart(3, '0')}
-                                  </span>
-                                  <span className="text-[11.5px] font-semibold truncate">
-                                    {item.name}
-                                  </span>
-                                </div>
-                                <p className="text-[10.5px] text-[var(--studio-ink-muted)] leading-snug mt-0.5">
-                                  {item.description}
-                                </p>
-                              </div>
-                              <span className="shrink-0 flex flex-col items-end gap-1">
-                                <span className="text-[9.5px] font-mono uppercase text-[var(--studio-ink-muted)]">
-                                  {item.groupLabel}
-                                </span>
-                                {applied && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </div>
+                <VideoToolsCatalogPanel
+                  toolsCatalogMode={toolsCatalogMode}
+                  onChangeToolsCatalogMode={setToolsCatalogMode}
+                  master500Search={master500Search}
+                  onChangeMaster500Search={setMaster500Search}
+                  master500Category={master500Category}
+                  onChangeMaster500Category={setMaster500Category}
+                  filteredMaster500Features={filteredMaster500Features}
+                  pinnedMaster500Ids={pinnedMaster500Ids}
+                  lastAppliedMaster500Id={lastAppliedMaster500Id}
+                  onTogglePinMaster500={togglePinMaster500}
+                  onApplyMaster500Feature={handleApplyMaster500Feature}
+                  ultra500Search={ultra500Search}
+                  onChangeUltra500Search={setUltra500Search}
+                  ultra500Category={ultra500Category}
+                  onChangeUltra500Category={setUltra500Category}
+                  filteredUltra500Features={filteredUltra500Features}
+                  pinnedUltra500Ids={pinnedUltra500Ids}
+                  lastAppliedUltra500Id={lastAppliedUltra500Id}
+                  onTogglePinUltra500={togglePinUltra500}
+                  onApplyUltra500Feature={handleApplyUltra500Feature}
+                  featureSearch={featureSearch}
+                  onChangeFeatureSearch={setFeatureSearch}
+                  featureGroupFilter={featureGroupFilter}
+                  onChangeFeatureGroupFilter={setFeatureGroupFilter}
+                  filteredFeatures={filteredFeatures}
+                  lastAppliedFeatureId={lastAppliedFeatureId}
+                  onApplyProFeature={applyProFeature}
+                />
               )}
 
               {/* TAB 5: 12-FORMAT MULTI-FORMAT EXPORT */}
