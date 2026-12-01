@@ -1,3 +1,5 @@
+import type { AudioReleaseMetadata } from './utils/audioReleaseMetadata';
+
 export type VisualizerTemplateId =
   | 'radial-pulse'
   | 'spectrum-bars'
@@ -243,6 +245,7 @@ export interface VisualizerConfig {
   cinemaFx?: CinemaFxConfig;
   trackTitle: string;
   artistName: string;
+  releaseMetadata?: AudioReleaseMetadata;
 }
 
 export interface AudioMetrics {

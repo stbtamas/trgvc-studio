@@ -4519,6 +4519,7 @@ export default function App() {
               <AudioMasteringWorkspace
                 config={config}
                 hasAudio={Boolean(audioBlob)}
+                hasLyrics={cues.length > 0}
                 fileName={fileName}
                 duration={duration}
                 currentTime={currentTime}

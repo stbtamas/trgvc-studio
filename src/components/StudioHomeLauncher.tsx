@@ -140,10 +140,10 @@ export function StudioHomeLauncher({
               <div className="space-y-1.5">
                 <h2 className="text-lg font-semibold text-[var(--studio-ink)]">Video Studio</h2>
                 <p className="text-xs text-[var(--studio-ink-muted)]">
-                  Multi-Track NLE · Music Visualizer &amp; Synced Lyrics · 4K GPU Export
+                  Multi-Track NLE · Separated Effects Studio · Song &amp; Visualizer
                 </p>
                 <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-1">
-                  Edit multi-track video with Lumetri color, Chroma Key, motion keyframes, scopes, and transitions—or create beat-reactive song &amp; lyric visualizer videos.
+                  Edit video with clean menu sections for Motion, Chroma Key &amp; Masks, Lens FX, Transitions, Color Scopes, and Audio Mix—or craft beat-reactive song visualizers.
                 </p>
               </div>
             </div>
@@ -186,10 +186,10 @@ export function StudioHomeLauncher({
               <div className="space-y-1.5">
                 <h2 className="text-lg font-semibold text-[var(--studio-ink)]">Audio Studio</h2>
                 <p className="text-xs text-[var(--studio-ink-muted)]">
-                  Mastering EQ · Loudness &amp; Trim · Full-Song AI Lyrics
+                  Mastering &amp; LUFS · Official Release Metadata (ISRC/UPC) · Lyrics
                 </p>
                 <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-1">
-                  Import and master tracks with 3-band EQ, dynamics compressor, stereo width, BPM/key detection, full-song lyric transcription, and lossless WAV/FLAC export.
+                  Master tracks with EQ, dynamics, stereo width, and streaming LUFS targets, manage full official release metadata (ISRC, UPC, ℗/©, credits, DDEX), and sync full-song lyrics.
                 </p>
               </div>
             </div>
@@ -270,10 +270,10 @@ export function StudioHomeLauncher({
               <div className="space-y-1.5">
                 <h2 className="text-lg font-semibold text-[var(--studio-ink)]">AI Creative Lab</h2>
                 <p className="text-xs text-[var(--studio-ink-muted)]">
-                  Music Composer · 4K Image Gen · Video Gen · Voice Transcribe
+                  Music Composer · 4K Image Gen · Video Gen · Official Release Kit
                 </p>
                 <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-1">
-                  Compose songs with Lyria 3, generate or edit 4K images, synthesize video clips, and transcribe microphone recordings straight into any studio.
+                  Compose songs with Lyria 3, generate 4K cover art, synthesize video clips, transcribe vocals, and build ready-to-paste Spotify pitches and promo kits.
                 </p>
               </div>
             </div>

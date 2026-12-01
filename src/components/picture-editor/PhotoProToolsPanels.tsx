@@ -354,6 +354,9 @@ interface PhotoCreativeGeometryPanelProps {
   onChangeTiltShift: (next: PhotoTiltShiftSettings, label?: string) => void;
   lens: PhotoLensGeometrySettings;
   onChangeLens: (next: PhotoLensGeometrySettings, label?: string) => void;
+  dehaze?: number;
+  clarity?: number;
+  onChangeAtmosphere?: (patch: { dehaze?: number; clarity?: number }, label?: string) => void;
   settings: PhotoDevelopSettings;
   onUpdateSettings: (patch: Partial<PhotoDevelopSettings>, label?: string) => void;
 }
@@ -365,6 +368,9 @@ export function PhotoCreativeGeometryPanel({
   onChangeTiltShift,
   lens,
   onChangeLens,
+  dehaze = 0,
+  clarity = 0,
+  onChangeAtmosphere,
   settings,
   onUpdateSettings,
 }: PhotoCreativeGeometryPanelProps) {
@@ -378,6 +384,61 @@ export function PhotoCreativeGeometryPanel({
 
   return (
     <div data-testid="photo-pro-creative-geometry-panel" className="space-y-3">
+      {/* 0. ATMOSPHERIC DEHAZE & MIDTONE CLARITY */}
+      {onChangeAtmosphere && (
+        <div
+          data-testid="photo-dehaze-clarity-section"
+          className="pt-3 border-t border-[var(--studio-border)] space-y-2 text-[10.5px]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+              Dehaze &amp; Midtone Clarity
+            </h3>
+            {(dehaze !== 0 || clarity !== 0) && (
+              <button
+                type="button"
+                onClick={() => onChangeAtmosphere({ dehaze: 0, clarity: 0 }, 'Reset Dehaze & Clarity')}
+                className="text-[10px] text-[var(--studio-accent-strong)] hover:underline"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+          <label className="block space-y-0.5">
+            <div className="flex justify-between text-[var(--studio-ink-muted)]">
+              <span>Atmospheric Dehaze</span>
+              <span className="font-mono tabular-nums text-[var(--studio-ink)]">{dehaze}</span>
+            </div>
+            <input
+              type="range"
+              data-testid="photo-dehaze-slider"
+              min={-50}
+              max={100}
+              step={2}
+              value={dehaze}
+              onChange={(e) => onChangeAtmosphere({ dehaze: Number(e.target.value) }, 'Dehaze')}
+              className="w-full accent-[var(--studio-accent)]"
+            />
+          </label>
+          <label className="block space-y-0.5">
+            <div className="flex justify-between text-[var(--studio-ink-muted)]">
+              <span>Midtone Clarity</span>
+              <span className="font-mono tabular-nums text-[var(--studio-ink)]">{clarity}</span>
+            </div>
+            <input
+              type="range"
+              data-testid="photo-clarity-slider"
+              min={-50}
+              max={100}
+              step={2}
+              value={clarity}
+              onChange={(e) => onChangeAtmosphere({ clarity: Number(e.target.value) }, 'Clarity')}
+              className="w-full accent-[var(--studio-accent)]"
+            />
+          </label>
+        </div>
+      )}
+
       {/* 1. COLOR SPLASH (SELECTIVE HUE ISOLATION) */}
       <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
         <div className="flex items-center justify-between gap-2">

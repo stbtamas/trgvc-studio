@@ -27,6 +27,7 @@ import {
 } from '../../utils/videoProTools';
 
 interface VideoMotionAndKeyPanelProps {
+  mode?: 'all' | 'motion' | 'keying';
   motion: VideoMotionKeyframeState;
   onChangeMotion: (next: VideoMotionKeyframeState) => void;
   chromaKey: VideoChromaKeySettings;
@@ -36,6 +37,7 @@ interface VideoMotionAndKeyPanelProps {
 }
 
 export function VideoMotionAndKeyPanel({
+  mode = 'all',
   motion,
   onChangeMotion,
   chromaKey,
@@ -62,6 +64,7 @@ export function VideoMotionAndKeyPanel({
   return (
     <div data-testid="video-pro-motion-key-panel" className="space-y-3">
       {/* 1. MOTION KEYFRAMES (KEN BURNS) */}
+      {(mode === 'all' || mode === 'motion') && (
       <section className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -278,8 +281,11 @@ export function VideoMotionAndKeyPanel({
           </label>
         </div>
       </section>
+      )}
 
       {/* 2. CHROMA KEY (GREEN / BLUE / CUSTOM SCREEN) */}
+      {(mode === 'all' || mode === 'keying') && (
+      <>
       <section className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -530,6 +536,8 @@ export function VideoMotionAndKeyPanel({
           </label>
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }

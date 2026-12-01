@@ -1,29 +1,35 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Clapperboard,
   Disc3,
   Download,
+  FileBadge2,
   Music2,
   Pause,
   Play,
   Repeat,
+  Scissors,
   SkipBack,
   Sliders,
-  Sparkles,
   Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import type { AudioMetrics, VisualizerConfig } from '../types';
 import { formatTimecode } from '../utils/lyrics';
+import { createDefaultReleaseMetadata } from '../utils/audioReleaseMetadata';
+import { AudioReleaseMetadataPanel } from './audio/AudioReleaseMetadataPanel';
 import { AudioMasteringSection } from './inspector/AudioMasteringSection';
 import { AudioTrimSection, type ResolvedAudioTrimView } from './inspector/AudioTrimSection';
 import { FrequencyBarGraph } from './FrequencyBarGraph';
 import { LiveAudioMeterStrip } from './LiveAudioMeterStrip';
 
+export type AudioStudioMenuSectionId = 'mastering' | 'trim' | 'metadata';
+
 export interface AudioMasteringWorkspaceProps {
   config: VisualizerConfig;
   hasAudio: boolean;
+  hasLyrics?: boolean;
   fileName: string;
   duration: number;
   currentTime: number;
@@ -55,13 +61,13 @@ export interface AudioMasteringWorkspaceProps {
 }
 
 /**
- * Clean, dedicated Audio Studio workstation — separated from Video visualizers.
- * Houses Audio Track Deck, Waveform & Trim, Live Spectrum, Pro Mastering Console,
- * and Full-Song Synced Lyrics in a focused 3-zone DAW layout.
+ * Clean, dedicated Audio Studio workstation organized into focused menu sections:
+ * Mastering Console | Trim & Loops | Official Release Metadata, paired with Synced Lyrics.
  */
 export function AudioMasteringWorkspace({
   config,
   hasAudio,
+  hasLyrics = false,
   fileName,
   duration,
   currentTime,
@@ -89,33 +95,75 @@ export function AudioMasteringWorkspace({
   onSendToVideoVisualizer,
   lyricsPanelSlot,
 }: AudioMasteringWorkspaceProps) {
+  const [activeMenu, setActiveMenu] = useState<AudioStudioMenuSectionId>('mastering');
+
   const safeDuration = Math.max(0.01, duration);
   const progressPct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / safeDuration) * 100)) : 0;
   const trimStartPct = duration > 0 ? (resolvedTrim.startSec / safeDuration) * 100 : 0;
   const trimEndPct = duration > 0 ? (resolvedTrim.endSec / safeDuration) * 100 : 100;
+
+  const releaseMeta = config.releaseMetadata ?? createDefaultReleaseMetadata({
+    trackTitle: config.trackTitle,
+    primaryArtist: config.artistName,
+    bpm: bpm > 0 ? Math.round(bpm) : null,
+    musicalKey: keyLabel || '',
+  });
 
   return (
     <div
       data-testid="audio-mastering-workspace"
       className="flex-1 min-w-0 min-h-0 flex flex-col lg:flex-row gap-[2px] bg-[var(--studio-frame)] overflow-hidden"
     >
-      {/* LEFT + CENTER: Dedicated Audio Deck & Pro Mastering Console */}
+      {/* LEFT + CENTER: Dedicated Audio Workstation with Clean Section Menu */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[var(--studio-panel)] overflow-hidden">
-        {/* Clean Audio Studio Sub-Header */}
-        <div className="h-10 px-4 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Music2 className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
-            <h1 className="text-xs font-semibold text-[var(--studio-ink)] whitespace-nowrap">
-              Audio Mastering &amp; Lyrics
-            </h1>
-            {hasAudio && (
-              <>
-                <span aria-hidden="true" className="text-[var(--studio-ink-muted)] opacity-50">·</span>
-                <span className="text-xs text-[var(--studio-ink-secondary)] truncate">
-                  {config.trackTitle || fileName || 'Loaded Audio'}
-                </span>
-              </>
-            )}
+        {/* Clean Audio Studio Sub-Header with Segmented Menu */}
+        <div className="min-h-10 py-1.5 px-4 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <Music2 className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+              <h1 className="text-xs font-semibold text-[var(--studio-ink)] whitespace-nowrap">
+                Audio Studio
+              </h1>
+            </div>
+
+            {/* Clean Segmented Audio Menu */}
+            <nav
+              aria-label="Audio studio sections"
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+            >
+              {(
+                [
+                  { id: 'mastering', label: 'Mastering', icon: Sliders },
+                  { id: 'trim', label: 'Trim & Loops', icon: Scissors },
+                  { id: 'metadata', label: 'Release Metadata', icon: FileBadge2 },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = activeMenu === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`audio-menu-${tab.id}`}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setActiveMenu(tab.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-3.5 h-3.5 ${
+                        active ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-muted)]'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -143,10 +191,10 @@ export function AudioMasteringWorkspace({
               type="button"
               onClick={onSendToVideoVisualizer}
               data-testid="audio-send-to-visualizer-btn"
-              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               <Clapperboard className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-              <span>Open in Video Visualizer</span>
+              <span>Open in Visualizer</span>
             </button>
 
             <button
@@ -164,246 +212,260 @@ export function AudioMasteringWorkspace({
 
         {/* Scrollable Audio Workspace Body */}
         <div className="flex-1 min-h-0 overflow-y-auto studio-scroll p-4 sm:p-5 space-y-5">
-          {!hasAudio ? (
-            /* Clean Empty Audio State */
-            <div
-              data-testid="audio-studio-empty-state"
-              className="rounded-[8px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/60 p-8 sm:p-10 text-center space-y-4"
-            >
-              <div className="w-12 h-12 rounded-[8px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center mx-auto text-[var(--studio-accent-strong)]">
-                <Music2 className="w-6 h-6" aria-hidden="true" />
-              </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <h2 className="text-base font-semibold text-[var(--studio-ink)]">
-                  Import an audio track to begin mastering
-                </h2>
-                <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
-                  Drop an MP3, WAV, FLAC, M4A, or OGG file anywhere, or browse from your computer to adjust EQ, compression, trim bounds, and full-song lyrics.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={onTriggerUploadAudio}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
-                >
-                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Import Audio File</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenAlbumBatch}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
-                >
-                  <Disc3 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Batch Master Multiple Tracks</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            /* Loaded Audio Deck: Waveform Scrubber, Live Spectrum & Transport */
-            <section className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-4 space-y-4">
-              {/* Track Title / Artist + BPM / Key Telemetry */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-                  <input
-                    type="text"
-                    value={config.trackTitle}
-                    onChange={(e) => onUpdateConfig({ trackTitle: e.target.value })}
-                    placeholder="Track Title"
-                    aria-label="Track title"
-                    className="px-2.5 py-1 text-xs font-semibold rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)] min-w-[160px]"
-                  />
-                  <input
-                    type="text"
-                    value={config.artistName}
-                    onChange={(e) => onUpdateConfig({ artistName: e.target.value })}
-                    placeholder="Artist Name"
-                    aria-label="Artist name"
-                    className="px-2.5 py-1 text-xs rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] min-w-[140px]"
-                  />
+          {/* Shared Compact Transport / Audio Deck (always visible when mastering or trimming) */}
+          {activeMenu !== 'metadata' && (
+            !hasAudio ? (
+              <div
+                data-testid="audio-studio-empty-state"
+                className="rounded-[8px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/60 p-8 text-center space-y-4"
+              >
+                <div className="w-12 h-12 rounded-[8px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center mx-auto text-[var(--studio-accent-strong)]">
+                  <Music2 className="w-6 h-6" aria-hidden="true" />
                 </div>
-
-                <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
-                  <span>{Math.round(bpm)} BPM</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{keyLabel || 'Key —'}</span>
-                  <span aria-hidden="true">·</span>
-                  <LiveAudioMeterStrip subscribeBeatMetrics={subscribeBeatMetrics} isPlaying={isPlaying} />
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <h2 className="text-base font-semibold text-[var(--studio-ink)]">
+                    Import an audio track to begin mastering
+                  </h2>
+                  <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
+                    Drop an MP3, WAV, FLAC, M4A, or OGG file anywhere, or browse from your computer to adjust EQ, compression, official release metadata, and full-song lyrics.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={onTriggerUploadAudio}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Import Audio File</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('metadata')}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                  >
+                    <FileBadge2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                    <span>Prepare Release Metadata</span>
+                  </button>
                 </div>
               </div>
+            ) : (
+              <section className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                    <input
+                      type="text"
+                      value={config.trackTitle}
+                      onChange={(e) => onUpdateConfig({ trackTitle: e.target.value })}
+                      placeholder="Track Title"
+                      aria-label="Track title"
+                      className="px-2.5 py-1 text-xs font-semibold rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)] min-w-[160px]"
+                    />
+                    <input
+                      type="text"
+                      value={config.artistName}
+                      onChange={(e) => onUpdateConfig({ artistName: e.target.value })}
+                      placeholder="Artist Name"
+                      aria-label="Artist name"
+                      className="px-2.5 py-1 text-xs rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] min-w-[140px]"
+                    />
+                  </div>
 
-              {/* Interactive Full-Track Waveform Scrubber */}
-              <div className="space-y-2">
-                <div
-                  role="slider"
-                  tabIndex={0}
-                  aria-label="Audio track playhead scrubber"
-                  aria-valuemin={0}
-                  aria-valuemax={Math.round(duration)}
-                  aria-valuenow={Math.round(currentTime)}
-                  onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                    onSeek(ratio * duration);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowRight') onSeek(Math.min(duration, currentTime + 5));
-                    if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - 5));
-                  }}
-                  className="relative h-24 rounded-[5px] bg-[#0a0c12] border border-[var(--studio-border)] overflow-hidden cursor-pointer select-none px-1 flex items-center gap-[2px]"
-                >
-                  {/* Dimmed Outside-Trim Regions */}
-                  {resolvedTrim.isTrimmed && (
-                    <>
-                      <div
-                        className="absolute inset-y-0 left-0 bg-black/65 pointer-events-none z-10"
-                        style={{ width: `${trimStartPct}%` }}
-                      />
-                      <div
-                        className="absolute inset-y-0 right-0 bg-black/65 pointer-events-none z-10"
-                        style={{ width: `${Math.max(0, 100 - trimEndPct)}%` }}
-                      />
-                    </>
-                  )}
+                  <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
+                    <span>{Math.round(bpm)} BPM</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{keyLabel || 'Key —'}</span>
+                    <span aria-hidden="true">·</span>
+                    <LiveAudioMeterStrip subscribeBeatMetrics={subscribeBeatMetrics} isPlaying={isPlaying} />
+                  </div>
+                </div>
 
-                  {/* Waveform Bars */}
-                  {(fullTrackPeaks.length > 0 ? fullTrackPeaks : Array.from({ length: 72 }, () => 0.2)).map(
-                    (peak, idx, arr) => {
-                      const barPct = (idx / Math.max(1, arr.length - 1)) * 100;
-                      const played = barPct <= progressPct;
-                      const hPct = Math.max(8, Math.min(92, Math.round(peak * 92)));
-                      return (
-                        <div
-                          key={idx}
-                          className="flex-1 rounded-[1px] transition-colors"
-                          style={{
-                            height: `${hPct}%`,
-                            backgroundColor: played ? palettePrimary : 'rgba(148, 163, 184, 0.28)',
-                          }}
-                        />
-                      );
-                    }
-                  )}
-
-                  {/* Playhead Line */}
+                {/* Interactive Full-Track Waveform Scrubber */}
+                <div className="space-y-2">
                   <div
-                    className="absolute inset-y-0 w-[2px] bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)] pointer-events-none z-20"
-                    style={{ left: `${progressPct}%` }}
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="Audio track playhead scrubber"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.round(duration)}
+                    aria-valuenow={Math.round(currentTime)}
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                      onSeek(ratio * duration);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowRight') onSeek(Math.min(duration, currentTime + 5));
+                      if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - 5));
+                    }}
+                    className="relative h-20 rounded-[5px] bg-[#0a0c12] border border-[var(--studio-border)] overflow-hidden cursor-pointer select-none px-1 flex items-center gap-[2px]"
+                  >
+                    {resolvedTrim.isTrimmed && (
+                      <>
+                        <div
+                          className="absolute inset-y-0 left-0 bg-black/65 pointer-events-none z-10"
+                          style={{ width: `${trimStartPct}%` }}
+                        />
+                        <div
+                          className="absolute inset-y-0 right-0 bg-black/65 pointer-events-none z-10"
+                          style={{ width: `${Math.max(0, 100 - trimEndPct)}%` }}
+                        />
+                      </>
+                    )}
+
+                    {(fullTrackPeaks.length > 0 ? fullTrackPeaks : Array.from({ length: 72 }, () => 0.2)).map(
+                      (peak, idx, arr) => {
+                        const barPct = (idx / Math.max(1, arr.length - 1)) * 100;
+                        const played = barPct <= progressPct;
+                        const hPct = Math.max(8, Math.min(92, Math.round(peak * 92)));
+                        return (
+                          <div
+                            key={idx}
+                            className="flex-1 rounded-[1px] transition-colors"
+                            style={{
+                              height: `${hPct}%`,
+                              backgroundColor: played ? palettePrimary : 'rgba(148, 163, 184, 0.28)',
+                            }}
+                          />
+                        );
+                      }
+                    )}
+
+                    <div
+                      className="absolute inset-y-0 w-[2px] bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)] pointer-events-none z-20"
+                      style={{ left: `${progressPct}%` }}
+                    />
+                  </div>
+
+                  {/* Transport Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onSeek(resolvedTrim.isTrimmed ? resolvedTrim.startSec : 0)}
+                        aria-label="Jump to start"
+                        className="p-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+                      >
+                        <SkipBack className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onTogglePlay}
+                        data-testid="audio-studio-play-btn"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
+                      >
+                        {isPlaying ? (
+                          <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onToggleMute}
+                        aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+                        className="p-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+                      >
+                        {isMuted ? (
+                          <VolumeX className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onToggleLoop}
+                        aria-pressed={isLooping}
+                        aria-label="Loop playback"
+                        className={`p-1.5 rounded-[4px] border transition-colors ${
+                          isLooping
+                            ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
+                            : 'bg-[var(--studio-elevated)] border-transparent text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+                        }`}
+                      >
+                        <Repeat className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-[var(--studio-ink-secondary)]">
+                      <label className="inline-flex items-center gap-1.5">
+                        <span className="text-[10.5px] text-[var(--studio-ink-muted)] font-sans">Speed</span>
+                        <select
+                          aria-label="Audio playback speed"
+                          value={playbackRate}
+                          onChange={(e) =>
+                            onChangePlaybackRate(Number(e.target.value) as 0.5 | 0.75 | 1 | 1.25 | 1.5)
+                          }
+                          className="px-1.5 py-0.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[11px]"
+                        >
+                          <option value={0.5}>0.5×</option>
+                          <option value={0.75}>0.75×</option>
+                          <option value={1}>1.0×</option>
+                          <option value={1.25}>1.25×</option>
+                          <option value={1.5}>1.5×</option>
+                        </select>
+                      </label>
+                      <span>
+                        {formatTimecode(currentTime)} / {formatTimecode(duration)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live 32-Band Frequency Analyzer */}
+                <div className="pt-2 border-t border-[var(--studio-border)]">
+                  <FrequencyBarGraph
+                    subscribeFrequencyData={subscribeFrequencyData}
+                    primaryColor={palettePrimary}
+                    secondaryColor={paletteSecondary}
+                    isPlaying={isPlaying}
                   />
                 </div>
-
-                {/* Transport Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onSeek(resolvedTrim.isTrimmed ? resolvedTrim.startSec : 0)}
-                      aria-label="Jump to start"
-                      className="p-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
-                    >
-                      <SkipBack className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onTogglePlay}
-                      data-testid="audio-studio-play-btn"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
-                    >
-                      {isPlaying ? (
-                        <Pause className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      <span>{isPlaying ? 'Pause' : 'Play'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onToggleMute}
-                      aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-                      className="p-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
-                    >
-                      {isMuted ? (
-                        <VolumeX className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
-                      ) : (
-                        <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onToggleLoop}
-                      aria-pressed={isLooping}
-                      aria-label="Loop playback"
-                      className={`p-1.5 rounded-[4px] border transition-colors ${
-                        isLooping
-                          ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
-                          : 'bg-[var(--studio-elevated)] border-transparent text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
-                      }`}
-                    >
-                      <Repeat className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-[var(--studio-ink-secondary)]">
-                    <label className="inline-flex items-center gap-1.5">
-                      <span className="text-[10.5px] text-[var(--studio-ink-muted)] font-sans">Speed</span>
-                      <select
-                        aria-label="Audio playback speed"
-                        value={playbackRate}
-                        onChange={(e) =>
-                          onChangePlaybackRate(Number(e.target.value) as 0.5 | 0.75 | 1 | 1.25 | 1.5)
-                        }
-                        className="px-1.5 py-0.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[11px]"
-                      >
-                        <option value={0.5}>0.5×</option>
-                        <option value={0.75}>0.75×</option>
-                        <option value={1}>1.0×</option>
-                        <option value={1.25}>1.25×</option>
-                        <option value={1.5}>1.5×</option>
-                      </select>
-                    </label>
-                    <span>
-                      {formatTimecode(currentTime)} / {formatTimecode(duration)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Live 32-Band Frequency Analyzer */}
-              <div className="pt-2 border-t border-[var(--studio-border)]">
-                <FrequencyBarGraph
-                  subscribeFrequencyData={subscribeFrequencyData}
-                  primaryColor={palettePrimary}
-                  secondaryColor={paletteSecondary}
-                  isPlaying={isPlaying}
-                />
-              </div>
-            </section>
+              </section>
+            )
           )}
 
-          {/* 2-Column Mastering & Trim Workbench */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <section className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                <h2 className="text-xs font-semibold text-[var(--studio-ink)]">
-                  Pro Mastering Console (EQ, Dynamics &amp; Loudness)
-                </h2>
+          {/* SECTION 1: PRO MASTERING CONSOLE */}
+          {activeMenu === 'mastering' && (
+            <section
+              data-testid="audio-section-mastering"
+              className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                  <h2 className="text-xs font-semibold text-[var(--studio-ink)]">
+                    Pro Mastering Console (EQ, Dynamics, Loudness &amp; Stereo Imaging)
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu('metadata')}
+                  className="text-[11px] font-medium text-[var(--studio-accent-strong)] hover:underline whitespace-nowrap"
+                >
+                  Release Metadata →
+                </button>
               </div>
               <AudioMasteringSection
                 audioMaster={config.audioMaster}
                 onUpdateConfig={onUpdateConfig}
+                showExtendedDsp
               />
             </section>
+          )}
 
-            <section className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                  <h2 className="text-xs font-semibold text-[var(--studio-ink)]">
-                    Audio Trim &amp; Visualizer Handoff
-                  </h2>
-                </div>
+          {/* SECTION 2: TRIM, LOOPS & VISUALIZER HANDOFF */}
+          {activeMenu === 'trim' && (
+            <section
+              data-testid="audio-section-trim"
+              className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex items-center gap-2">
+                <Scissors className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                <h2 className="text-xs font-semibold text-[var(--studio-ink)]">
+                  Audio Trim Bounds, Loop Preview &amp; Video Handoff
+                </h2>
               </div>
 
               <AudioTrimSection
@@ -420,21 +482,41 @@ export function AudioMasteringWorkspace({
                 onUpdateConfig={onUpdateConfig}
               />
 
-              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2">
-                <p className="text-[11.5px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                  Ready to turn this mastered track and its synced lyrics into a beat-reactive music video?
+              <div className="pt-3 border-t border-[var(--studio-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
+                  Ready to pair this mastered track and its synced lyrics with a beat-reactive music visualizer?
                 </p>
                 <button
                   type="button"
                   onClick={onSendToVideoVisualizer}
-                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                  className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
                 >
                   <Clapperboard className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                  <span>Open Song &amp; Visualizer under Video Studio</span>
+                  <span>Open Song &amp; Visualizer</span>
                 </button>
               </div>
             </section>
-          </div>
+          )}
+
+          {/* SECTION 3: OFFICIAL AUDIO RELEASE METADATA */}
+          {activeMenu === 'metadata' && (
+            <AudioReleaseMetadataPanel
+              metadata={releaseMeta}
+              trackTitle={config.trackTitle || fileName}
+              artistName={config.artistName}
+              durationSec={duration}
+              bpm={bpm}
+              keyLabel={keyLabel}
+              hasAudio={hasAudio}
+              loudnessNormalized={Boolean(config.audioMaster?.normalizePeak)}
+              loudnessTargetLufs={config.audioMaster?.loudnessTargetLufs ?? -14}
+              hasLyrics={hasLyrics}
+              onChangeMetadata={(next) => onUpdateConfig({ releaseMetadata: next })}
+              onSyncTrackTitleArtist={(nextTitle, nextArtist) =>
+                onUpdateConfig({ trackTitle: nextTitle, artistName: nextArtist })
+              }
+            />
+          )}
         </div>
       </div>
 

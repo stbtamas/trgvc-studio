@@ -1,4 +1,4 @@
-import type { VisualizerConfig } from '../../types';
+import type { AudioChannelModeId, AudioFadeCurveId, VisualizerConfig } from '../../types';
 import {
   AUDIO_COMPRESSOR_PRESETS,
   AUDIO_MASTER_LIMITS,
@@ -11,11 +11,40 @@ import {
 export interface AudioMasteringSectionProps {
   audioMaster: VisualizerConfig['audioMaster'];
   onUpdateConfig: (patch: Partial<VisualizerConfig>) => void;
+  showExtendedDsp?: boolean;
 }
+
+const STREAMING_LOUDNESS_TARGETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  lufs: number;
+  ceiling: number;
+}> = [
+  { id: 'spotify', label: 'Spotify -14', lufs: -14, ceiling: -1.0 },
+  { id: 'apple', label: 'Apple -16', lufs: -16, ceiling: -1.0 },
+  { id: 'club', label: 'Club -9', lufs: -9, ceiling: -0.3 },
+  { id: 'broadcast', label: 'TV -23', lufs: -23, ceiling: -1.5 },
+];
+
+const CHANNEL_MODES: ReadonlyArray<{ id: AudioChannelModeId; label: string }> = [
+  { id: 'stereo', label: 'Stereo' },
+  { id: 'mono', label: 'Mono Check' },
+  { id: 'mid-only', label: 'Mid' },
+  { id: 'side-only', label: 'Side' },
+  { id: 'swap', label: 'Swap L/R' },
+];
+
+const FADE_CURVES: ReadonlyArray<{ id: AudioFadeCurveId; label: string }> = [
+  { id: 'tri', label: 'Linear' },
+  { id: 'qsin', label: 'S-Curve' },
+  { id: 'exp', label: 'Exp' },
+  { id: 'log', label: 'Log' },
+];
 
 export function AudioMasteringSection({
   audioMaster,
   onUpdateConfig,
+  showExtendedDsp = true,
 }: AudioMasteringSectionProps) {
   const master = normalizeAudioMaster(audioMaster);
   const updateMaster = (patch: Partial<typeof master>) =>
@@ -23,15 +52,24 @@ export function AudioMasteringSection({
       audioMaster: normalizeAudioMaster(master, patch),
     });
 
+  const stereoWidth = master.stereoWidthPct ?? 100;
+  const deEsser = master.deEsserAmount ?? 0;
+  const tapeDrive = master.tapeDrive ?? 0;
+  const loudnessTarget = master.loudnessTargetLufs ?? -14;
+  const monoSubHz = master.monoSubHz ?? 0;
+  const noiseGateDb = master.noiseGateDb ?? 0;
+  const channelMode = master.channelMode ?? 'stereo';
+  const fadeCurve = master.fadeCurve ?? 'tri';
+
   return (
-    <div data-testid="pro-audio-editor" className="space-y-3">
-      {/* Master Bypass & Loudness Normalize Row */}
-      <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)]">
+    <div data-testid="pro-audio-editor" className="space-y-3.5">
+      {/* Master Bypass Row */}
+      <div className="flex items-center justify-between gap-2 p-2.5 rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)]">
         <div className="min-w-0">
-          <span className="block text-xs font-medium text-[#f5f5f8]">
-            Mastering Engine
+          <span className="block text-xs font-semibold text-[var(--studio-ink)]">
+            Mastering Chain
           </span>
-          <span className="block text-[10px] text-[#8d96aa]">
+          <span className="block text-[10.5px] text-[var(--studio-ink-muted)]">
             Applied live &amp; baked into exported audio
           </span>
         </div>
@@ -40,19 +78,19 @@ export function AudioMasteringSection({
           data-testid="audio-master-bypass-toggle"
           aria-pressed={!master.bypass}
           onClick={() => updateMaster({ bypass: !master.bypass })}
-          className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+          className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 border ${
             master.bypass
-              ? 'bg-[#1a1f2d] text-[#a0a5b4] border border-[rgba(234,241,255,0.14)]'
-              : 'bg-[#00d8ff]/18 text-[#00d8ff] border border-[#00d8ff]/50'
+              ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink-muted)] border-[var(--studio-border)]'
+              : 'bg-[var(--studio-accent)]/15 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/50'
           }`}
         >
-          {master.bypass ? 'Bypassed' : 'Active'}
+          {master.bypass ? 'Bypassed (A)' : 'Active (B)'}
         </button>
       </div>
 
       {/* 1-Click Mastering Presets */}
       <div className="space-y-1.5">
-        <span className="block text-[11px] font-medium text-[#a0a5b4]">
+        <span className="block text-[11px] font-medium text-[var(--studio-ink-secondary)]">
           Quick Mastering Presets
         </span>
         <div className="grid grid-cols-2 gap-1.5">
@@ -70,12 +108,12 @@ export function AudioMasteringSection({
                   }),
                 })
               }
-              className="px-2.5 py-1.5 text-left rounded-md bg-[#07090e] hover:bg-[#141a28] border border-[rgba(234,241,255,0.11)] hover:border-[#00d8ff]/45 transition-colors"
+              className="px-2.5 py-2 text-left rounded-[5px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/50 transition-colors"
             >
-              <span className="block text-[11px] font-semibold text-[#f5f5f8] truncate">
+              <span className="block text-[11px] font-semibold text-[var(--studio-ink)] truncate">
                 {preset.name}
               </span>
-              <span className="block text-[10px] text-[#8d96aa] truncate">
+              <span className="block text-[10px] text-[var(--studio-ink-muted)] truncate">
                 {preset.description}
               </span>
             </button>
@@ -83,16 +121,16 @@ export function AudioMasteringSection({
         </div>
       </div>
 
-      {/* Master Output Gain & Loudness Normalize */}
-      <div className="space-y-2 pt-2 border-t border-[rgba(234,241,255,0.08)]">
+      {/* Master Output Gain & Streaming Loudness Target */}
+      <div className="space-y-2.5 pt-2.5 border-t border-[var(--studio-border)]">
         <div>
           <div className="flex items-center justify-between text-xs mb-1">
-            <label htmlFor="master-gain-slider" className="text-neutral-200 font-medium">
+            <label htmlFor="master-gain-slider" className="text-[var(--studio-ink)] font-medium">
               Master Output Gain
             </label>
             <span
               data-testid="master-gain-readout"
-              className="font-mono tabular-nums text-[11px] text-[#00d8ff]"
+              className="font-mono tabular-nums text-[11px] text-[var(--studio-accent-strong)]"
             >
               {formatDbValue(master.volumeDb)}
             </span>
@@ -110,11 +148,13 @@ export function AudioMasteringSection({
           />
         </div>
 
-        <label className="flex items-center justify-between text-xs text-neutral-200 cursor-pointer pt-0.5">
+        <label className="flex items-center justify-between text-xs text-[var(--studio-ink)] cursor-pointer pt-0.5">
           <span className="min-w-0">
-            <span className="block">Loudness Normalize (-14 LUFS)</span>
-            <span className="block text-[10px] text-[#8d96aa]">
-              Balances export volume to streaming loudness standard
+            <span className="block font-medium">
+              Loudness Normalize ({loudnessTarget} LUFS)
+            </span>
+            <span className="block text-[10.5px] text-[var(--studio-ink-muted)]">
+              Balances export volume to streaming &amp; broadcast standard
             </span>
           </span>
           <input
@@ -122,22 +162,51 @@ export function AudioMasteringSection({
             data-testid="master-normalize-checkbox"
             checked={master.normalizePeak}
             onChange={(e) => updateMaster({ normalizePeak: e.target.checked })}
-            className="accent-[#00d8ff] w-4 h-4 rounded shrink-0 ml-2"
+            className="accent-[var(--studio-accent)] w-4 h-4 rounded shrink-0 ml-2"
           />
         </label>
+
+        {showExtendedDsp && (
+          <div className="grid grid-cols-4 gap-1">
+            {STREAMING_LOUDNESS_TARGETS.map((target) => {
+              const active = master.normalizePeak && loudnessTarget === target.lufs;
+              return (
+                <button
+                  key={target.id}
+                  type="button"
+                  data-testid={`master-lufs-target-${target.id}`}
+                  onClick={() =>
+                    updateMaster({
+                      normalizePeak: true,
+                      loudnessTargetLufs: target.lufs,
+                      truePeakCeilingDb: target.ceiling,
+                    })
+                  }
+                  className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium border transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                      : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  {target.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* 3-Band Mastering EQ */}
-      <div className="space-y-2 pt-2 border-t border-[rgba(234,241,255,0.08)]">
+      <div className="space-y-2 pt-2.5 border-t border-[var(--studio-border)]">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-neutral-200">
+          <span className="text-xs font-medium text-[var(--studio-ink)]">
             3-Band Mastering EQ
           </span>
           {(master.bassDb !== 0 || master.midDb !== 0 || master.trebleDb !== 0) && (
             <button
               type="button"
               onClick={() => updateMaster({ bassDb: 0, midDb: 0, trebleDb: 0 })}
-              className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff]"
+              className="text-[11px] text-[var(--studio-accent-strong)] hover:underline"
             >
               Flat EQ
             </button>
@@ -153,12 +222,12 @@ export function AudioMasteringSection({
         ).map((band) => (
           <div key={band.key}>
             <div className="flex items-center justify-between text-[11px] mb-0.5">
-              <label htmlFor={`master-eq-${band.key}`} className="text-neutral-300">
+              <label htmlFor={`master-eq-${band.key}`} className="text-[var(--studio-ink-secondary)]">
                 {band.label}
               </label>
               <span
                 data-testid={`master-eq-${band.key}-readout`}
-                className="font-mono tabular-nums text-neutral-300"
+                className="font-mono tabular-nums text-[var(--studio-ink)]"
               >
                 {formatDbValue(band.value)}
               </span>
@@ -178,49 +247,12 @@ export function AudioMasteringSection({
         ))}
       </div>
 
-      {/* Stereo Balance / Pan */}
-      <div className="space-y-1 pt-2 border-t border-[rgba(234,241,255,0.08)]">
-        <div className="flex items-center justify-between text-xs">
-          <label htmlFor="master-pan-slider" className="text-neutral-200 font-medium">
-            Stereo Balance (Pan)
-          </label>
-          <div className="flex items-center gap-2">
-            {Math.abs(master.pan) >= 0.01 && (
-              <button
-                type="button"
-                onClick={() => updateMaster({ pan: 0 })}
-                className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff]"
-              >
-                Center
-              </button>
-            )}
-            <span
-              data-testid="master-pan-readout"
-              className="font-mono tabular-nums text-[11px] text-neutral-300"
-            >
-              {formatPanValue(master.pan)}
-            </span>
-          </div>
-        </div>
-        <input
-          id="master-pan-slider"
-          data-testid="master-pan-slider"
-          type="range"
-          min={AUDIO_MASTER_LIMITS.minPan}
-          max={AUDIO_MASTER_LIMITS.maxPan}
-          step={0.05}
-          value={master.pan}
-          onChange={(e) => updateMaster({ pan: Number(e.target.value) })}
-          className="w-full studio-slider"
-        />
-      </div>
-
       {/* Dynamics Compressor */}
-      <div className="space-y-1.5 pt-2 border-t border-[rgba(234,241,255,0.08)]">
-        <span className="block text-xs font-medium text-neutral-200">
+      <div className="space-y-1.5 pt-2.5 border-t border-[var(--studio-border)]">
+        <span className="block text-xs font-medium text-[var(--studio-ink)]">
           Dynamics Compressor
         </span>
-        <div className="grid grid-cols-2 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+        <div className="grid grid-cols-2 gap-1 bg-[var(--studio-panel)] p-1 rounded-[5px] border border-[var(--studio-border)]">
           {Object.values(AUDIO_COMPRESSOR_PRESETS).map((comp) => {
             const active = master.compressor === comp.id;
             const compTip =
@@ -235,10 +267,10 @@ export function AudioMasteringSection({
                 aria-pressed={active}
                 title={compTip}
                 onClick={() => updateMaster({ compressor: comp.id })}
-                className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
+                className={`py-1.5 px-2 rounded-[4px] text-[11px] font-medium transition-colors whitespace-nowrap border ${
                   active
-                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/45'
-                    : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
+                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border-[var(--studio-accent)]/60'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border-transparent'
                 }`}
               >
                 {comp.label}
@@ -248,56 +280,281 @@ export function AudioMasteringSection({
         </div>
       </div>
 
-      {/* Clip Fade In & Fade Out */}
-      <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[rgba(234,241,255,0.08)]">
-        <div>
-          <div className="flex items-center justify-between text-[11px] mb-1">
-            <label htmlFor="master-fade-in" className="text-neutral-300">
-              Fade In
-            </label>
-            <span
-              data-testid="master-fade-in-readout"
-              className="font-mono tabular-nums text-neutral-300"
-            >
-              {master.fadeInSec.toFixed(1)}s
-            </span>
+      {/* Extended Pro Mastering DSP (Stereo Imaging, De-Esser, Tape Warmth, Mono Sub, Monitor) */}
+      {showExtendedDsp && (
+        <div
+          data-testid="audio-extended-dsp-section"
+          className="space-y-2.5 pt-2.5 border-t border-[var(--studio-border)]"
+        >
+          <span className="block text-xs font-medium text-[var(--studio-ink)]">
+            Stereo Imaging &amp; Vocal Polish
+          </span>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-0.5">
+                <label htmlFor="master-stereo-width" className="text-[var(--studio-ink-secondary)]">
+                  Stereo Width
+                </label>
+                <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                  {stereoWidth}%
+                </span>
+              </div>
+              <input
+                id="master-stereo-width"
+                data-testid="master-stereo-width-slider"
+                type="range"
+                min={0}
+                max={200}
+                step={5}
+                value={stereoWidth}
+                onChange={(e) => updateMaster({ stereoWidthPct: Number(e.target.value) })}
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-0.5">
+                <label htmlFor="master-deesser" className="text-[var(--studio-ink-secondary)]">
+                  Vocal De-Esser
+                </label>
+                <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                  {Math.round(deEsser * 100)}%
+                </span>
+              </div>
+              <input
+                id="master-deesser"
+                data-testid="master-deesser-slider"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={deEsser}
+                onChange={(e) => updateMaster({ deEsserAmount: Number(e.target.value) })}
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-0.5">
+                <label htmlFor="master-tape-drive" className="text-[var(--studio-ink-secondary)]">
+                  Analog Tape Warmth
+                </label>
+                <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                  {Math.round(tapeDrive * 100)}%
+                </span>
+              </div>
+              <input
+                id="master-tape-drive"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={tapeDrive}
+                onChange={(e) => updateMaster({ tapeDrive: Number(e.target.value) })}
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-0.5">
+                <label htmlFor="master-mono-sub" className="text-[var(--studio-ink-secondary)]">
+                  Mono Sub Crossover
+                </label>
+                <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                  {monoSubHz > 0 ? `${monoSubHz} Hz` : 'Off'}
+                </span>
+              </div>
+              <input
+                id="master-mono-sub"
+                type="range"
+                min={0}
+                max={200}
+                step={20}
+                value={monoSubHz}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  updateMaster({ monoSubHz: v > 0 && v < 60 ? 60 : v });
+                }}
+                className="w-full studio-slider"
+              />
+            </div>
           </div>
-          <input
-            id="master-fade-in"
-            data-testid="master-fade-in-slider"
-            type="range"
-            min={0}
-            max={AUDIO_MASTER_LIMITS.maxFadeSec}
-            step={0.2}
-            value={master.fadeInSec}
-            onChange={(e) => updateMaster({ fadeInSec: Number(e.target.value) })}
-            className="w-full studio-slider"
-          />
-        </div>
-        <div>
-          <div className="flex items-center justify-between text-[11px] mb-1">
-            <label htmlFor="master-fade-out" className="text-neutral-300">
-              Fade Out
-            </label>
-            <span
-              data-testid="master-fade-out-readout"
-              className="font-mono tabular-nums text-neutral-300"
-            >
-              {master.fadeOutSec.toFixed(1)}s
-            </span>
+
+          {/* Noise Gate & Stereo Balance */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-0.5">
+                <label htmlFor="master-pan-slider" className="text-[var(--studio-ink-secondary)]">
+                  Stereo Balance (Pan)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {Math.abs(master.pan) >= 0.01 && (
+                    <button
+                      type="button"
+                      onClick={() => updateMaster({ pan: 0 })}
+                      className="text-[10.5px] text-[var(--studio-accent-strong)] hover:underline"
+                    >
+                      Center
+                    </button>
+                  )}
+                  <span
+                    data-testid="master-pan-readout"
+                    className="font-mono tabular-nums text-[var(--studio-ink)]"
+                  >
+                    {formatPanValue(master.pan)}
+                  </span>
+                </div>
+              </div>
+              <input
+                id="master-pan-slider"
+                data-testid="master-pan-slider"
+                type="range"
+                min={AUDIO_MASTER_LIMITS.minPan}
+                max={AUDIO_MASTER_LIMITS.maxPan}
+                step={0.05}
+                value={master.pan}
+                onChange={(e) => updateMaster({ pan: Number(e.target.value) })}
+                className="w-full studio-slider"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-0.5">
+                <label htmlFor="master-noise-gate" className="text-[var(--studio-ink-secondary)]">
+                  Noise Gate Threshold
+                </label>
+                <span className="font-mono tabular-nums text-[var(--studio-ink)]">
+                  {noiseGateDb < 0 ? `${noiseGateDb} dB` : 'Off'}
+                </span>
+              </div>
+              <input
+                id="master-noise-gate"
+                type="range"
+                min={-80}
+                max={0}
+                step={5}
+                value={noiseGateDb}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  updateMaster({ noiseGateDb: v > -20 ? 0 : v });
+                }}
+                className="w-full studio-slider"
+              />
+            </div>
           </div>
-          <input
-            id="master-fade-out"
-            data-testid="master-fade-out-slider"
-            type="range"
-            min={0}
-            max={AUDIO_MASTER_LIMITS.maxFadeSec}
-            step={0.2}
-            value={master.fadeOutSec}
-            onChange={(e) => updateMaster({ fadeOutSec: Number(e.target.value) })}
-            className="w-full studio-slider"
-          />
+
+          {/* Channel Monitoring Mode & Phase Flip */}
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] text-[var(--studio-ink-secondary)]">
+                Channel Monitor
+              </span>
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--studio-ink-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(master.phaseInvert)}
+                  onChange={(e) => updateMaster({ phaseInvert: e.target.checked })}
+                  className="accent-[var(--studio-accent)]"
+                />
+                <span>Phase Invert (180°)</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {CHANNEL_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  data-testid={`master-channel-mode-${m.id}`}
+                  onClick={() => updateMaster({ channelMode: m.id })}
+                  className={`py-1 px-1 rounded-[4px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                    channelMode === m.id
+                      ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                      : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
+      )}
+
+      {/* Clip Fade In, Fade Out & Curve Shape */}
+      <div className="space-y-2 pt-2.5 border-t border-[var(--studio-border)]">
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <div className="flex items-center justify-between text-[11px] mb-1">
+              <label htmlFor="master-fade-in" className="text-[var(--studio-ink-secondary)]">
+                Fade In
+              </label>
+              <span
+                data-testid="master-fade-in-readout"
+                className="font-mono tabular-nums text-[var(--studio-ink)]"
+              >
+                {master.fadeInSec.toFixed(1)}s
+              </span>
+            </div>
+            <input
+              id="master-fade-in"
+              data-testid="master-fade-in-slider"
+              type="range"
+              min={0}
+              max={AUDIO_MASTER_LIMITS.maxFadeSec}
+              step={0.2}
+              value={master.fadeInSec}
+              onChange={(e) => updateMaster({ fadeInSec: Number(e.target.value) })}
+              className="w-full studio-slider"
+            />
+          </div>
+          <div>
+            <div className="flex items-center justify-between text-[11px] mb-1">
+              <label htmlFor="master-fade-out" className="text-[var(--studio-ink-secondary)]">
+                Fade Out
+              </label>
+              <span
+                data-testid="master-fade-out-readout"
+                className="font-mono tabular-nums text-[var(--studio-ink)]"
+              >
+                {master.fadeOutSec.toFixed(1)}s
+              </span>
+            </div>
+            <input
+              id="master-fade-out"
+              data-testid="master-fade-out-slider"
+              type="range"
+              min={0}
+              max={AUDIO_MASTER_LIMITS.maxFadeSec}
+              step={0.2}
+              value={master.fadeOutSec}
+              onChange={(e) => updateMaster({ fadeOutSec: Number(e.target.value) })}
+              className="w-full studio-slider"
+            />
+          </div>
+        </div>
+
+        {showExtendedDsp && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[var(--studio-ink-muted)]">Fade Curve</span>
+            <div className="inline-flex items-center gap-1">
+              {FADE_CURVES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => updateMaster({ fadeCurve: c.id })}
+                  className={`px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                    fadeCurve === c.id
+                      ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                      : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

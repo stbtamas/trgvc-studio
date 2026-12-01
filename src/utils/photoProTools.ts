@@ -83,6 +83,8 @@ export interface PhotoProToolsState {
   colorSplash: PhotoColorSplashSettings;
   tiltShift: PhotoTiltShiftSettings;
   lens: PhotoLensGeometrySettings;
+  dehaze?: number; // -50 .. +100 atmospheric contrast & haze removal
+  clarity?: number; // -50 .. +100 midtone micro-contrast punch
 }
 
 export const DEFAULT_CURVE_5_POINTS: PhotoCurve5Points = [0, 64, 128, 192, 255];
@@ -132,6 +134,8 @@ export function createDefaultPhotoProTools(): PhotoProToolsState {
       perspectiveH: 0,
       perspectiveV: 0,
     },
+    dehaze: 0,
+    clarity: 0,
   };
 }
 
@@ -156,6 +160,8 @@ export function clonePhotoProTools(state: PhotoProToolsState): PhotoProToolsStat
     colorSplash: { ...state.colorSplash },
     tiltShift: { ...state.tiltShift },
     lens: { ...state.lens },
+    dehaze: state.dehaze ?? 0,
+    clarity: state.clarity ?? 0,
   };
 }
 
@@ -283,8 +289,11 @@ export function applyPhotoProColorToRgba(
   const useCurves = isCustomCurvesActive(tools.curves);
   const useHsl = isHslMixerActive(tools.hsl);
   const useSplash = tools.colorSplash.enabled;
+  const dehazeAmt = Math.max(-50, Math.min(100, tools.dehaze ?? 0)) / 100;
+  const clarityAmt = Math.max(-50, Math.min(100, tools.clarity ?? 0)) / 100;
+  const useAtmos = Math.abs(dehazeAmt) > 0.005 || Math.abs(clarityAmt) > 0.005;
 
-  if (!useCurves && !useHsl && !useSplash) return;
+  if (!useCurves && !useHsl && !useSplash && !useAtmos) return;
 
   const rgbLut = useCurves ? buildCurve5Lut(tools.curves.rgb) : null;
   const rLut = useCurves ? buildCurve5Lut(tools.curves.red) : null;
@@ -341,6 +350,32 @@ export function applyPhotoProColorToRgba(
       }
 
       [r, g, b] = hslToRgb(h, s, l);
+    }
+
+    if (useAtmos) {
+      // Dehaze: deepen airlight/black floor & enrich saturation; Clarity: midtone S-curve contrast
+      const nr = r / 255;
+      const ng = g / 255;
+      const nb = b / 255;
+      const luma = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb;
+      const midWeight = 4 * luma * (1 - luma); // peaks at midtones (0.5)
+      const clarityShift = clarityAmt * 0.32 * midWeight * (luma - 0.5) * 2;
+
+      const applyChannel = (c: number) => {
+        let out = c;
+        if (Math.abs(dehazeAmt) > 0.005) {
+          // Dark-channel airlight restoration
+          const blackFloor = dehazeAmt * 0.14;
+          out = (out - blackFloor) / Math.max(0.55, 1 - blackFloor);
+          out = out + (out - luma) * dehazeAmt * 0.28;
+        }
+        out += clarityShift;
+        return Math.max(0, Math.min(255, Math.round(out * 255)));
+      };
+
+      r = applyChannel(nr);
+      g = applyChannel(ng);
+      b = applyChannel(nb);
     }
 
     rgba[i] = r;

@@ -523,7 +523,9 @@ function buildRenderedPhotoCanvas(
   if (
     isCustomCurvesActive(proTools.curves) ||
     isHslMixerActive(proTools.hsl) ||
-    proTools.colorSplash.enabled
+    proTools.colorSplash.enabled ||
+    Math.abs(proTools.dehaze ?? 0) > 0 ||
+    Math.abs(proTools.clarity ?? 0) > 0
   ) {
     applyPhotoProColorToRgba(finalPixels, proTools);
   }
@@ -3980,6 +3982,11 @@ export function PictureEditorWorkspace({
                 lens={activeProTools.lens}
                 onChangeLens={(next, label) =>
                   updateActiveProTools((cur) => ({ ...cur, lens: next }), label)
+                }
+                dehaze={activeProTools.dehaze ?? 0}
+                clarity={activeProTools.clarity ?? 0}
+                onChangeAtmosphere={(patch, label) =>
+                  updateActiveProTools((cur) => ({ ...cur, ...patch }), label)
                 }
                 settings={settings}
                 onUpdateSettings={(patch, label) => updateActiveSettings(patch, label)}

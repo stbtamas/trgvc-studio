@@ -4,6 +4,7 @@ import {
   Clock,
   Copy,
   Download,
+  FileText,
   Film,
   History,
   Image as ImageIcon,
@@ -44,7 +45,9 @@ import {
   type VideoAspectRatio,
 } from '../utils/aiStudioHelpers';
 
-export type AIStudioTab = 'transcribe' | 'music' | 'live' | 'video' | 'image';
+import { ReleaseKitPanel } from './ai/ReleaseKitPanel';
+
+export type AIStudioTab = 'transcribe' | 'music' | 'live' | 'video' | 'image' | 'release-kit';
 
 interface AIStudioSuiteModalProps {
   isOpen: boolean;
@@ -837,6 +840,7 @@ export function AIStudioSuiteModal({
     { id: 'live', label: 'Live Voice', sub: 'Real-Time', icon: PhoneCall },
     { id: 'video', label: 'Video Studio', sub: 'Text & Animate', icon: Film },
     { id: 'image', label: '4K Image Lab', sub: '1K · 2K · 4K', icon: ImageIcon },
+    { id: 'release-kit', label: 'Release Kit', sub: 'Pitch & Promo', icon: FileText },
   ];
 
   return (
@@ -2224,6 +2228,20 @@ export function AIStudioSuiteModal({
               </div>
               );
             })()}
+
+            {/* TAB 6: OFFICIAL RELEASE PROMO KIT BUILDER */}
+            {activeTab === 'release-kit' && (
+              <ReleaseKitPanel
+                onSendCoverPromptToImageLab={(prompt) => {
+                  setImageMode('create');
+                  setImageAspect('1:1');
+                  setImagePrompt(prompt);
+                  setActiveTab('image');
+                  onNotify('Loaded 1:1 Album Cover prompt into 4K Image Lab.');
+                }}
+                onNotify={onNotify}
+              />
+            )}
           </div>
 
           {/* Optional Cloud Creation History Sidebar */}

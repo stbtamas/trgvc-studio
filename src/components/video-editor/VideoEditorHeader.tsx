@@ -1,4 +1,4 @@
-import { Clock, Download, FolderOpen, Frame, Loader2, Upload, X } from 'lucide-react';
+import { Clapperboard, Clock, Download, FolderOpen, Frame, Loader2, Upload, X } from 'lucide-react';
 import type {
   VideoNleActionId,
   VideoTitleOverlaySettings,
@@ -7,12 +7,10 @@ import type {
 
 export type VideoEditorInspectorTabId =
   | 'edit'
-  | 'keying'
-  | 'transitions'
+  | 'effects'
   | 'color'
   | 'audio'
   | 'titles'
-  | 'tools200'
   | 'export';
 
 export interface VideoEditorHeaderProps {
@@ -33,18 +31,17 @@ export interface VideoEditorHeaderProps {
   onClose: () => void;
 }
 
-const WORKSPACE_TABS: ReadonlyArray<{
-  id: string;
+const WORKSPACE_SECTIONS: ReadonlyArray<{
+  id: VideoEditorInspectorTabId;
   label: string;
-  tab: VideoEditorInspectorTabId;
+  testId: string;
 }> = [
-  { id: 'editing', label: 'Editing', tab: 'edit' },
-  { id: 'keying', label: 'Motion & Key', tab: 'keying' },
-  { id: 'transitions', label: 'Transitions', tab: 'transitions' },
-  { id: 'color', label: 'Color & Scopes', tab: 'color' },
-  { id: 'audio', label: 'Audio Mix', tab: 'audio' },
-  { id: 'graphics', label: 'Graphics', tab: 'titles' },
-  { id: 'effects', label: 'Effects', tab: 'tools200' },
+  { id: 'edit', label: 'Edit', testId: 'video-editor-edit-tab' },
+  { id: 'effects', label: 'Effects', testId: 'video-editor-effects-tab' },
+  { id: 'color', label: 'Color', testId: 'video-editor-color-tab' },
+  { id: 'audio', label: 'Audio Mix', testId: 'video-editor-audio-tab' },
+  { id: 'titles', label: 'Titles', testId: 'video-editor-titles-tab' },
+  { id: 'export', label: 'Export Queue', testId: 'video-editor-export-tab' },
 ];
 
 export function VideoEditorHeader({
@@ -65,56 +62,48 @@ export function VideoEditorHeader({
   onClose,
 }: VideoEditorHeaderProps) {
   return (
-    <header className="h-9 px-3 border-b border-[#2f2f2f] bg-[#1d1d1d] flex items-center justify-between gap-2 shrink-0">
-      {/* Left: Premiere-style Monogram & Sequence Name */}
+    <header className="h-10 px-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
+      {/* Left: TRGVC Video Sequence Title */}
       <div className="flex items-center gap-2 min-w-0">
-        <span className="inline-flex items-center justify-center w-5 h-5 rounded-[3px] bg-[#1a1830] border border-[#9999ff]/60 text-[#b2b2ff] text-[10px] font-bold tracking-tight shrink-0">
-          Pr
+        <span className="inline-flex items-center justify-center w-6 h-6 rounded-[5px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] text-[var(--studio-accent-strong)] shrink-0">
+          <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
         </span>
         <h2
           id="video-editor-modal-title"
-          className="text-[12px] font-semibold text-[#e4e4e4] truncate leading-none"
+          className="text-xs font-semibold text-[var(--studio-ink)] truncate leading-none"
         >
           {studioTrackTitle || 'Sequence 01'}
         </h2>
       </div>
 
-      {/* Center: Premiere Pro CC Workspace Switcher (Editing | Color | Effects | Audio | Export) */}
+      {/* Center: Single Authoritative Video Menu Sections (No Duplicate Tabs) */}
       <nav
-        aria-label="Premiere workspace presets"
-        data-testid="premiere-workspace-switcher"
-        className="hidden md:flex items-center gap-0.5 h-full"
+        aria-label="Video editor menu sections"
+        data-testid="video-editor-section-menu"
+        className="flex items-center gap-0.5 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-x-auto"
       >
-        {WORKSPACE_TABS.map((ws) => {
-          const isActive = activeTab === ws.tab;
+        {WORKSPACE_SECTIONS.map((ws) => {
+          const isActive = activeTab === ws.id;
           return (
             <button
               key={ws.id}
               type="button"
-              onClick={() => onSelectTab(ws.tab)}
-              className={`relative h-full px-3 text-[11px] font-medium transition-colors whitespace-nowrap ${
+              data-testid={ws.testId}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => onSelectTab(ws.id)}
+              className={`px-3 py-1 rounded-[4px] text-[11.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                 isActive
-                  ? 'text-[#2d8ceb] font-semibold'
-                  : 'text-[#a3a3a3] hover:text-[#e4e4e4]'
+                  ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
               {ws.label}
-              {isActive && (
-                <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-[#2d8ceb]" />
-              )}
             </button>
           );
         })}
-        <button
-          type="button"
-          onClick={onOpenExportStudio}
-          className="relative h-full px-3 text-[11px] font-medium text-[#a3a3a3] hover:text-[#2d8ceb] transition-colors whitespace-nowrap"
-        >
-          Export
-        </button>
       </nav>
 
-      {/* Right: Aspect Ratio, Instant Import, Safe Guides & Export Media Studio GPU CTA */}
+      {/* Right: Project Bin, Import, Aspect Ratio, Guides & Export */}
       <div className="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
@@ -122,14 +111,14 @@ export function VideoEditorHeader({
           aria-pressed={showMediaBin}
           onClick={onToggleMediaBin}
           title="Toggle Project Bin panel"
-          className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[4px] border transition-colors whitespace-nowrap ${
             showMediaBin
-              ? 'bg-[#233245] border-[#2d8ceb]/70 text-[#8fc7ff]'
-              : 'bg-[#262626] border-[#383838] text-[#a3a3a3] hover:text-[#e4e4e4]'
+              ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
+              : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
           }`}
         >
-          <FolderOpen className="w-3 h-3" />
-          <span className="hidden xl:inline">Project</span>
+          <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+          <span className="hidden xl:inline">Bin</span>
         </button>
 
         <button
@@ -137,13 +126,13 @@ export function VideoEditorHeader({
           data-testid="video-editor-import-btn"
           disabled={isImporting}
           onClick={onTriggerImport}
-          title="Instant zero-CPU import (supports 50GB+ & 1TB raw files)"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[#262626] hover:bg-[#323232] border border-[#3e3e3e] text-[#e4e4e4] transition-colors whitespace-nowrap"
+          title="Import video, photo, or audio files"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
         >
           {isImporting ? (
-            <Loader2 className="w-3 h-3 animate-spin text-[#2d8ceb]" />
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--studio-accent-strong)]" aria-hidden="true" />
           ) : (
-            <Upload className="w-3 h-3 text-[#2d8ceb]" />
+            <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
           )}
           <span>{isImporting ? 'Indexing...' : 'Import'}</span>
         </button>
@@ -152,17 +141,17 @@ export function VideoEditorHeader({
         <div
           role="group"
           aria-label="Sequence aspect ratio"
-          className="hidden xl:inline-flex items-center rounded-[3px] bg-[#141414] border border-[#2f2f2f] p-0.5"
+          className="hidden xl:inline-flex items-center rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5"
         >
           {(['16:9', '9:16', '1:1'] as const).map((aspect) => (
             <button
               key={aspect}
               type="button"
               onClick={() => onChangeTargetAspect(aspect)}
-              className={`px-1.5 py-0.5 text-[10px] font-mono rounded-[2px] transition-colors ${
+              className={`px-1.5 py-0.5 text-[10px] font-mono rounded-[3px] transition-colors ${
                 targetAspect === aspect
-                  ? 'bg-[#2d8ceb] text-white font-semibold'
-                  : 'text-[#8e8e8e] hover:text-[#e4e4e4]'
+                  ? 'bg-[var(--studio-accent)] text-white font-semibold'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
               {aspect}
@@ -174,15 +163,15 @@ export function VideoEditorHeader({
           type="button"
           aria-pressed={showSafeGuides}
           onClick={() => onRunNleAction('nle-safe-guides')}
-          title="Toggle Safe Margins"
+          title="Toggle Broadcast Safe Area Guides"
           aria-label="Toggle Broadcast Safe Area Guides"
-          className={`p-1 rounded-[3px] border transition-colors ${
+          className={`p-1.5 rounded-[4px] border transition-colors ${
             showSafeGuides
-              ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
-              : 'bg-[#262626] border-[#383838] text-[#8e8e8e] hover:text-[#e4e4e4]'
+              ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
+              : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
           }`}
         >
-          <Frame className="w-3.5 h-3.5" />
+          <Frame className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
         <button
@@ -191,23 +180,23 @@ export function VideoEditorHeader({
           onClick={() => onRunNleAction('nle-timecode-burn')}
           title="Toggle SMPTE Timecode Overlay"
           aria-label="Toggle SMPTE Timecode Burn-In"
-          className={`p-1 rounded-[3px] border transition-colors ${
+          className={`p-1.5 rounded-[4px] border transition-colors ${
             showTimecodeBurnIn
-              ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
-              : 'bg-[#262626] border-[#383838] text-[#8e8e8e] hover:text-[#e4e4e4]'
+              ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
+              : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
           }`}
         >
-          <Clock className="w-3.5 h-3.5" />
+          <Clock className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
         <button
           type="button"
           data-testid="video-editor-open-export-studio-btn"
           onClick={onOpenExportStudio}
-          className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[3px] bg-[#2d8ceb] hover:bg-[#419bf5] text-white transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
         >
-          <Download className="w-3.5 h-3.5" />
-          <span>Export Media Studio</span>
+          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Export Video</span>
         </button>
 
         {!isDocked && (
@@ -216,9 +205,9 @@ export function VideoEditorHeader({
             onClick={onClose}
             aria-label="Close Video Editor Studio"
             data-testid="video-editor-close-btn"
-            className="p-1 rounded-[3px] text-[#8e8e8e] hover:text-[#e4e4e4] hover:bg-[#2a2a2a] transition-colors"
+            className="p-1 rounded-[4px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
       </div>

@@ -650,6 +650,11 @@ export function VideoEditorModal({
 }: VideoEditorModalProps) {
   const isDocked = mode === 'docked';
   const [activeTab, setActiveTab] = useState<InspectorTabId>('edit');
+  const [effectsSubMenu, setEffectsSubMenu] = useState<
+    'motion' | 'keying' | 'vfx' | 'transitions' | 'profx'
+  >('motion');
+  const [colorSubMenu, setColorSubMenu] = useState<'grade' | 'luts'>('grade');
+  const [vfxCatFilter, setVfxCatFilter] = useState<string>('all');
   const [assets, setAssets] = useState<UploadedVideoAsset[]>([]);
   const assetsRef = useRef<UploadedVideoAsset[]>([]);
   assetsRef.current = assets;
@@ -4114,7 +4119,8 @@ export function VideoEditorModal({
               onSelectTransitionCut={(clipId) => {
                 setSelectedClipId(clipId);
                 setSelectedClipIds([clipId]);
-                setActiveTab('transitions');
+                setActiveTab('effects');
+                setEffectsSubMenu('transitions');
                 const slot = timelineSlots.find((s) => s.clip.id === clipId);
                 if (slot) setPlayheadSec(slot.timelineStartSec);
               }}
@@ -4125,7 +4131,8 @@ export function VideoEditorModal({
                   transitionId,
                   spec?.defaultDurationSec ?? 0.85
                 );
-                setActiveTab('transitions');
+                setActiveTab('effects');
+                setEffectsSubMenu('transitions');
                 const slot = timelineSlots.find((s) => s.clip.id === clipId);
                 if (slot) setPlayheadSec(slot.timelineStartSec);
               }}
@@ -4285,53 +4292,106 @@ export function VideoEditorModal({
             />
           </div>
 
-          {/* QUADRANT 1 (TOP-LEFT): PREMIERE EFFECT CONTROLS / TRANSITIONS / LUMETRI COLOR / GRAPHICS / EFFECTS */}
-          <aside className="lg:col-start-1 lg:row-start-1 flex flex-col min-h-0 min-w-0 border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden">
-            <nav
-              aria-label="Video editor inspector tabs"
-              className="grid grid-cols-4 border-b border-[#2f2f2f] bg-[#232323] shrink-0"
-            >
-              {(
-                [
-                  { id: 'edit', label: 'Controls', testId: 'video-editor-edit-tab' },
-                  { id: 'keying', label: 'Motion & Key', testId: 'video-editor-keying-tab' },
-                  { id: 'transitions', label: 'Transitions', testId: 'video-editor-transitions-tab' },
-                  { id: 'color', label: 'Lumetri', testId: 'video-editor-color-tab' },
-                  { id: 'audio', label: 'Audio Mix', testId: 'video-editor-audio-tab' },
-                  { id: 'titles', label: 'Graphics', testId: 'video-editor-titles-tab' },
-                  { id: 'tools200', label: 'Effects', testId: 'video-editor-200-tab' },
-                  { id: 'export', label: 'Queue', testId: 'video-editor-export-tab' },
-                ] as const
-              ).map((tab, idx) => {
-                const active = activeTab === tab.id;
-                return (
+          {/* QUADRANT 1 (TOP-LEFT): CONTEXTUAL SECTION PANEL (NO DUPLICATE TAB STRIP) */}
+          <aside className="lg:col-start-1 lg:row-start-1 flex flex-col min-h-0 min-w-0 border border-[var(--studio-border)] bg-[var(--studio-panel)] overflow-hidden">
+            {/* Clean Contextual Section Bar */}
+            <div className="px-3 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] shrink-0 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                  {activeTab === 'edit'
+                    ? 'Edit & Clip Controls'
+                    : activeTab === 'effects'
+                      ? 'Video Effects Studio'
+                      : activeTab === 'color'
+                        ? 'Color & Scopes'
+                        : activeTab === 'audio'
+                          ? 'Audio Mix & EQ'
+                          : activeTab === 'titles'
+                            ? 'Titles & Graphics'
+                            : 'Export Formats & Queue'}
+                </h3>
+                <span className="text-[10px] text-[var(--studio-ink-muted)] truncate">
+                  {selectedClip ? selectedClip.name : 'Sequence Master'}
+                </span>
+              </div>
+
+              {/* Clean Separated Effects Sub-Menu Categories */}
+              {activeTab === 'effects' && (
+                <nav
+                  aria-label="Video effects categories"
+                  data-testid="video-effects-submenu"
+                  className="grid grid-cols-5 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                >
+                  {(
+                    [
+                      { id: 'motion', label: 'Motion', testId: 'video-fx-sub-motion' },
+                      { id: 'keying', label: 'Key/Mask', testId: 'video-fx-sub-keying' },
+                      { id: 'vfx', label: 'Lens FX', testId: 'video-fx-sub-vfx' },
+                      { id: 'transitions', label: 'Trans', testId: 'video-fx-sub-transitions' },
+                      { id: 'profx', label: 'Library', testId: 'video-fx-sub-profx' },
+                    ] as const
+                  ).map((sub) => {
+                    const active = effectsSubMenu === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        data-testid={sub.testId}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setEffectsSubMenu(sub.id)}
+                        className={`py-1 px-1 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap truncate ${
+                          active
+                            ? 'bg-[var(--studio-accent)] text-white font-semibold'
+                            : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                        }`}
+                      >
+                        {sub.label}
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+
+              {/* Clean Color Sub-Menu (Grade & Scopes | 40 Cinema LUTs) */}
+              {activeTab === 'color' && (
+                <nav
+                  aria-label="Color workspace sections"
+                  data-testid="video-color-submenu"
+                  className="grid grid-cols-2 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                >
                   <button
-                    key={tab.id}
                     type="button"
-                    data-testid={tab.testId}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`relative h-7 px-1.5 flex items-center justify-center text-[10.5px] font-medium transition-colors border-r border-[#2a2a2a] ${
-                      idx % 4 === 3 ? 'border-r-0' : ''
-                    } ${idx < 4 ? 'border-b border-[#2a2a2a]' : ''} whitespace-nowrap ${
-                      active
-                        ? 'text-[#e4e4e4] bg-[#1d1d1d] font-semibold'
-                        : 'text-[#8e8e8e] hover:text-[#e4e4e4] bg-[#232323]'
+                    data-testid="video-color-sub-grade"
+                    onClick={() => setColorSubMenu('grade')}
+                    className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      colorSubMenu === 'grade'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
-                    {active && (
-                      <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#2d8ceb]" />
-                    )}
-                    <span className="truncate">{tab.label}</span>
+                    Scopes &amp; Lumetri Grade
                   </button>
-                );
-              })}
-            </nav>
+                  <button
+                    type="button"
+                    data-testid="video-color-sub-luts"
+                    onClick={() => setColorSubMenu('luts')}
+                    className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      colorSubMenu === 'luts'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    40 Cinema LUTs
+                  </button>
+                </nav>
+              )}
+            </div>
 
-            <div className="flex-1 overflow-y-auto p-2.5 space-y-3 bg-[#1d1d1d]">
-              {/* TAB 1A: MOTION KEYFRAMES, CHROMA KEY & FRAME MASK */}
-              {activeTab === 'keying' && (
+            <div className="flex-1 overflow-y-auto studio-scroll p-2.5 space-y-3 bg-[var(--studio-panel)]">
+              {/* SECTION 2: SEPARATED VIDEO EFFECTS STUDIO */}
+              {activeTab === 'effects' && effectsSubMenu === 'motion' && (
                 <VideoMotionAndKeyPanel
+                  mode="motion"
                   motion={motionKeyframes}
                   onChangeMotion={setMotionKeyframes}
                   chromaKey={chromaKey}
@@ -4341,16 +4401,72 @@ export function VideoEditorModal({
                 />
               )}
 
-              {/* TAB 1C: VIDEO AUDIO MIXER & 3-BAND EQ */}
-              {activeTab === 'audio' && (
-                <VideoAudioMixerPanel
-                  mixer={audioMixer}
-                  onChangeMixer={setAudioMixer}
+              {activeTab === 'effects' && effectsSubMenu === 'keying' && (
+                <VideoMotionAndKeyPanel
+                  mode="keying"
+                  motion={motionKeyframes}
+                  onChangeMotion={setMotionKeyframes}
+                  chromaKey={chromaKey}
+                  onChangeChromaKey={setChromaKey}
+                  frameMask={frameMask}
+                  onChangeFrameMask={setFrameMask}
                 />
               )}
 
-              {/* TAB 1B: VIDEO EFFECT TRANSITIONS (WAVE, DIP TO BLACK & 18 MORE) */}
-              {activeTab === 'transitions' && (
+              {activeTab === 'effects' && effectsSubMenu === 'vfx' && (
+                <section
+                  data-testid="video-fx-lens-panel"
+                  className="space-y-2.5 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                      Lens &amp; Stylize Filters
+                    </h4>
+                    <select
+                      aria-label="Filter video VFX category"
+                      value={vfxCatFilter}
+                      onChange={(e) => setVfxCatFilter(e.target.value)}
+                      className="px-1.5 py-0.5 text-[10.5px] rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                    >
+                      <option value="all">All ({VIDEO_VFX_PRESETS.length})</option>
+                      {Array.from(new Set(VIDEO_VFX_PRESETS.map((v) => v.category))).map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {VIDEO_VFX_PRESETS.filter(
+                      (v) => vfxCatFilter === 'all' || v.category === vfxCatFilter
+                    ).map((vfx) => {
+                      const active = selectedClip?.vfxId === vfx.id;
+                      return (
+                        <button
+                          key={vfx.id}
+                          type="button"
+                          onClick={() => {
+                            updateSelectedClip((c) => ({ ...c, vfxId: vfx.id }));
+                            showNotice(`Applied Lens FX: ${vfx.name}`);
+                          }}
+                          className={`px-2 py-1.5 rounded-[4px] border text-left transition-colors ${
+                            active
+                              ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                              : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+                          }`}
+                        >
+                          <div className="text-[10.5px] font-semibold truncate">{vfx.name}</div>
+                          <div className="text-[9.5px] text-[var(--studio-ink-muted)] truncate">
+                            {vfx.category}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {activeTab === 'effects' && effectsSubMenu === 'transitions' && (
                 <VideoTransitionsPanel
                   timelineSlots={timelineSlots}
                   selectedClipId={selectedClip?.id ?? selectedClipId}
@@ -4369,15 +4485,64 @@ export function VideoEditorModal({
                 />
               )}
 
-              {/* TAB 1: EDIT & TRIM */}
+              {activeTab === 'effects' && effectsSubMenu === 'profx' && (
+                <VideoToolsCatalogPanel
+                  toolsCatalogMode={toolsCatalogMode}
+                  onChangeToolsCatalogMode={setToolsCatalogMode}
+                  master500Search={master500Search}
+                  onChangeMaster500Search={setMaster500Search}
+                  master500Category={master500Category}
+                  onChangeMaster500Category={setMaster500Category}
+                  filteredMaster500Features={filteredMaster500Features}
+                  pinnedMaster500Ids={pinnedMaster500Ids}
+                  lastAppliedMaster500Id={lastAppliedMaster500Id}
+                  onTogglePinMaster500={togglePinMaster500}
+                  onApplyMaster500Feature={handleApplyMaster500Feature}
+                  ultra500Search={ultra500Search}
+                  onChangeUltra500Search={setUltra500Search}
+                  ultra500Category={ultra500Category}
+                  onChangeUltra500Category={setUltra500Category}
+                  filteredUltra500Features={filteredUltra500Features}
+                  pinnedUltra500Ids={pinnedUltra500Ids}
+                  lastAppliedUltra500Id={lastAppliedUltra500Id}
+                  onTogglePinUltra500={togglePinUltra500}
+                  onApplyUltra500Feature={handleApplyUltra500Feature}
+                  featureSearch={featureSearch}
+                  onChangeFeatureSearch={setFeatureSearch}
+                  featureGroupFilter={featureGroupFilter}
+                  onChangeFeatureGroupFilter={setFeatureGroupFilter}
+                  filteredFeatures={filteredFeatures}
+                  lastAppliedFeatureId={lastAppliedFeatureId}
+                  onApplyProFeature={applyProFeature}
+                />
+              )}
+
+              {/* SECTION 4: VIDEO AUDIO MIXER & 3-BAND EQ */}
+              {activeTab === 'audio' && (
+                <VideoAudioMixerPanel
+                  mixer={audioMixer}
+                  onChangeMixer={setAudioMixer}
+                />
+              )}
+
+              {/* SECTION 1: EDIT & CLIP CONTROLS */}
               {activeTab === 'edit' && !selectedClip && (
-                <div className="p-4 rounded-[4px] bg-[var(--studio-bg)] border border-dashed border-[var(--studio-border)] text-center space-y-2">
-                  <p className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                <div className="p-4 rounded-[5px] bg-[var(--studio-bg)] border border-dashed border-[var(--studio-border)] text-center space-y-2.5">
+                  <p className="text-xs font-semibold text-[var(--studio-ink)]">
                     No clip selected
                   </p>
-                  <p className="text-[10.5px] text-[var(--studio-ink-muted)] leading-relaxed">
-                    Import video, picture, or audio files to adjust trim bounds, playback speed, and audio volume.
+                  <p className="text-[11px] text-[var(--studio-ink-muted)] leading-relaxed">
+                    Import video, photo, or audio files to edit trim bounds, speed, framing, or open Effects from the top menu.
                   </p>
+                  <div className="flex items-center justify-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('effects')}
+                      className="px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                    >
+                      Open Effects Menu
+                    </button>
+                  </div>
                 </div>
               )}
               {activeTab === 'edit' && selectedClip && (
@@ -4763,141 +4928,113 @@ export function VideoEditorModal({
                         : undefined
                     }
                   />
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
-                        Lumetri Color Controls
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => setGrade({ ...DEFAULT_VIDEO_COLOR_GRADE })}
-                        className="text-[10.5px] text-[var(--studio-accent-strong)] hover:underline"
-                      >
-                        Reset Color
-                      </button>
-                    </div>
+                  {colorSubMenu === 'grade' && (
+                    <section className="space-y-2 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                          Lumetri Color Controls
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setGrade({ ...DEFAULT_VIDEO_COLOR_GRADE })}
+                          className="text-[10.5px] text-[var(--studio-accent-strong)] hover:underline"
+                        >
+                          Reset Color
+                        </button>
+                      </div>
 
-                    {(
-                      [
-                        { key: 'brightness', label: 'Brightness', min: -0.4, max: 0.4, step: 0.02 },
-                        { key: 'contrast', label: 'Contrast', min: 0.5, max: 1.9, step: 0.02 },
-                        { key: 'saturation', label: 'Saturation', min: 0, max: 2.2, step: 0.02 },
-                        { key: 'temperature', label: 'Temperature', min: -80, max: 80, step: 2 },
-                        { key: 'hueRotateDeg', label: 'Hue Shift', min: -180, max: 180, step: 2 },
-                        { key: 'vignette', label: 'Vignette', min: 0, max: 1, step: 0.02 },
-                      ] as const
-                    ).map((s) => (
-                      <label key={s.key} className="block space-y-0.5">
-                        <div className="flex justify-between text-[10.5px]">
-                          <span className="text-[var(--studio-ink-muted)]">{s.label}</span>
-                          <span className="font-mono tabular-nums">
-                            {Number(grade[s.key]).toFixed(s.step < 1 ? 2 : 0)}
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={s.min}
-                          max={s.max}
-                          step={s.step}
-                          value={grade[s.key]}
-                          onChange={(e) =>
-                            setGrade((prev) => ({
-                              ...prev,
-                              presetId: 'custom',
-                              [s.key]: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full accent-[#31a8ff] h-1.5"
-                        />
-                      </label>
-                    ))}
-                  </section>
+                      {(
+                        [
+                          { key: 'brightness', label: 'Brightness', min: -0.4, max: 0.4, step: 0.02 },
+                          { key: 'contrast', label: 'Contrast', min: 0.5, max: 1.9, step: 0.02 },
+                          { key: 'saturation', label: 'Saturation', min: 0, max: 2.2, step: 0.02 },
+                          { key: 'temperature', label: 'Temperature', min: -80, max: 80, step: 2 },
+                          { key: 'hueRotateDeg', label: 'Hue Shift', min: -180, max: 180, step: 2 },
+                          { key: 'vignette', label: 'Vignette', min: 0, max: 1, step: 0.02 },
+                        ] as const
+                      ).map((s) => (
+                        <label key={s.key} className="block space-y-0.5">
+                          <div className="flex justify-between text-[10.5px]">
+                            <span className="text-[var(--studio-ink-muted)]">{s.label}</span>
+                            <span className="font-mono tabular-nums">
+                              {Number(grade[s.key]).toFixed(s.step < 1 ? 2 : 0)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={s.min}
+                            max={s.max}
+                            step={s.step}
+                            value={grade[s.key]}
+                            onChange={(e) =>
+                              setGrade((prev) => ({
+                                ...prev,
+                                presetId: 'custom',
+                                [s.key]: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full accent-[var(--studio-accent)] h-1.5"
+                          />
+                        </label>
+                      ))}
+                    </section>
+                  )}
 
-                  {/* 40 Cinema Color Grades */}
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
-                        40 Cinema LUTs &amp; Grades
-                      </h3>
-                      <select
-                        aria-label="Filter color grades"
-                        value={colorCatFilter}
-                        onChange={(e) => setColorCatFilter(e.target.value)}
-                        className="px-1.5 py-0.5 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
-                      >
-                        <option value="all">All (40)</option>
-                        <option value="cinema">Cinema</option>
-                        <option value="film">Film</option>
-                        <option value="neon">Neon</option>
-                        <option value="noir">Noir</option>
-                        <option value="vintage">Vintage</option>
-                        <option value="broadcast">Broadcast</option>
-                      </select>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5 max-h-[200px] overflow-y-auto pr-0.5">
-                      {VIDEO_COLOR_GRADE_PRESETS.filter(
-                        (p) => colorCatFilter === 'all' || p.category === colorCatFilter
-                      ).map((preset) => {
-                        const active = grade.presetId === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => {
-                              setGrade({
-                                ...DEFAULT_VIDEO_COLOR_GRADE,
-                                ...preset.patch,
-                                presetId: preset.id,
-                              });
-                              showNotice(`Applied LUT: ${preset.name}`);
-                            }}
-                            className={`px-2 py-1.5 rounded-[3px] border text-left transition-colors ${
-                              active
-                                ? 'bg-[#15283d] border-[#31a8ff] text-white'
-                                : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
-                            }`}
-                          >
-                            <div className="text-[10.5px] font-semibold truncate">{preset.name}</div>
-                            <div className="text-[9.5px] uppercase font-mono text-[var(--studio-ink-muted)]">
-                              {preset.category}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  {/* 24 Video VFX & Lens Filters */}
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
-                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
-                      24 Video VFX &amp; Lens Filters
-                    </h3>
-                    <div className="grid grid-cols-2 gap-1.5 max-h-[190px] overflow-y-auto pr-0.5">
-                      {VIDEO_VFX_PRESETS.map((vfx) => {
-                        const active = selectedClip?.vfxId === vfx.id;
-                        return (
-                          <button
-                            key={vfx.id}
-                            type="button"
-                            onClick={() => {
-                              updateSelectedClip((c) => ({ ...c, vfxId: vfx.id }));
-                              showNotice(`Applied VFX: ${vfx.name}`);
-                            }}
-                            className={`px-2 py-1.5 rounded-[3px] border text-left transition-colors ${
-                              active
-                                ? 'bg-[#15283d] border-[#31a8ff] text-white'
-                                : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
-                            }`}
-                          >
-                            <div className="text-[10.5px] font-semibold truncate">{vfx.name}</div>
-                            <div className="text-[9.5px] text-[var(--studio-ink-muted)] truncate">
-                              {vfx.category}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
+                  {/* 40 Cinema Color Grades (Dedicated LUTs sub-tab) */}
+                  {colorSubMenu === 'luts' && (
+                    <section className="space-y-2 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                          40 Cinema LUTs &amp; Grades
+                        </h3>
+                        <select
+                          aria-label="Filter color grades"
+                          value={colorCatFilter}
+                          onChange={(e) => setColorCatFilter(e.target.value)}
+                          className="px-1.5 py-0.5 text-[10.5px] rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+                        >
+                          <option value="all">All (40)</option>
+                          <option value="cinema">Cinema</option>
+                          <option value="film">Film</option>
+                          <option value="neon">Neon</option>
+                          <option value="noir">Noir</option>
+                          <option value="vintage">Vintage</option>
+                          <option value="broadcast">Broadcast</option>
+                        </select>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {VIDEO_COLOR_GRADE_PRESETS.filter(
+                          (p) => colorCatFilter === 'all' || p.category === colorCatFilter
+                        ).map((preset) => {
+                          const active = grade.presetId === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => {
+                                setGrade({
+                                  ...DEFAULT_VIDEO_COLOR_GRADE,
+                                  ...preset.patch,
+                                  presetId: preset.id,
+                                });
+                                showNotice(`Applied LUT: ${preset.name}`);
+                              }}
+                              className={`px-2 py-1.5 rounded-[4px] border text-left transition-colors ${
+                                active
+                                  ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+                              }`}
+                            >
+                              <div className="text-[10.5px] font-semibold truncate">{preset.name}</div>
+                              <div className="text-[9.5px] font-mono text-[var(--studio-ink-muted)]">
+                                {preset.category}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
                 </>
               )}
 
@@ -5045,38 +5182,7 @@ export function VideoEditorModal({
                 </>
               )}
 
-              {/* TAB 4: 1,200 VIDEO PRO TOOLS (+500 PRO NLE +500 ULTRA +200 CLASSIC) */}
-              {activeTab === 'tools200' && (
-                <VideoToolsCatalogPanel
-                  toolsCatalogMode={toolsCatalogMode}
-                  onChangeToolsCatalogMode={setToolsCatalogMode}
-                  master500Search={master500Search}
-                  onChangeMaster500Search={setMaster500Search}
-                  master500Category={master500Category}
-                  onChangeMaster500Category={setMaster500Category}
-                  filteredMaster500Features={filteredMaster500Features}
-                  pinnedMaster500Ids={pinnedMaster500Ids}
-                  lastAppliedMaster500Id={lastAppliedMaster500Id}
-                  onTogglePinMaster500={togglePinMaster500}
-                  onApplyMaster500Feature={handleApplyMaster500Feature}
-                  ultra500Search={ultra500Search}
-                  onChangeUltra500Search={setUltra500Search}
-                  ultra500Category={ultra500Category}
-                  onChangeUltra500Category={setUltra500Category}
-                  filteredUltra500Features={filteredUltra500Features}
-                  pinnedUltra500Ids={pinnedUltra500Ids}
-                  lastAppliedUltra500Id={lastAppliedUltra500Id}
-                  onTogglePinUltra500={togglePinUltra500}
-                  onApplyUltra500Feature={handleApplyUltra500Feature}
-                  featureSearch={featureSearch}
-                  onChangeFeatureSearch={setFeatureSearch}
-                  featureGroupFilter={featureGroupFilter}
-                  onChangeFeatureGroupFilter={setFeatureGroupFilter}
-                  filteredFeatures={filteredFeatures}
-                  lastAppliedFeatureId={lastAppliedFeatureId}
-                  onApplyProFeature={applyProFeature}
-                />
-              )}
+              {/* Pro FX Library moved cleanly under Effects -> Library */}
 
               {/* TAB 5: 12-FORMAT MULTI-FORMAT EXPORT */}
               {activeTab === 'export' && (

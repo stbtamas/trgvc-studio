@@ -93,3 +93,15 @@ test('applyLensGeometryToRgba returns valid warped RGBA buffer of identical dime
   assert.equal(out.length, src.length);
   assert.equal(out[3], 255);
 });
+
+test('dehaze and clarity modify midtone pixel contrast deterministically', () => {
+  const buf = new Uint8ClampedArray([160, 145, 130, 255, 80, 90, 100, 255]);
+  const copy = new Uint8ClampedArray(buf);
+  const tools = createDefaultPhotoProTools();
+  tools.dehaze = 60;
+  tools.clarity = 50;
+  applyPhotoProColorToRgba(copy, tools);
+  assert.notDeepEqual(Array.from(copy), Array.from(buf));
+  assert.equal(copy[3], 255);
+  assert.equal(copy[7], 255);
+});
