@@ -539,6 +539,10 @@ export async function renderBatchExportJob(
     startForm.append('fps', String(resolvedFps));
     startForm.append('audioQuality', jobConfig.exportAudioQuality || 'high');
     startForm.append('gpuAcceleration', jobConfig.exportGpuAcceleration ? 'true' : 'false');
+    startForm.append(
+      'gpuUtilizationMode',
+      jobConfig.exportGpuAcceleration ? 'max-gpu' : 'balanced'
+    );
     startForm.append('clipStart', '0');
     startForm.append('clipDuration', String(clipDurationSec));
     startForm.append('filename', opts.job.trackTitle || 'trgvc-batch');
@@ -560,11 +564,11 @@ export async function renderBatchExportJob(
     };
     sessionId = startMeta.sessionId;
 
-    const { surface, ctx } = createExportCanvasSurface(
-      dims.width,
-      dims.height,
-      Boolean(jobConfig.exportGpuAcceleration)
+    const poolSize = jobConfig.exportGpuAcceleration ? 2 : 1;
+    const surfaces = Array.from({ length: poolSize }, () =>
+      createExportCanvasSurface(dims.width, dims.height, Boolean(jobConfig.exportGpuAcceleration))
     );
+    const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
 
     const freqBuffer = new Uint8Array(512);
     const timeBuffer = new Uint8Array(512);
@@ -572,27 +576,54 @@ export async function renderBatchExportJob(
     const beatState = createBeatDetectorState();
     let prevMagnitudes: Float32Array | null = null;
 
-    const chunkFrames = dims.width * dims.height >= 3_000_000 ? 16 : 24;
-    let bufferedJpegs: Uint8Array[] = [];
+    const chunkFrames =
+      dims.width * dims.height >= 3_000_000
+        ? jobConfig.exportGpuAcceleration
+          ? 24
+          : 16
+        : jobConfig.exportGpuAcceleration
+          ? 36
+          : 24;
+    let batchSlots: Array<Uint8Array | null> = new Array(chunkFrames).fill(null);
+    let batchCount = 0;
     let chunkSeq = 0;
+    let inFlightUpload: Promise<void> = Promise.resolve();
 
-    const flushChunk = async () => {
-      if (bufferedJpegs.length === 0 || !sessionId) return;
-      const payload = await concatUint8Arrays(bufferedJpegs);
-      bufferedJpegs = [];
-      const seq = chunkSeq++;
-      const res = await fetch(
-        `/api/export/stream/${encodeURIComponent(sessionId)}/chunk?segment=0&seq=${seq}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: payload,
-          signal: opts.signal,
-        }
-      );
-      if (!res.ok) {
-        throw new Error(`Chunk ${seq} upload failed (${res.status})`);
+    const scheduleChunkFlush = async () => {
+      if (batchCount === 0 || !sessionId) return;
+      // Wait for all pending surface encode jobs filling this batch before concatenating
+      await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
+      slotPromises.fill(null);
+
+      const readyFrames: Uint8Array[] = [];
+      for (let i = 0; i < batchCount; i++) {
+        const frameBytes = batchSlots[i];
+        if (frameBytes) readyFrames.push(frameBytes);
       }
+      batchSlots = new Array(chunkFrames).fill(null);
+      batchCount = 0;
+      if (readyFrames.length === 0) return;
+
+      const payload = await concatUint8Arrays(readyFrames);
+      const seq = chunkSeq++;
+      const activeSessionId = sessionId;
+
+      // Ensure at most one previous chunk upload is still in flight before queuing the next
+      await inFlightUpload;
+      inFlightUpload = (async () => {
+        const res = await fetch(
+          `/api/export/stream/${encodeURIComponent(activeSessionId)}/chunk?segment=0&seq=${seq}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: payload,
+            signal: opts.signal,
+          }
+        );
+        if (!res.ok) {
+          throw new Error(`Chunk ${seq} upload failed (${res.status})`);
+        }
+      })();
     };
 
     try {
@@ -600,6 +631,13 @@ export async function renderBatchExportJob(
         throwIfAborted(opts.signal);
         await opts.waitWhilePaused();
         throwIfAborted(opts.signal);
+
+        const slotIdx = frameIdx % poolSize;
+        if (slotPromises[slotIdx]) {
+          await slotPromises[slotIdx];
+          slotPromises[slotIdx] = null;
+        }
+        const { surface, ctx } = surfaces[slotIdx];
 
         const tSec = Math.min(clipDurationSec, frameIdx / resolvedFps);
         prevMagnitudes = computeSpectrumFrameFromPcm(
@@ -640,15 +678,20 @@ export async function renderBatchExportJob(
         });
         applyScreenWideBeatPulseOverlay(ctx, dims.width, dims.height, metrics, jobConfig, peakCaps);
 
-        const jpegBlob = await encodeSurfaceToJpegBlob(surface, 0.86);
-        const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
-        bufferedJpegs.push(jpegBytes);
+        const targetBatchPos = batchCount++;
+        const activeBatchSlots = batchSlots;
+        slotPromises[slotIdx] = encodeSurfaceToJpegBlob(surface, 0.86)
+          .then((jpegBlob) => jpegBlob.arrayBuffer())
+          .then((ab) => {
+            activeBatchSlots[targetBatchPos] = new Uint8Array(ab);
+          });
 
-        if (bufferedJpegs.length >= chunkFrames) {
-          await flushChunk();
+        if (batchCount >= chunkFrames) {
+          await scheduleChunkFlush();
         }
 
-        if (frameIdx % 4 === 0 || frameIdx === totalFrames - 1) {
+        const progressInterval = jobConfig.exportGpuAcceleration ? 12 : 4;
+        if (frameIdx % progressInterval === 0 || frameIdx === totalFrames - 1) {
           const pct = Math.min(88, 10 + Math.round(((frameIdx + 1) / totalFrames) * 78));
           opts.onProgress({
             status: 'rendering',
@@ -656,14 +699,19 @@ export async function renderBatchExportJob(
             phaseLabel: `Rendering frame ${frameIdx + 1}/${totalFrames}`,
             durationSec: rawDurationSec,
           });
-          await yieldToEventLoop();
+          if (!jobConfig.exportGpuAcceleration || frameIdx % 24 === 0) {
+            await yieldToEventLoop();
+          }
         }
       }
 
-      await flushChunk();
+      await scheduleChunkFlush();
+      await inFlightUpload;
     } finally {
       releaseVisualizerEffectBuffers(peakCaps);
-      releaseCanvasSurface(surface);
+      for (const item of surfaces) {
+        releaseCanvasSurface(item.surface);
+      }
     }
 
     throwIfAborted(opts.signal);

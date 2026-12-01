@@ -20,6 +20,8 @@ import {
   exportVideoTimelineAsEdl,
   exportVideoTimelineAsFcpxml,
   getVideoEditorFormatSpec,
+  getVideoEditorMaxSegmentConcurrency,
+  planParallelVideoClipSlices,
   PRO_VIDEO_200_FEATURES,
   reorderVideoClip,
   resolveActiveClipAtTimelineTime,
@@ -282,5 +284,53 @@ test('buildVideoEditorFfmpegArgs enables hardware decode and GPU encoding for NV
     gpuUtilizationMode: 'max-gpu',
   });
   assert.ok(vtArgs.includes('hevc_videotoolbox'));
+  assert.equal(nvencHevcArgs[nvencHevcArgs.indexOf('-extra_hw_frames') + 1], '16');
+  assert.equal(nvencHevcArgs[nvencHevcArgs.indexOf('-filter_threads') + 1], '0');
 });
+
+test('max-gpu unlocks up to 4 parallel GPU sessions and contiguous single-clip time-slices for long videos', () => {
+  assert.equal(getVideoEditorMaxSegmentConcurrency('nvenc', 6, 'max-gpu'), 4);
+  assert.equal(getVideoEditorMaxSegmentConcurrency('amf', 6, 'max-gpu'), 3);
+  assert.equal(getVideoEditorMaxSegmentConcurrency('nvenc', 6, 'balanced'), 1);
+  assert.equal(getVideoEditorMaxSegmentConcurrency('cpu', 6, 'max-gpu'), 1);
+
+  const slices = planParallelVideoClipSlices({
+    trimStartSec: 0,
+    trimEndSec: 60,
+    formatId: 'mp4-hevc',
+    gpuBackend: 'nvenc',
+    gpuUtilizationMode: 'max-gpu',
+    deinterlace: false,
+  });
+  assert.equal(slices.length, 4);
+  assert.equal(slices[0].trimStartSec, 0);
+  assert.equal(slices[slices.length - 1].trimEndSec, 60);
+  for (let i = 1; i < slices.length; i++) {
+    assert.equal(slices[i].trimStartSec, slices[i - 1].trimEndSec);
+  }
+
+  // Reversed or short clips stay single-pass (no parallel slicing)
+  assert.equal(
+    planParallelVideoClipSlices({
+      trimStartSec: 0,
+      trimEndSec: 60,
+      reversed: true,
+      formatId: 'mp4-hevc',
+      gpuBackend: 'nvenc',
+      gpuUtilizationMode: 'max-gpu',
+    }).length,
+    0
+  );
+  assert.equal(
+    planParallelVideoClipSlices({
+      trimStartSec: 0,
+      trimEndSec: 8,
+      formatId: 'mp4-hevc',
+      gpuBackend: 'nvenc',
+      gpuUtilizationMode: 'max-gpu',
+    }).length,
+    0
+  );
+});
+
 

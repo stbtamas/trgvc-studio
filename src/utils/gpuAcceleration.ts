@@ -45,7 +45,7 @@ export function planParallelGpuExportSegments(
   const safeFps = fps >= 50 ? 60 : 30;
   const requestedWorkers =
     typeof maxWorkers === 'number' && Number.isFinite(maxWorkers)
-      ? Math.max(1, Math.min(6, Math.floor(maxWorkers)))
+      ? Math.max(1, Math.min(8, Math.floor(maxWorkers)))
       : getRecommendedGpuWorkerCount();
 
   // Keep at least ~1.5 seconds of frames per worker so short clips don't pay worker startup overhead
@@ -566,13 +566,16 @@ export function createWebCodecsFramePipeline(options: {
   let closed = false;
   let dequeueResolver: (() => void) | null = null;
 
-  // Bounded hardware encode queue: default 3 in balanced mode, up to 6-8 in Max GPU Turbo mode
-  // so NVENC/AMF/QSV hardware engines stay fed continuously up to 100% GPU utilization.
+  // Bounded hardware encode queue: default 3 in balanced mode, up to 12-16 in Max GPU Turbo mode
+  // so NVENC/AMF/QSV hardware engines stay fed continuously up to 100% GPU utilization without draining.
   const MAX_QUEUE_DEPTH = Math.max(
     2,
-    Math.min(8, Math.round(options.maxQueueDepth ?? 3))
+    Math.min(16, Math.round(options.maxQueueDepth ?? 3))
   );
-  const RESUME_QUEUE_DEPTH = Math.max(1, Math.floor(MAX_QUEUE_DEPTH / 2));
+  const RESUME_QUEUE_DEPTH = Math.max(
+    1,
+    MAX_QUEUE_DEPTH >= 8 ? Math.floor(MAX_QUEUE_DEPTH * 0.65) : Math.floor(MAX_QUEUE_DEPTH / 2)
+  );
 
   const encoder = new VideoEncoder({
     output: (chunk) => {

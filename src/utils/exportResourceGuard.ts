@@ -202,6 +202,10 @@ export interface LosslessExportResourceBudget {
   pacingMode: ExportResourcePacingMode;
   /** Recommends server-nvenc streaming when crash recovery or high-VRAM pressure makes client WebCodecs risky. */
   recommendedPipeline: 'server-nvenc' | 'auto';
+  /** True when user requested max-gpu mode but RAM guard (Aggressive/critical/low-RAM) or software GPU forced throttling. */
+  maxGpuOverriddenByGuard: boolean;
+  /** Human-readable reason explaining why Max GPU mode is currently throttled, or null when running full speed. */
+  maxGpuOverrideReason: string | null;
   summaryLabel: string;
 }
 
@@ -430,8 +434,17 @@ export function computeLosslessExportBudget(
     input.serverMemory && input.serverMemory.totalMb > 0
       ? input.serverMemory.totalMb / 1024
       : null;
-  const deviceMemoryGb = Math.max(1, realSystemGb ?? input.deviceMemoryGb ?? 8);
   const cpuCores = Math.max(1, Math.round(input.cpuCores ?? 4));
+  // Chromium privacy-caps navigator.deviceMemory at 8 GB even on 32-128 GB workstations.
+  // When serverMemory isn't available yet and deviceMemory reports the 8 GB cap alongside >=8 cores,
+  // treat effective headroom as 16 GB so Max GPU doesn't silently collapse to 1 worker.
+  const rawBrowserMemGb = Math.max(1, input.deviceMemoryGb ?? 8);
+  const deviceMemoryGb =
+    realSystemGb !== null
+      ? Math.max(1, realSystemGb)
+      : rawBrowserMemGb >= 8 && cpuCores >= 8
+        ? 16
+        : rawBrowserMemGb;
   const isHardwareGpu = input.isHardwareGpu ?? true;
   const heapPressureLevel = evaluateHeapPressure(input.usedHeapMb, input.heapLimitMb, sensitivity);
   const systemPressureLevel = evaluateSystemMemoryPressure(input.serverMemory, sensitivity);
@@ -441,7 +454,7 @@ export function computeLosslessExportBudget(
   const is4k = pixels >= 3840 * 2160 * 0.85;
   const is2k = !is4k && pixels >= 2560 * 1440 * 0.85;
 
-  const workerRecycleFrames = is4k
+  let workerRecycleFrames = is4k
     ? profile.workerRecycleFrames4k
     : is2k
       ? profile.workerRecycleFrames2k
@@ -452,6 +465,8 @@ export function computeLosslessExportBudget(
   let ringBufferSize: number;
   let maxInFlightChunks: number;
   let yieldPauseMs: number;
+  let maxGpuOverriddenByGuard = false;
+  let maxGpuOverrideReason: string | null = null;
 
   const isMaxGpu = input.gpuUtilizationMode === 'max-gpu';
 
@@ -470,34 +485,68 @@ export function computeLosslessExportBudget(
       combinedPressure === 'critical'
         ? 45
         : Math.max(profile.baseYieldPauseMs, recoveredFromCrash ? 24 : 20);
+    if (isMaxGpu) {
+      maxGpuOverriddenByGuard = true;
+      maxGpuOverrideReason =
+        combinedPressure === 'critical'
+          ? 'PC RAM / heap hit critical ceiling — Memory Guard temporarily throttled workers to prevent crash.'
+          : sensitivity === 'aggressive'
+            ? 'Aggressive Memory Guard is capping export to 1 worker. Switch Memory Guard to Standard or Relaxed for 100% GPU.'
+            : 'System RAM <= 4 GB — Memory Guard capped export to 1 worker for stability.';
+    }
   } else if (isMaxGpu && combinedPressure === 'normal' && isHardwareGpu) {
-    // Max GPU Turbo (85-100% GPU utilization): overlaps render & encode pipelines with
-    // multi-worker GPU feeding and zero artificial sleep while STILL enforcing worker
-    // recycling & the active PC RAM ceiling so RAM never climbs into an OOM crash.
-    const coreWorkerCap = Math.max(1, Math.floor(cpuCores / 2));
+    // Max GPU Turbo (85-100% GPU utilization):
+    // - Multi-worker GPU parallel rendering (up to 4 at 4K, 5 at 2K, 6 at FHD/HD)
+    // - Double/triple OffscreenCanvas ring buffers so GPU rasterization overlaps
+    //   asynchronous VideoFrame/JPEG readback instead of stalling on every frame
+    // - Deep in-flight chunk pipelining & 0ms artificial sleep
+    // - Extended worker recycle interval (3x) so GPU stays saturated without constant worker restarts
+    const coreWorkerCap = Math.max(2, Math.min(8, Math.floor(cpuCores / 2) || 2));
+    workerRecycleFrames = Math.round(workerRecycleFrames * 3);
     if (is4k) {
-      const allowDual4k = deviceMemoryGb >= 12 && cpuCores >= 6;
-      maxWorkers = allowDual4k ? Math.min(2, coreWorkerCap) : 1;
-      ringBufferSize = 1;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 20 : 12;
-      maxInFlightChunks = 1;
+      const target4k =
+        deviceMemoryGb >= 24 && cpuCores >= 12
+          ? 4
+          : deviceMemoryGb >= 12 && cpuCores >= 6
+            ? 3
+            : 2;
+      maxWorkers = Math.min(target4k, coreWorkerCap);
+      ringBufferSize = 2;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 32 : 18;
+      maxInFlightChunks = 2;
       yieldPauseMs = 0;
     } else if (is2k) {
-      const target2k = deviceMemoryGb >= 16 ? 3 : 2;
+      const target2k =
+        deviceMemoryGb >= 24 && cpuCores >= 12
+          ? 5
+          : deviceMemoryGb >= 12
+            ? 4
+            : 3;
       maxWorkers = Math.min(target2k, coreWorkerCap);
       ringBufferSize = 2;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 28 : 18;
-      maxInFlightChunks = 1;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 48 : 26;
+      maxInFlightChunks = 3;
       yieldPauseMs = 0;
     } else {
-      const targetHd = deviceMemoryGb >= 16 ? 4 : 3;
-      maxWorkers = Math.min(targetHd, Math.max(2, coreWorkerCap));
-      ringBufferSize = 2;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 45 : 28;
-      maxInFlightChunks = 2;
+      const targetHd =
+        deviceMemoryGb >= 16 && cpuCores >= 12
+          ? 6
+          : deviceMemoryGb >= 12
+            ? 5
+            : 4;
+      maxWorkers = Math.min(targetHd, coreWorkerCap);
+      ringBufferSize = 3;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 60 : 36;
+      maxInFlightChunks = 3;
       yieldPauseMs = 0;
     }
   } else if (sensitivity === 'standard') {
+    if (isMaxGpu) {
+      maxGpuOverriddenByGuard = true;
+      maxGpuOverrideReason = !isHardwareGpu
+        ? 'Software WebGL/Canvas renderer detected (no discrete GPU exposed to browser).'
+        : 'Elevated RAM pressure detected — Memory Guard stepped down worker count until RAM frees.';
+    }
     const coreWorkerCap = Math.max(1, Math.floor(cpuCores / 2));
     if (is4k) {
       // Standard 4K: strictly 1 worker + 1 surface + sequential ACK so PC RAM never climbs
@@ -521,6 +570,12 @@ export function computeLosslessExportBudget(
       yieldPauseMs = combinedPressure === 'elevated' ? 14 : Math.max(6, profile.baseYieldPauseMs - 2);
     }
   } else {
+    if (isMaxGpu) {
+      maxGpuOverriddenByGuard = true;
+      maxGpuOverrideReason = !isHardwareGpu
+        ? 'Software WebGL/Canvas renderer detected (no discrete GPU exposed to browser).'
+        : 'Elevated RAM pressure detected — Memory Guard stepped down worker count until RAM frees.';
+    }
     // Relaxed: maximizes throughput on high-RAM workstations while still keeping worker recycling & hard ceiling active
     const coreWorkerCap = Math.max(1, Math.floor(cpuCores / 2));
     if (is4k) {
@@ -562,7 +617,7 @@ export function computeLosslessExportBudget(
     sensitivity === 'aggressive' ||
     recoveredFromCrash ||
     combinedPressure === 'critical' ||
-    (is4k && (sensitivity === 'standard' || deviceMemoryGb <= 12))
+    (is4k && !isMaxGpu && (sensitivity === 'standard' || deviceMemoryGb <= 12))
       ? 'server-nvenc'
       : 'auto';
 
@@ -582,7 +637,7 @@ export function computeLosslessExportBudget(
   );
 
   const systemRamCeilingPct = Math.round(profile.systemRamPauseRatio * 100);
-  const summaryLabel = `${maxWorkers}× worker · ${chunkFrameCount}f burst · recycle ${workerRecycleFrames}f · ~${estimatedPeakBufferMb} MB peak`;
+  const summaryLabel = `${maxWorkers}× worker · ${ringBufferSize}× ring · ${chunkFrameCount}f burst · recycle ${workerRecycleFrames}f · ~${estimatedPeakBufferMb} MB peak`;
 
   return {
     width,
@@ -603,6 +658,8 @@ export function computeLosslessExportBudget(
     systemPressureLevel,
     pacingMode,
     recommendedPipeline,
+    maxGpuOverriddenByGuard,
+    maxGpuOverrideReason,
     summaryLabel,
   };
 }

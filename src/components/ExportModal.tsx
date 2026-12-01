@@ -97,6 +97,8 @@ import {
 import {
   computeLosslessExportBudget,
   detectSystemMemoryTelemetry,
+  evaluateHeapPressure,
+  evaluateSystemMemoryPressure,
   fetchServerMemorySnapshot,
   loadSavedGpuUtilizationMode,
   loadSavedGuardSensitivity,
@@ -585,6 +587,7 @@ export function ExportModal({
   });
   const useWebCodecsEstimate = resolvedPipelineMode === 'webcodecs-parallel';
   const memoryTelemetry = detectSystemMemoryTelemetry();
+  const effectiveHardwareGpu = clientGpu.isHardwareGpu || Boolean(capabilities?.gpuAvailable);
   const resourceBudget = computeLosslessExportBudget({
     width: dimensions.width,
     height: dimensions.height,
@@ -597,7 +600,7 @@ export function ExportModal({
     usedHeapMb: memoryTelemetry.usedHeapMb,
     heapLimitMb: memoryTelemetry.heapLimitMb,
     serverMemory,
-    isHardwareGpu: clientGpu.isHardwareGpu,
+    isHardwareGpu: effectiveHardwareGpu,
     gpuUtilizationMode,
   });
   const activeGuardProfile = MEMORY_GUARD_SENSITIVITY_PROFILES[guardSensitivity];
@@ -1953,7 +1956,7 @@ export function ExportModal({
           usedHeapMb: liveTelemetry.usedHeapMb,
           heapLimitMb: liveTelemetry.heapLimitMb,
           serverMemory: serverMemoryRef.current,
-          isHardwareGpu: clientGpu.isHardwareGpu,
+          isHardwareGpu: effectiveHardwareGpu,
           gpuUtilizationMode,
         });
         const workerCount = workerBudget.maxWorkers;
@@ -2140,22 +2143,41 @@ export function ExportModal({
                             signal: streamAbortController.signal,
                           });
                           lastWorkerActivityMs = Date.now();
-                          // Hard RAM ceiling & GC backpressure between every streamed chunk
-                          const paceRes = await paceExportMemoryBetweenChunks({
-                            sensitivity: guardSensitivity,
-                            baseYieldPauseMs: workerBudget.yieldPauseMs,
-                            serverMemory: latestMem,
-                            pollServerMemory: () =>
-                              fetchServerMemorySnapshot(streamAbortController.signal),
-                            maxCooldownMs: 2500,
-                            signal: streamAbortController.signal,
-                          });
-                          if (paceRes.latestServerMemory) {
-                            serverMemoryRef.current = paceRes.latestServerMemory;
-                            setServerMemory(paceRes.latestServerMemory);
+                          if (latestMem) {
+                            serverMemoryRef.current = latestMem;
+                            setServerMemory(latestMem);
                           }
-                          if (paceRes.throttledByCeiling) {
-                            setMemoryPauseCount((c) => c + 1);
+                          // In Max GPU (100%) mode with 0ms base yield, bypass unnecessary inter-chunk
+                          // awaits whenever system RAM and JS heap are both in normal headroom.
+                          const heapSnap = detectSystemMemoryTelemetry();
+                          const needsChunkPacing =
+                            gpuUtilizationMode !== 'max-gpu' ||
+                            workerBudget.yieldPauseMs > 0 ||
+                            evaluateSystemMemoryPressure(latestMem, guardSensitivity) !== 'normal' ||
+                            evaluateHeapPressure(
+                              heapSnap.usedHeapMb,
+                              heapSnap.heapLimitMb,
+                              guardSensitivity
+                            ) !== 'normal';
+
+                          if (needsChunkPacing) {
+                            // Hard RAM ceiling & GC backpressure between streamed chunks
+                            const paceRes = await paceExportMemoryBetweenChunks({
+                              sensitivity: guardSensitivity,
+                              baseYieldPauseMs: workerBudget.yieldPauseMs,
+                              serverMemory: latestMem,
+                              pollServerMemory: () =>
+                                fetchServerMemorySnapshot(streamAbortController.signal),
+                              maxCooldownMs: 2500,
+                              signal: streamAbortController.signal,
+                            });
+                            if (paceRes.latestServerMemory) {
+                              serverMemoryRef.current = paceRes.latestServerMemory;
+                              setServerMemory(paceRes.latestServerMemory);
+                            }
+                            if (paceRes.throttledByCeiling) {
+                              setMemoryPauseCount((c) => c + 1);
+                            }
                           }
                           lastWorkerActivityMs = Date.now();
                           if (!settled) {
@@ -2309,9 +2331,15 @@ export function ExportModal({
                     serverMemoryRef.current = recycleMem;
                     setServerMemory(recycleMem);
                   }
+                  const recycleBasePauseMs =
+                    gpuUtilizationMode === 'max-gpu' &&
+                    evaluateSystemMemoryPressure(serverMemoryRef.current, guardSensitivity) ===
+                      'normal'
+                      ? 0
+                      : Math.max(40, workerBudget.yieldPauseMs * 2);
                   const cooldown = await paceExportMemoryBetweenChunks({
                     sensitivity: guardSensitivity,
-                    baseYieldPauseMs: Math.max(40, workerBudget.yieldPauseMs * 2),
+                    baseYieldPauseMs: recycleBasePauseMs,
                     serverMemory: serverMemoryRef.current,
                     pollServerMemory: () =>
                       fetchServerMemorySnapshot(streamAbortController.signal),
@@ -2436,13 +2464,14 @@ export function ExportModal({
           fps,
           workerMode: 'mjpeg',
           sensitivity: guardSensitivity,
+          gpuUtilizationMode,
           recoveredFromCrash: recoveredFromExportCrash,
           deviceMemoryGb: fallbackTelemetry.deviceMemoryGb,
           cpuCores: fallbackTelemetry.cpuCores,
           usedHeapMb: fallbackTelemetry.usedHeapMb,
           heapLimitMb: fallbackTelemetry.heapLimitMb,
           serverMemory: serverMemoryRef.current,
-          isHardwareGpu: clientGpu.isHardwareGpu,
+          isHardwareGpu: effectiveHardwareGpu,
         });
         const poolSize = fallbackBudget.ringBufferSize;
         const chunkFrameCount = fallbackBudget.chunkFrameCount;
@@ -3274,7 +3303,7 @@ export function ExportModal({
                                   : clientGpu.hasOffscreenCanvas
                                     ? 'GPU OffscreenCanvas'
                                     : 'GPU 2D Canvas'
-                              } · ${recommendedWorkers}× GPU Workers · ${
+                              } · ${recommendedWorkers}× GPU Workers · ${resourceBudget.ringBufferSize}× Ring · ${
                                 resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe
                                   ? `WebCodecs (${webCodecsProbe.codec === 'hevc' ? 'HEVC' : 'H.264'})`
                                   : capabilities
@@ -3381,8 +3410,15 @@ export function ExportModal({
                           data-testid="export-gpu-util-max-gpu"
                           title="Saturate GPU render & hardware encode up to 100% while keeping RAM strictly bounded"
                           onClick={() => {
+                            if (!exportGpuAcceleration && !isCpuOnlyVideoFormat) {
+                              onChangeGpuAcceleration(true);
+                            }
                             setGpuUtilizationMode('max-gpu');
                             saveGpuUtilizationMode('max-gpu');
+                            if (guardSensitivity === 'aggressive') {
+                              setGuardSensitivity('standard');
+                              saveGuardSensitivity('standard');
+                            }
                           }}
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors whitespace-nowrap ${
                             gpuUtilizationMode === 'max-gpu'
@@ -3395,6 +3431,30 @@ export function ExportModal({
                       </div>
                     </div>
                   )}
+                  {!isCpuOnlyVideoFormat &&
+                    gpuUtilizationMode === 'max-gpu' &&
+                    resourceBudget.maxGpuOverriddenByGuard &&
+                    resourceBudget.maxGpuOverrideReason && (
+                      <div
+                        data-testid="export-max-gpu-override-warning"
+                        className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-amber-500/10 border border-amber-400/35 text-[10px] text-amber-200 leading-snug"
+                      >
+                        <span>{resourceBudget.maxGpuOverrideReason}</span>
+                        {guardSensitivity === 'aggressive' && !isBusy && (
+                          <button
+                            type="button"
+                            data-testid="export-unlock-standard-guard-btn"
+                            onClick={() => {
+                              setGuardSensitivity('standard');
+                              saveGuardSensitivity('standard');
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/50 text-[9.5px] font-semibold text-amber-100 whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            Use Standard Guard
+                          </button>
+                        )}
+                      </div>
+                    )}
                 </div>
 
                 {/* RAM & GPU Memory Guard — Manual Sensitivity + Hard RAM Ceiling (Full Quality Preserved) */}

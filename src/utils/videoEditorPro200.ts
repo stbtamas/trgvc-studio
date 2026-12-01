@@ -1284,20 +1284,131 @@ export function buildFfmpegAudioFilterChain(input: {
 export type VideoEditorGpuBackend = 'nvenc' | 'amf' | 'qsv' | 'videotoolbox' | 'vaapi' | 'cpu';
 
 export function buildHardwareDecodePreInputArgs(
-  gpuBackend: VideoEditorGpuBackend = 'cpu'
+  gpuBackend: VideoEditorGpuBackend = 'cpu',
+  gpuUtilizationMode: 'balanced' | 'max-gpu' = 'max-gpu'
 ): string[] {
+  const turbo = gpuUtilizationMode === 'max-gpu';
+  const threadFeedArgs = turbo
+    ? ['-threads', '0', '-filter_threads', '0', '-filter_complex_threads', '0']
+    : ['-threads', '0', '-filter_threads', '0'];
   switch (gpuBackend) {
     case 'nvenc':
     case 'amf':
     case 'qsv':
     case 'videotoolbox':
-      return ['-hwaccel', 'auto'];
+      return [
+        ...threadFeedArgs,
+        '-hwaccel',
+        'auto',
+        ...(turbo ? ['-extra_hw_frames', '16'] : []),
+      ];
     case 'vaapi':
-      return ['-vaapi_device', '/dev/dri/renderD128', '-hwaccel', 'auto'];
+      return [
+        ...threadFeedArgs,
+        '-vaapi_device',
+        '/dev/dri/renderD128',
+        '-hwaccel',
+        'auto',
+        ...(turbo ? ['-extra_hw_frames', '16'] : []),
+      ];
     case 'cpu':
     default:
-      return [];
+      return threadFeedArgs;
   }
+}
+
+export function getVideoEditorMaxSegmentConcurrency(
+  gpuBackend: VideoEditorGpuBackend,
+  segmentCount: number,
+  gpuUtilizationMode: 'balanced' | 'max-gpu' = 'max-gpu'
+): number {
+  const safeCount = Math.max(1, Math.floor(segmentCount));
+  if (gpuBackend === 'cpu' || gpuUtilizationMode !== 'max-gpu') {
+    return 1;
+  }
+  switch (gpuBackend) {
+    case 'nvenc':
+      return Math.min(4, safeCount);
+    case 'amf':
+    case 'qsv':
+    case 'videotoolbox':
+    case 'vaapi':
+      return Math.min(3, safeCount);
+    default:
+      return 1;
+  }
+}
+
+export interface ParallelVideoClipSlice {
+  index: number;
+  trimStartSec: number;
+  trimEndSec: number;
+  isFirst: boolean;
+  isLast: boolean;
+}
+
+const STREAM_COPY_CONCAT_FORMATS = new Set<VideoEditorFormatId>([
+  'mp4-hevc',
+  'mp4-h264',
+  'mov-studio',
+  'mkv-hevc',
+  'mkv-h264',
+  'ts-mpeg',
+]);
+
+/**
+ * Splits a single long clip (>=12s) into N parallel time-slices in Max GPU Turbo mode
+ * so multiple hardware NVENC/AMF/QSV encoder + filter pipelines run concurrently instead
+ * of idling the GPU at 10-15% behind a single CPU filter chain.
+ */
+export function planParallelVideoClipSlices(options: {
+  trimStartSec: number;
+  trimEndSec: number;
+  gpuBackend: VideoEditorGpuBackend;
+  gpuUtilizationMode: 'balanced' | 'max-gpu';
+  formatId: VideoEditorFormatId;
+  speed?: number;
+  reversed?: boolean;
+  deinterlace?: boolean;
+}): ParallelVideoClipSlice[] {
+  const trimStart = Math.max(0, options.trimStartSec);
+  const trimEnd = Math.max(trimStart, options.trimEndSec);
+  const durationSec = trimEnd - trimStart;
+  const speed = options.speed ?? 1;
+
+  if (
+    options.gpuBackend === 'cpu' ||
+    options.gpuUtilizationMode !== 'max-gpu' ||
+    !STREAM_COPY_CONCAT_FORMATS.has(options.formatId) ||
+    options.reversed ||
+    options.deinterlace ||
+    Math.abs(speed - 1) > 0.001 ||
+    durationSec < 12
+  ) {
+    return [];
+  }
+
+  const maxParallel = getVideoEditorMaxSegmentConcurrency(options.gpuBackend, 4, 'max-gpu');
+  // Keep at least 5 seconds per slice so GOP/keyframe overhead stays negligible
+  const sliceCount = Math.min(maxParallel, Math.floor(durationSec / 5));
+  if (sliceCount < 2) {
+    return [];
+  }
+
+  const step = durationSec / sliceCount;
+  const slices: ParallelVideoClipSlice[] = [];
+  for (let i = 0; i < sliceCount; i++) {
+    const start = i === 0 ? trimStart : trimStart + step * i;
+    const end = i === sliceCount - 1 ? trimEnd : trimStart + step * (i + 1);
+    slices.push({
+      index: i,
+      trimStartSec: Number(start.toFixed(4)),
+      trimEndSec: Number(end.toFixed(4)),
+      isFirst: i === 0,
+      isLast: i === sliceCount - 1,
+    });
+  }
+  return slices;
 }
 
 export function getVideoEditorGpuEncoderLabel(
@@ -1542,7 +1653,10 @@ export function buildVideoEditorFfmpegArgs(input: {
   const effDur = computeClipEffectiveDurationSec(clip);
   const gpuBackend = input.gpuBackend ?? 'cpu';
   const gpuUtilizationMode = input.gpuUtilizationMode ?? 'max-gpu';
-  const args: string[] = ['-y', ...buildHardwareDecodePreInputArgs(gpuBackend)];
+  const args: string[] = [
+    '-y',
+    ...buildHardwareDecodePreInputArgs(gpuBackend, gpuUtilizationMode),
+  ];
 
   const trimStart = Math.max(0, clip.trimStartSec);
   const trimDur = Math.max(0.2, clip.trimEndSec - trimStart);

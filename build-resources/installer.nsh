@@ -21,4 +21,11 @@
 
 !macro customUnInstall
   Delete "$SMPROGRAMS\TRGVC Studio\Configure Gemini API Key.lnk"
+  RMDir "$SMPROGRAMS\TRGVC Studio"
+  ; Remove all persisted studio settings, Chromium storage, caches, logs, and config on uninstall
+  RMDir /r "$APPDATA\TRGVC Studio"
+  RMDir /r "$APPDATA\trgvc-studio"
+  RMDir /r "$LOCALAPPDATA\TRGVC Studio"
+  RMDir /r "$LOCALAPPDATA\trgvc-studio"
+  RMDir /r "$LOCALAPPDATA\trgvc-studio-updater"
 !macroend

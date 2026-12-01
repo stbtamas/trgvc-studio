@@ -8,8 +8,17 @@ import {
   type StudioSectionId,
 } from './utils/promoShell';
 import { initPromoInteractions } from './promoInit';
+import {
+  registerCleanCloseDataWipe,
+  wipeStudioSessionOnStartup,
+} from './utils/sessionCleanup';
 import './styles/promo.css';
 import './index.css';
+
+// Always boot fresh unless recovering from an active export crash, and clear all
+// persisted settings/recovery data immediately when the app closes.
+wipeStudioSessionOnStartup();
+registerCleanCloseDataWipe();
 
 declare global {
   interface Window {

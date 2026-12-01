@@ -150,8 +150,9 @@ test('buildStreamSegmentFfmpegArgs bounds NVENC surfaces/lookahead and CPU threa
   assert.equal(cpuAgg[cpuAgg.indexOf('-b:v') + 1], '50000k');
 });
 
-test('max-gpu utilization mode unlocks higher parallel GPU encoders and deeper NVENC lookahead/surfaces', () => {
+test('max-gpu utilization mode unlocks higher parallel GPU encoders, multi-threaded decode feeder, and deeper NVENC lookahead/surfaces', () => {
   assert.equal(getMaxConcurrentLiveServerEncoders('nvenc', 6, 'max-gpu'), 6);
+  assert.equal(getMaxConcurrentLiveServerEncoders('nvenc', 8, 'max-gpu'), 8);
   assert.equal(getMaxConcurrentLiveServerEncoders('amf', 6, 'max-gpu'), 4);
   assert.equal(getMaxConcurrentLiveServerEncoders('qsv', 6, 'max-gpu'), 4);
   assert.equal(getMaxConcurrentLiveServerEncoders('cpu', 6, 'max-gpu'), 1);
@@ -170,6 +171,10 @@ test('max-gpu utilization mode unlocks higher parallel GPU encoders and deeper N
   });
   assert.equal(nvencMax[nvencMax.indexOf('-surfaces') + 1], '32');
   assert.equal(nvencMax[nvencMax.indexOf('-rc-lookahead') + 1], '16');
+  assert.equal(nvencMax[nvencMax.indexOf('-filter_threads') + 1], '0');
+  assert.equal(nvencMax[nvencMax.indexOf('-thread_queue_size') + 1], '1024');
+  assert.equal(nvencMax[nvencMax.indexOf('-max_muxing_queue_size') + 1], '1024');
 });
+
 
 

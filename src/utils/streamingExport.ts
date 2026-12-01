@@ -107,7 +107,9 @@ export function getMaxConcurrentLiveServerEncoders(
   const turbo = gpuUtilizationMode === 'max-gpu';
   switch (backend) {
     case 'nvenc':
-      return Math.min(safeSegments, turbo ? 6 : 4);
+      // Modern NVIDIA drivers (531+) support up to 8 concurrent NVENC sessions;
+      // saturating up to 8 parallel pipes eliminates GPU encode idle time in Max GPU mode.
+      return Math.min(safeSegments, turbo ? 8 : 4);
     case 'amf':
     case 'qsv':
     case 'videotoolbox':
@@ -203,7 +205,7 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
       ? is4k
         ? '4'
         : '6'
-      : sensitivity === 'standard' && is4k
+      : !isMaxGpu && sensitivity === 'standard' && is4k
         ? '6'
         : null;
 
@@ -235,7 +237,7 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
       continue;
     }
     if (
-      (sensitivity === 'aggressive' || (sensitivity === 'standard' && is4k)) &&
+      (sensitivity === 'aggressive' || (!isMaxGpu && sensitivity === 'standard' && is4k)) &&
       arg === '-x265-params' &&
       i + 1 < codecArgs.outputArgs.length
     ) {
@@ -252,12 +254,24 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
     filteredOutArgs.push(arg);
   }
 
+  // Parallelize incoming MJPEG decode and BT.709 color-range conversion across all CPU cores
+  // so hardware NVENC/AMF/QSV encoders are never starved waiting on single-threaded decode/swscale.
+  const feederThreadArgs =
+    sensitivity === 'aggressive'
+      ? ['-threads', is4k ? '4' : '6', '-filter_threads', '2']
+      : isMaxGpu
+        ? ['-threads', '0', '-filter_threads', '0', '-filter_complex_threads', '0', '-thread_queue_size', '1024']
+        : ['-threads', '0', '-filter_threads', '0', '-thread_queue_size', '512'];
+
+  const muxQueueSize = isMaxGpu && sensitivity !== 'aggressive' ? '1024' : '256';
+
   return [
     '-y',
     '-hide_banner',
     '-loglevel',
     'error',
     ...codecArgs.preInputArgs,
+    ...feederThreadArgs,
     '-probesize',
     '1000000',
     '-analyzeduration',
@@ -273,7 +287,7 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
     '-an',
     ...filteredOutArgs,
     '-max_muxing_queue_size',
-    '256',
+    muxQueueSize,
     '-f',
     'matroska',
     options.outputPath,

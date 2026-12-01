@@ -146,12 +146,17 @@ import { readSavedPresets, savePreset } from './utils/presetStorage';
 import { saveProjectBackup, loadProjectBackup } from './utils/projectBackup';
 import {
   clearExportInProgress,
+  clearFullProjectRecovery,
   detectInterruptedExport,
   loadFullProjectRecovery,
   parseRecoveryQueryFlags,
   saveFullProjectRecovery,
   shouldRestoreRecoverySnapshot,
 } from './utils/projectRecoveryStore';
+import {
+  isStudioClosing,
+  shouldPreserveCrashRecoveryOnStartup,
+} from './utils/sessionCleanup';
 import {
   createInitialABSlots,
   createStudioHistory,
@@ -312,6 +317,9 @@ export default function App() {
       trackTitle: '',
       artistName: '',
     };
+    if (!shouldPreserveCrashRecoveryOnStartup()) {
+      return blankDefault;
+    }
     const loaded = loadProjectBackup(blankDefault);
     if (
       loaded.trackTitle === DEMO_TRACK_META.title &&
@@ -636,6 +644,7 @@ export default function App() {
   // Debounced persistence of project configuration backup (avoids main-thread stalls during 60fps slider drags)
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (isStudioClosing()) return;
       saveProjectBackup(config);
     }, 260);
     return () => window.clearTimeout(timer);
@@ -643,6 +652,7 @@ export default function App() {
 
   const flushProjectRecoveryCheckpoint = useCallback(
     async (reason: 'autosave' | 'pre-export' | 'manual' = 'autosave') => {
+      if (isStudioClosing()) return;
       saveProjectBackup(configRef.current);
       await saveFullProjectRecovery({
         config: configRef.current,
@@ -857,6 +867,15 @@ export default function App() {
             // Ignore history replace error
           }
         }
+      }
+
+      if (!crashedDuringExport) {
+        // Normal fresh launch: guarantee no prior session audio/images/settings carry over
+        await clearFullProjectRecovery();
+        if (!cancelled) {
+          hasCompletedInitialRecoveryRef.current = true;
+        }
+        return;
       }
 
       const blankDefaultConfig: VisualizerConfig = {

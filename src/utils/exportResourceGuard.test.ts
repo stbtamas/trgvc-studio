@@ -243,5 +243,50 @@ test('gpuUtilizationMode max-gpu saturates GPU with higher workers/bursts and 0m
   assert.equal(criticalRam.maxWorkers, 1);
   assert.equal(criticalRam.maxInFlightChunks, 0);
   assert.ok(criticalRam.yieldPauseMs > 0);
+  assert.equal(criticalRam.maxGpuOverriddenByGuard, true);
+  assert.ok(criticalRam.maxGpuOverrideReason);
 });
+
+test('max-gpu unlocks 4K multi-worker + double-buffered ring even under Chromium 8 GB deviceMemory cap and flags Aggressive Guard overrides', () => {
+  // Chromium caps navigator.deviceMemory at 8 GB even on 32/64 GB RTX PCs before serverMemory loads
+  const chromiumCap4k = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'mjpeg',
+    sensitivity: 'standard',
+    gpuUtilizationMode: 'max-gpu',
+    deviceMemoryGb: 8,
+    cpuCores: 12,
+    isHardwareGpu: true,
+    serverMemory: null,
+  });
+
+  assert.ok(chromiumCap4k.maxWorkers >= 3, `Expected >= 3 workers on 12-core Max GPU 4K, got ${chromiumCap4k.maxWorkers}`);
+  assert.ok(chromiumCap4k.ringBufferSize >= 2, '4K Max GPU must double-buffer surfaces to avoid readback stalls');
+  assert.equal(chromiumCap4k.yieldPauseMs, 0);
+  assert.equal(chromiumCap4k.maxGpuOverriddenByGuard, false);
+  assert.equal(chromiumCap4k.maxGpuOverrideReason, null);
+  assert.ok(
+    chromiumCap4k.workerRecycleFrames >= MEMORY_GUARD_SENSITIVITY_PROFILES.standard.workerRecycleFrames4k * 3,
+    'Max GPU should extend worker recycle cadence to avoid frequent cold restarts'
+  );
+
+  // Aggressive guard intentionally overrides Max GPU and reports an actionable reason for the UI
+  const aggOverride = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'mjpeg',
+    sensitivity: 'aggressive',
+    gpuUtilizationMode: 'max-gpu',
+    deviceMemoryGb: 32,
+    cpuCores: 16,
+    isHardwareGpu: true,
+  });
+  assert.equal(aggOverride.maxWorkers, 1);
+  assert.equal(aggOverride.maxGpuOverriddenByGuard, true);
+  assert.match(aggOverride.maxGpuOverrideReason || '', /Aggressive/i);
+});
+
 

@@ -135,6 +135,28 @@ function mergeByteChunks(chunks: Uint8Array[]): ArrayBuffer {
   return merged.buffer;
 }
 
+/**
+ * Zero-delay macrotask yield using MessageChannel (avoids Chromium's 4ms minimum clamp
+ * on nested setTimeout(fn, 0) calls, which otherwise starves the GPU pipeline).
+ */
+function yieldWorkerMacrotask(delayMs: number): Promise<void> {
+  if (delayMs > 0) {
+    return new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+  }
+  if (typeof MessageChannel !== 'undefined') {
+    return new Promise<void>((resolve) => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => {
+        ch.port1.close();
+        ch.port2.close();
+        resolve();
+      };
+      ch.port2.postMessage(null);
+    });
+  }
+  return Promise.resolve();
+}
+
 // Per-worker chunk acknowledgement tracker for bounded-memory live streaming
 let inFlightChunkAcks = 0;
 let chunkAckError: Error | null = null;
@@ -223,8 +245,8 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   let activeRing: Array<{ surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D }> = [];
 
   const isMaxGpu = gpuUtilizationMode === 'max-gpu';
-  // Lossless RAM guard backpressure: bound unacknowledged chunks in flight (0 = strict sequential ACK, 1-2 = overlapped upload)
-  const MAX_IN_FLIGHT_CHUNKS = Math.max(0, Math.min(isMaxGpu ? 2 : 1, requestedMaxInFlight ?? 1));
+  // Lossless RAM guard backpressure: bound unacknowledged chunks in flight (0 = strict sequential ACK, 1-4 = overlapped upload)
+  const MAX_IN_FLIGHT_CHUNKS = Math.max(0, Math.min(isMaxGpu ? 4 : 1, requestedMaxInFlight ?? (isMaxGpu ? 3 : 1)));
   const interChunkYieldMs = Math.max(0, Math.min(60, requestedYieldPauseMs ?? 0));
   const effectiveChunkFrames = Math.max(
     4,
@@ -232,18 +254,22 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   );
   const framePixels = Math.max(1, width * height);
   const isHighRes = framePixels >= 3_000_000;
-  // In Max GPU Turbo mode, yield less frequently with 0ms delay so GPU raster & NVENC stay saturated up to 100%
+  // In Max GPU Turbo mode, skip artificial per-frame setTimeout pauses completely so GPU raster
+  // and hardware NVENC/WebCodecs stay continuously saturated (only micro-yield to deliver ACKs).
   const frameYieldEvery = isMaxGpu
     ? framePixels >= 6_000_000
-      ? 12
-      : 20
+      ? 32
+      : 48
     : framePixels >= 6_000_000 || MAX_IN_FLIGHT_CHUNKS === 0
       ? 4
       : 8;
   const frameYieldMs = isMaxGpu ? 0 : Math.max(2, Math.min(8, interChunkYieldMs || 2));
   let nextChunkSeq = Math.max(0, Math.floor(startingChunkSeq));
   let chunksPostedInBatch = 0;
-  const cacheFlushCadence = Math.max(1, Math.floor(gcFlushEveryChunks));
+  const cacheFlushCadence = Math.max(
+    1,
+    Math.floor(isMaxGpu ? gcFlushEveryChunks * 2 : gcFlushEveryChunks)
+  );
 
   const postStreamChunk = async (
     chunksToFlush: Uint8Array[],
@@ -275,17 +301,23 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     if (chunksPostedInBatch % cacheFlushCadence === 0) {
       flushAllRenderPerfCaches();
       clearVisualizerWrapTextCache();
-      const gcFn = (globalThis as { gc?: () => void }).gc;
-      if (typeof gcFn === 'function') {
-        try {
-          gcFn();
-        } catch {
-          // Ignore restricted GC call
+      if (!isMaxGpu) {
+        const gcFn = (globalThis as { gc?: () => void }).gc;
+        if (typeof gcFn === 'function') {
+          try {
+            gcFn();
+          } catch {
+            // Ignore restricted GC call
+          }
         }
       }
     }
-    // Event-loop yield lets Chromium GC reclaim JPEG/ArrayBuffer memory between bursts
-    await new Promise<void>((resolve) => setTimeout(resolve, interChunkYieldMs));
+    // Event-loop yield lets Chromium deliver chunk ACKs without Chromium's 4ms setTimeout clamp
+    if (interChunkYieldMs > 0) {
+      await yieldWorkerMacrotask(interChunkYieldMs);
+    } else if (!isMaxGpu) {
+      await yieldWorkerMacrotask(0);
+    }
   };
 
   try {
@@ -336,19 +368,21 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         1,
         requestedRingSize ?? getExportRingBufferSize(width, height, 'webcodecs')
       );
-      const ringSize = isHighRes ? 1 : rawRingSize;
+      // Honor multi-surface ring buffering in Max GPU mode (even at 2K/4K) so GPU rasterization
+      // of frame N+1 overlaps hardware VideoFrame ingestion of frame N with zero pipeline bubble.
+      const ringSize = isMaxGpu ? Math.max(2, Math.min(3, rawRingSize)) : isHighRes ? 1 : rawRingSize;
       const ring = createOffscreenRingBuffer(width, height, ringSize);
       activeRing = ring;
 
       const pendingWebCodecsChunks: Uint8Array[] = [];
       let pendingWebCodecsBytes = 0;
       let pendingWebCodecsFrames = 0;
-      const WEBCODECS_FLUSH_BYTE_THRESHOLD = 3 * 1024 * 1024; // ~3 MB flush cap to keep worker RAM flat
+      const WEBCODECS_FLUSH_BYTE_THRESHOLD = isMaxGpu ? 6 * 1024 * 1024 : 3 * 1024 * 1024;
 
       pipeline = createWebCodecsFramePipeline({
         probe,
         fps,
-        maxQueueDepth: isMaxGpu ? 6 : 3,
+        maxQueueDepth: isMaxGpu ? 12 : 3,
         onChunk: streaming
           ? (chunk) => {
               pendingWebCodecsChunks.push(chunk);
@@ -466,7 +500,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         }
 
         if ((localIdx + 1) % frameYieldEvery === 0) {
-          await new Promise<void>((resolve) => setTimeout(resolve, frameYieldMs));
+          await yieldWorkerMacrotask(frameYieldMs);
         }
       }
 
@@ -508,7 +542,9 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       1,
       requestedRingSize ?? getExportRingBufferSize(width, height, 'mjpeg')
     );
-    const poolSize = isHighRes ? 1 : rawPoolSize;
+    // In Max GPU mode, keep at least 2 alternating OffscreenCanvas surfaces even at 2K/4K so GPU
+    // drawing frame N+1 overlaps convertToBlob() readback of frame N instead of blocking every frame!
+    const poolSize = isMaxGpu ? Math.max(2, Math.min(3, rawPoolSize)) : isHighRes ? 1 : rawPoolSize;
     const jpegQuality = requestedMjpegQuality ?? getExportMjpegQuality(width, height);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
     activeRing = ring;
@@ -656,7 +692,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       }
 
       if ((localIdx + 1) % frameYieldEvery === 0) {
-        await new Promise<void>((resolve) => setTimeout(resolve, frameYieldMs));
+        await yieldWorkerMacrotask(frameYieldMs);
       }
     }
 

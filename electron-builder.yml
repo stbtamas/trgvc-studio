@@ -62,6 +62,6 @@ nsis:
   uninstallerIcon: build-resources/icon.ico
   installerHeaderIcon: build-resources/icon.ico
   runAfterFinish: true
-  deleteAppDataOnUninstall: false
+  deleteAppDataOnUninstall: true
   warningsAsErrors: false
   include: build-resources/installer.nsh

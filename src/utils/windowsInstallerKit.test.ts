@@ -183,16 +183,22 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.equal(iconIco[6], 0); // 256px width
   assert.equal(iconIco[7], 0); // 256px height
 
-  // NSIS custom hook installs/removes Configure Gemini API Key shortcut & initializes writable %APPDATA% .env
+  // NSIS custom hook installs/removes Configure Gemini API Key shortcut, initializes writable %APPDATA% .env,
+  // and completely wipes AppData & LocalAppData on uninstall
+  assert.match(electronBuilderYml, /deleteAppDataOnUninstall:\s*true/);
   assert.match(installerNsh, /!macro\s+customInstall/);
   assert.match(installerNsh, /!macro\s+customUnInstall/);
   assert.match(installerNsh, /Configure Gemini API Key\.lnk/);
   assert.match(installerNsh, /IfFileExists\s+"\$APPDATA\\TRGVC Studio\\\.env"/);
+  assert.match(installerNsh, /RMDir\s+\/r\s+"\$APPDATA\\TRGVC Studio"/);
+  assert.match(installerNsh, /RMDir\s+\/r\s+"\$LOCALAPPDATA\\TRGVC Studio"/);
 
-  // electron/main.cjs passes TRGVC_USER_CONFIG_DIR from app.getPath('userData') and triggers in-app modal via IPC
+  // electron/main.cjs passes TRGVC_USER_CONFIG_DIR from app.getPath('userData'), triggers in-app modal via IPC,
+  // and clears Chromium session storage on clean close so next launch starts fresh
   assert.match(electronMain, /app\.getPath\('userData'\)/);
   assert.match(electronMain, /TRGVC_USER_CONFIG_DIR:\s*userConfigDir/);
   assert.match(electronMain, /trgvc:open-api-key-modal/);
+  assert.match(electronMain, /clearStorageData/);
 
   // build-exe.ps1 delegates to Electron Builder instead of manual IExpress packaging
   assert.match(buildExePs1, /build:setup-exe/);

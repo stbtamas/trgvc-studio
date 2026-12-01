@@ -28,13 +28,19 @@ const APP_USER_MODEL_ID = 'com.trgvc.studio';
 const MAX_IPC_SAVE_BYTES = 250 * 1024 * 1024; // 250 MB safety bound for direct IPC save dialogs
 
 // Safe hardware GPU & HEVC acceleration flags for native desktop rendering.
-// Avoid aggressive zero-copy / ignore-gpu-blocklist switches that trigger Windows 11 D3D11
-// GPU process crashes and black screens when OBS or multi-worker 4K canvases share VRAM.
+// Force the dedicated discrete GPU on dual-GPU laptops and disable Chromium timer/background
+// throttling so multi-worker 4K exports saturate the GPU even when minimized.
+app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096 --expose-gc');
-app.commandLine.appendSwitch('enable-features', 'PlatformHEVCEncoderSupport');
+app.commandLine.appendSwitch(
+  'enable-features',
+  'PlatformHEVCEncoderSupport,MediaFoundationHardwareVideoEncoder,CanvasOopRasterization'
+);
 
 if (process.platform === 'win32') {
   app.setAppUserModelId(APP_USER_MODEL_ID);
@@ -1228,9 +1234,43 @@ app.on('child-process-gone', (_event, details) => {
   }
 });
 
-app.on('before-quit', () => {
+let hasClearedDesktopStorageOnQuit = false;
+
+async function clearDesktopSessionDataOnClose() {
+  try {
+    const defaultSess = session.defaultSession;
+    if (!defaultSess) return;
+    await Promise.race([
+      Promise.allSettled([
+        defaultSess.clearStorageData({
+          storages: [
+            'localstorage',
+            'indexdb',
+            'websql',
+            'cachestorage',
+            'shadercache',
+            'serviceworkers',
+          ],
+        }),
+        defaultSess.clearCache(),
+      ]),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  } catch {
+    // Best-effort cleanup; never block app exit
+  }
+}
+
+app.on('before-quit', (event) => {
   isShuttingDown = true;
   stopEmbeddedBackend();
+  if (!hasClearedDesktopStorageOnQuit) {
+    event.preventDefault();
+    hasClearedDesktopStorageOnQuit = true;
+    void clearDesktopSessionDataOnClose().finally(() => {
+      app.exit(0);
+    });
+  }
 });
 
 app.on('window-all-closed', () => {

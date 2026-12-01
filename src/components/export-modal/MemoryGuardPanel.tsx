@@ -167,8 +167,8 @@ export function MemoryGuardPanel({
         className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-emerald-300/95"
       >
         <span className="truncate">
-          {resourceBudget.maxWorkers}× worker · {resourceBudget.chunkFrameCount}f burst · recycle{' '}
-          {resourceBudget.workerRecycleFrames}f
+          {resourceBudget.maxWorkers}× worker · {resourceBudget.ringBufferSize}× ring ·{' '}
+          {resourceBudget.chunkFrameCount}f burst · recycle {resourceBudget.workerRecycleFrames}f
         </span>
         <span className="shrink-0">
           {isBusy && (workerRecycleCount > 0 || memoryPauseCount > 0)

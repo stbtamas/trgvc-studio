@@ -7,6 +7,7 @@ import type {
 } from '../types';
 import type { InspectorSectionId } from '../utils/inspectorSections';
 import { readSavedProjects, type SavedStudioProject } from '../utils/projectLibrary';
+import { isStudioClosing } from '../utils/sessionCleanup';
 import type { VideoEditorExportJob } from '../utils/videoEditorExportBridge';
 
 export interface MediaTransferPayload {
@@ -102,10 +103,12 @@ export function useWorkspaceState() {
       document.documentElement.classList.toggle('studio-light', studioTheme === 'light');
       document.documentElement.classList.toggle('dark', studioTheme === 'dark');
     }
-    try {
-      window.localStorage.setItem('trgvc-studio-theme', studioTheme);
-    } catch {
-      // Ignore storage error
+    if (!isStudioClosing()) {
+      try {
+        window.localStorage.setItem('trgvc-studio-theme', studioTheme);
+      } catch {
+        // Ignore storage error
+      }
     }
   }, [studioTheme]);
 
