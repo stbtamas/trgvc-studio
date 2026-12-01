@@ -909,7 +909,7 @@ export function LyricsPanel({
                 <span>
                   {trimmedWindowLabel
                     ? 'Transcribing Trimmed Section...'
-                    : 'Transcribing Song Lyrics...'}
+                    : 'Transcribing Full Song Lyrics...'}
                 </span>
               </>
             ) : (

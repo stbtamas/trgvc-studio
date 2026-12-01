@@ -158,6 +158,26 @@ import {
 } from './video-editor/VideoEditorHeader';
 import { VideoEditorVerticalToolbar } from './video-editor/VideoEditorVerticalToolbar';
 import { VideoToolsCatalogPanel } from './video-editor/VideoToolsCatalogPanel';
+import {
+  VideoAudioMixerPanel,
+  VideoMotionAndKeyPanel,
+  VideoScopesAndComparePanel,
+} from './video-editor/VideoProToolsPanels';
+import {
+  applyChromaKeyToRgba,
+  computeVideoScopeAnalysis,
+  DEFAULT_VIDEO_AUDIO_MIXER,
+  DEFAULT_VIDEO_CHROMA_KEY,
+  DEFAULT_VIDEO_FRAME_MASK,
+  DEFAULT_VIDEO_MOTION_KEYFRAMES,
+  evaluateMotionKeyframes,
+  evaluateVideoAudioGain,
+  type VideoAudioMixerSettings,
+  type VideoChromaKeySettings,
+  type VideoFrameMaskSettings,
+  type VideoMotionKeyframeState,
+  type VideoScopeAnalysis,
+} from '../utils/videoProTools';
 
 export interface VideoEditorModalProps {
   isOpen: boolean;
@@ -166,6 +186,7 @@ export interface VideoEditorModalProps {
   studioAudioBlob?: Blob | null;
   studioTrackTitle?: string;
   onSendToExportMediaStudio?: (job: VideoEditorExportJob) => void;
+  onSendFrameToPhotoStudio?: (dataUrl: string, name: string) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -625,6 +646,7 @@ export function VideoEditorModal({
   studioTrackTitle = 'TRGVC Studio Track',
   onNotify,
   onSendToExportMediaStudio,
+  onSendFrameToPhotoStudio,
 }: VideoEditorModalProps) {
   const isDocked = mode === 'docked';
   const [activeTab, setActiveTab] = useState<InspectorTabId>('edit');
@@ -657,6 +679,21 @@ export function VideoEditorModal({
   const [exportOptions, setExportOptions] = useState<VideoEditorExportOptions>(() => ({
     ...DEFAULT_VIDEO_EXPORT_OPTIONS,
   }));
+  const [motionKeyframes, setMotionKeyframes] = useState<VideoMotionKeyframeState>(() => ({
+    ...DEFAULT_VIDEO_MOTION_KEYFRAMES,
+  }));
+  const [chromaKey, setChromaKey] = useState<VideoChromaKeySettings>(() => ({
+    ...DEFAULT_VIDEO_CHROMA_KEY,
+  }));
+  const [frameMask, setFrameMask] = useState<VideoFrameMaskSettings>(() => ({
+    ...DEFAULT_VIDEO_FRAME_MASK,
+  }));
+  const [audioMixer, setAudioMixer] = useState<VideoAudioMixerSettings>(() => ({
+    ...DEFAULT_VIDEO_AUDIO_MIXER,
+  }));
+  const [compareSplitActive, setCompareSplitActive] = useState<boolean>(false);
+  const [liveScope, setLiveScope] = useState<VideoScopeAnalysis | null>(null);
+  const lastScopeSampleMsRef = useRef<number>(0);
 
   const [colorCatFilter, setColorCatFilter] = useState<string>('all');
   const [featureSearch, setFeatureSearch] = useState<string>('');
@@ -1308,7 +1345,8 @@ export function VideoEditorModal({
 
       const trackGain = (track?.volumePct ?? 100) / 100;
       const clipGain = (ac.volumePct ?? 100) / 100;
-      el.volume = Math.max(0, Math.min(1, trackGain * clipGain));
+      const mixerMusicGain = evaluateVideoAudioGain(audioMixer, playheadSec, totalDurationSec, 'music');
+      el.volume = Math.max(0, Math.min(1, trackGain * clipGain * mixerMusicGain));
       el.muted = !audible;
 
       if (isPlaying && audible) {
@@ -1334,7 +1372,7 @@ export function VideoEditorModal({
         extraAudioElsRef.current.delete(id);
       }
     }
-  }, [audioClips, isPlaying, playheadSec, tracks]);
+  }, [audioClips, audioMixer, isPlaying, playheadSec, totalDurationSec, tracks]);
 
   // Program Monitor live compositor rendering (with live transitions, Z-ordered Video/Picture layers & proxy scaling)
   useEffect(() => {
@@ -1403,7 +1441,8 @@ export function VideoEditorModal({
         vid.muted = shouldMute;
         if (!shouldMute && clip) {
           const trackGain = (a1Track?.volumePct ?? 100) / 100;
-          vid.volume = Math.max(0, Math.min(1, (clip.volumePct / 100) * trackGain));
+          const mixerClipGain = evaluateVideoAudioGain(audioMixer, playheadSec, totalDurationSec, 'clip');
+          vid.volume = Math.max(0, Math.min(1, (clip.volumePct / 100) * trackGain * mixerClipGain));
         }
 
         const driftSec = Math.abs((vid.currentTime || 0) - targetTimeSec);
@@ -1468,38 +1507,50 @@ export function VideoEditorModal({
         )
       : null;
 
+    const clipProgress01 = active
+      ? Math.max(0, Math.min(1, active.localOffsetSec / Math.max(0.1, active.slot.effectiveDurationSec)))
+      : 0;
+    const liveMotion = evaluateMotionKeyframes(motionKeyframes, clipProgress01);
+
     const renderSingleClipOnCtx = (
       targetCtx: CanvasRenderingContext2D,
       clipObj: VideoClipItem | null | undefined,
       clipIndex: number,
       tSec: number,
       assetObj: UploadedVideoAsset | null,
-      vidEl: HTMLVideoElement | null
+      vidEl: HTMLVideoElement | null,
+      bypassLook = false
     ) => {
       targetCtx.save();
       targetCtx.fillStyle = '#05070b';
       targetCtx.fillRect(0, 0, w, h);
 
-      targetCtx.filter = perfConfig.bypassColorPreview
-        ? 'none'
-        : buildLiveCanvasFilterString(
-            grade,
-            perfConfig.bypassVfxPreview ? 'vfx-none' : clipObj?.vfxId
-          );
+      targetCtx.filter =
+        bypassLook || perfConfig.bypassColorPreview
+          ? 'none'
+          : buildLiveCanvasFilterString(
+              grade,
+              perfConfig.bypassVfxPreview ? 'vfx-none' : clipObj?.vfxId
+            );
+
+      if (!bypassLook) {
+        targetCtx.globalAlpha = Math.max(0.1, Math.min(1, frameMask.opacityPct / 100));
+        targetCtx.globalCompositeOperation = frameMask.blendMode;
+      }
 
       targetCtx.translate(w * 0.5, h * 0.5);
-      if (transform.rotateDeg !== 0) {
-        targetCtx.rotate((transform.rotateDeg * Math.PI) / 180);
+      const totalRotDeg = transform.rotateDeg + (bypassLook ? 0 : liveMotion.rotationDeg);
+      if (totalRotDeg !== 0) {
+        targetCtx.rotate((totalRotDeg * Math.PI) / 180);
       }
-      const zoomScale = Math.max(1, transform.zoomPct / 100);
+      const zoomScale = Math.max(0.25, (transform.zoomPct / 100) * (bypassLook ? 1 : liveMotion.scale));
       targetCtx.scale(
         (transform.flipHorizontal ? -1 : 1) * zoomScale,
         (transform.flipVertical ? -1 : 1) * zoomScale
       );
-      targetCtx.translate(
-        -(transform.panX / 100) * w * 0.5,
-        -(transform.panY / 100) * h * 0.5
-      );
+      const panXPct = transform.panX + (bypassLook ? 0 : liveMotion.offsetXPct);
+      const panYPct = transform.panY + (bypassLook ? 0 : liveMotion.offsetYPct);
+      targetCtx.translate(-(panXPct / 100) * w * 0.5, -(panYPct / 100) * h * 0.5);
 
       if (
         assetObj &&
@@ -1535,12 +1586,20 @@ export function VideoEditorModal({
 
       const v1Visible = tracks.find((t) => t.id === 'v1')?.visible ?? true;
       const t1Visible = tracks.find((t) => t.id === 't1')?.visible ?? true;
+      const requiresCanvasEffects =
+        motionKeyframes.enabled ||
+        chromaKey.enabled ||
+        frameMask.shape !== 'none' ||
+        frameMask.opacityPct < 100 ||
+        frameMask.blendMode !== 'source-over' ||
+        compareSplitActive ||
+        activeTab === 'color';
 
-      // When playing native uploaded video at Full/Native quality with no active canvas transition,
-      // the hardware <video> surface directly underneath renders 100% bit-exact native resolution!
-      // Clear the overlay canvas transparently so V2/P1/T1/VFX/HUD composite crisply above it.
+      // When playing native uploaded video at Full/Native quality with no active canvas transition or pro canvas FX,
+      // the hardware <video> surface directly underneath renders 100% bit-exact native resolution.
       const nativeVideoSurfaceActive = Boolean(
         v1Visible &&
+          !requiresCanvasEffects &&
           !activeTransition &&
           perfConfig.previewScale === 1 &&
           activeClip?.sourceKind === 'upload' &&
@@ -1819,6 +1878,110 @@ export function VideoEditorModal({
         ctx.restore();
       }
 
+      // Live Chroma Key pixel pass on the composite frame
+      if (chromaKey.enabled && clips.length > 0 && backingW > 0 && backingH > 0) {
+        try {
+          const frameData = ctx.getImageData(0, 0, backingW, backingH);
+          applyChromaKeyToRgba(frameData.data, chromaKey);
+          if (chromaKey.bgMode === 'checker') {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.putImageData(frameData, 0, 0);
+            ctx.globalCompositeOperation = 'destination-over';
+            const tile = 16;
+            for (let y = 0; y < backingH; y += tile) {
+              for (let x = 0; x < backingW; x += tile) {
+                ctx.fillStyle = ((x / tile + y / tile) & 1) === 0 ? '#1b1f29' : '#282e3b';
+                ctx.fillRect(x, y, tile, tile);
+              }
+            }
+            ctx.restore();
+          } else {
+            ctx.putImageData(frameData, 0, 0);
+          }
+        } catch {
+          // Ignore tainted cross-origin frame reads
+        }
+      }
+
+      // Live Frame Mask Shape Overlays (2.39:1 Cinema Letterbox / Rounded / Circle / Split)
+      if (frameMask.shape !== 'none' && clips.length > 0) {
+        ctx.save();
+        ctx.fillStyle = '#000000';
+        if (frameMask.shape === 'cinema-239') {
+          const barH = Math.round(h * 0.125);
+          ctx.fillRect(0, 0, w, barH);
+          ctx.fillRect(0, h - barH, w, barH);
+        } else if (frameMask.shape === 'circle') {
+          ctx.beginPath();
+          ctx.rect(0, 0, w, h);
+          ctx.arc(w * 0.5, h * 0.5, Math.min(w, h) * 0.44, 0, Math.PI * 2, true);
+          ctx.fill('evenodd');
+        } else if (frameMask.shape === 'rounded') {
+          const pad = Math.round(Math.min(w, h) * 0.04);
+          const rad = Math.round((Math.min(w, h) * frameMask.cornerRadiusPct) / 100);
+          ctx.beginPath();
+          ctx.rect(0, 0, w, h);
+          if (typeof ctx.roundRect === 'function') {
+            ctx.roundRect(pad, pad, w - pad * 2, h - pad * 2, rad);
+          } else {
+            ctx.rect(pad, pad, w - pad * 2, h - pad * 2);
+          }
+          ctx.fill('evenodd');
+        } else if (frameMask.shape === 'split-vertical') {
+          ctx.fillRect(w * 0.5 - 2, 0, 4, h);
+        }
+        ctx.restore();
+      }
+
+      // Before / After Split Compare Curtain (left half = original ungraded frame)
+      if (compareSplitActive && clips.length > 0 && !activeTransition) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, w * 0.5, h);
+        ctx.clip();
+        renderSingleClipOnCtx(
+          ctx,
+          activeClip,
+          active?.slot.index ?? 0,
+          sourceTime,
+          primaryAsset,
+          videoElRef.current,
+          true
+        );
+        ctx.restore();
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5, 0);
+        ctx.lineTo(w * 0.5, h);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(8,10,16,0.75)';
+        ctx.fillRect(10, 10, 56, 18);
+        ctx.fillRect(w - 62, 10, 52, 18);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '600 10px ui-monospace, SFMono-Regular, monospace';
+        ctx.fillText('BEFORE', 16, 22);
+        ctx.fillText('AFTER', w - 54, 22);
+        ctx.restore();
+      }
+
+      // Throttled live RGB/Luma scope analysis when Color & Scopes tab is active
+      if (activeTab === 'color' && backingW > 0 && backingH > 0) {
+        const now = performance.now();
+        if (now - lastScopeSampleMsRef.current > 220) {
+          lastScopeSampleMsRef.current = now;
+          try {
+            const sampleData = ctx.getImageData(0, 0, backingW, backingH);
+            setLiveScope(computeVideoScopeAnalysis(sampleData.data, 48));
+          } catch {
+            // ignore tainted canvas reads
+          }
+        }
+      }
+
       ctx.restore();
     };
 
@@ -1838,6 +2001,13 @@ export function VideoEditorModal({
     exportOptions.fps,
     perfConfig,
     videoFrameTick,
+    motionKeyframes,
+    chromaKey,
+    frameMask,
+    compareSplitActive,
+    activeTab,
+    audioMixer,
+    totalDurationSec,
   ]);
 
   // Streams a video file in 8 MB chunks directly to disk (bypasses 32 MB proxy limits & supports 200 MB - 1 TB)
@@ -4119,18 +4289,20 @@ export function VideoEditorModal({
           <aside className="lg:col-start-1 lg:row-start-1 flex flex-col min-h-0 min-w-0 border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden">
             <nav
               aria-label="Video editor inspector tabs"
-              className="h-8 flex items-stretch border-b border-[#2f2f2f] bg-[#232323] shrink-0 overflow-x-auto"
+              className="grid grid-cols-4 border-b border-[#2f2f2f] bg-[#232323] shrink-0"
             >
               {(
                 [
                   { id: 'edit', label: 'Controls', testId: 'video-editor-edit-tab' },
+                  { id: 'keying', label: 'Motion & Key', testId: 'video-editor-keying-tab' },
                   { id: 'transitions', label: 'Transitions', testId: 'video-editor-transitions-tab' },
                   { id: 'color', label: 'Lumetri', testId: 'video-editor-color-tab' },
+                  { id: 'audio', label: 'Audio Mix', testId: 'video-editor-audio-tab' },
                   { id: 'titles', label: 'Graphics', testId: 'video-editor-titles-tab' },
                   { id: 'tools200', label: 'Effects', testId: 'video-editor-200-tab' },
                   { id: 'export', label: 'Queue', testId: 'video-editor-export-tab' },
                 ] as const
-              ).map((tab) => {
+              ).map((tab, idx) => {
                 const active = activeTab === tab.id;
                 return (
                   <button
@@ -4139,22 +4311,44 @@ export function VideoEditorModal({
                     data-testid={tab.testId}
                     aria-current={active ? 'page' : undefined}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative flex-1 px-2 flex items-center justify-center text-[10.5px] font-medium transition-colors border-r border-[#2a2a2a] last:border-r-0 whitespace-nowrap ${
+                    className={`relative h-7 px-1.5 flex items-center justify-center text-[10.5px] font-medium transition-colors border-r border-[#2a2a2a] ${
+                      idx % 4 === 3 ? 'border-r-0' : ''
+                    } ${idx < 4 ? 'border-b border-[#2a2a2a]' : ''} whitespace-nowrap ${
                       active
                         ? 'text-[#e4e4e4] bg-[#1d1d1d] font-semibold'
                         : 'text-[#8e8e8e] hover:text-[#e4e4e4] bg-[#232323]'
                     }`}
                   >
                     {active && (
-                      <span className="absolute top-0 left-0 right-0 h-[2px] bg-[#2d8ceb]" />
+                      <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#2d8ceb]" />
                     )}
-                    <span>{tab.label}</span>
+                    <span className="truncate">{tab.label}</span>
                   </button>
                 );
               })}
             </nav>
 
             <div className="flex-1 overflow-y-auto p-2.5 space-y-3 bg-[#1d1d1d]">
+              {/* TAB 1A: MOTION KEYFRAMES, CHROMA KEY & FRAME MASK */}
+              {activeTab === 'keying' && (
+                <VideoMotionAndKeyPanel
+                  motion={motionKeyframes}
+                  onChangeMotion={setMotionKeyframes}
+                  chromaKey={chromaKey}
+                  onChangeChromaKey={setChromaKey}
+                  frameMask={frameMask}
+                  onChangeFrameMask={setFrameMask}
+                />
+              )}
+
+              {/* TAB 1C: VIDEO AUDIO MIXER & 3-BAND EQ */}
+              {activeTab === 'audio' && (
+                <VideoAudioMixerPanel
+                  mixer={audioMixer}
+                  onChangeMixer={setAudioMixer}
+                />
+              )}
+
               {/* TAB 1B: VIDEO EFFECT TRANSITIONS (WAVE, DIP TO BLACK & 18 MORE) */}
               {activeTab === 'transitions' && (
                 <VideoTransitionsPanel
@@ -4531,6 +4725,44 @@ export function VideoEditorModal({
               {/* TAB 2: COLOR GRADE & VFX */}
               {activeTab === 'color' && (
                 <>
+                  <VideoScopesAndComparePanel
+                    scope={liveScope}
+                    compareSplit={compareSplitActive}
+                    onToggleCompareSplit={() => setCompareSplitActive((v) => !v)}
+                    onGrabFramePng={() => {
+                      try {
+                        const cv = canvasRef.current;
+                        if (!cv) return;
+                        const dataUrl = cv.toDataURL('image/png');
+                        const link = document.createElement('a');
+                        link.href = dataUrl;
+                        link.download = `trgvc-video-frame-${Math.round(playheadSec * 10)}s.png`;
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        showNotice('Exported current video frame as PNG');
+                      } catch {
+                        showNotice('Unable to capture frame PNG from current monitor');
+                      }
+                    }}
+                    onSendFrameToPhoto={
+                      onSendFrameToPhotoStudio
+                        ? () => {
+                            try {
+                              const cv = canvasRef.current;
+                              if (!cv) return;
+                              const dataUrl = cv.toDataURL('image/png');
+                              onSendFrameToPhotoStudio(
+                                dataUrl,
+                                `${selectedClip?.name || studioTrackTitle || 'Video Frame'} (${computeSmpteFromSec(playheadSec, exportOptions.fps)})`
+                              );
+                            } catch {
+                              showNotice('Unable to send frame to Photo Studio');
+                            }
+                          }
+                        : undefined
+                    }
+                  />
                   <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">

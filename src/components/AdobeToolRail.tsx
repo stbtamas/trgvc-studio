@@ -5,6 +5,7 @@ import {
   Crosshair,
   Disc3,
   Frame,
+  Home,
   Keyboard,
   Maximize2,
   Minimize2,
@@ -24,6 +25,8 @@ import type { StudioPrimarySection } from './TopHeader';
 
 interface AdobeToolRailProps {
   activeSection: StudioPrimarySection;
+  videoSubMode?: 'editor' | 'visualizer';
+  onReturnHome?: () => void;
   onSelectSection: (section: StudioPrimarySection) => void;
   showInspector: boolean;
   showLyricsPanel: boolean;
@@ -54,6 +57,8 @@ interface AdobeToolRailProps {
  */
 export function AdobeToolRail({
   activeSection,
+  videoSubMode = 'editor',
+  onReturnHome,
   onSelectSection,
   showInspector,
   showLyricsPanel,
@@ -87,13 +92,29 @@ export function AdobeToolRail({
       data-testid="adobe-tool-rail"
       className="hidden md:flex flex-col items-center justify-between w-10 shrink-0 bg-[var(--studio-panel)] py-2 select-none"
     >
-      {/* Top Group: 4 Primary Studio Pillars + Contextual Audio Stage Tools */}
+      {/* Top Group: Home + 4 Primary Studio Pillars + Contextual Visualizer Stage Tools */}
       <div className="flex flex-col items-center gap-1">
+        {onReturnHome && (
+          <>
+            <button
+              type="button"
+              data-testid="tool-rail-home-btn"
+              onClick={onReturnHome}
+              title="TRGVC Studio Start Page"
+              aria-label="Return to Start Page"
+              className={toolBtn(false)}
+            >
+              <Home className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <span className="w-5 h-px bg-[var(--studio-border)] my-0.5" aria-hidden="true" />
+          </>
+        )}
+
         <button
           type="button"
           data-testid="tool-rail-audio-btn"
           onClick={() => onSelectSection('audio')}
-          title="Audio & Lyric Visualizer Studio (Alt+1)"
+          title="Audio Mastering & Lyrics Studio (Alt+1)"
           aria-label="Switch to Audio Studio"
           className={toolBtn(activeSection === 'audio')}
         >
@@ -104,8 +125,8 @@ export function AdobeToolRail({
           type="button"
           data-testid="tool-rail-video-editor-btn"
           onClick={() => onSelectSection('video')}
-          title="Multi-Format Video Editor Studio (12 Formats · 1,200 Video Tools & Pro Multi-Track Timeline · Alt+2)"
-          aria-label="Switch to Video Editor Studio"
+          title="Video Studio — Multi-Track Video Editor & Song Visualizer (Alt+2)"
+          aria-label="Switch to Video Studio"
           className={toolBtn(activeSection === 'video')}
         >
           <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
@@ -115,8 +136,8 @@ export function AdobeToolRail({
           type="button"
           data-testid="tool-rail-picture-btn"
           onClick={() => onSelectSection('picture')}
-          title="Picture & Photo Darkroom Studio (Lightroom / Resolve Grade · Retouch · 36 LUTs · Alt+3)"
-          aria-label="Switch to Picture Darkroom Studio"
+          title="Photo Darkroom Studio (8-Band HSL · Curves · Retouch · 4K Upscale · Alt+3)"
+          aria-label="Switch to Photo Studio"
           className={toolBtn(activeSection === 'picture')}
         >
           <Aperture className="w-3.5 h-3.5" aria-hidden="true" />
@@ -133,7 +154,7 @@ export function AdobeToolRail({
           <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
-        {activeSection === 'audio' && (
+        {activeSection === 'video' && videoSubMode === 'visualizer' && (
           <>
             <span className="w-5 h-px bg-[var(--studio-border)] my-1" aria-hidden="true" />
 

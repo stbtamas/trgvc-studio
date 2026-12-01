@@ -64,7 +64,10 @@ type MenuId = 'file' | 'edit' | 'view' | 'help' | 'account';
 
 interface TopHeaderProps {
   activeSection: StudioPrimarySection;
+  videoSubMode?: 'editor' | 'visualizer';
   onSelectSection: (section: StudioPrimarySection) => void;
+  onSelectVideoSubMode?: (mode: 'editor' | 'visualizer') => void;
+  onReturnHome?: () => void;
   activeMobilePane: MobilePaneId;
   onSelectMobilePane: (pane: MobilePaneId) => void;
   onJumpToSection: (sectionId: string, mobilePane: MobilePaneId) => void;
@@ -109,7 +112,10 @@ interface TopHeaderProps {
 
 export function TopHeader({
   activeSection,
+  videoSubMode = 'editor',
   onSelectSection,
+  onSelectVideoSubMode,
+  onReturnHome,
   activeMobilePane,
   onSelectMobilePane,
   onJumpToSection,
@@ -269,7 +275,7 @@ export function TopHeader({
   }> = [
     { id: 'audio', label: 'Audio', shortcut: 'Alt+1', icon: Music2 },
     { id: 'video', label: 'Video', shortcut: 'Alt+2', icon: Clapperboard },
-    { id: 'picture', label: 'Picture', shortcut: 'Alt+3', icon: Aperture },
+    { id: 'picture', label: 'Photo', shortcut: 'Alt+3', icon: Aperture },
     { id: 'ai', label: 'AI Lab', shortcut: 'Alt+4', icon: Wand2 },
   ];
 
@@ -287,14 +293,19 @@ export function TopHeader({
         isNativeDesktop ? 'trgvc-drag-region' : ''
       } ${isWindowsDesktop ? 'pr-[148px]' : 'pr-3'}`}
     >
-      {/* Zone 1: Single Brand Mark + Clean 4-Item Native Menu Bar */}
+      {/* Zone 1: Single Brand Mark (clicks back to clean Home Launcher) + Clean 4-Item Native Menu Bar */}
       <div className="trgvc-no-drag flex items-center gap-2 min-w-0">
         <a
-          href="#top"
+          href="#home"
           onClick={(e) => {
             e.preventDefault();
-            onSelectSection('audio');
+            if (onReturnHome) {
+              onReturnHome();
+            } else {
+              onSelectSection('audio');
+            }
           }}
+          title="Return to TRGVC Studio Start Page"
           aria-label="TRGVC Studio Home"
           data-testid="brand-lockup"
           className="inline-flex items-center whitespace-nowrap shrink-0 rounded-[4px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
@@ -404,7 +415,8 @@ export function TopHeader({
                   role="menuitem"
                   onClick={() =>
                     runMenuAction(() => {
-                      onSelectSection('audio');
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('visualizer');
                       onTriggerUploadBackground();
                     })
                   }
@@ -609,7 +621,8 @@ export function TopHeader({
                   role="menuitem"
                   onClick={() =>
                     runMenuAction(() => {
-                      onSelectSection('audio');
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('visualizer');
                       onJumpToSection('section-templates', 'customize');
                     })
                   }
@@ -626,7 +639,8 @@ export function TopHeader({
                   data-testid="menu-edit-lighting-motion"
                   onClick={() =>
                     runMenuAction(() => {
-                      onSelectSection('audio');
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('visualizer');
                       onJumpToSection('section-lighting-motion', 'customize');
                     })
                   }
@@ -643,7 +657,8 @@ export function TopHeader({
                   data-testid="menu-edit-cinema-fx"
                   onClick={() =>
                     runMenuAction(() => {
-                      onSelectSection('audio');
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('visualizer');
                       onJumpToSection('section-cinema-fx', 'customize');
                     })
                   }
@@ -659,7 +674,8 @@ export function TopHeader({
                   role="menuitem"
                   onClick={() =>
                     runMenuAction(() => {
-                      onSelectSection('audio');
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('visualizer');
                       onJumpToSection('section-beat', 'customize');
                     })
                   }
@@ -675,7 +691,8 @@ export function TopHeader({
                   role="menuitem"
                   onClick={() =>
                     runMenuAction(() => {
-                      onSelectSection('audio');
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('visualizer');
                       onJumpToSection('section-lyrics', 'lyrics');
                     })
                   }
@@ -691,7 +708,8 @@ export function TopHeader({
                   role="menuitem"
                   onClick={() =>
                     runMenuAction(() => {
-                      onSelectSection('audio');
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('visualizer');
                       onJumpToSection('section-presets', 'customize');
                     })
                   }
@@ -778,14 +796,14 @@ export function TopHeader({
                   <>
                     <div className="my-1 border-t border-[var(--studio-border)]" />
                     <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
-                      Audio Layout Preset
+                      Visualizer Layout Preset
                     </div>
                     {(
                       [
                         { id: 'balanced', label: 'Balanced 3-Column' },
                         { id: 'stage-focus', label: 'Stage Focus (Zen)' },
                         { id: 'lyrics-focus', label: 'Lyrics Studio' },
-                        { id: 'inspector-focus', label: 'Mastering Focus' },
+                        { id: 'inspector-focus', label: 'Controls Focus' },
                       ] as const
                     ).map((layout) => (
                       <button
@@ -794,7 +812,8 @@ export function TopHeader({
                         role="menuitem"
                         onClick={() =>
                           runMenuAction(() => {
-                            onSelectSection('audio');
+                            onSelectSection('video');
+                            onSelectVideoSubMode?.('visualizer');
                             onSelectWorkspaceLayout(layout.id);
                           })
                         }
@@ -1089,8 +1108,8 @@ export function TopHeader({
           })}
         </nav>
 
-        {/* Mobile sub-pane switcher when inside Audio Studio */}
-        {activeSection === 'audio' && (
+        {/* Mobile sub-pane switcher when inside Video Song Visualizer */}
+        {activeSection === 'video' && videoSubMode === 'visualizer' && (
           <div className="flex md:hidden items-center gap-0.5 bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5 rounded-[4px] shrink-0">
             {(
               [

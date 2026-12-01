@@ -45,9 +45,13 @@ export function useWorkspaceState() {
     }
   });
 
-  const [activeSection, setActiveSection] = useState<StudioPrimarySection>(
-    () => window.__trgvcInitialSection ?? 'audio'
+  const [showHomeLauncher, setShowHomeLauncher] = useState<boolean>(
+    () => (typeof window !== 'undefined' ? window.__trgvcStartOnHome ?? true : true)
   );
+  const [activeSection, setActiveSection] = useState<StudioPrimarySection>(
+    () => window.__trgvcInitialSection ?? 'video'
+  );
+  const [videoSubMode, setVideoSubMode] = useState<'editor' | 'visualizer'>('editor');
   const [pendingVideoExportJob, setPendingVideoExportJob] =
     useState<VideoEditorExportJob | null>(null);
   const [pictureImportPayload, setPictureImportPayload] =
@@ -76,6 +80,7 @@ export function useWorkspaceState() {
       const next = (event as CustomEvent<StudioPrimarySection>).detail;
       if (next === 'audio' || next === 'video' || next === 'picture' || next === 'ai') {
         setActiveSection(next);
+        setShowHomeLauncher(false);
       }
     };
     window.addEventListener('trgvc:select-section', handleExternalSectionSelect);
@@ -161,8 +166,12 @@ export function useWorkspaceState() {
     setStageMirrorX,
     studioTheme,
     setStudioTheme,
+    showHomeLauncher,
+    setShowHomeLauncher,
     activeSection,
     setActiveSection,
+    videoSubMode,
+    setVideoSubMode,
     pendingVideoExportJob,
     setPendingVideoExportJob,
     pictureImportPayload,

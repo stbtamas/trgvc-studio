@@ -50,7 +50,7 @@ export function DesktopStatusBar({
   }> = [
     { id: 'audio', label: 'Audio', shortcut: 'Alt+1', icon: Music2 },
     { id: 'video', label: 'Video', shortcut: 'Alt+2', icon: Clapperboard },
-    { id: 'picture', label: 'Picture', shortcut: 'Alt+3', icon: Aperture },
+    { id: 'picture', label: 'Photo', shortcut: 'Alt+3', icon: Aperture },
     { id: 'ai', label: 'AI Lab', shortcut: 'Alt+4', icon: Wand2 },
   ];
 

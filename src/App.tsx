@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Clapperboard, Sparkles } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
+import { AudioMasteringWorkspace } from './components/AudioMasteringWorkspace';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { ExportModal } from './components/ExportModal';
 import { InspectorSidebar } from './components/InspectorSidebar';
@@ -8,6 +10,7 @@ import { LyricsPanel } from './components/LyricsPanel';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { StagePreview } from './components/StagePreview';
+import { StudioHomeLauncher, type StudioLaunchTarget } from './components/StudioHomeLauncher';
 import type { AIStudioTab } from './components/AIStudioSuiteModal';
 import type { StudioProToolsTab } from './components/StudioProToolsModal';
 import { TopHeader, type MobilePaneId, type StudioPrimarySection } from './components/TopHeader';
@@ -440,8 +443,12 @@ export default function App() {
     setStageMirrorX,
     studioTheme,
     setStudioTheme,
+    showHomeLauncher,
+    setShowHomeLauncher,
     activeSection,
     setActiveSection,
+    videoSubMode,
+    setVideoSubMode,
     pendingVideoExportJob,
     setPendingVideoExportJob,
     pictureImportPayload,
@@ -1230,10 +1237,12 @@ export default function App() {
     return metrics.estimatedBpm;
   }, []);
 
-  // Suspend redundant background stage redraws whenever a full-screen studio modal or non-audio section covers the canvas
+  // Suspend redundant background stage redraws whenever Home, a modal, or a non-visualizer studio covers the canvas
   useEffect(() => {
     const occluded =
-      activeSection !== 'audio' ||
+      showHomeLauncher ||
+      activeSection !== 'video' ||
+      videoSubMode !== 'visualizer' ||
       isVideoEditorOpen ||
       isAlbumBatchOpen ||
       isProToolsOpen ||
@@ -1245,7 +1254,9 @@ export default function App() {
       drawSingleFrame(performance.now());
     }
   }, [
+    showHomeLauncher,
     activeSection,
+    videoSubMode,
     isVideoEditorOpen,
     isAlbumBatchOpen,
     isProToolsOpen,
@@ -1598,21 +1609,25 @@ export default function App() {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         if (e.key === '1') {
           e.preventDefault();
+          setShowHomeLauncher(false);
           setActiveSection('audio');
           return;
         }
         if (e.key === '2') {
           e.preventDefault();
+          setShowHomeLauncher(false);
           setActiveSection('video');
           return;
         }
         if (e.key === '3') {
           e.preventDefault();
+          setShowHomeLauncher(false);
           setActiveSection('picture');
           return;
         }
         if (e.key === '4') {
           e.preventDefault();
+          setShowHomeLauncher(false);
           setActiveSection('ai');
           return;
         }
@@ -1983,24 +1998,50 @@ export default function App() {
 
     try {
       const activeTrim = resolvedTrimRef.current;
-      let activeDecoded = decodedAudio;
-      if (!activeDecoded && activeTrim.isTrimmed) {
-        activeDecoded = await decodeAudioForStudio(audioBlob);
-        if (activeDecoded) setDecodedAudio(activeDecoded);
+      const MAX_DIRECT_SERVER_AUDIO_BYTES = 80 * 1024 * 1024;
+      const sendOriginalDirectly =
+        !activeTrim.isTrimmed && audioBlob.size <= MAX_DIRECT_SERVER_AUDIO_BYTES;
+
+      let uploadBlob: Blob;
+      let uploadFileName: string;
+      let uploadDurationSec: number;
+      let wasTrimmed = false;
+
+      if (sendOriginalDirectly) {
+        // Send original high-fidelity audio so server-side FFmpeg handles clean 24kHz
+        // polyphase resampling and overlapping full-song chunking without vocal degradation.
+        uploadBlob = audioBlob;
+        uploadFileName = fileName || 'track.mp3';
+        uploadDurationSec = duration > 0 ? duration : decodedAudio?.duration ?? 0;
+      } else {
+        let activeDecoded = decodedAudio;
+        if (!activeDecoded && activeTrim.isTrimmed) {
+          activeDecoded = await decodeAudioForStudio(audioBlob);
+          if (activeDecoded) setDecodedAudio(activeDecoded);
+        }
+
+        const prepared = prepareAudioForTranscription(
+          audioBlob,
+          fileName,
+          activeDecoded,
+          activeTrim
+        );
+        uploadBlob = prepared.blob;
+        uploadFileName = prepared.fileName;
+        uploadDurationSec =
+          prepared.durationSec > 0 ? prepared.durationSec : activeTrim.trimmedDuration || duration;
+        wasTrimmed = prepared.trimmed;
       }
 
-      const prepared = prepareAudioForTranscription(
-        audioBlob,
-        fileName,
-        activeDecoded,
-        activeTrim
-      );
       const formData = new FormData();
-      formData.append('audio', prepared.blob, prepared.fileName);
-      formData.append(
-        'duration',
-        String(prepared.durationSec > 0 ? prepared.durationSec : activeTrim.trimmedDuration || duration)
-      );
+      formData.append('audio', uploadBlob, uploadFileName);
+      if (uploadDurationSec > 0 && Number.isFinite(uploadDurationSec)) {
+        formData.append('duration', String(uploadDurationSec));
+      }
+      const activeTitle = configRef.current.trackTitle?.trim();
+      const activeArtist = configRef.current.artistName?.trim();
+      if (activeTitle) formData.append('trackTitle', activeTitle);
+      if (activeArtist) formData.append('artistName', activeArtist);
 
       const response = await fetch('/api/lyrics/transcribe', {
         method: 'POST',
@@ -2012,6 +2053,8 @@ export default function App() {
         lyrics?: LyricCue[];
         detectedLanguage?: string;
         isInstrumental?: boolean;
+        chunksProcessed?: number;
+        totalChunks?: number;
         error?: string;
       } = {};
       if (rawBody.trim()) {
@@ -2028,23 +2071,28 @@ export default function App() {
         );
       }
 
+      pushHistoryCheckpoint(true);
+
       if (payload.isInstrumental && (!payload.lyrics || payload.lyrics.length === 0)) {
         setCues([]);
         setTranscriptionMeta(
-          prepared.trimmed ? 'Instrumental · Trimmed' : 'Instrumental Track'
+          wasTrimmed ? 'Instrumental · Trimmed' : 'Instrumental Track'
         );
       } else {
         const alignedCues = alignTranscribedLyricsToTrim(
           payload.lyrics ?? [],
-          prepared.trimmed ? activeTrim : null
+          wasTrimmed ? activeTrim : null
         );
         setCues(alignedCues);
-        const langLabel = payload.detectedLanguage ? `Auto · ${payload.detectedLanguage}` : 'Auto-Transcribed';
-        setTranscriptionMeta(
-          prepared.trimmed
-            ? `${langLabel} · Trim ${formatTimecode(activeTrim.startSec)}–${formatTimecode(activeTrim.endSec)}`
-            : langLabel
-        );
+        const langLabel = payload.detectedLanguage
+          ? `Auto · ${payload.detectedLanguage}`
+          : 'Auto-Transcribed';
+        const scopeLabel = wasTrimmed
+          ? `Trim ${formatTimecode(activeTrim.startSec)}–${formatTimecode(activeTrim.endSec)}`
+          : payload.totalChunks && payload.totalChunks > 1
+            ? 'Full Song'
+            : null;
+        setTranscriptionMeta(scopeLabel ? `${langLabel} · ${scopeLabel}` : langLabel);
       }
     } catch (err) {
       setTranscriptionError(
@@ -3960,10 +4008,104 @@ export default function App() {
   });
 
   const handleSelectStudioSection = useCallback((section: StudioPrimarySection) => {
+    setShowHomeLauncher(false);
     setActiveSection(section);
     setIsVideoEditorOpen(false);
     setIsAiStudioOpen(false);
-  }, []);
+  }, [setActiveSection, setIsAiStudioOpen, setIsVideoEditorOpen, setShowHomeLauncher]);
+
+  const handleLaunchFromHome = useCallback(
+    (target: StudioLaunchTarget) => {
+      setShowHomeLauncher(false);
+      setActiveSection(target.section);
+      if (target.section === 'video') {
+        setVideoSubMode(target.videoSubMode);
+      }
+      setIsVideoEditorOpen(false);
+      setIsAiStudioOpen(false);
+    },
+    [setActiveSection, setIsAiStudioOpen, setIsVideoEditorOpen, setShowHomeLauncher, setVideoSubMode]
+  );
+
+  const handleSendVideoFrameToPhotoStudio = useCallback(
+    (dataUrl: string, name: string) => {
+      setPictureImportPayload({ id: `vid-${Date.now()}`, dataUrl, name });
+      setShowHomeLauncher(false);
+      setActiveSection('picture');
+      showTemporaryProjectFeedback('ok', `Opened "${name}" in Photo Studio`);
+    },
+    [setActiveSection, setPictureImportPayload, setShowHomeLauncher, showTemporaryProjectFeedback]
+  );
+
+  const renderSharedLyricsPanel = () => (
+    <LyricsPanel
+      cues={cues}
+      currentTime={currentTime}
+      duration={duration}
+      isPlaying={isPlaying}
+      palettePrimary={activePalette.primary}
+      paletteSecondary={activePalette.secondary}
+      pulseIntensity={config.pulseIntensity}
+      subscribeBeatMetrics={subscribeBeatMetrics}
+      isTranscribing={isTranscribing}
+      transcriptionError={transcriptionError}
+      onDismissTranscriptionError={() => setTranscriptionError(null)}
+      transcriptionMeta={transcriptionMeta}
+      hasAudio={Boolean(audioBlob)}
+      isDemoTrack={isDemoTrack}
+      canResetLyrics={
+        isDemoTrack
+          ? JSON.stringify(cues) !== JSON.stringify(DEMO_LYRICS)
+          : cues.length > 0
+      }
+      trimmedWindowLabel={
+        resolvedTrim.isTrimmed
+          ? `${formatTimecode(resolvedTrim.startSec)} – ${formatTimecode(resolvedTrim.endSec)}`
+          : null
+      }
+      revealTick={lyricsRevealTick}
+      autoSyncAnalysis={lyricAutoSyncAnalysis}
+      isAutoSyncSuggestionDismissed={
+        Boolean(autoSyncSignature) && autoSyncSignature === dismissedAutoSyncSig
+      }
+      autoShiftOnDiverge={autoShiftOnDiverge}
+      autoSyncBanner={autoSyncBanner}
+      onToggleAutoShiftOnDiverge={() => setAutoShiftOnDiverge((v) => !v)}
+      onApplyBestFitAutoSync={handleApplyBestFitAutoSync}
+      onDismissAutoSyncSuggestion={() => {
+        if (autoSyncSignature) setDismissedAutoSyncSig(autoSyncSignature);
+      }}
+      onUndoAutoSync={handleUndoAutoSync}
+      onDismissAutoSyncBanner={() => setAutoSyncBanner(null)}
+      snapToGrid={lyricSnapToGrid}
+      gridDivision={lyricGridDivision}
+      beatBpm={effectiveBeatGridBpm}
+      beatOriginSec={effectiveBeatGridOriginSec}
+      beatPhaseOffsetMs={config.beatPhaseOffsetMs}
+      onToggleSnapToGrid={() => setLyricSnapToGrid((v) => !v)}
+      onChangeGridDivision={setLyricGridDivision}
+      onSnapAllToGrid={handleSnapAllCuesToGrid}
+      onAutoGenerateLyrics={handleAutoGenerateLyrics}
+      onUpdateCues={updateCuesWithHistory}
+      onResetLyrics={handleResetLyrics}
+      onSeek={handleSeek}
+      rhythmCorrectionPlan={rhythmCorrectionPlan}
+      rhythmCorrectionOptions={rhythmCorrectionOptions}
+      autoRhythmCorrect={autoRhythmCorrect}
+      canUndoRhythmCorrection={Boolean(rhythmCorrectionUndo?.prevCues)}
+      rhythmCorrectionAppliedSummary={rhythmCorrectionUndo?.summary ?? null}
+      onChangeRhythmCorrectionOptions={handleChangeRhythmCorrectionOptions}
+      onToggleAutoRhythmCorrect={() => {
+        lastAutoCorrectedSigRef.current = null;
+        setAutoRhythmCorrect((v) => !v);
+      }}
+      onApplyRhythmCorrection={handleApplyRhythmCorrection}
+      onUndoRhythmCorrection={handleUndoRhythmCorrection}
+    />
+  );
+
+  const isVideoVisualizerVisible =
+    !showHomeLauncher && activeSection === 'video' && videoSubMode === 'visualizer';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -4056,9 +4198,30 @@ export default function App() {
           }}
         />
 
+        {showHomeLauncher ? (
+          <StudioHomeLauncher
+            onLaunch={handleLaunchFromHome}
+            onOpenProjectManager={() => {
+              setSavedProjects(readSavedProjects());
+              setIsProjectManagerOpen(true);
+            }}
+            onOpenAlbumBatch={() => setIsAlbumBatchOpen(true)}
+            onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
+            onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
+            onOpenOverviewGuide={() => window.__showTrgvcPromo?.()}
+            studioTheme={studioTheme}
+            onToggleStudioTheme={() => setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            savedProjectsCount={savedProjects.length}
+            hasActiveAudio={Boolean(audioBlob)}
+            activeTrackTitle={config.trackTitle || fileName || null}
+          />
+        ) : (
         <TopHeader
           activeSection={activeSection}
+          videoSubMode={videoSubMode}
           onSelectSection={handleSelectStudioSection}
+          onSelectVideoSubMode={setVideoSubMode}
+          onReturnHome={() => setShowHomeLauncher(true)}
           activeMobilePane={mobilePane}
           onSelectMobilePane={handleSelectMobilePane}
           onJumpToSection={handleJumpToSection}
@@ -4180,6 +4343,7 @@ export default function App() {
               : undefined
           }
         />
+        )}
 
         {firebaseAuthError && !firebaseUser && (
           <div
@@ -4282,10 +4446,16 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px] p-[2px]">
-          {/* Far-Left Docked Adobe Vertical Tool Rail */}
+        <main
+          className={`${
+            showHomeLauncher ? 'hidden' : 'flex'
+          } flex-1 flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px] p-[2px]`}
+        >
+          {/* Far-Left Docked Vertical Tool Rail */}
           <AdobeToolRail
             activeSection={activeSection}
+            videoSubMode={videoSubMode}
+            onReturnHome={() => setShowHomeLauncher(true)}
             onSelectSection={handleSelectStudioSection}
             showInspector={showInspector}
             showLyricsPanel={showLyricsPanel}
@@ -4293,13 +4463,15 @@ export default function App() {
             safeAreaMode={safeAreaMode}
             isCinemaMode={isCinemaMode}
             onFocusVisuals={() => {
-              setActiveSection('audio');
+              setActiveSection('video');
+              setVideoSubMode('visualizer');
               setIsCinemaMode(false);
               setShowInspector(true);
               handleJumpToSection('section-templates', 'customize');
             }}
             onFocusLyrics={() => {
-              setActiveSection('audio');
+              setActiveSection('video');
+              setVideoSubMode('visualizer');
               setIsCinemaMode(false);
               setShowLyricsPanel(true);
               handleJumpToSection('section-lyrics', 'lyrics');
@@ -4311,8 +4483,11 @@ export default function App() {
             onRemixLook={handleRemixLook}
             onCaptureSnapshot={handleCaptureSnapshot}
             onToggleCinemaMode={handleToggleCinemaMode}
-            onOpenAiStudio={() => setActiveSection('ai')}
-            onOpenVideoEditor={() => setActiveSection('video')}
+            onOpenAiStudio={() => handleSelectStudioSection('ai')}
+            onOpenVideoEditor={() => {
+              handleSelectStudioSection('video');
+              setVideoSubMode('editor');
+            }}
             onOpenAlbumBatch={() => {
               setIsCommandPaletteOpen(false);
               setIsShortcutsOpen(false);
@@ -4338,34 +4513,303 @@ export default function App() {
             onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
           />
 
-          {/* Docked Studio Sections (Video, Picture, AI) */}
-          {activeSection === 'video' && (
+          {/* 1. DEDICATED AUDIO STUDIO (Mastering, Trim, Spectrum & Full-Song Lyrics — no visualizer clutter) */}
+          {!showHomeLauncher && activeSection === 'audio' && (
             <div className="flex-1 min-w-0 min-h-0 flex">
-              <Suspense fallback={null}>
-                <VideoEditorModal
-                  isOpen
-                  mode="docked"
-                  onClose={() => setActiveSection('audio')}
-                  studioAudioBlob={audioBlob}
-                  studioTrackTitle={config.trackTitle}
-                  onSendToExportMediaStudio={(job) => {
-                    setPendingVideoExportJob(job);
-                    setIsExportOpen(true);
-                  }}
-                  onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
-                />
-              </Suspense>
+              <AudioMasteringWorkspace
+                config={config}
+                hasAudio={Boolean(audioBlob)}
+                fileName={fileName}
+                duration={duration}
+                currentTime={currentTime}
+                isPlaying={isPlaying}
+                isMuted={isMuted}
+                isLooping={isLooping}
+                playbackRate={playbackRate}
+                bpm={effectiveBeatGridBpm}
+                keyLabel={detectedKey ? `${detectedKey.tonic} ${detectedKey.mode}` : null}
+                fullTrackPeaks={fullTrackPeaks}
+                resolvedTrim={resolvedTrim}
+                palettePrimary={activePalette.primary}
+                paletteSecondary={activePalette.secondary}
+                subscribeFrequencyData={subscribeFrequencyData}
+                subscribeBeatMetrics={subscribeBeatMetrics}
+                onUpdateConfig={(patch) => updateConfigWithHistory(patch)}
+                onTriggerUploadAudio={() => globalAudioUploadRef.current?.click()}
+                onTogglePlay={() => void handleTogglePlay()}
+                onSeek={handleSeek}
+                onToggleMute={handleToggleMute}
+                onToggleLoop={handleToggleLoop}
+                onChangePlaybackRate={setPlaybackRate}
+                onOpenAudioExport={() => {
+                  setExportInitialMode('audio-only');
+                  setIsExportOpen(true);
+                }}
+                onOpenAlbumBatch={() => setIsAlbumBatchOpen(true)}
+                onSendToVideoVisualizer={() => {
+                  setActiveSection('video');
+                  setVideoSubMode('visualizer');
+                }}
+                lyricsPanelSlot={renderSharedLyricsPanel()}
+              />
             </div>
           )}
 
-          {activeSection === 'picture' && (
+          {/* 2. UNIFIED VIDEO STUDIO (Sub-mode Switcher: Multi-Track Video Editor | Song & Visualizer) */}
+          <div
+            className={`${
+              !showHomeLauncher && activeSection === 'video' ? 'flex' : 'hidden'
+            } flex-1 min-w-0 min-h-0 flex-col gap-[2px]`}
+          >
+            {/* Clean Video Sub-Mode Switcher Strip */}
+            <div
+              data-testid="video-studio-submode-bar"
+              className="h-9 px-3 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between gap-3 shrink-0 select-none"
+            >
+              <div className="inline-flex items-center gap-1 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5">
+                <button
+                  type="button"
+                  data-testid="video-submode-editor-btn"
+                  aria-pressed={videoSubMode === 'editor'}
+                  onClick={() => setVideoSubMode('editor')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+                    videoSubMode === 'editor'
+                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] shadow-sm'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  <Clapperboard
+                    className={`w-3.5 h-3.5 ${
+                      videoSubMode === 'editor'
+                        ? 'text-[var(--studio-accent-strong)]'
+                        : 'text-[var(--studio-ink-muted)]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>Video Editor</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="video-submode-visualizer-btn"
+                  aria-pressed={videoSubMode === 'visualizer'}
+                  onClick={() => setVideoSubMode('visualizer')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+                    videoSubMode === 'visualizer'
+                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] shadow-sm'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  <Sparkles
+                    className={`w-3.5 h-3.5 ${
+                      videoSubMode === 'visualizer'
+                        ? 'text-[var(--studio-accent-strong)]'
+                        : 'text-[var(--studio-ink-muted)]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>Song &amp; Visualizer</span>
+                </button>
+              </div>
+
+              <span className="hidden sm:inline text-[11px] text-[var(--studio-ink-muted)] truncate">
+                {videoSubMode === 'editor'
+                  ? 'Multi-Track Timeline · Chroma Key · Motion Keyframes · Scopes · Audio Mix'
+                  : 'Beat-Reactive Music Video Stage · Synced Lyrics · Camera & Lighting FX'}
+              </span>
+            </div>
+
+            {/* 2A. Multi-Track Video Editor NLE */}
+            {!showHomeLauncher && activeSection === 'video' && videoSubMode === 'editor' && (
+              <div className="flex-1 min-w-0 min-h-0 flex">
+                <Suspense fallback={null}>
+                  <VideoEditorModal
+                    isOpen
+                    mode="docked"
+                    onClose={() => setShowHomeLauncher(true)}
+                    studioAudioBlob={audioBlob}
+                    studioTrackTitle={config.trackTitle}
+                    onSendToExportMediaStudio={(job) => {
+                      setPendingVideoExportJob(job);
+                      setIsExportOpen(true);
+                    }}
+                    onSendFrameToPhotoStudio={handleSendVideoFrameToPhotoStudio}
+                    onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
+                  />
+                </Suspense>
+              </div>
+            )}
+
+            {/* 2B. Song & Visualizer Studio Panes (kept mounted & hidden when inactive so canvas/playback refs never drop) */}
+            <div
+              className={`${
+                isVideoVisualizerVisible ? 'flex' : 'hidden'
+              } flex-1 min-w-0 min-h-0 flex-col md:flex-row gap-[2px]`}
+            >
+              {/* Left Studio Inspector */}
+              <AnimatePresence initial={false}>
+                {isInspectorVisible && (
+                  <motion.div
+                    key="inspector-pane"
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    variants={leftPanelVariants}
+                    className="flex min-h-0 w-full md:w-auto shrink-0"
+                  >
+                    <InspectorSidebar
+                      config={config}
+                      duration={duration}
+                      fullTrackPeaks={fullTrackPeaks}
+                      suggestedBpm={suggestedBpm}
+                      effectiveBpm={config.bpmOverride ?? estimatedBpm}
+                      detectedKey={detectedKey}
+                      currentTime={currentTime}
+                      isPlaying={isPlaying}
+                      palettePrimary={activePalette.primary}
+                      paletteSecondary={activePalette.secondary}
+                      subscribeFrequencyData={subscribeFrequencyData}
+                      subscribeBeatMetrics={subscribeBeatMetrics}
+                      cuesCount={cues.length}
+                      requestedExpand={requestedExpand}
+                      onUpdateConfig={(patch) => updateConfigWithHistory(patch)}
+                      onPreviewTemplateTransition={handlePreviewTemplateTransition}
+                      onUploadFile={handleUploadFile}
+                      onLoadDemo={handleLoadDemo}
+                      fileName={fileName}
+                      isDemoTrack={isDemoTrack}
+                      backgroundImageUrl={bgImageUrl}
+                      backgroundImageName={bgImageName}
+                      backgroundImageDimensions={bgImageDimensions}
+                      backgroundImageError={bgImageError}
+                      isSyncingAlbumArt={isSyncingAlbumArt}
+                      onUploadBackgroundImage={handleUploadBackgroundImage}
+                      onRemoveBackgroundImage={handleRemoveBackgroundImage}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Center Canvas Visualizer Stage (always mounted so canvas/playback refs never drop) */}
+              <div className={`${mobilePane === 'stage' ? 'flex' : 'hidden'} md:flex flex-1 min-w-0 min-h-0`}>
+                <StagePreview
+                  canvasRef={canvasRef}
+                  aspectRatio={config.aspectRatio}
+                  exportResolution={config.exportResolution}
+                  exportFps={config.exportFps}
+                  isPlaying={isPlaying}
+                  currentTime={Math.max(0, currentTime - resolvedTrim.startSec)}
+                  rawCurrentTime={currentTime}
+                  duration={resolvedTrim.trimmedDuration}
+                  totalDuration={duration}
+                  estimatedBpm={effectiveBeatGridBpm}
+                  detectedKey={detectedKey}
+                  beatOriginSec={effectiveBeatGridOriginSec}
+                  isManualBpm={config.bpmOverride !== null}
+                  beatPhaseOffsetMs={config.beatPhaseOffsetMs}
+                  onChangeBeatPhaseOffset={(beatPhaseOffsetMs) =>
+                    setConfig((prev) => ({ ...prev, beatPhaseOffsetMs }))
+                  }
+                  lyricSnapToGrid={lyricSnapToGrid}
+                  onToggleLyricSnapToGrid={() => setLyricSnapToGrid((v) => !v)}
+                  lyricGridDivision={lyricGridDivision}
+                  subscribeBeatMetrics={subscribeBeatMetrics}
+                  isMuted={isMuted}
+                  isLooping={isLooping}
+                  playbackRate={playbackRate}
+                  onChangePlaybackRate={setPlaybackRate}
+                  onToggleLoop={handleToggleLoop}
+                  showBeatGuide={showBeatGuide}
+                  onToggleBeatGuide={() => setShowBeatGuide((prev) => !prev)}
+                  hasAudio={Boolean(audioBlob)}
+                  onTriggerUploadAudio={() => globalAudioUploadRef.current?.click()}
+                  onDropAudioFile={handleUploadFile}
+                  onDropBackgroundImage={handleUploadBackgroundImage}
+                  waveformPeaks={timelinePeaks}
+                  audioTrim={config.audioTrim}
+                  onChangeAudioTrim={(audioTrim) =>
+                    setConfig((prev) => ({ ...prev, audioTrim }))
+                  }
+                  cues={cues}
+                  onUpdateCues={setCues}
+                  timelineMarkers={timelineMarkers}
+                  onUpdateTimelineMarkers={setTimelineMarkers}
+                  templateName={stageTemplateLabel}
+                  activeTemplateId={activeTemplateId}
+                  visualizerOffset={config.visualizerOffset}
+                  onChangeVisualizerOffset={(visualizerOffset) =>
+                    setConfig((prev) => ({ ...prev, visualizerOffset }))
+                  }
+                  visualizerScale={config.visualizerChanges.scale}
+                  onChangeVisualizerScale={(scale) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      visualizerChanges: {
+                        ...normalizeVisualizerChanges(prev.visualizerChanges),
+                        scale: clampVisualizerScale(scale),
+                      },
+                    }))
+                  }
+                  showLyrics={config.showLyrics}
+                  lyricPosition={config.lyricPosition}
+                  lyricOffset={config.lyricOffset}
+                  onChangeLyricLocation={({ lyricPosition, lyricOffset }) =>
+                    setConfig((prev) => ({ ...prev, lyricPosition, lyricOffset }))
+                  }
+                  showInspector={showInspector}
+                  showLyricsPanel={showLyricsPanel}
+                  isShortcutsOpen={isShortcutsOpen}
+                  onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
+                  onCloseShortcuts={() => setIsShortcutsOpen(false)}
+                  onToggleInspector={() => setShowInspector((v) => !v)}
+                  onToggleLyricsPanel={() => setShowLyricsPanel((v) => !v)}
+                  onTogglePlay={handleTogglePlay}
+                  onSeek={handleSeek}
+                  onToggleMute={handleToggleMute}
+                  abActiveSlot={abSlots.active}
+                  onSwitchABSlot={handleSwitchABSlot}
+                  onRemixLook={handleRemixLook}
+                  onCaptureSnapshot={handleCaptureSnapshot}
+                  isCinemaMode={isCinemaMode}
+                  onToggleCinemaMode={handleToggleCinemaMode}
+                  safeAreaMode={safeAreaMode}
+                  onCycleSafeAreaMode={handleCycleSafeAreaMode}
+                  stageGridMode={stageGridMode}
+                  stageZoomPct={stageZoomPct}
+                  stageMirrorX={stageMirrorX}
+                  abLoop={abLoop}
+                  onChangeABLoop={setAbLoop}
+                  detectedBeatPeaks={waveformBeatDetection.beatPeaks}
+                />
+              </div>
+
+              {/* Right Synced Lyrics Panel (mounted only when visualizer is active so testids never duplicate Audio Studio) */}
+              <AnimatePresence initial={false}>
+                {isVideoVisualizerVisible && isLyricsVisible && (
+                  <motion.div
+                    key="lyrics-pane"
+                    initial="hidden"
+                    animate="visible"
+                    exit="exit"
+                    variants={rightPanelVariants}
+                    className="flex min-h-0 w-full md:w-auto shrink-0"
+                  >
+                    {renderSharedLyricsPanel()}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+
+          {/* 3. DEDICATED PHOTO STUDIO */}
+          {!showHomeLauncher && activeSection === 'picture' && (
             <div className="flex-1 min-w-0 min-h-0 flex">
               <Suspense fallback={null}>
                 <PictureEditorWorkspace
                   externalImportedPhoto={pictureImportPayload}
                   onApplyToAudioStage={(file) => {
                     handleUploadBackgroundImage(file);
-                    setActiveSection('audio');
+                    setActiveSection('video');
+                    setVideoSubMode('visualizer');
                   }}
                   onSendToAiImageLab={(dataUrl, name) => {
                     setAiExternalEditImage({ id: `pic-${Date.now()}`, dataUrl, name });
@@ -4378,7 +4822,8 @@ export default function App() {
             </div>
           )}
 
-          {activeSection === 'ai' && (
+          {/* 4. DEDICATED AI CREATIVE LAB */}
+          {!showHomeLauncher && activeSection === 'ai' && (
             <div className="flex-1 min-w-0 min-h-0 flex">
               <Suspense fallback={null}>
                 <AIStudioSuiteModal
@@ -4386,7 +4831,7 @@ export default function App() {
                   mode="docked"
                   initialTab={aiStudioTab}
                   externalEditImage={aiExternalEditImage}
-                  onClose={() => setActiveSection('audio')}
+                  onClose={() => setShowHomeLauncher(true)}
                   currentTime={currentTime}
                   onInsertTranscriptAsLyrics={(newCues, replaceExisting) => {
                     const next = replaceExisting
@@ -4408,16 +4853,21 @@ export default function App() {
                           setTranscriptionMeta(`${lyricCues.length} lines · Lyria AI`);
                         }
                       }
-                      setActiveSection('audio');
-                      showTemporaryProjectFeedback('ok', `Loaded "${title}" onto TRGVC Studio Stage`);
+                      setShowHomeLauncher(false);
+                      setActiveSection('video');
+                      setVideoSubMode('visualizer');
+                      showTemporaryProjectFeedback('ok', `Loaded "${title}" into Video → Song & Visualizer`);
                     });
                   }}
                   onApplyBackgroundImage={(file) => {
                     handleUploadBackgroundImage(file);
-                    setActiveSection('audio');
+                    setShowHomeLauncher(false);
+                    setActiveSection('video');
+                    setVideoSubMode('visualizer');
                   }}
                   onSendImageToPictureStudio={(dataUrl, name) => {
                     setPictureImportPayload({ id: `ai-${Date.now()}`, dataUrl, name });
+                    setShowHomeLauncher(false);
                     setActiveSection('picture');
                   }}
                   onCaptureStageDataUrl={() => {
@@ -4433,228 +4883,9 @@ export default function App() {
               </Suspense>
             </div>
           )}
-
-          {/* Audio Studio Panes (kept mounted & hidden when on Video/Picture/AI so audio/canvas refs never drop) */}
-          <div className={`${activeSection === 'audio' ? 'flex' : 'hidden'} flex-1 min-w-0 min-h-0 flex-col md:flex-row gap-[2px]`}>
-
-          {/* Left Studio Inspector */}
-          <AnimatePresence initial={false}>
-            {isInspectorVisible && (
-              <motion.div
-                key="inspector-pane"
-                initial="hidden"
-                animate="visible"
-                exit="exit"
-                variants={leftPanelVariants}
-                className="flex min-h-0 w-full md:w-auto shrink-0"
-              >
-                <InspectorSidebar
-                  config={config}
-                  duration={duration}
-                  fullTrackPeaks={fullTrackPeaks}
-                  suggestedBpm={suggestedBpm}
-                  effectiveBpm={config.bpmOverride ?? estimatedBpm}
-                  detectedKey={detectedKey}
-                  currentTime={currentTime}
-                  isPlaying={isPlaying}
-                  palettePrimary={activePalette.primary}
-                  paletteSecondary={activePalette.secondary}
-                  subscribeFrequencyData={subscribeFrequencyData}
-                  subscribeBeatMetrics={subscribeBeatMetrics}
-                  cuesCount={cues.length}
-                  requestedExpand={requestedExpand}
-                  onUpdateConfig={(patch) => updateConfigWithHistory(patch)}
-                  onPreviewTemplateTransition={handlePreviewTemplateTransition}
-                  onUploadFile={handleUploadFile}
-                  onLoadDemo={handleLoadDemo}
-                  fileName={fileName}
-                  isDemoTrack={isDemoTrack}
-                  backgroundImageUrl={bgImageUrl}
-                  backgroundImageName={bgImageName}
-                  backgroundImageDimensions={bgImageDimensions}
-                  backgroundImageError={bgImageError}
-                  isSyncingAlbumArt={isSyncingAlbumArt}
-                  onUploadBackgroundImage={handleUploadBackgroundImage}
-                  onRemoveBackgroundImage={handleRemoveBackgroundImage}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Center Canvas Visualizer Stage (stays mounted so canvas/playback refs never drop) */}
-          <div className={`${mobilePane === 'stage' ? 'flex' : 'hidden'} md:flex flex-1 min-w-0 min-h-0`}>
-            <StagePreview
-              canvasRef={canvasRef}
-              aspectRatio={config.aspectRatio}
-              exportResolution={config.exportResolution}
-              exportFps={config.exportFps}
-              isPlaying={isPlaying}
-              currentTime={Math.max(0, currentTime - resolvedTrim.startSec)}
-              rawCurrentTime={currentTime}
-              duration={resolvedTrim.trimmedDuration}
-              totalDuration={duration}
-              estimatedBpm={effectiveBeatGridBpm}
-              detectedKey={detectedKey}
-              beatOriginSec={effectiveBeatGridOriginSec}
-              isManualBpm={config.bpmOverride !== null}
-              beatPhaseOffsetMs={config.beatPhaseOffsetMs}
-              onChangeBeatPhaseOffset={(beatPhaseOffsetMs) =>
-                setConfig((prev) => ({ ...prev, beatPhaseOffsetMs }))
-              }
-              lyricSnapToGrid={lyricSnapToGrid}
-              onToggleLyricSnapToGrid={() => setLyricSnapToGrid((v) => !v)}
-              lyricGridDivision={lyricGridDivision}
-              subscribeBeatMetrics={subscribeBeatMetrics}
-              isMuted={isMuted}
-              isLooping={isLooping}
-              playbackRate={playbackRate}
-              onChangePlaybackRate={setPlaybackRate}
-              onToggleLoop={handleToggleLoop}
-              showBeatGuide={showBeatGuide}
-              onToggleBeatGuide={() => setShowBeatGuide((prev) => !prev)}
-              hasAudio={Boolean(audioBlob)}
-              onTriggerUploadAudio={() => globalAudioUploadRef.current?.click()}
-              onDropAudioFile={handleUploadFile}
-              onDropBackgroundImage={handleUploadBackgroundImage}
-              waveformPeaks={timelinePeaks}
-              audioTrim={config.audioTrim}
-              onChangeAudioTrim={(audioTrim) =>
-                setConfig((prev) => ({ ...prev, audioTrim }))
-              }
-              cues={cues}
-              onUpdateCues={setCues}
-              timelineMarkers={timelineMarkers}
-              onUpdateTimelineMarkers={setTimelineMarkers}
-              templateName={stageTemplateLabel}
-              activeTemplateId={activeTemplateId}
-              visualizerOffset={config.visualizerOffset}
-              onChangeVisualizerOffset={(visualizerOffset) =>
-                setConfig((prev) => ({ ...prev, visualizerOffset }))
-              }
-              visualizerScale={config.visualizerChanges.scale}
-              onChangeVisualizerScale={(scale) =>
-                setConfig((prev) => ({
-                  ...prev,
-                  visualizerChanges: {
-                    ...normalizeVisualizerChanges(prev.visualizerChanges),
-                    scale: clampVisualizerScale(scale),
-                  },
-                }))
-              }
-              showLyrics={config.showLyrics}
-              lyricPosition={config.lyricPosition}
-              lyricOffset={config.lyricOffset}
-              onChangeLyricLocation={({ lyricPosition, lyricOffset }) =>
-                setConfig((prev) => ({ ...prev, lyricPosition, lyricOffset }))
-              }
-              showInspector={showInspector}
-              showLyricsPanel={showLyricsPanel}
-              isShortcutsOpen={isShortcutsOpen}
-              onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
-              onCloseShortcuts={() => setIsShortcutsOpen(false)}
-              onToggleInspector={() => setShowInspector((v) => !v)}
-              onToggleLyricsPanel={() => setShowLyricsPanel((v) => !v)}
-              onTogglePlay={handleTogglePlay}
-              onSeek={handleSeek}
-              onToggleMute={handleToggleMute}
-              abActiveSlot={abSlots.active}
-              onSwitchABSlot={handleSwitchABSlot}
-              onRemixLook={handleRemixLook}
-              onCaptureSnapshot={handleCaptureSnapshot}
-              isCinemaMode={isCinemaMode}
-              onToggleCinemaMode={handleToggleCinemaMode}
-              safeAreaMode={safeAreaMode}
-              onCycleSafeAreaMode={handleCycleSafeAreaMode}
-              stageGridMode={stageGridMode}
-              stageZoomPct={stageZoomPct}
-              stageMirrorX={stageMirrorX}
-              abLoop={abLoop}
-              onChangeABLoop={setAbLoop}
-              detectedBeatPeaks={waveformBeatDetection.beatPeaks}
-            />
-          </div>
-
-          {/* Right Synced Lyrics Panel */}
-          <AnimatePresence initial={false}>
-            {isLyricsVisible && (
-              <motion.div
-                key="lyrics-pane"
-                initial="hidden"
-                animate="visible"
-                exit="exit"
-                variants={rightPanelVariants}
-                className="flex min-h-0 w-full md:w-auto shrink-0"
-              >
-                <LyricsPanel
-                  cues={cues}
-                  currentTime={currentTime}
-                  duration={duration}
-                  isPlaying={isPlaying}
-                  palettePrimary={activePalette.primary}
-                  paletteSecondary={activePalette.secondary}
-                  pulseIntensity={config.pulseIntensity}
-                  subscribeBeatMetrics={subscribeBeatMetrics}
-                  isTranscribing={isTranscribing}
-                  transcriptionError={transcriptionError}
-                  onDismissTranscriptionError={() => setTranscriptionError(null)}
-                  transcriptionMeta={transcriptionMeta}
-                  hasAudio={Boolean(audioBlob)}
-                  isDemoTrack={isDemoTrack}
-                  canResetLyrics={
-                    isDemoTrack
-                      ? JSON.stringify(cues) !== JSON.stringify(DEMO_LYRICS)
-                      : cues.length > 0
-                  }
-                  trimmedWindowLabel={
-                    resolvedTrim.isTrimmed
-                      ? `${formatTimecode(resolvedTrim.startSec)} – ${formatTimecode(resolvedTrim.endSec)}`
-                      : null
-                  }
-                  revealTick={lyricsRevealTick}
-                  autoSyncAnalysis={lyricAutoSyncAnalysis}
-                  isAutoSyncSuggestionDismissed={
-                    Boolean(autoSyncSignature) && autoSyncSignature === dismissedAutoSyncSig
-                  }
-                  autoShiftOnDiverge={autoShiftOnDiverge}
-                  autoSyncBanner={autoSyncBanner}
-                  onToggleAutoShiftOnDiverge={() => setAutoShiftOnDiverge((v) => !v)}
-                  onApplyBestFitAutoSync={handleApplyBestFitAutoSync}
-                  onDismissAutoSyncSuggestion={() => {
-                    if (autoSyncSignature) setDismissedAutoSyncSig(autoSyncSignature);
-                  }}
-                  onUndoAutoSync={handleUndoAutoSync}
-                  onDismissAutoSyncBanner={() => setAutoSyncBanner(null)}
-                  snapToGrid={lyricSnapToGrid}
-                  gridDivision={lyricGridDivision}
-                  beatBpm={effectiveBeatGridBpm}
-                  beatOriginSec={effectiveBeatGridOriginSec}
-                  beatPhaseOffsetMs={config.beatPhaseOffsetMs}
-                  onToggleSnapToGrid={() => setLyricSnapToGrid((v) => !v)}
-                  onChangeGridDivision={setLyricGridDivision}
-                  onSnapAllToGrid={handleSnapAllCuesToGrid}
-                  onAutoGenerateLyrics={handleAutoGenerateLyrics}
-                  onUpdateCues={updateCuesWithHistory}
-                  onResetLyrics={handleResetLyrics}
-                  onSeek={handleSeek}
-                  rhythmCorrectionPlan={rhythmCorrectionPlan}
-                  rhythmCorrectionOptions={rhythmCorrectionOptions}
-                  autoRhythmCorrect={autoRhythmCorrect}
-                  canUndoRhythmCorrection={Boolean(rhythmCorrectionUndo?.prevCues)}
-                  rhythmCorrectionAppliedSummary={rhythmCorrectionUndo?.summary ?? null}
-                  onChangeRhythmCorrectionOptions={handleChangeRhythmCorrectionOptions}
-                  onToggleAutoRhythmCorrect={() => {
-                    lastAutoCorrectedSigRef.current = null;
-                    setAutoRhythmCorrect((v) => !v);
-                  }}
-                  onApplyRhythmCorrection={handleApplyRhythmCorrection}
-                  onUndoRhythmCorrection={handleUndoRhythmCorrection}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-          </div>
         </main>
 
+        {!showHomeLauncher && (
         <DesktopStatusBar
           activeSection={activeSection}
           onSelectSection={handleSelectStudioSection}
@@ -4679,6 +4910,7 @@ export default function App() {
             void autoUpdate.checkForUpdates();
           }}
         />
+        )}
 
         <ExportModal
           isOpen={isExportOpen}

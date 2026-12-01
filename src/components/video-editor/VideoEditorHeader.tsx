@@ -7,8 +7,10 @@ import type {
 
 export type VideoEditorInspectorTabId =
   | 'edit'
+  | 'keying'
   | 'transitions'
   | 'color'
+  | 'audio'
   | 'titles'
   | 'tools200'
   | 'export';
@@ -37,8 +39,10 @@ const WORKSPACE_TABS: ReadonlyArray<{
   tab: VideoEditorInspectorTabId;
 }> = [
   { id: 'editing', label: 'Editing', tab: 'edit' },
+  { id: 'keying', label: 'Motion & Key', tab: 'keying' },
   { id: 'transitions', label: 'Transitions', tab: 'transitions' },
-  { id: 'color', label: 'Color', tab: 'color' },
+  { id: 'color', label: 'Color & Scopes', tab: 'color' },
+  { id: 'audio', label: 'Audio Mix', tab: 'audio' },
   { id: 'graphics', label: 'Graphics', tab: 'titles' },
   { id: 'effects', label: 'Effects', tab: 'tools200' },
 ];

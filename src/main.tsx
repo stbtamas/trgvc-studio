@@ -14,6 +14,7 @@ import './index.css';
 declare global {
   interface Window {
     __trgvcInitialSection?: StudioSectionId;
+    __trgvcStartOnHome?: boolean;
     __launchTrgvcStudio?: (section?: StudioSectionId) => void;
     __showTrgvcPromo?: (anchorId?: string) => void;
   }
@@ -34,13 +35,15 @@ function mountStudioRoot() {
   );
 }
 
-function launchStudio(section?: StudioSectionId) {
+function launchStudio(section?: StudioSectionId, options?: { startOnHome?: boolean }) {
+  const startOnHome = options?.startOnHome ?? false;
   const targetSection = parseInitialStudioSection({
     search: window.location.search,
     hash: window.location.hash,
     explicit: section ?? null,
   });
   window.__trgvcInitialSection = targetSection;
+  window.__trgvcStartOnHome = startOnHome;
 
   const promoEl = document.getElementById('trgvc-promo-page');
   const rootEl = document.getElementById('root');
@@ -54,17 +57,21 @@ function launchStudio(section?: StudioSectionId) {
     rootEl.style.display = '';
   }
 
-  const targetHash = targetSection === 'audio' ? '#studio' : `#studio-${targetSection}`;
-  if (window.location.hash !== targetHash) {
-    try {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${targetHash}`);
-    } catch {
-      // Ignore restricted history API inside sandboxed frames
+  if (!startOnHome) {
+    const targetHash = targetSection === 'audio' ? '#studio' : `#studio-${targetSection}`;
+    if (window.location.hash !== targetHash) {
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${targetHash}`);
+      } catch {
+        // Ignore restricted history API inside sandboxed frames
+      }
     }
   }
 
   mountStudioRoot();
-  window.dispatchEvent(new CustomEvent('trgvc:select-section', { detail: targetSection }));
+  if (!startOnHome) {
+    window.dispatchEvent(new CustomEvent('trgvc:select-section', { detail: targetSection }));
+  }
 }
 
 function showPromoPage(anchorId?: string) {
@@ -97,9 +104,16 @@ function showPromoPage(anchorId?: string) {
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-window.__launchTrgvcStudio = launchStudio;
+window.__launchTrgvcStudio = (section) => launchStudio(section, { startOnHome: false });
 window.__showTrgvcPromo = showPromoPage;
 initPromoInteractions();
+
+const urlParams = new URLSearchParams(window.location.search);
+const wantsPromoPage = urlParams.get('promo') === '1';
+const hasExplicitSection =
+  Boolean(urlParams.get('section')) ||
+  urlParams.get('autostart') === '1' ||
+  /^#studio(-|$)/i.test(window.location.hash);
 
 const autoLaunch = shouldAutoLaunchStudio({
   search: window.location.search,
@@ -107,12 +121,15 @@ const autoLaunch = shouldAutoLaunchStudio({
   userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
 });
 
-if (autoLaunch) {
-  launchStudio();
-} else {
+if (wantsPromoPage) {
   const rootEl = document.getElementById('root');
   if (rootEl) {
     rootEl.hidden = true;
     rootEl.style.display = 'none';
   }
+} else if (hasExplicitSection) {
+  launchStudio(undefined, { startOnHome: false });
+} else {
+  // Always open on the clean TRGVC Studio Starting Page (both web and desktop)
+  launchStudio(autoLaunch ? undefined : 'video', { startOnHome: true });
 }

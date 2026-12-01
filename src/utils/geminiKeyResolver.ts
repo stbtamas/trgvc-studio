@@ -45,6 +45,7 @@ export interface ParsedTranscriptionResult {
   lyrics: TranscribedLyricCue[];
   detectedLanguage: string;
   isInstrumental: boolean;
+  hasExplicitTimestamps?: boolean;
 }
 
 export interface ClassifiedGeminiError {
@@ -713,9 +714,42 @@ export function parseTranscribedLyricsOutput(
         lyrics: sanitized,
         detectedLanguage,
         isInstrumental: isInstrumental && sanitized.length === 0,
+        hasExplicitTimestamps: true,
       };
     } catch {
-      // Fall through to timestamped / plain-text parser
+      // Attempt partial JSON recovery for truncated responses before falling through
+      const salvaged: Array<{ startTime?: number; endTime?: number; text?: string }> = [];
+      const objRe = /\{[^{}]*"text"\s*:\s*"(?:[^"\\]|\\.)*"[^{}]*\}/g;
+      let match: RegExpExecArray | null;
+      while ((match = objRe.exec(jsonCandidate)) !== null) {
+        try {
+          const item = JSON.parse(match[0]) as {
+            startTime?: number;
+            endTime?: number;
+            text?: string;
+          };
+          if (typeof item.text === 'string' && item.text.trim()) {
+            salvaged.push(item);
+          }
+        } catch {
+          // Skip malformed fragment
+        }
+      }
+      if (salvaged.length > 0) {
+        const sanitized = normalizeTranscribedCueList(salvaged, durationHintSec, idPrefix);
+        if (sanitized.length > 0) {
+          return {
+            lyrics: sanitized,
+            detectedLanguage: 'Unknown',
+            isInstrumental: false,
+            hasExplicitTimestamps: true,
+          };
+        }
+      }
+      // If response was clearly malformed JSON with no valid cues, do not turn JSON syntax into lyrics
+      if (/"(?:lyrics|startTime|endTime|isInstrumental)"\s*:/i.test(jsonCandidate)) {
+        return null;
+      }
     }
   }
 
@@ -796,13 +830,20 @@ export function parseTranscribedLyricsOutput(
       lyrics: normalizeTranscribedCueList(completed, durationHintSec, idPrefix),
       detectedLanguage: 'Unknown',
       isInstrumental: false,
+      hasExplicitTimestamps: true,
     };
   }
 
   // 3. Plain untimed transcript fallback: distribute cleanly across track duration
   const cleanPlainLines = lines
     .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
-    .filter((l) => l.length > 0 && !/^```/.test(l));
+    .filter(
+      (l) =>
+        l.length > 0 &&
+        !/^```/.test(l) &&
+        !/^[\{\}\[\],:"]+$/.test(l) &&
+        !/^"(?:lyrics|startTime|endTime|text|detectedLanguage|isInstrumental)"\s*:/i.test(l)
+    );
 
   if (cleanPlainLines.length === 0) return null;
 
@@ -824,6 +865,7 @@ export function parseTranscribedLyricsOutput(
     lyrics: normalizeTranscribedCueList(distributed, durationHintSec, idPrefix),
     detectedLanguage: 'Unknown',
     isInstrumental: false,
+    hasExplicitTimestamps: false,
   };
 }
 

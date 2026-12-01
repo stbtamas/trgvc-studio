@@ -200,6 +200,8 @@ registerMediaAiRoutes(app, {
   transcribeInlineMaxBytes: TRANSCRIBE_INLINE_MAX_BYTES,
   resolveActiveGeminiKeyCandidates,
   createGeminiClientForKey,
+  ffmpegBin: ffmpegRuntime.ffmpegBin,
+  ffprobeBin: ffmpegRuntime.ffprobeBin,
 });
 
 registerExportRoutes(app, {

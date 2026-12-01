@@ -105,6 +105,21 @@ import {
   type QuickFilterPreset,
 } from '../utils/quickFilterPresets';
 import { PictureQuickFilterPanel } from './PictureQuickFilterPanel';
+import {
+  PhotoCreativeGeometryPanel,
+  PhotoHslMixerPanel,
+  PhotoToneCurveEditor,
+} from './picture-editor/PhotoProToolsPanels';
+import {
+  applyLensGeometryToRgba,
+  applyPhotoProColorToRgba,
+  clonePhotoProTools,
+  createDefaultPhotoProTools,
+  isCustomCurvesActive,
+  isHslMixerActive,
+  isLensGeometryActive,
+  type PhotoProToolsState,
+} from '../utils/photoProTools';
 
 export interface PictureEditorWorkspaceProps {
   onApplyToAudioStage?: (file: File) => void;
@@ -118,6 +133,7 @@ interface PhotoSnapshot {
   height: number;
   sourceCanvas: HTMLCanvasElement;
   settings: PhotoDevelopSettings;
+  proTools: PhotoProToolsState;
   spotHeals: SpotHealPoint[];
   brushStrokes: BrushStrokeItem[];
   textLayers: PhotoTextLayer[];
@@ -132,6 +148,7 @@ interface PhotoAssetItem {
   sourceCanvas: HTMLCanvasElement;
   thumbnailUrl: string;
   settings: PhotoDevelopSettings;
+  proTools: PhotoProToolsState;
   spotHeals: SpotHealPoint[];
   brushStrokes: BrushStrokeItem[];
   textLayers: PhotoTextLayer[];
@@ -160,6 +177,7 @@ function cloneSnapshotFromItem(item: {
   height: number;
   sourceCanvas: HTMLCanvasElement;
   settings: PhotoDevelopSettings;
+  proTools?: PhotoProToolsState;
   spotHeals: SpotHealPoint[];
   brushStrokes: BrushStrokeItem[];
   textLayers: PhotoTextLayer[];
@@ -173,6 +191,7 @@ function cloneSnapshotFromItem(item: {
       ...item.settings,
       textOverlay: { ...item.settings.textOverlay },
     },
+    proTools: clonePhotoProTools(item.proTools ?? createDefaultPhotoProTools()),
     spotHeals: item.spotHeals.map((h) => ({ ...h })),
     brushStrokes: item.brushStrokes.map((b) => ({
       ...b,
@@ -193,6 +212,7 @@ function createInitialPhotoAsset(
     height: sourceCanvas.height,
     sourceCanvas,
     settings: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS, textOverlay: { ...DEFAULT_PHOTO_DEVELOP_SETTINGS.textOverlay } },
+    proTools: createDefaultPhotoProTools(),
     spotHeals: [] as SpotHealPoint[],
     brushStrokes: [] as BrushStrokeItem[],
     textLayers: [] as PhotoTextLayer[],
@@ -498,8 +518,48 @@ function buildRenderedPhotoCanvas(
     ? imgData.data
     : processPhotoRgbaBuffer(imgData.data, outW, outH, s);
 
-  const gradedData = new ImageData(new Uint8ClampedArray(graded), outW, outH);
+  let finalPixels: Uint8ClampedArray = new Uint8ClampedArray(graded);
+  const proTools = asset.proTools ?? createDefaultPhotoProTools();
+  if (
+    isCustomCurvesActive(proTools.curves) ||
+    isHslMixerActive(proTools.hsl) ||
+    proTools.colorSplash.enabled
+  ) {
+    applyPhotoProColorToRgba(finalPixels, proTools);
+  }
+  if (isLensGeometryActive(proTools.lens)) {
+    finalPixels = applyLensGeometryToRgba(finalPixels, outW, outH, proTools.lens);
+  }
+
+  const gradedData = new ImageData(new Uint8ClampedArray(finalPixels), outW, outH);
   ctx.putImageData(gradedData, 0, 0);
+
+  // Step 3B: Radial Tilt-Shift / Depth-of-Field Bokeh Blur composite
+  if (proTools.tiltShift.enabled && proTools.tiltShift.blurPx > 0.25) {
+    const blurCanvas = document.createElement('canvas');
+    blurCanvas.width = outW;
+    blurCanvas.height = outH;
+    const bCtx = blurCanvas.getContext('2d');
+    if (bCtx) {
+      const scaledBlur = Math.max(1, proTools.tiltShift.blurPx * (Math.min(outW, outH) / 720));
+      bCtx.filter = `blur(${scaledBlur.toFixed(1)}px)`;
+      bCtx.drawImage(outCanvas, 0, 0);
+      bCtx.filter = 'none';
+      // Punch a feathered circular hole where the subject stays razor sharp
+      const cx = proTools.tiltShift.centerXNorm * outW;
+      const cy = proTools.tiltShift.centerYNorm * outH;
+      const minDim = Math.min(outW, outH);
+      const innerR = Math.max(8, proTools.tiltShift.radiusNorm * minDim);
+      const outerR = innerR + Math.max(16, proTools.tiltShift.featherNorm * minDim);
+      bCtx.globalCompositeOperation = 'destination-out';
+      const grad = bCtx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+      grad.addColorStop(0, 'rgba(0,0,0,1)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      bCtx.fillStyle = grad;
+      bCtx.fillRect(0, 0, outW, outH);
+      ctx.drawImage(blurCanvas, 0, 0);
+    }
+  }
 
   // Step 4: Freehand Brush / Alpha Eraser / Dodge / Burn strokes
   for (const stroke of asset.brushStrokes) {
@@ -976,6 +1036,7 @@ export function PictureEditorWorkspace({
   const activeStrokeRef = useRef<BrushStrokeItem | null>(null);
 
   const [copiedSettings, setCopiedSettings] = useState<PhotoDevelopSettings | null>(null);
+  const [copiedProTools, setCopiedProTools] = useState<PhotoProToolsState | null>(null);
   const [loupeReadout, setLoupeReadout] = useState<{
     r: number;
     g: number;
@@ -1181,6 +1242,7 @@ export function PictureEditorWorkspace({
       sourceCanvas: snap.sourceCanvas,
       thumbnailUrl: makeThumbnailDataUrl(snap.sourceCanvas),
       settings: normalizePhotoDevelopSettings(snap.settings),
+      proTools: clonePhotoProTools(snap.proTools ?? createDefaultPhotoProTools()),
       spotHeals: snap.spotHeals.map((h) => ({ ...h })),
       brushStrokes: snap.brushStrokes.map((b) => ({
         ...b,
@@ -1190,6 +1252,55 @@ export function PictureEditorWorkspace({
       shapeLayers: snap.shapeLayers.map((s) => ({ ...s })),
     };
   }, []);
+
+  const activeProTools = activePhoto?.proTools ?? createDefaultPhotoProTools();
+
+  const updateActiveProTools = useCallback(
+    (
+      updater: PhotoProToolsState | ((cur: PhotoProToolsState) => PhotoProToolsState),
+      historyLabel?: string
+    ) => {
+      mutateActivePhoto(
+        (photo) => ({
+          ...photo,
+          proTools:
+            typeof updater === 'function'
+              ? updater(photo.proTools ?? createDefaultPhotoProTools())
+              : updater,
+        }),
+        historyLabel
+      );
+    },
+    [mutateActivePhoto]
+  );
+
+  const handleCopyEdits = useCallback(() => {
+    if (!activePhoto) return;
+    setCopiedSettings({
+      ...activePhoto.settings,
+      textOverlay: { ...activePhoto.settings.textOverlay },
+    });
+    setCopiedProTools(clonePhotoProTools(activePhoto.proTools ?? createDefaultPhotoProTools()));
+    onNotify?.('Copied color, HSL, curve, and FX settings');
+  }, [activePhoto, onNotify]);
+
+  const handlePasteEdits = useCallback(() => {
+    if (!activePhoto || !copiedSettings) return;
+    mutateActivePhoto(
+      (photo) => ({
+        ...photo,
+        settings: {
+          ...copiedSettings,
+          textOverlay: { ...photo.settings.textOverlay },
+        },
+        proTools: copiedProTools
+          ? clonePhotoProTools(copiedProTools)
+          : photo.proTools ?? createDefaultPhotoProTools(),
+      }),
+      'Paste Edit Settings'
+    );
+    onNotify?.('Pasted edit settings onto current photo');
+  }, [activePhoto, copiedProTools, copiedSettings, mutateActivePhoto, onNotify]);
 
   const handleUndo = useCallback(() => {
     if (!activePhoto) return;
@@ -2579,6 +2690,7 @@ export function PictureEditorWorkspace({
                               ...item.settings,
                               textOverlay: { ...item.settings.textOverlay },
                             },
+                            proTools: clonePhotoProTools(item.proTools ?? createDefaultPhotoProTools()),
                             spotHeals: [...item.spotHeals],
                             brushStrokes: [...item.brushStrokes],
                             textLayers: item.textLayers.map((t) => ({ ...t })),
@@ -2699,6 +2811,30 @@ export function PictureEditorWorkspace({
               <Sparkles className="w-3 h-3 text-[#2F8BFF]" aria-hidden="true" />
               <span>Quick Filters</span>
             </button>
+
+            <div className="inline-flex items-center rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-hidden">
+              <button
+                type="button"
+                data-testid="picture-copy-edits-btn"
+                disabled={!activePhoto}
+                onClick={handleCopyEdits}
+                title="Copy all color, HSL, curve, and FX settings from current photo"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-35 whitespace-nowrap transition-colors"
+              >
+                <Copy className="w-3 h-3" aria-hidden="true" />
+                <span>Copy Edits</span>
+              </button>
+              <button
+                type="button"
+                data-testid="picture-paste-edits-btn"
+                disabled={!activePhoto || !copiedSettings}
+                onClick={handlePasteEdits}
+                title="Paste copied settings onto current photo"
+                className="px-2 py-1 text-[10.5px] font-medium border-l border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-35 whitespace-nowrap transition-colors"
+              >
+                Paste
+              </button>
+            </div>
 
             {/* Contextual Tool Options */}
             {(activeTool === 'brush' || activeTool === 'eraser' || activeTool === 'dodge-burn') && (
@@ -3643,6 +3779,22 @@ export function PictureEditorWorkspace({
                   />
                 </div>
               </div>
+
+              {/* 8-Band HSL Selective Color Mixer */}
+              <PhotoHslMixerPanel
+                hsl={activeProTools.hsl}
+                onChangeHsl={(nextHsl, label) =>
+                  updateActiveProTools((cur) => ({ ...cur, hsl: nextHsl }), label)
+                }
+              />
+
+              {/* 5-Point Interactive RGB / Luma Tone Curve */}
+              <PhotoToneCurveEditor
+                curves={activeProTools.curves}
+                onChangeCurves={(nextCurves, label) =>
+                  updateActiveProTools((cur) => ({ ...cur, curves: nextCurves }), label)
+                }
+              />
             </>
           )}
 
@@ -3814,6 +3966,24 @@ export function PictureEditorWorkspace({
                   onChange={(zoomCrop) => updateActiveSettings({ zoomCrop })}
                 />
               </div>
+
+              {/* Pro Creative & Geometry: Color Splash, Tilt-Shift Bokeh, Lens/Perspective, Frames & Watermark */}
+              <PhotoCreativeGeometryPanel
+                colorSplash={activeProTools.colorSplash}
+                onChangeColorSplash={(next, label) =>
+                  updateActiveProTools((cur) => ({ ...cur, colorSplash: next }), label)
+                }
+                tiltShift={activeProTools.tiltShift}
+                onChangeTiltShift={(next, label) =>
+                  updateActiveProTools((cur) => ({ ...cur, tiltShift: next }), label)
+                }
+                lens={activeProTools.lens}
+                onChangeLens={(next, label) =>
+                  updateActiveProTools((cur) => ({ ...cur, lens: next }), label)
+                }
+                settings={settings}
+                onUpdateSettings={(patch, label) => updateActiveSettings(patch, label)}
+              />
             </>
           )}
 
