@@ -362,12 +362,21 @@ export function parseGithubReleasesAtom(
   return candidates[0];
 }
 
+export interface NormalizeUpdateManifestOptions {
+  /** Use GitHub API asset URLs (`asset.url`) instead of `browser_download_url` for private-repo Bearer downloads. */
+  useApiAssetUrl?: boolean;
+}
+
 /**
  * Normalizes either a TRGVC Studio update-manifest.json object or a GitHub Releases API response.
  */
-export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null {
+export function normalizeUpdateManifest(
+  raw: unknown,
+  options?: NormalizeUpdateManifestOptions
+): AppUpdateManifest | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
+  const preferApiAssetUrl = Boolean(options?.useApiAssetUrl);
 
   // Standard manifest format
   if (typeof obj.version === 'string' && typeof obj.downloadUrl === 'string') {
@@ -414,13 +423,24 @@ export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null 
     let zipName: string | undefined;
     let zipSize: number | undefined;
 
+    const pickAssetUrl = (asset: Record<string, unknown>): string | undefined => {
+      if (preferApiAssetUrl && typeof asset.url === 'string' && asset.url.trim()) {
+        return asset.url.trim();
+      }
+      if (typeof asset.browser_download_url === 'string' && asset.browser_download_url.trim()) {
+        return asset.browser_download_url.trim();
+      }
+      return typeof asset.url === 'string' && asset.url.trim() ? asset.url.trim() : undefined;
+    };
+
     if (Array.isArray(obj.assets)) {
       const assets = obj.assets.filter(
         (asset): asset is Record<string, unknown> =>
           Boolean(
             asset &&
               typeof asset === 'object' &&
-              typeof (asset as Record<string, unknown>).browser_download_url === 'string'
+              (typeof (asset as Record<string, unknown>).browser_download_url === 'string' ||
+                typeof (asset as Record<string, unknown>).url === 'string')
           )
       );
 
@@ -428,15 +448,15 @@ export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null 
       const exeAsset =
         assets.find((a) => String(a.name || '').toLowerCase() === 'setup.exe') ??
         assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
-      if (exeAsset && typeof exeAsset.browser_download_url === 'string') {
-        installerUrl = exeAsset.browser_download_url;
+      if (exeAsset) {
+        installerUrl = pickAssetUrl(exeAsset);
         installerName = typeof exeAsset.name === 'string' ? exeAsset.name : 'setup.exe';
         installerSize = typeof exeAsset.size === 'number' ? exeAsset.size : undefined;
       }
 
       const zipAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.zip'));
-      if (zipAsset && typeof zipAsset.browser_download_url === 'string') {
-        zipDownloadUrl = zipAsset.browser_download_url;
+      if (zipAsset) {
+        zipDownloadUrl = pickAssetUrl(zipAsset);
         zipName = typeof zipAsset.name === 'string' ? zipAsset.name : undefined;
         zipSize = typeof zipAsset.size === 'number' ? zipAsset.size : undefined;
       }
@@ -476,7 +496,10 @@ export function normalizeUpdateManifest(raw: unknown): AppUpdateManifest | null 
  * Prefers stable releases over prereleases, and prefers releases with a Windows `.exe` installer
  * when two entries share the same semver.
  */
-export function selectBestGithubRelease(releases: unknown[]): AppUpdateManifest | null {
+export function selectBestGithubRelease(
+  releases: unknown[],
+  options?: NormalizeUpdateManifestOptions
+): AppUpdateManifest | null {
   if (!Array.isArray(releases) || releases.length === 0) return null;
 
   const candidates: Array<{
@@ -489,7 +512,7 @@ export function selectBestGithubRelease(releases: unknown[]): AppUpdateManifest 
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
     if (rec.draft === true) continue;
-    const manifest = normalizeUpdateManifest(rec);
+    const manifest = normalizeUpdateManifest(rec, options);
     if (!manifest) continue;
     candidates.push({
       manifest,

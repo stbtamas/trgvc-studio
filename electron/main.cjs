@@ -1008,7 +1008,29 @@ function registerIpcHandlers() {
             'User-Agent': 'TRGVC-Studio-Updater',
             Accept: 'application/octet-stream',
           };
-          const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+          const resolveDesktopGithubToken = () => {
+            const direct = (process.env.GITHUB_TOKEN || '').trim();
+            if (direct) return direct;
+            const envCandidates = [
+              path.join(app.getPath('userData'), '.env'),
+              path.join(INSTALL_ROOT_DIR, '.env'),
+            ];
+            for (const envPath of envCandidates) {
+              try {
+                if (!fs.existsSync(envPath)) continue;
+                const raw = fs.readFileSync(envPath, 'utf8');
+                const match = raw.match(/^\s*GITHUB_TOKEN\s*=\s*(.+)\s*$/m);
+                if (match && match[1]) {
+                  const cleaned = match[1].trim().replace(/^["']|["']$/g, '').trim();
+                  if (cleaned) return cleaned;
+                }
+              } catch {
+                // Ignore unreadable .env
+              }
+            }
+            return '';
+          };
+          const ghToken = resolveDesktopGithubToken();
           if (ghToken && shouldSendGithubAuthHeader(targetUrl)) {
             reqHeaders.Authorization = `Bearer ${ghToken}`;
           }

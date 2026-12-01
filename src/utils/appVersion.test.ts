@@ -90,6 +90,27 @@ test('normalizeUpdateManifest supports direct manifest, GitHub ZIP, and prefers 
     'https://github.com/TRGVC/trgvc-studio/releases/download/v2.2.0/kit.zip'
   );
 
+  // Private GitHub repos require api.github.com asset URLs with Accept: application/octet-stream
+  const privateExe = normalizeUpdateManifest(
+    {
+      tag_name: 'v2.4.0',
+      assets: [
+        {
+          name: 'setup.exe',
+          url: 'https://api.github.com/repos/TRGVC/private-studio/releases/assets/987654',
+          browser_download_url:
+            'https://github.com/TRGVC/private-studio/releases/download/v2.4.0/setup.exe',
+        },
+      ],
+    },
+    { useApiAssetUrl: true }
+  );
+  assert.equal(
+    privateExe?.installerUrl,
+    'https://api.github.com/repos/TRGVC/private-studio/releases/assets/987654'
+  );
+  assert.equal(privateExe?.assetName, 'setup.exe');
+
   assert.equal(normalizeUpdateManifest({ invalid: true }), null);
 });
 

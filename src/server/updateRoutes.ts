@@ -124,12 +124,35 @@ export function registerUpdateRoutes(
     return payload;
   }
 
+  function resolveGithubToken(): string {
+    const direct = (process.env.GITHUB_TOKEN || '').trim();
+    if (direct) return direct;
+    const candidates = [
+      path.join(userConfigDir, '.env'),
+      path.join(envRootDir, '.env'),
+    ];
+    for (const envPath of candidates) {
+      try {
+        if (!fs.existsSync(envPath)) continue;
+        const raw = fs.readFileSync(envPath, 'utf8');
+        const match = raw.match(/^\s*GITHUB_TOKEN\s*=\s*(.+)\s*$/m);
+        if (match && match[1]) {
+          const cleaned = match[1].trim().replace(/^["']|["']$/g, '').trim();
+          if (cleaned) return cleaned;
+        }
+      } catch {
+        // Ignore unreadable .env
+      }
+    }
+    return '';
+  }
+
   function buildGithubApiHeaders(targetUrl?: string): Record<string, string> {
     const headers: Record<string, string> = {
       'User-Agent': 'TRGVC-Studio',
       Accept: 'application/vnd.github+json',
     };
-    const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+    const ghToken = resolveGithubToken();
     if (ghToken && (!targetUrl || shouldSendGithubAuthHeader(targetUrl))) {
       headers.Authorization = `Bearer ${ghToken}`;
     }
@@ -272,7 +295,7 @@ export function registerUpdateRoutes(
       return cached.result;
     }
 
-    const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+    const ghToken = resolveGithubToken();
 
     // Without GITHUB_TOKEN, prefer zero-rate-limit GitHub web endpoints FIRST so users never hit
     // the 60 req/hr unauthenticated GitHub REST API HTTP 403 limit.
@@ -294,7 +317,7 @@ export function registerUpdateRoutes(
 
       if (latestRes.ok) {
         const raw: unknown = await latestRes.json();
-        const manifest = normalizeUpdateManifest(raw);
+        const manifest = normalizeUpdateManifest(raw, { useApiAssetUrl: Boolean(ghToken) });
         if (!manifest) {
           throw new Error(
             'Latest release did not include a valid semantic version tag (e.g., v2.1.0).'
@@ -315,7 +338,9 @@ export function registerUpdateRoutes(
         if (listRes.ok) {
           const listData: unknown = await listRes.json();
           if (Array.isArray(listData) && listData.length > 0) {
-            const picked = selectBestGithubRelease(listData);
+            const picked = selectBestGithubRelease(listData, {
+              useApiAssetUrl: Boolean(ghToken),
+            });
             if (picked) {
               const result = { manifest: picked };
               releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
@@ -375,7 +400,7 @@ export function registerUpdateRoutes(
         'User-Agent': 'TRGVC-Studio-Updater',
         Accept: 'application/octet-stream',
       };
-      const ghToken = (process.env.GITHUB_TOKEN || '').trim();
+      const ghToken = resolveGithubToken();
       if (ghToken && shouldSendGithubAuthHeader(currentUrl)) {
         headers.Authorization = `Bearer ${ghToken}`;
       }
@@ -587,6 +612,7 @@ export function registerUpdateRoutes(
         const bypassCache = req.query?.force === '1' || req.query?.force === 'true';
         const result = await fetchGithubReleaseWithFallback(activeRepo, bypassCache);
         if (result.noReleasesYet || !result.manifest) {
+          const hasToken = Boolean(resolveGithubToken());
           res.json({
             currentVersion: APP_VERSION,
             latestVersion: APP_VERSION,
@@ -598,7 +624,9 @@ export function registerUpdateRoutes(
             runtimeMode,
             canInstallInApp: runtimeMode === 'desktop' || process.platform === 'win32',
             checkedAt: new Date().toISOString(),
-            message: `Connected to ${activeRepo.slug} — no published GitHub releases found yet (push a v* tag to publish).`,
+            message: hasToken
+              ? `Connected to ${activeRepo.slug} — no published GitHub releases found yet (push a v* tag to publish, or verify your GITHUB_TOKEN has repo Contents read access).`
+              : `Connected to ${activeRepo.slug} — no public GitHub releases found. If this repository is private, make it public (recommended) or add GITHUB_TOKEN to your .env file.`,
           });
           return;
         }
