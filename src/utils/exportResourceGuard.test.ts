@@ -7,6 +7,7 @@ import {
   MEMORY_GUARD_SENSITIVITY_PROFILES,
   paceExportMemoryBetweenChunks,
   planBoundedWorkerBatches,
+  planGpuWorkerStepDownLadder,
 } from './exportResourceGuard';
 
 test('evaluateHeapPressure classifies normal, elevated, and critical JS heap utilization per sensitivity', () => {
@@ -288,5 +289,57 @@ test('max-gpu unlocks 4K multi-worker + double-buffered ring even under Chromium
   assert.equal(aggOverride.maxGpuOverriddenByGuard, true);
   assert.match(aggOverride.maxGpuOverrideReason || '', /Aggressive/i);
 });
+
+test('planGpuWorkerStepDownLadder prevents abrupt collapse from 4x GPU workers straight to main thread', () => {
+  // 4K WebCodecs caps initial concurrent hardware VideoEncoders at 2 (dual NVENC), then steps down to 1
+  const webcodecs4k = planGpuWorkerStepDownLadder({
+    workerMode: 'webcodecs',
+    budgetMaxWorkers: 4,
+    budgetRingBufferSize: 2,
+    width: 3840,
+    height: 2160,
+  });
+  assert.deepEqual(
+    webcodecs4k.map((s) => [s.maxWorkers, s.ringBufferSize]),
+    [
+      [2, 2],
+      [1, 2],
+    ]
+  );
+
+  // 4K MJPEG starts at full 4x GPU Canvas workers, then steps down to 2x low-VRAM GPU workers before ever touching main thread
+  const mjpeg4k = planGpuWorkerStepDownLadder({
+    workerMode: 'mjpeg',
+    budgetMaxWorkers: 4,
+    budgetRingBufferSize: 2,
+    width: 3840,
+    height: 2160,
+  });
+  assert.deepEqual(
+    mjpeg4k.map((s) => [s.maxWorkers, s.ringBufferSize]),
+    [
+      [4, 2],
+      [2, 1],
+    ]
+  );
+
+  // 1080p WebCodecs steps down cleanly 4 -> 2 -> 1
+  const webcodecsHd = planGpuWorkerStepDownLadder({
+    workerMode: 'webcodecs',
+    budgetMaxWorkers: 6,
+    budgetRingBufferSize: 3,
+    width: 1920,
+    height: 1080,
+  });
+  assert.deepEqual(
+    webcodecsHd.map((s) => [s.maxWorkers, s.ringBufferSize]),
+    [
+      [4, 3],
+      [2, 1],
+      [1, 1],
+    ]
+  );
+});
+
 
 

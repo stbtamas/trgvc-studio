@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Check,
   Clock,
   Copy,
@@ -11,6 +12,7 @@ import {
   ImagePlus,
   KeyRound,
   Loader2,
+  Lock,
   Mic,
   MicOff,
   Music,
@@ -21,6 +23,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Unlock,
   Upload,
   Wand2,
   X,
@@ -31,10 +34,8 @@ import {
   base64ToBlob,
   buildEnhancedImagePrompt,
   float32ToPcm16Base64,
-  getImageResolutionDimensions,
   IMAGE_4K_STYLE_PRESETS,
   IMAGE_ASPECT_RATIO_OPTIONS,
-  IMAGE_RESOLUTION_OPTIONS,
   LIVE_VOICE_OPTIONS,
   pcm16Base64ToFloat32,
   transcriptTextToLyricCues,
@@ -44,6 +45,19 @@ import {
   type MusicGenerationMode,
   type VideoAspectRatio,
 } from '../utils/aiStudioHelpers';
+import {
+  AI_UPSCALE_RESOLUTION_TIERS,
+  buildAiPictureUpscalePrompt,
+  clampUpscaleDimension,
+  computeFreeCustomDimensions,
+  computeUpscaleTargetSpec,
+  pickClosestSupportedGeminiAspect,
+  pickGeminiImageSizeForTarget,
+  renderImageSourceToExactCanvas,
+  type AiUpscaleAspectPreset,
+  type AiUpscaleFitMode,
+  type AiUpscaleResolutionPreset,
+} from '../utils/aiImageUpscale';
 
 import { ReleaseKitPanel } from './ai/ReleaseKitPanel';
 
@@ -232,6 +246,11 @@ export function AIStudioSuiteModal({
   const [imageAvoidPrompt, setImageAvoidPrompt] = useState('');
   const [imageUseSearchGrounding, setImageUseSearchGrounding] = useState(false);
   const [imageAspect, setImageAspect] = useState<ImageAspectRatio>('16:9');
+  const [imageResTier, setImageResTier] = useState<AiUpscaleResolutionPreset>('2160p');
+  const [imageCustomWidth, setImageCustomWidth] = useState<number>(3840);
+  const [imageCustomHeight, setImageCustomHeight] = useState<number>(2160);
+  const [imageLockAspect, setImageLockAspect] = useState<boolean>(false);
+  const [imageFitMode, setImageFitMode] = useState<AiUpscaleFitMode>('cover');
   const [imageSize, setImageSize] = useState<ImageResolutionOption>('4K');
   const [imageSource, setImageSource] = useState<{
     base64: string;
@@ -249,6 +268,8 @@ export function AIStudioSuiteModal({
     prompt: string;
     imageSize: ImageResolutionOption;
     aspectRatio: ImageAspectRatio;
+    pixelWidth?: number;
+    pixelHeight?: number;
     groundingSources?: Array<{ title: string; uri: string }>;
   } | null>(null);
 
@@ -744,14 +765,102 @@ export function AIStudioSuiteModal({
     }
   };
 
+  // Compute live exact pixel dimensions for Tab 5 (supports 16:9, 9:16, panoramic, 720p/1080p/1440p/2160p, and free custom WxH)
+  const resolveImageLabTargetDims = (): {
+    width: number;
+    height: number;
+    megapixels: string;
+    label: string;
+    apiAspect: ImageAspectRatio;
+    apiSize: ImageResolutionOption;
+  } => {
+    if (imageResTier === 'custom') {
+      const w = clampUpscaleDimension(imageCustomWidth, 1920);
+      const h = clampUpscaleDimension(imageCustomHeight, 1080);
+      const mp = (w * h) / 1_000_000;
+      return {
+        width: w,
+        height: h,
+        megapixels: mp >= 10 ? mp.toFixed(1) : mp.toFixed(mp < 1 ? 2 : 1),
+        label: `${w} × ${h}`,
+        apiAspect: pickClosestSupportedGeminiAspect(w, h) as ImageAspectRatio,
+        apiSize: pickGeminiImageSizeForTarget(w, h, 'custom'),
+      };
+    }
+
+    const standardPreset: AiUpscaleAspectPreset | null =
+      imageAspect === '16:9' ||
+      imageAspect === '9:16' ||
+      imageAspect === '1:1' ||
+      imageAspect === '4:3' ||
+      imageAspect === '3:4'
+        ? imageAspect
+        : null;
+
+    if (standardPreset) {
+      const spec = computeUpscaleTargetSpec({
+        sourceWidth: 1920,
+        sourceHeight: 1080,
+        aspectPreset: standardPreset,
+        resolutionPreset: imageResTier,
+      });
+      return {
+        width: spec.targetWidth,
+        height: spec.targetHeight,
+        megapixels: spec.megapixels,
+        label: spec.dimensionsLabel,
+        apiAspect: spec.geminiAspectRatio as ImageAspectRatio,
+        apiSize: spec.geminiImageSize,
+      };
+    }
+
+    // Panoramic aspect ratios (4:1, 8:1, 1:4, 1:8)
+    const [rw, rh] = imageAspect.split(':').map((n) => Math.max(1, Number(n) || 1));
+    const tier =
+      AI_UPSCALE_RESOLUTION_TIERS.find((t) => t.id === imageResTier) ??
+      AI_UPSCALE_RESOLUTION_TIERS[3];
+    const shortEdge = tier.shortEdgePx;
+    const isWide = rw >= rh;
+    const w = clampUpscaleDimension(isWide ? Math.round((shortEdge * rw) / rh) : shortEdge);
+    const h = clampUpscaleDimension(isWide ? shortEdge : Math.round((shortEdge * rh) / rw));
+    const mp = (w * h) / 1_000_000;
+    return {
+      width: w,
+      height: h,
+      megapixels: mp >= 10 ? mp.toFixed(1) : mp.toFixed(mp < 1 ? 2 : 1),
+      label: `${w} × ${h}`,
+      apiAspect: imageAspect,
+      apiSize: pickGeminiImageSizeForTarget(w, h, imageResTier),
+    };
+  };
+
   // --- Handlers: Tab 5 (4K Image & Art Lab — gemini-nano-banana-2.1) ---
   const handleGenerateImage = async () => {
-    if (!imagePrompt.trim()) return;
+    const trimmedPrompt = imagePrompt.trim();
+    if (imageMode === 'create' && !trimmedPrompt) return;
     if (imageMode === 'edit' && !imageSource) {
-      setImageError('Upload an image or capture the current stage frame to edit.');
+      setImageError('Upload an image or capture the current stage frame to edit or upscale.');
       return;
     }
-    const finalPrompt = buildEnhancedImagePrompt(imagePrompt, imageStylePresetId, imageAvoidPrompt);
+
+    const target = resolveImageLabTargetDims();
+    const effectiveBasePrompt =
+      imageMode === 'edit'
+        ? buildAiPictureUpscalePrompt({
+            styleMode: 'photo-realism',
+            targetWidth: target.width,
+            targetHeight: target.height,
+            geminiAspectRatio: target.apiAspect,
+            isAspectRatioChanged: true,
+            customDirective: trimmedPrompt || undefined,
+          })
+        : trimmedPrompt;
+    const finalPrompt = buildEnhancedImagePrompt(
+      effectiveBasePrompt,
+      imageMode === 'edit' && !trimmedPrompt ? 'none' : imageStylePresetId,
+      imageAvoidPrompt
+    );
+
     setGeneratingImage(true);
     setImageError(null);
     try {
@@ -760,8 +869,8 @@ export function AIStudioSuiteModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: finalPrompt,
-          aspectRatio: imageAspect,
-          imageSize,
+          aspectRatio: target.apiAspect,
+          imageSize: target.apiSize,
           useSearchGrounding: imageUseSearchGrounding,
           sourceImageBase64: imageMode === 'edit' ? imageSource?.base64 : undefined,
           sourceMimeType: imageMode === 'edit' ? imageSource?.mimeType : undefined,
@@ -779,27 +888,65 @@ export function AIStudioSuiteModal({
       if (!res.ok || !data.imageBase64) {
         throw new Error(data.error || 'Image generation failed.');
       }
-      const mimeType = data.mimeType || 'image/png';
-      const resolvedSize = data.imageSize || imageSize;
-      const resolvedAspect = data.aspectRatio || imageAspect;
+      const rawMime = data.mimeType || 'image/png';
+      const rawDataUrl = `data:${rawMime};base64,${data.imageBase64}`;
+
+      // Conform AI output to EXACT requested target pixel dimensions (720p/1080p/1440p/2160p or custom WxH)
+      let finalDataUrl = rawDataUrl;
+      let finalBase64 = data.imageBase64;
+      let finalMime = rawMime;
+      let pixelWidth = target.width;
+      let pixelHeight = target.height;
+
+      try {
+        const decodedImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Could not decode generated image'));
+          el.src = rawDataUrl;
+        });
+        const exactCanvas = renderImageSourceToExactCanvas(
+          decodedImg,
+          target.width,
+          target.height,
+          imageFitMode
+        );
+        finalDataUrl = exactCanvas.toDataURL('image/png');
+        finalBase64 = finalDataUrl.slice(finalDataUrl.indexOf(',') + 1);
+        finalMime = 'image/png';
+        pixelWidth = exactCanvas.width;
+        pixelHeight = exactCanvas.height;
+      } catch {
+        // Keep raw data URL if browser canvas conversion is unavailable
+      }
+
+      const resolvedSize = data.imageSize || target.apiSize;
+      const resolvedAspect = data.aspectRatio || target.apiAspect;
+      setImageSize(resolvedSize);
       setGeneratedImage({
-        base64: data.imageBase64,
-        mimeType,
-        dataUrl: `data:${mimeType};base64,${data.imageBase64}`,
+        base64: finalBase64,
+        mimeType: finalMime,
+        dataUrl: finalDataUrl,
         text: data.text || '',
         prompt: finalPrompt,
         imageSize: resolvedSize,
         aspectRatio: resolvedAspect,
+        pixelWidth,
+        pixelHeight,
         groundingSources: data.groundingSources,
       });
       void logAiCreation({
         kind: 'image',
         model: 'gemini-nano-banana-2.1',
         prompt: finalPrompt,
-        summary: data.text || `${imageMode === 'edit' ? 'Edited' : 'Created'} ${resolvedSize} (${resolvedAspect}) artwork`,
+        summary:
+          data.text ||
+          `${imageMode === 'edit' ? 'Upscaled / Edited' : 'Created'} ${pixelWidth}×${pixelHeight} (${resolvedAspect}) artwork`,
         aspectRatio: resolvedAspect,
       });
-      onNotify(`${resolvedSize} artwork ready! Apply it as your stage background or animate it in Video Studio.`);
+      onNotify(
+        `${pixelWidth}×${pixelHeight} artwork ready! Apply it as your stage background or send to Picture Darkroom.`
+      );
     } catch (err) {
       setImageError(err instanceof Error ? err.message : 'Image generation failed.');
     } finally {
@@ -1792,18 +1939,20 @@ export function AIStudioSuiteModal({
 
             {/* TAB 5: 4K IMAGE & ART LAB (CREATE & EDIT — gemini-nano-banana-2.1) */}
             {activeTab === 'image' && (() => {
-              const targetDims = getImageResolutionDimensions(imageAspect, imageSize);
+              const targetDims = resolveImageLabTargetDims();
+              const activeTierLabel =
+                imageResTier === 'custom' ? 'Custom' : imageResTier;
               return (
               <div data-testid="ai-panel-image" className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--studio-border)]">
                   <div>
-                    <h3 className="text-sm font-semibold">4K AI Image &amp; Stage Artwork Lab</h3>
+                    <h3 className="text-sm font-semibold">4K AI Image &amp; Upscale Lab</h3>
                     <p className="text-xs text-[var(--studio-ink-muted)] mt-0.5">
-                      Generate native 1K, 2K, or 4K Ultra HD album covers and backdrops, edit photos, or hand off straight to Video Studio.
+                      Create or upscale images in exact 16:9, 9:16, 720p, 1080p, 1440p, 2160p (4K), or any custom pixel size.
                     </p>
                   </div>
                   <span className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
-                    gemini-nano-banana-2.1 · {targetDims.label} (~{targetDims.megapixels} MP)
+                    gemini-nano-banana-2.1 · {targetDims.label} ({targetDims.megapixels} MP)
                   </span>
                 </div>
 
@@ -1825,7 +1974,12 @@ export function AIStudioSuiteModal({
                       <button
                         type="button"
                         data-testid="image-mode-edit"
-                        onClick={() => setImageMode('edit')}
+                        onClick={() => {
+                          setImageMode('edit');
+                          if (IMAGE_QUICK_PROMPTS.includes(imagePrompt.trim())) {
+                            setImagePrompt('');
+                          }
+                        }}
                         className={`px-3 py-2 rounded-lg border text-xs font-semibold transition-colors ${
                           imageMode === 'edit'
                             ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)] text-[var(--studio-ink)]'
@@ -1839,7 +1993,7 @@ export function AIStudioSuiteModal({
                     {imageMode === 'edit' && (
                       <div className="p-3 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-medium">Source Image to Edit</span>
+                          <span className="text-xs font-medium">Source Image to Upscale / Edit</span>
                           <div className="flex items-center gap-1.5">
                             <label className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] cursor-pointer">
                               <Upload className="w-3 h-3 text-[var(--studio-accent)]" aria-hidden="true" />
@@ -1887,16 +2041,91 @@ export function AIStudioSuiteModal({
                           </div>
                         ) : (
                           <p className="text-[11px] text-[var(--studio-ink-muted)]">
-                            Upload album art or capture your stage to transform or re-render it in 4K.
+                            Upload any photo or capture your stage to upscale to 720p / 1080p / 1440p / 2160p (16:9, 9:16, or custom size).
                           </p>
                         )}
                       </div>
                     )}
 
-                    {/* Resolution Segmented Selector (1K / 2K / 4K Ultra HD) */}
+                    {/* Quick Aspect Ratio Selector (16:9, 9:16, 1:1, Custom + Swap) */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-medium text-[var(--studio-ink-muted)]">Output Resolution</span>
+                        <span className="text-[11px] font-medium text-[var(--studio-ink-muted)]">
+                          Aspect Ratio
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="image-lab-swap-dims"
+                          onClick={() => {
+                            if (imageResTier === 'custom') {
+                              setImageCustomWidth(targetDims.height);
+                              setImageCustomHeight(targetDims.width);
+                            } else if (imageAspect === '16:9') {
+                              setImageAspect('9:16');
+                            } else if (imageAspect === '9:16') {
+                              setImageAspect('16:9');
+                            } else {
+                              setImageResTier('custom');
+                              setImageCustomWidth(targetDims.height);
+                              setImageCustomHeight(targetDims.width);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] rounded bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors"
+                        >
+                          <ArrowLeftRight className="w-2.5 h-2.5" aria-hidden="true" />
+                          <span>Swap W↔H</span>
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {(
+                          [
+                            { id: '16:9', label: '16:9 Wide' },
+                            { id: '9:16', label: '9:16 Vertical' },
+                            { id: '1:1', label: '1:1 Square' },
+                            { id: 'custom', label: 'Free Size' },
+                          ] as const
+                        ).map((opt) => {
+                          const active =
+                            opt.id === 'custom'
+                              ? imageResTier === 'custom'
+                              : imageResTier !== 'custom' && imageAspect === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-testid={`image-lab-aspect-${opt.id.replace(':', '-')}`}
+                              aria-pressed={active}
+                              onClick={() => {
+                                if (opt.id === 'custom') {
+                                  setImageCustomWidth(targetDims.width);
+                                  setImageCustomHeight(targetDims.height);
+                                  setImageResTier('custom');
+                                } else {
+                                  setImageAspect(opt.id);
+                                  if (imageResTier === 'custom') {
+                                    setImageResTier('1080p');
+                                  }
+                                }
+                              }}
+                              className={`px-2 py-1.5 rounded-md border text-[11px] font-semibold transition-colors ${
+                                active
+                                  ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                                  : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Resolution Segmented Selector (720p / 1080p / 1440p / 2160p 4K) */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-[var(--studio-ink-muted)]">
+                          Output Resolution
+                        </span>
                         <span
                           data-testid="image-resolution-readout"
                           className="text-[11px] font-mono tabular-nums text-[var(--studio-accent)]"
@@ -1904,40 +2133,143 @@ export function AIStudioSuiteModal({
                           {targetDims.label} · {targetDims.megapixels} MP
                         </span>
                       </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {IMAGE_RESOLUTION_OPTIONS.map((opt) => {
-                          const active = imageSize === opt.id;
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                        {AI_UPSCALE_RESOLUTION_TIERS.map((tier) => {
+                          const previewSpec = computeUpscaleTargetSpec({
+                            sourceWidth: 1920,
+                            sourceHeight: 1080,
+                            aspectPreset:
+                              imageAspect === '16:9' ||
+                              imageAspect === '9:16' ||
+                              imageAspect === '1:1' ||
+                              imageAspect === '4:3' ||
+                              imageAspect === '3:4'
+                                ? imageAspect
+                                : '16:9',
+                            resolutionPreset: tier.id,
+                          });
+                          const active = imageResTier === tier.id;
                           return (
                             <button
-                              key={opt.id}
+                              key={tier.id}
                               type="button"
-                              data-testid={`image-res-${opt.id}`}
+                              data-testid={`image-res-${tier.id}`}
                               aria-pressed={active}
-                              onClick={() => setImageSize(opt.id)}
-                              className={`px-2.5 py-2 rounded-lg border text-left transition-colors ${
+                              onClick={() => {
+                                setImageResTier(tier.id);
+                                setImageCustomWidth(previewSpec.targetWidth);
+                                setImageCustomHeight(previewSpec.targetHeight);
+                                setImageSize(previewSpec.geminiImageSize);
+                              }}
+                              className={`px-2 py-1.5 rounded-lg border text-left transition-colors ${
                                 active
                                   ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)] text-[var(--studio-ink)]'
                                   : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                               }`}
                             >
                               <div className="text-xs font-semibold flex items-center justify-between">
-                                <span>{opt.label}</span>
-                                {opt.id === '4K' && (
-                                  <span className="text-[9px] font-mono uppercase text-[var(--studio-accent)]">UHD</span>
-                                )}
+                                <span>{tier.label}</span>
+                                <span className="text-[9px] font-mono uppercase text-[var(--studio-accent)]">
+                                  {tier.badge}
+                                </span>
                               </div>
-                              <div className="text-[10px] text-[var(--studio-ink-muted)] truncate mt-0.5">
-                                {opt.subtitle}
+                              <div className="text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] truncate mt-0.5">
+                                {previewSpec.targetWidth}×{previewSpec.targetHeight}
                               </div>
                             </button>
                           );
                         })}
                       </div>
+
+                      {/* Free Custom Pixel Width x Height */}
+                      <div className="grid grid-cols-[1fr_auto_1fr_1fr] items-end gap-1.5 pt-1">
+                        <label className="space-y-0.5 text-[10px]">
+                          <span className="text-[var(--studio-ink-muted)]">Custom W (px)</span>
+                          <input
+                            type="number"
+                            min={64}
+                            max={7680}
+                            data-testid="image-lab-custom-width"
+                            aria-label="AI Lab custom width"
+                            value={imageResTier === 'custom' ? imageCustomWidth : targetDims.width}
+                            onChange={(e) => {
+                              const next = computeFreeCustomDimensions(
+                                targetDims.width,
+                                targetDims.height,
+                                Number(e.target.value),
+                                targetDims.height,
+                                imageLockAspect,
+                                'width'
+                              );
+                              setImageResTier('custom');
+                              setImageCustomWidth(next.width);
+                              setImageCustomHeight(next.height);
+                            }}
+                            className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          aria-label={imageLockAspect ? 'Unlock aspect ratio' : 'Lock aspect ratio'}
+                          onClick={() => setImageLockAspect((v) => !v)}
+                          className={`mb-0.5 p-1.5 rounded-md border transition-colors ${
+                            imageLockAspect
+                              ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent)]'
+                              : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
+                          }`}
+                        >
+                          {imageLockAspect ? (
+                            <Lock className="w-3 h-3" aria-hidden="true" />
+                          ) : (
+                            <Unlock className="w-3 h-3" aria-hidden="true" />
+                          )}
+                        </button>
+                        <label className="space-y-0.5 text-[10px]">
+                          <span className="text-[var(--studio-ink-muted)]">Custom H (px)</span>
+                          <input
+                            type="number"
+                            min={64}
+                            max={7680}
+                            data-testid="image-lab-custom-height"
+                            aria-label="AI Lab custom height"
+                            value={imageResTier === 'custom' ? imageCustomHeight : targetDims.height}
+                            onChange={(e) => {
+                              const next = computeFreeCustomDimensions(
+                                targetDims.width,
+                                targetDims.height,
+                                targetDims.width,
+                                Number(e.target.value),
+                                imageLockAspect,
+                                'height'
+                              );
+                              setImageResTier('custom');
+                              setImageCustomWidth(next.width);
+                              setImageCustomHeight(next.height);
+                            }}
+                            className="w-full px-2 py-1 text-xs font-mono tabular-nums rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                          />
+                        </label>
+                        <label className="space-y-0.5 text-[10px]">
+                          <span className="text-[var(--studio-ink-muted)]">Fit Mode</span>
+                          <select
+                            aria-label="AI Lab frame fit mode"
+                            value={imageFitMode}
+                            onChange={(e) => setImageFitMode(e.target.value as AiUpscaleFitMode)}
+                            className="w-full px-1.5 py-1 text-[11px] rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                          >
+                            <option value="cover">Smart Fill</option>
+                            <option value="contain">Contain</option>
+                            <option value="stretch">Stretch</option>
+                          </select>
+                        </label>
+                      </div>
                     </div>
 
                     <div className="space-y-1.5">
                       <label htmlFor="image-prompt-input" className="block text-xs font-medium">
-                        {imageMode === 'edit' ? 'Edit Instruction' : 'Artwork Prompt'}
+                        {imageMode === 'edit'
+                          ? 'Edit / Upscale Guidance (Optional for Pure Upscale)'
+                          : 'Artwork Prompt'}
                       </label>
                       <textarea
                         id="image-prompt-input"
@@ -1947,7 +2279,7 @@ export function AIStudioSuiteModal({
                         rows={3}
                         placeholder={
                           imageMode === 'edit'
-                            ? 'e.g. Add volumetric cyan laser beams and crisp 4K lens reflections...'
+                            ? 'Optional: leave blank for faithful AI upscale/reframe, or add creative edits...'
                             : 'Describe the cover art, lighting, texture, and composition...'
                         }
                         className="w-full px-3 py-2 text-xs leading-relaxed rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] focus:outline-none focus:border-[var(--studio-accent)] resize-none"
@@ -1982,13 +2314,18 @@ export function AIStudioSuiteModal({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div className="space-y-1">
                         <label htmlFor="image-aspect-select" className="block text-[11px] text-[var(--studio-ink-muted)]">
-                          Aspect Ratio (incl. Panoramic)
+                          All Aspect Ratios (incl. Panoramic)
                         </label>
                         <select
                           id="image-aspect-select"
                           data-testid="image-aspect-select"
                           value={imageAspect}
-                          onChange={(e) => setImageAspect(e.target.value as ImageAspectRatio)}
+                          onChange={(e) => {
+                            setImageAspect(e.target.value as ImageAspectRatio);
+                            if (imageResTier === 'custom') {
+                              setImageResTier('1080p');
+                            }
+                          }}
                           className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)]"
                         >
                           {IMAGE_ASPECT_RATIO_OPTIONS.map((ar) => (
@@ -2048,7 +2385,7 @@ export function AIStudioSuiteModal({
                     <button
                       type="button"
                       data-testid="image-generate-btn"
-                      disabled={!imagePrompt.trim() || generatingImage}
+                      disabled={(imageMode === 'create' && !imagePrompt.trim()) || generatingImage}
                       onClick={() => void handleGenerateImage()}
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
                     >
@@ -2056,7 +2393,9 @@ export function AIStudioSuiteModal({
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                           <span>
-                            {imageMode === 'edit' ? `Editing in ${imageSize}...` : `Rendering ${imageSize} Artwork...`}
+                            {imageMode === 'edit'
+                              ? `Upscaling to ${targetDims.label}...`
+                              : `Rendering ${targetDims.label} Artwork...`}
                           </span>
                         </>
                       ) : (
@@ -2064,8 +2403,8 @@ export function AIStudioSuiteModal({
                           <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>
                             {imageMode === 'edit'
-                              ? `Edit Image (${imageSize})`
-                              : `Generate ${imageSize} Image (${targetDims.label})`}
+                              ? `Upscale / Edit Image (${activeTierLabel} · ${targetDims.label})`
+                              : `Generate ${activeTierLabel} Image (${targetDims.label})`}
                           </span>
                         </>
                       )}
@@ -2103,7 +2442,13 @@ export function AIStudioSuiteModal({
                         <div className="space-y-2">
                           <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
                             <span>
-                              Rendered: <strong className="text-[var(--studio-accent)]">{generatedImage.imageSize}</strong> · {generatedImage.aspectRatio}
+                              Rendered:{' '}
+                              <strong className="text-[var(--studio-accent)]">
+                                {generatedImage.pixelWidth && generatedImage.pixelHeight
+                                  ? `${generatedImage.pixelWidth}×${generatedImage.pixelHeight} px`
+                                  : generatedImage.imageSize}
+                              </strong>{' '}
+                              · {generatedImage.aspectRatio}
                             </span>
                             <span>{generatedImage.mimeType}</span>
                           </div>

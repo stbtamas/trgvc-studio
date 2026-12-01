@@ -23,6 +23,14 @@ import {
   type AudioTranscriptionChunkPlan,
   type ChunkLyricsResult,
 } from '../utils/fullSongTranscription';
+import {
+  buildAiPictureUpscalePrompt,
+  clampUpscaleDimension,
+  pickClosestSupportedGeminiAspect,
+  pickGeminiImageSizeForTarget,
+  type AiUpscaleResolutionPreset,
+  type AiUpscaleStyleMode,
+} from '../utils/aiImageUpscale';
 
 const execFileAsync = promisify(execFile);
 
@@ -637,8 +645,14 @@ export function registerMediaAiRoutes(
       const body = (req.body ?? {}) as {
         imageDataUrl?: string;
         targetSize?: '2K' | '4K' | '1K';
+        resolutionPreset?: AiUpscaleResolutionPreset;
+        targetWidth?: number;
+        targetHeight?: number;
+        sourceWidth?: number;
+        sourceHeight?: number;
+        reframeToAspect?: boolean;
         model?: string;
-        styleMode?: 'photo-realism' | 'portrait-studio' | 'album-artwork' | 'sharp-typography';
+        styleMode?: AiUpscaleStyleMode;
         aspectRatio?: string;
         customDirective?: string;
       };
@@ -674,14 +688,27 @@ export function registerMediaAiRoutes(
           ok: false,
           code: 'MISSING_KEY',
           error: hadPlaceholderOnly
-            ? 'GEMINI_API_KEY is still set to a placeholder value. Update your API key in Settings > Secrets, or use Local Super-Res 2×/4×.'
-            : 'No Gemini API key is configured on the server. Add your Gemini API key in Settings > Secrets, or use the built-in Local 2×/4× Super-Res Sharpen option.',
+            ? 'GEMINI_API_KEY is still set to a placeholder value. Update your API key in Settings > Secrets, or use Local Super-Res.'
+            : 'No Gemini API key is configured on the server. Add your Gemini API key in Settings > Secrets, or use the built-in Local Super-Res option.',
         });
         return;
       }
 
+      const requestedWidth =
+        typeof body.targetWidth === 'number' && Number.isFinite(body.targetWidth) && body.targetWidth > 0
+          ? clampUpscaleDimension(body.targetWidth)
+          : undefined;
+      const requestedHeight =
+        typeof body.targetHeight === 'number' && Number.isFinite(body.targetHeight) && body.targetHeight > 0
+          ? clampUpscaleDimension(body.targetHeight)
+          : undefined;
+
       const targetSize: '1K' | '2K' | '4K' =
-        body.targetSize === '4K' ? '4K' : body.targetSize === '1K' ? '1K' : '2K';
+        body.targetSize === '4K' || body.targetSize === '2K' || body.targetSize === '1K'
+          ? body.targetSize
+          : requestedWidth && requestedHeight
+            ? pickGeminiImageSizeForTarget(requestedWidth, requestedHeight, body.resolutionPreset)
+            : '2K';
 
       type UpscaleImageModel =
         | 'gemini-nano-banana-2.1'
@@ -707,25 +734,21 @@ export function registerMediaAiRoutes(
       const requestedAspect =
         typeof body.aspectRatio === 'string' && extendedAspectRatios.has(body.aspectRatio)
           ? body.aspectRatio
-          : '16:9';
+          : requestedWidth && requestedHeight
+            ? pickClosestSupportedGeminiAspect(requestedWidth, requestedHeight)
+            : '16:9';
 
-      const styleInstructions: Record<string, string> = {
-        'photo-realism':
-          'Upscale and restore this photograph with crisp micro-textures, natural filmic grain, clean edges, zero artifacts, and faithful color accuracy. Keep the exact composition, subject identity, lighting, and framing unchanged.',
-        'portrait-studio':
-          'Upscale this studio portrait with natural skin pores, sharp eyes and hair strands, clean studio lighting roll-off, and zero plastic smoothing. Preserve exact facial identity, pose, and composition.',
-        'album-artwork':
-          'Upscale this cover artwork to ultra-crisp print-ready master resolution with razor-sharp contrast, luminous gradients, clean shadows, and zero compression noise. Preserve exact layout, subjects, and colors.',
-        'sharp-typography':
-          'Upscale this graphic design image with razor-sharp edges, crisp legible lettering, smooth vector-like gradients, and zero ringing or halo artifacts. Keep all text, symbols, and layout identical.',
-      };
-      const extraNote =
-        typeof body.customDirective === 'string' && body.customDirective.trim()
-          ? ` Additional guidance: ${body.customDirective.trim().slice(0, 240)}`
-          : '';
-      const promptText =
-        (styleInstructions[body.styleMode || 'photo-realism'] ||
-          styleInstructions['photo-realism']) + extraNote;
+      const promptText = buildAiPictureUpscalePrompt({
+        styleMode: body.styleMode || 'photo-realism',
+        targetWidth: requestedWidth,
+        targetHeight: requestedHeight,
+        sourceWidth: typeof body.sourceWidth === 'number' ? body.sourceWidth : undefined,
+        sourceHeight: typeof body.sourceHeight === 'number' ? body.sourceHeight : undefined,
+        geminiAspectRatio: requestedAspect,
+        isAspectRatioChanged:
+          typeof body.reframeToAspect === 'boolean' ? body.reframeToAspect : undefined,
+        customDirective: body.customDirective,
+      });
 
       let lastError: unknown = new Error('Gemini AI upscale did not return an upscaled image.');
 
@@ -792,6 +815,8 @@ export function registerMediaAiRoutes(
                     model: modelName,
                     targetSize: supportsSizeAndExtendedAspect ? targetSize : '1K',
                     aspectRatio: effectiveAspectRatio,
+                    requestedWidth,
+                    requestedHeight,
                     durationMs: Date.now() - startedAt,
                   });
                   return;

@@ -82,10 +82,14 @@ import { drawTrgvcCrestOnCanvas } from './TrgvcBrandMark';
 import { PictureExportModal, type PictureExportOptions } from './PictureExportModal';
 import {
   PictureResizeUpscalePanel,
-  type AiUpscaleModelId,
-  type AiUpscaleStyleMode,
-  type AiUpscaleTargetSize,
+  type GeminiAiUpscaleRequestOptions,
 } from './PictureResizeUpscalePanel';
+import {
+  clampUpscaleDimension,
+  computeCanvasFitRect,
+  renderImageSourceToExactCanvas,
+  type AiUpscaleFitMode,
+} from '../utils/aiImageUpscale';
 import { PictureLayersPanel } from './PictureLayersPanel';
 import { PictureTextOptionsBar } from './PictureTextOptionsBar';
 import {
@@ -960,27 +964,6 @@ function SliderRow({
   );
 }
 
-function pickClosestGeminiAspectRatio(w: number, h: number): string {
-  const ratio = w / Math.max(1, h);
-  const candidates: Array<{ label: string; r: number }> = [
-    { label: '1:1', r: 1 },
-    { label: '4:3', r: 4 / 3 },
-    { label: '3:4', r: 3 / 4 },
-    { label: '16:9', r: 16 / 9 },
-    { label: '9:16', r: 9 / 16 },
-  ];
-  let best = candidates[0];
-  let bestDiff = Math.abs(ratio - best.r);
-  for (const c of candidates) {
-    const diff = Math.abs(ratio - c.r);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      best = c;
-    }
-  }
-  return best.label;
-}
-
 export function PictureEditorWorkspace({
   onApplyToAudioStage,
   onSendToAiImageLab,
@@ -1696,23 +1679,54 @@ export function PictureEditorWorkspace({
     [onNotify]
   );
 
-  // Image Resize (true pixel resample + undoable)
+  // Image Resize (true pixel resample with Cover/Contain/Stretch fit mode + undoable)
   const handleApplyImageResize = useCallback(
-    (nextWidth: number, nextHeight: number, resampleMode: PhotoResampleMode) => {
+    (
+      nextWidth: number,
+      nextHeight: number,
+      resampleMode: PhotoResampleMode,
+      fitMode: AiUpscaleFitMode = 'stretch'
+    ) => {
       if (!activePhoto) return;
-      const w = Math.max(16, Math.min(8192, Math.round(nextWidth)));
-      const h = Math.max(16, Math.min(8192, Math.round(nextHeight)));
-      const resized = document.createElement('canvas');
-      resized.width = w;
-      resized.height = h;
-      const rctx = resized.getContext('2d');
-      if (!rctx) return;
+      const w = clampUpscaleDimension(nextWidth, activePhoto.width);
+      const h = clampUpscaleDimension(nextHeight, activePhoto.height);
 
-      rctx.imageSmoothingEnabled = resampleMode !== 'pixelated';
-      if (resampleMode !== 'pixelated') {
-        rctx.imageSmoothingQuality = resampleMode === 'high' ? 'high' : 'medium';
+      let resized: HTMLCanvasElement;
+      if (resampleMode === 'high') {
+        resized = renderImageSourceToExactCanvas(activePhoto.sourceCanvas, w, h, fitMode);
+      } else {
+        resized = document.createElement('canvas');
+        resized.width = w;
+        resized.height = h;
+        const rctx = resized.getContext('2d');
+        if (!rctx) return;
+        if (fitMode === 'contain') {
+          rctx.fillStyle = '#090b10';
+          rctx.fillRect(0, 0, w, h);
+        }
+        rctx.imageSmoothingEnabled = resampleMode !== 'pixelated';
+        if (resampleMode !== 'pixelated') {
+          rctx.imageSmoothingQuality = 'medium';
+        }
+        const fit = computeCanvasFitRect(
+          activePhoto.sourceCanvas.width,
+          activePhoto.sourceCanvas.height,
+          w,
+          h,
+          fitMode
+        );
+        rctx.drawImage(
+          activePhoto.sourceCanvas,
+          fit.sx,
+          fit.sy,
+          fit.sw,
+          fit.sh,
+          fit.dx,
+          fit.dy,
+          fit.dw,
+          fit.dh
+        );
       }
-      rctx.drawImage(activePhoto.sourceCanvas, 0, 0, w, h);
 
       mutateActivePhoto(
         (p) => ({
@@ -1724,7 +1738,7 @@ export function PictureEditorWorkspace({
         }),
         `Image Resize (${w}×${h})`
       );
-      onNotify?.(`Resized image to ${w} × ${h} px (${resampleMode})`);
+      onNotify?.(`Resized image to ${w} × ${h} px (${fitMode} · ${resampleMode})`);
     },
     [activePhoto, mutateActivePhoto, onNotify]
   );
@@ -1822,21 +1836,74 @@ export function PictureEditorWorkspace({
     [activePhoto, mutateActivePhoto, onNotify]
   );
 
-  // Server-side Gemini AI Neural Upscale (POST /api/ai/picture-upscale)
+  // Offline Local Super-Res to EXACT target dimensions (e.g. 720p/1080p/1440p/2160p 16:9 / 9:16 or custom)
+  const handleRunLocalTargetUpscale = useCallback(
+    (targetWidth: number, targetHeight: number, fitMode: AiUpscaleFitMode) => {
+      if (!activePhoto) return;
+      const dstW = clampUpscaleDimension(targetWidth, activePhoto.width);
+      const dstH = clampUpscaleDimension(targetHeight, activePhoto.height);
+
+      const nextCanvas = renderImageSourceToExactCanvas(
+        activePhoto.sourceCanvas,
+        dstW,
+        dstH,
+        fitMode
+      );
+
+      // Edge-preserving unsharp pass when enlarging and within safe main-thread pixel budget
+      const isEnlarging =
+        dstW > activePhoto.sourceCanvas.width || dstH > activePhoto.sourceCanvas.height;
+      if (isEnlarging && dstW * dstH <= 16_000_000) {
+        const nctx = nextCanvas.getContext('2d', { willReadFrequently: true });
+        if (nctx) {
+          const imgData = nctx.getImageData(0, 0, dstW, dstH);
+          const sharpened = applyLocalSuperResSharpenRgba(imgData.data, dstW, dstH, 0.52);
+          nctx.putImageData(
+            new ImageData(new Uint8ClampedArray(sharpened), dstW, dstH),
+            0,
+            0
+          );
+        }
+      }
+
+      mutateActivePhoto(
+        (p) => ({
+          ...p,
+          width: dstW,
+          height: dstH,
+          sourceCanvas: nextCanvas,
+          thumbnailUrl: makeThumbnailDataUrl(nextCanvas),
+        }),
+        `Offline Super-Res (${dstW}×${dstH})`
+      );
+      onNotify?.(`Applied Offline Super-Res → ${dstW} × ${dstH} px (${fitMode})`);
+    },
+    [activePhoto, mutateActivePhoto, onNotify]
+  );
+
+  // Server-side Gemini AI Neural Upscale (POST /api/ai/picture-upscale) with exact target sizing
   const handleRunGeminiAiUpscale = useCallback(
-    async (options: {
-      targetSize: AiUpscaleTargetSize;
-      model: AiUpscaleModelId;
-      styleMode: AiUpscaleStyleMode;
-    }) => {
+    async (options: GeminiAiUpscaleRequestOptions) => {
       if (!activePhoto) return;
       setIsAiUpscaling(true);
       setAiUpscaleError(null);
       try {
-        // Send crisp up-to-1536px PNG representation of current artwork to Gemini AI upscale route
-        const payloadCanvas = buildRenderedPhotoCanvas(activePhoto, 'after', 1536);
+        // Send clean sourceCanvas (<=1536px max edge) so non-destructive adjustments & layers are never double-baked
+        const srcCanvas = activePhoto.sourceCanvas;
+        const maxUploadEdge = 1536;
+        const uploadScale = Math.min(1, maxUploadEdge / Math.max(srcCanvas.width, srcCanvas.height));
+        const uploadW = Math.max(16, Math.round(srcCanvas.width * uploadScale));
+        const uploadH = Math.max(16, Math.round(srcCanvas.height * uploadScale));
+        const payloadCanvas = document.createElement('canvas');
+        payloadCanvas.width = uploadW;
+        payloadCanvas.height = uploadH;
+        const pctx = payloadCanvas.getContext('2d');
+        if (pctx) {
+          pctx.imageSmoothingEnabled = true;
+          pctx.imageSmoothingQuality = 'high';
+          pctx.drawImage(srcCanvas, 0, 0, uploadW, uploadH);
+        }
         const imageDataUrl = payloadCanvas.toDataURL('image/png');
-        const aspectRatio = pickClosestGeminiAspectRatio(payloadCanvas.width, payloadCanvas.height);
 
         const resp = await fetch('/api/ai/picture-upscale', {
           method: 'POST',
@@ -1844,15 +1911,22 @@ export function PictureEditorWorkspace({
           body: JSON.stringify({
             imageDataUrl,
             targetSize: options.targetSize,
+            resolutionPreset: options.resolutionPreset,
+            targetWidth: options.targetWidth,
+            targetHeight: options.targetHeight,
+            sourceWidth: activePhoto.width,
+            sourceHeight: activePhoto.height,
+            reframeToAspect: options.isAspectRatioChanged,
             model: options.model,
             styleMode: options.styleMode,
-            aspectRatio,
+            aspectRatio: options.geminiAspectRatio,
           }),
         });
 
         const payload = (await resp.json().catch(() => ({}))) as {
           ok?: boolean;
           imageDataUrl?: string;
+          model?: string;
           error?: string;
         };
 
@@ -1869,13 +1943,32 @@ export function PictureEditorWorkspace({
           el.src = payload.imageDataUrl!;
         });
 
-        const nextCanvas = document.createElement('canvas');
-        nextCanvas.width = Math.max(16, img.naturalWidth);
-        nextCanvas.height = Math.max(16, img.naturalHeight);
-        const nctx = nextCanvas.getContext('2d');
-        if (nctx) {
-          nctx.drawImage(img, 0, 0);
+        // Conform AI master output to exact requested pixel dimensions (e.g. 1920x1080, 3840x2160, 1080x1920, or custom WxH)
+        const exactW = clampUpscaleDimension(options.targetWidth, img.naturalWidth);
+        const exactH = clampUpscaleDimension(options.targetHeight, img.naturalHeight);
+        const nextCanvas = renderImageSourceToExactCanvas(img, exactW, exactH, options.fitMode);
+
+        // If Gemini fallback model returned lower native resolution than requested, add subtle micro-sharpening
+        if (
+          (img.naturalWidth < exactW * 0.9 || img.naturalHeight < exactH * 0.9) &&
+          exactW * exactH <= 16_000_000
+        ) {
+          const nctx = nextCanvas.getContext('2d', { willReadFrequently: true });
+          if (nctx) {
+            const imgData = nctx.getImageData(0, 0, exactW, exactH);
+            const sharpened = applyLocalSuperResSharpenRgba(imgData.data, exactW, exactH, 0.36);
+            nctx.putImageData(
+              new ImageData(new Uint8ClampedArray(sharpened), exactW, exactH),
+              0,
+              0
+            );
+          }
         }
+
+        const presetTag =
+          options.resolutionPreset === 'custom'
+            ? 'Custom'
+            : `${options.resolutionPreset} ${options.aspectPreset}`;
 
         mutateActivePhoto(
           (p) => ({
@@ -1885,10 +1978,10 @@ export function PictureEditorWorkspace({
             sourceCanvas: nextCanvas,
             thumbnailUrl: makeThumbnailDataUrl(nextCanvas),
           }),
-          `Gemini AI Upscale ${options.targetSize} (${nextCanvas.width}×${nextCanvas.height})`
+          `Gemini AI Upscale ${presetTag} (${nextCanvas.width}×${nextCanvas.height})`
         );
         onNotify?.(
-          `AI Neural Upscale complete → ${nextCanvas.width} × ${nextCanvas.height} px`
+          `AI Neural Upscale complete → ${nextCanvas.width} × ${nextCanvas.height} px (${presetTag})`
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'AI upscale failed.';
@@ -4264,6 +4357,7 @@ export function PictureEditorWorkspace({
               onApplyImageResize={handleApplyImageResize}
               onApplyCanvasResize={handleApplyCanvasResize}
               onRunLocalSuperRes={handleRunLocalSuperRes}
+              onRunLocalTargetUpscale={handleRunLocalTargetUpscale}
               onRunGeminiAiUpscale={handleRunGeminiAiUpscale}
             />
           )}

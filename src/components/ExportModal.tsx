@@ -106,6 +106,7 @@ import {
   MEMORY_GUARD_SENSITIVITY_PROFILES,
   paceExportMemoryBetweenChunks,
   planBoundedWorkerBatches,
+  planGpuWorkerStepDownLadder,
   saveGpuUtilizationMode,
   saveGuardSensitivity,
   type GpuUtilizationMode,
@@ -1937,7 +1938,8 @@ export function ExportModal({
       // Helper to run parallel GPU Web Workers with live server-piped streaming (bounded RAM + live NVENC from frame #1)
       const runParallelGpuWorkers = async (
         workerMode: 'webcodecs' | 'mjpeg',
-        probeForWorkers?: WebCodecsProbeResult
+        probeForWorkers?: WebCodecsProbeResult,
+        overrides?: { maxWorkers?: number; ringBufferSize?: number }
       ): Promise<ExportUploadPayload> => {
         if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
           throw new Error('Parallel GPU Web Workers are unavailable in this browser.');
@@ -1959,7 +1961,14 @@ export function ExportModal({
           isHardwareGpu: effectiveHardwareGpu,
           gpuUtilizationMode,
         });
-        const workerCount = workerBudget.maxWorkers;
+        const workerCount = Math.max(
+          1,
+          Math.floor(overrides?.maxWorkers ?? workerBudget.maxWorkers)
+        );
+        const effectiveRingBufferSize = Math.max(
+          1,
+          Math.floor(overrides?.ringBufferSize ?? workerBudget.ringBufferSize)
+        );
         const segments = planParallelGpuExportSegments(totalFrames, fps, workerCount);
         const chunkFrameCount = workerBudget.chunkFrameCount;
         const progressBySegment = new Array<number>(segments.length).fill(0);
@@ -2076,16 +2085,18 @@ export function ExportModal({
                     if (pos >= 0) createdWorkers.splice(pos, 1);
                   };
 
+                  const workerWatchdogMs =
+                    dimensions.width * dimensions.height >= 6_000_000 ? 90_000 : 45_000;
                   const watchdogTimer = window.setInterval(() => {
                     if (settled || cancelledRef.current) {
                       window.clearInterval(watchdogTimer);
                       return;
                     }
-                    if (Date.now() - lastWorkerActivityMs > 45_000) {
+                    if (Date.now() - lastWorkerActivityMs > workerWatchdogMs) {
                       window.clearInterval(watchdogTimer);
                       failWorker(
                         new Error(
-                          `GPU worker #${idx + 1} stopped responding for 45s — switching to low-VRAM recovery renderer.`
+                          `GPU worker #${idx + 1} stopped responding for ${Math.round(workerWatchdogMs / 1000)}s — stepping down GPU worker concurrency.`
                         )
                       );
                     }
@@ -2304,7 +2315,7 @@ export function ExportModal({
                     upscaledCompositeMode: aiUpscaleSettings.compositeMode,
                     upscaledBlendStrength: aiUpscaleSettings.blendStrength,
                     streaming: true,
-                    ringBufferSize: workerBudget.ringBufferSize,
+                    ringBufferSize: effectiveRingBufferSize,
                     chunkFrameCount,
                     maxInFlightChunks: workerBudget.maxInFlightChunks,
                     yieldPauseMs: workerBudget.yieldPauseMs,
@@ -2390,6 +2401,82 @@ export function ExportModal({
         };
       };
 
+      const runParallelGpuWorkersWithStepDown = async (
+        workerMode: 'webcodecs' | 'mjpeg',
+        probeForWorkers?: WebCodecsProbeResult
+      ): Promise<ExportUploadPayload> => {
+        const probeTelemetry = detectSystemMemoryTelemetry();
+        const baseBudget = computeLosslessExportBudget({
+          width: dimensions.width,
+          height: dimensions.height,
+          fps,
+          workerMode,
+          sensitivity: guardSensitivity,
+          recoveredFromCrash: recoveredFromExportCrash,
+          deviceMemoryGb: probeTelemetry.deviceMemoryGb,
+          cpuCores: probeTelemetry.cpuCores,
+          usedHeapMb: probeTelemetry.usedHeapMb,
+          heapLimitMb: probeTelemetry.heapLimitMb,
+          serverMemory: serverMemoryRef.current,
+          isHardwareGpu: effectiveHardwareGpu,
+          gpuUtilizationMode,
+        });
+        const ladder = planGpuWorkerStepDownLadder({
+          workerMode,
+          budgetMaxWorkers: baseBudget.maxWorkers,
+          budgetRingBufferSize: baseBudget.ringBufferSize,
+          width: dimensions.width,
+          height: dimensions.height,
+        });
+
+        let lastErr: unknown = null;
+        for (let stepIdx = 0; stepIdx < ladder.length; stepIdx++) {
+          if (cancelledRef.current) {
+            throw new DOMException('Export cancelled', 'AbortError');
+          }
+          const attempt = ladder[stepIdx];
+          if (stepIdx > 0) {
+            // Reset frame progress & flush caches cleanly before starting the stepped-down parallel GPU tier
+            flushAllRenderPerfCaches();
+            clearVisualizerWrapTextCache();
+            renderStartMsRef.current = performance.now();
+            lastProgressMsRef.current = renderStartMsRef.current;
+            lastProgressFrameRef.current = 0;
+            lastDiagSampleMsRef.current = 0;
+            setFrameProgress({ current: 0, total: totalFrames });
+            setElapsedRenderSec(0);
+          }
+          try {
+            return await runParallelGpuWorkers(workerMode, probeForWorkers, {
+              maxWorkers: attempt.maxWorkers,
+              ringBufferSize: attempt.ringBufferSize,
+            });
+          } catch (attemptErr) {
+            lastErr = attemptErr;
+            if (cancelledRef.current) throw attemptErr;
+            const errMsg = attemptErr instanceof Error ? attemptErr.message : String(attemptErr);
+            const nextAttempt = ladder[stepIdx + 1];
+            if (nextAttempt) {
+              console.warn(
+                `${attempt.label} interrupted (${errMsg}); stepping down to ${nextAttempt.label} to keep GPU acceleration active.`
+              );
+              pushDiagnostic({
+                level: 'warn',
+                phase: 'fallback',
+                frameIndex: lastProgressFrameRef.current,
+                totalFrames,
+                frameTimestampSec: lastFrameTimestampSecRef.current,
+                audioPlayheadSec: lastAudioPlayheadSecRef.current,
+                message: `${attempt.label} interrupted (${errMsg}); stepping down to ${nextAttempt.label} (${nextAttempt.maxWorkers} workers · ${nextAttempt.ringBufferSize}-surface ring)`,
+              });
+            }
+          }
+        }
+        throw lastErr instanceof Error
+          ? lastErr
+          : new Error('Parallel GPU export workers failed across all concurrency tiers.');
+      };
+
       const activeProbe =
         exportGpuAcceleration && activeVideoSpec.supportsWebCodecsCopy
           ? webCodecsProbe ??
@@ -2426,9 +2513,10 @@ export function ExportModal({
         setStallState(INITIAL_PIPELINE_STALL_STATE);
 
         // 2B. Parallel GPU OffscreenCanvas Workers -> Live-Piped Server NVENC / HW Encoder
+        // Uses stepped-down parallel GPU tiers (e.g. 4x -> 2x GPU Canvas) before ever touching main thread
         if (exportGpuAcceleration && !cancelledRef.current) {
           try {
-            const parallelStream = await runParallelGpuWorkers('mjpeg');
+            const parallelStream = await runParallelGpuWorkersWithStepDown('mjpeg');
             return parallelStream;
           } catch (mjpegWorkerErr) {
             if (cancelledRef.current) return null;
@@ -2536,20 +2624,33 @@ export function ExportModal({
             buffer: merged.buffer,
             signal: fallbackAbort.signal,
           }).then(async (latestMem) => {
-            const paceRes = await paceExportMemoryBetweenChunks({
-              sensitivity: guardSensitivity,
-              baseYieldPauseMs: fallbackBudget.yieldPauseMs,
-              serverMemory: latestMem,
-              pollServerMemory: () => fetchServerMemorySnapshot(fallbackAbort.signal),
-              maxCooldownMs: 2500,
-              signal: fallbackAbort.signal,
-            });
-            if (paceRes.latestServerMemory) {
-              serverMemoryRef.current = paceRes.latestServerMemory;
-              setServerMemory(paceRes.latestServerMemory);
-            }
-            if (paceRes.throttledByCeiling) {
-              setMemoryPauseCount((c) => c + 1);
+            const heapSnap = detectSystemMemoryTelemetry();
+            const needsMainPacing =
+              gpuUtilizationMode !== 'max-gpu' ||
+              fallbackBudget.yieldPauseMs > 0 ||
+              evaluateSystemMemoryPressure(latestMem, guardSensitivity) !== 'normal' ||
+              evaluateHeapPressure(
+                heapSnap.usedHeapMb,
+                heapSnap.heapLimitMb,
+                guardSensitivity
+              ) !== 'normal';
+
+            if (needsMainPacing) {
+              const paceRes = await paceExportMemoryBetweenChunks({
+                sensitivity: guardSensitivity,
+                baseYieldPauseMs: fallbackBudget.yieldPauseMs,
+                serverMemory: latestMem,
+                pollServerMemory: () => fetchServerMemorySnapshot(fallbackAbort.signal),
+                maxCooldownMs: 2500,
+                signal: fallbackAbort.signal,
+              });
+              if (paceRes.latestServerMemory) {
+                serverMemoryRef.current = paceRes.latestServerMemory;
+                setServerMemory(paceRes.latestServerMemory);
+              }
+              if (paceRes.throttledByCeiling) {
+                setMemoryPauseCount((c) => c + 1);
+              }
             }
           });
           if (fallbackBudget.maxInFlightChunks === 0) {
@@ -2748,11 +2849,12 @@ export function ExportModal({
 
       // 2A. Preferred Path: Parallel Multi-Worker Hardware WebCodecs GPU VideoEncoder
       // Saturates RTX 40-series dual NVENC engines + GPU rasterization with live streaming chunks
+      // and automatic step-down (e.g. 2x -> 1x WebCodecs 4K) before falling back to Server MJPEG.
       if (selectedPipeline === 'webcodecs-parallel' && activeProbe && !cancelledRef.current) {
         setIsWebCodecsStageActive(true);
         setActiveEncodeCodec(activeProbe.codec);
         try {
-          uploadField = await runParallelGpuWorkers('webcodecs', activeProbe);
+          uploadField = await runParallelGpuWorkersWithStepDown('webcodecs', activeProbe);
         } catch (workerErr) {
           if (cancelledRef.current) return;
           const errMessage = workerErr instanceof Error ? workerErr.message : String(workerErr);

@@ -69,7 +69,8 @@ interface StreamSegmentState {
   usedNvencPreset: NvencPreset;
   chunksReceived: number;
   bytesReceived: number;
-  firstChunkBackup: Buffer | null;
+  startupChunksBackup: Buffer[];
+  startupBackupBytes: number;
   ended: boolean;
   encodedReady: boolean;
   spooledEncodePromise: Promise<void> | null;
@@ -277,7 +278,8 @@ export function registerExportRoutes(
     activeStreamSessions.delete(session.sessionId);
 
     for (const seg of session.segments) {
-      seg.firstChunkBackup = null;
+      seg.startupChunksBackup = [];
+      seg.startupBackupBytes = 0;
       if (seg.proc && !seg.procExited) {
         try {
           seg.proc.stdin?.destroy();
@@ -501,10 +503,15 @@ export function registerExportRoutes(
         highWaterMark: 2 * 1024 * 1024,
       });
     }
-    if (seg.firstChunkBackup) {
-      const backup = seg.firstChunkBackup;
-      seg.firstChunkBackup = null;
-      await writeBufferWithBackpressure(seg.spoolStream, backup);
+    if (seg.startupChunksBackup.length > 0) {
+      const backups = seg.startupChunksBackup;
+      seg.startupChunksBackup = [];
+      seg.startupBackupBytes = 0;
+      for (const backup of backups) {
+        if (backup.byteLength > 0) {
+          await writeBufferWithBackpressure(seg.spoolStream, backup);
+        }
+      }
     }
     if (extraChunk && extraChunk.byteLength > 0) {
       await writeBufferWithBackpressure(seg.spoolStream, extraChunk);
@@ -1159,7 +1166,12 @@ export function registerExportRoutes(
         includeAudio && audioPath ? await probeSourceAudioCodec(audioPath) : null;
       const maxConcurrentEncoders =
         inputKind === 'mjpeg'
-          ? getMaxConcurrentLiveServerEncoders(preferredBackend, segmentCount, gpuUtilizationMode)
+          ? getMaxConcurrentLiveServerEncoders(
+              preferredBackend,
+              segmentCount,
+              gpuUtilizationMode,
+              { width: targetWidth, height: targetHeight }
+            )
           : 0;
 
       const nvPreset = getDetectedNvencPreset();
@@ -1184,7 +1196,8 @@ export function registerExportRoutes(
           usedNvencPreset: nvPreset,
           chunksReceived: 0,
           bytesReceived: 0,
-          firstChunkBackup: null,
+          startupChunksBackup: [],
+          startupBackupBytes: 0,
           ended: false,
           encodedReady: false,
           spooledEncodePromise: null,
@@ -1306,13 +1319,22 @@ export function registerExportRoutes(
           throw new Error('Export session aborted.');
         }
 
-        const isFirstChunk = seg.chunksReceived === 0;
         seg.chunksReceived += 1;
         seg.bytesReceived += chunkByteLength;
 
+        const MAX_STARTUP_RECOVERY_CHUNKS = 4;
+        const MAX_STARTUP_RECOVERY_BYTES = 28 * 1024 * 1024;
+        const isWithinStartupRecovery =
+          seg.chunksReceived <= MAX_STARTUP_RECOVERY_CHUNKS &&
+          (seg.chunksReceived === 1 || seg.startupChunksBackup.length === seg.chunksReceived - 1);
+
         if (seg.mode === 'live-pipe') {
           if (!seg.proc || seg.procExited || !seg.proc.stdin || seg.proc.stdin.destroyed) {
-            if (seg.firstChunkBackup || isFirstChunk) {
+            if (isWithinStartupRecovery) {
+              console.warn(
+                `Live GPU encoder for segment #${seg.index} exited during warm-up (chunk #${seg.chunksReceived}); converting cleanly to disk-spool NVENC:`,
+                seg.procStderr || 'pipe closed'
+              );
               await convertSegmentToDiskSpool(seg, chunkBuffer);
               return;
             }
@@ -1321,18 +1343,31 @@ export function registerExportRoutes(
             );
           }
 
-          if (isFirstChunk) {
-            seg.firstChunkBackup = Buffer.from(chunkBuffer);
+          const shouldBufferForStartup =
+            isWithinStartupRecovery &&
+            seg.startupBackupBytes + chunkByteLength <= MAX_STARTUP_RECOVERY_BYTES;
+          if (shouldBufferForStartup) {
+            seg.startupChunksBackup.push(Buffer.from(chunkBuffer));
+            seg.startupBackupBytes += chunkByteLength;
+          } else if (seg.startupChunksBackup.length > 0 && seg.chunksReceived > MAX_STARTUP_RECOVERY_CHUNKS) {
+            // Live FFmpeg has successfully processed >4 chunks past NVENC lookahead warm-up;
+            // release startup recovery buffers immediately to keep server RAM flat.
+            seg.startupChunksBackup = [];
+            seg.startupBackupBytes = 0;
           }
 
           try {
             await writeBufferWithBackpressure(seg.proc.stdin, chunkBuffer);
-            if (!isFirstChunk && seg.firstChunkBackup) {
-              seg.firstChunkBackup = null;
-            }
           } catch (writeErr) {
-            if (seg.firstChunkBackup || isFirstChunk) {
-              await convertSegmentToDiskSpool(seg, isFirstChunk ? undefined : chunkBuffer);
+            if (shouldBufferForStartup) {
+              console.warn(
+                `Live GPU encoder pipe write failed for segment #${seg.index} during warm-up (chunk #${seg.chunksReceived}); converting cleanly to disk-spool NVENC.`
+              );
+              await convertSegmentToDiskSpool(seg);
+              return;
+            }
+            if (isWithinStartupRecovery) {
+              await convertSegmentToDiskSpool(seg, chunkBuffer);
               return;
             }
             throw writeErr;
@@ -1391,7 +1426,12 @@ export function registerExportRoutes(
     seg.ended = true;
 
     if (seg.mode === 'live-pipe') {
-      if (seg.procExited && seg.procExitCode !== 0 && seg.firstChunkBackup) {
+      if (
+        seg.procExited &&
+        seg.procExitCode !== 0 &&
+        seg.startupChunksBackup.length > 0 &&
+        seg.startupChunksBackup.length === seg.chunksReceived
+      ) {
         await convertSegmentToDiskSpool(seg);
         await closeWriteStreamSafe(seg.spoolStream);
         seg.spoolStream = null;
@@ -1494,7 +1534,10 @@ export function registerExportRoutes(
           if (seg.mode === 'live-pipe' && seg.procExitPromise) {
             const exitRes = await seg.procExitPromise;
             if (exitRes.code !== 0) {
-              if (seg.firstChunkBackup && seg.chunksReceived <= 1) {
+              if (
+                seg.startupChunksBackup.length > 0 &&
+                seg.startupChunksBackup.length === seg.chunksReceived
+              ) {
                 await convertSegmentToDiskSpool(seg);
                 await closeWriteStreamSafe(seg.spoolStream);
                 seg.spoolStream = null;
@@ -1504,7 +1547,8 @@ export function registerExportRoutes(
                 );
               }
             } else {
-              seg.firstChunkBackup = null;
+              seg.startupChunksBackup = [];
+              seg.startupBackupBytes = 0;
             }
           }
         }

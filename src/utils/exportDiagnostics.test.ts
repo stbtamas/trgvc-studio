@@ -134,6 +134,68 @@ test('appendDiagnosticEntry caps long-duration export logs while preserving init
   assert.equal(entries[entries.length - 1].message, 'entry-24');
 });
 
+test('appendDiagnosticEntry preserves fallback, warn, and stall milestones even after hundreds of rolling render frames', () => {
+  let entries: ExportDiagnosticEntry[] = [];
+  entries = appendDiagnosticEntry(
+    entries,
+    {
+      wallElapsedSec: 0,
+      level: 'info',
+      phase: 'prep',
+      frameIndex: 0,
+      totalFrames: 12000,
+      frameTimestampSec: 0,
+      audioPlayheadSec: 0,
+      driftMs: 0,
+      renderFps: null,
+      message: 'prep-start',
+    },
+    20
+  );
+  entries = appendDiagnosticEntry(
+    entries,
+    {
+      wallElapsedSec: 12.5,
+      level: 'warn',
+      phase: 'fallback',
+      frameIndex: 420,
+      totalFrames: 12000,
+      frameTimestampSec: 7.0,
+      audioPlayheadSec: 7.0,
+      driftMs: 0,
+      renderFps: 33.6,
+      message: '4× GPU Canvas interrupted; stepping down to 2× GPU Canvas',
+    },
+    20
+  );
+  for (let i = 1; i <= 160; i++) {
+    entries = appendDiagnosticEntry(
+      entries,
+      {
+        wallElapsedSec: 13 + i,
+        level: 'info',
+        phase: 'render',
+        frameIndex: 420 + i * 12,
+        totalFrames: 12000,
+        frameTimestampSec: 7 + i * 0.2,
+        audioPlayheadSec: 7 + i * 0.2,
+        driftMs: 0,
+        renderFps: 30,
+        message: `render-${i}`,
+      },
+      20
+    );
+  }
+
+  assert.equal(entries.length, 20);
+  assert.equal(entries[0].message, 'prep-start');
+  assert.ok(
+    entries.some((e) => e.phase === 'fallback' && e.message.includes('stepping down to 2× GPU Canvas')),
+    'Fallback milestone must remain pinned in diagnostic log'
+  );
+  assert.equal(entries[entries.length - 1].message, 'render-160');
+});
+
 test('formatDiagnosticTimecode, formatSyncDeltaLabel, and formatDiagnosticsAsText produce clean diagnostic output', () => {
   assert.equal(formatDiagnosticTimecode(62.4), '01:02.40');
   assert.equal(formatDiagnosticTimecode(0), '00:00.00');

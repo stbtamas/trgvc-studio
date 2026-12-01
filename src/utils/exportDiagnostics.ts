@@ -170,9 +170,20 @@ export function evaluateRenderPipelineStall(input: {
   };
 }
 
+function isPinnedDiagnosticMilestone(entry: ExportDiagnosticEntry): boolean {
+  return (
+    entry.phase === 'fallback' ||
+    entry.phase === 'error' ||
+    entry.level === 'warn' ||
+    entry.level === 'error' ||
+    entry.level === 'stall'
+  );
+}
+
 /**
  * Appends a diagnostic entry while capping buffer size cleanly for long-duration exports
- * (preserves the initial export-start entry + newest tail entries).
+ * (preserves the initial export-start entry, key fallback/warn/stall/error milestones,
+ * and the newest rolling render tail entries).
  */
 export function appendDiagnosticEntry(
   entries: ExportDiagnosticEntry[],
@@ -182,12 +193,24 @@ export function appendDiagnosticEntry(
   const cap = Math.max(10, maxEntries);
   const nextId = entries.length > 0 ? entries[entries.length - 1].id + 1 : 1;
   const created: ExportDiagnosticEntry = { id: nextId, ...next };
-  if (entries.length < cap) {
-    return [...entries, created];
+  const combined = [...entries, created];
+  if (combined.length <= cap) {
+    return combined;
   }
-  const first = entries[0];
-  const tail = entries.slice(-(cap - 2));
-  return [first, ...tail, created];
+
+  const first = combined[0];
+  const rest = combined.slice(1);
+  const maxPinned = Math.min(16, Math.max(2, Math.floor(cap / 4)));
+
+  // Collect up to maxPinned milestone entries from the earlier window that would otherwise be evicted
+  const provisionalTailCount = Math.max(1, cap - 1);
+  const splitIdx = Math.max(0, rest.length - provisionalTailCount);
+  const evictableHead = rest.slice(0, splitIdx);
+  const pinnedFromHead = evictableHead.filter(isPinnedDiagnosticMilestone).slice(-maxPinned);
+
+  const remainingForTail = Math.max(1, cap - 1 - pinnedFromHead.length);
+  const tail = rest.slice(-remainingForTail);
+  return [first, ...pinnedFromHead, ...tail];
 }
 
 /**

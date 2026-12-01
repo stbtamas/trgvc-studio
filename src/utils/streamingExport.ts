@@ -101,12 +101,28 @@ export function getRecommendedStreamingWorkerCount(
 export function getMaxConcurrentLiveServerEncoders(
   backend: GpuEncoderBackend,
   segmentCount: number,
-  gpuUtilizationMode: 'balanced' | 'max-gpu' = 'balanced'
+  gpuUtilizationMode: 'balanced' | 'max-gpu' = 'balanced',
+  options?: { width?: number; height?: number }
 ): number {
   const safeSegments = Math.max(1, Math.floor(segmentCount));
   const turbo = gpuUtilizationMode === 'max-gpu';
+  const pixels =
+    typeof options?.width === 'number' &&
+    typeof options?.height === 'number' &&
+    Number.isFinite(options.width) &&
+    Number.isFinite(options.height)
+      ? Math.max(1, Math.round(options.width) * Math.round(options.height))
+      : 0;
+  const is4k = pixels >= 6_000_000;
+
   switch (backend) {
     case 'nvenc':
+      // At 4K, cap live concurrent FFmpeg NVENC pipes to 2 (saturates dual RTX NVENC engines
+      // without 4x 4K FFmpeg processes + 4x browser OffscreenCanvas workers exhausting VRAM;
+      // remaining worker segments spool rapidly to disk and encode on NVENC as soon as a slot frees).
+      if (is4k) {
+        return Math.min(safeSegments, 2);
+      }
       // Modern NVIDIA drivers (531+) support up to 8 concurrent NVENC sessions;
       // saturating up to 8 parallel pipes eliminates GPU encode idle time in Max GPU mode.
       return Math.min(safeSegments, turbo ? 8 : 4);
@@ -114,6 +130,9 @@ export function getMaxConcurrentLiveServerEncoders(
     case 'qsv':
     case 'videotoolbox':
     case 'vaapi':
+      if (is4k) {
+        return Math.min(safeSegments, turbo ? 2 : 1);
+      }
       return Math.min(safeSegments, turbo ? 4 : 2);
     case 'cpu':
     default:
@@ -182,13 +201,17 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
 
   // Strip MP4-specific `-tag:v hvc1` for intermediate Matroska (.mkv) segments;
   // `-tag:v hvc1` is applied cleanly during the final lossless MP4 concat mux.
-  // In Max GPU Turbo mode (when sensitivity is not Aggressive), preserve full NVENC surfaces (32)
-  // & lookahead (16) so the GPU NVENC engines stay saturated up to 100% while RAM stays bounded.
+  // In Max GPU Turbo mode (when sensitivity is not Aggressive):
+  // - Single-session NVENC keeps full surfaces (32) & lookahead (16).
+  // - Multi-session 4K NVENC caps surfaces (16) & lookahead (8) to halve per-pipe VRAM
+  //   while keeping dual RTX NVENC engines fully saturated without mid-export VRAM OOM.
   const boundedNvencSurfaces =
     sensitivity === 'aggressive'
       ? '12'
       : isMaxGpu
-        ? null
+        ? options.multiSession && is4k
+          ? '16'
+          : null
         : options.multiSession || is4k
           ? '16'
           : null;
@@ -196,7 +219,9 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
     sensitivity === 'aggressive'
       ? '6'
       : isMaxGpu
-        ? null
+        ? options.multiSession && is4k
+          ? '8'
+          : null
         : options.multiSession || is4k
           ? '8'
           : null;

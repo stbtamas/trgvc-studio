@@ -176,5 +176,48 @@ test('max-gpu utilization mode unlocks higher parallel GPU encoders, multi-threa
   assert.equal(nvencMax[nvencMax.indexOf('-max_muxing_queue_size') + 1], '1024');
 });
 
+test('4K max-gpu live streaming caps concurrent live NVENC pipes to 2 and bounds multi-session NVENC VRAM surfaces/lookahead', () => {
+  // Prevents 4x 4K FFmpeg NVENC processes + 4x browser GPU workers from blowing out VRAM mid-export
+  assert.equal(
+    getMaxConcurrentLiveServerEncoders('nvenc', 4, 'max-gpu', { width: 3840, height: 2160 }),
+    2
+  );
+  assert.equal(
+    getMaxConcurrentLiveServerEncoders('nvenc', 1, 'max-gpu', { width: 3840, height: 2160 }),
+    1
+  );
+  // 1080p still allows full parallel NVENC saturation
+  assert.equal(
+    getMaxConcurrentLiveServerEncoders('nvenc', 6, 'max-gpu', { width: 1920, height: 1080 }),
+    6
+  );
+  assert.equal(
+    getMaxConcurrentLiveServerEncoders('amf', 4, 'max-gpu', { width: 3840, height: 2160 }),
+    2
+  );
+  assert.equal(
+    getMaxConcurrentLiveServerEncoders('amf', 4, 'balanced', { width: 3840, height: 2160 }),
+    1
+  );
+
+  // Multi-session 4K NVENC in max-gpu mode caps surfaces=16 & lookahead=8 to halve per-pipe VRAM
+  const nvencMulti4k = buildStreamSegmentFfmpegArgs({
+    inputPath: 'pipe:0',
+    outputPath: '/tmp/seg-4k-multi.mkv',
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'p4-hq',
+    videoFormat: 'mp4-hevc',
+    guardSensitivity: 'standard',
+    gpuUtilizationMode: 'max-gpu',
+    multiSession: true,
+  });
+  assert.equal(nvencMulti4k[nvencMulti4k.indexOf('-surfaces') + 1], '16');
+  assert.equal(nvencMulti4k[nvencMulti4k.indexOf('-rc-lookahead') + 1], '8');
+});
+
+
 
 

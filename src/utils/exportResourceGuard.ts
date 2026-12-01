@@ -775,3 +775,73 @@ export async function paceExportMemoryBetweenChunks(options: {
     latestServerMemory,
   };
 }
+
+export interface GpuWorkerAttemptSpec {
+  maxWorkers: number;
+  ringBufferSize: number;
+  label: string;
+}
+
+/**
+ * Plans a resilient multi-tier parallel GPU worker step-down ladder so a single
+ * 4K VRAM or hardware VideoEncoder session limit never causes an immediate collapse
+ * from 4 parallel GPU workers straight down to single-threaded main-thread rendering.
+ */
+export function planGpuWorkerStepDownLadder(input: {
+  workerMode: 'webcodecs' | 'mjpeg';
+  budgetMaxWorkers: number;
+  budgetRingBufferSize: number;
+  width: number;
+  height: number;
+}): GpuWorkerAttemptSpec[] {
+  const safeWorkers = Math.max(1, Math.floor(input.budgetMaxWorkers));
+  const safeRing = Math.max(1, Math.floor(input.budgetRingBufferSize));
+  const pixels = Math.max(1, Math.round(input.width) * Math.round(input.height));
+  const is4k = pixels >= 3840 * 2160 * 0.85;
+
+  const raw: GpuWorkerAttemptSpec[] = [];
+  const pushUnique = (maxWorkers: number, ringBufferSize: number, label: string) => {
+    const w = Math.max(1, Math.floor(maxWorkers));
+    const r = Math.max(1, Math.floor(ringBufferSize));
+    if (!raw.some((item) => item.maxWorkers === w && item.ringBufferSize === r)) {
+      raw.push({ maxWorkers: w, ringBufferSize: r, label });
+    }
+  };
+
+  if (input.workerMode === 'webcodecs') {
+    if (is4k) {
+      // At 4K, 2 hardware VideoEncoder sessions saturate dual NVENC cleanly without
+      // hitting Windows MFT 3-4 session rejections; step down to 1 before abandoning WebCodecs.
+      const initial4k = Math.min(safeWorkers, 2);
+      pushUnique(initial4k, safeRing, `${initial4k}× WebCodecs 4K`);
+      if (initial4k > 1) {
+        pushUnique(1, safeRing, '1× WebCodecs 4K');
+      } else if (safeRing > 1) {
+        pushUnique(1, 1, '1× WebCodecs 4K (1-surface)');
+      }
+    } else {
+      const initialHd = Math.min(safeWorkers, 4);
+      pushUnique(initialHd, safeRing, `${initialHd}× WebCodecs`);
+      if (initialHd > 2) {
+        pushUnique(2, 1, '2× WebCodecs');
+      }
+      if (initialHd > 1) {
+        pushUnique(1, 1, '1× WebCodecs');
+      }
+    }
+    return raw;
+  }
+
+  // Parallel MJPEG GPU Canvas workers -> server live NVENC
+  pushUnique(safeWorkers, safeRing, `${safeWorkers}× GPU Canvas`);
+  if (safeWorkers >= 3) {
+    // Step down to 2 parallel GPU workers with 1-surface ring (~25-35fps at 4K)
+    // before ever considering single-threaded main-thread fallback (~10fps).
+    pushUnique(2, 1, '2× GPU Canvas (low-VRAM)');
+  } else if (safeWorkers === 2 && safeRing > 1) {
+    pushUnique(2, 1, '2× GPU Canvas (low-VRAM)');
+  }
+
+  return raw;
+}
+
