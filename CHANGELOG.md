@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.1.0] - 2026-12-02
+
+### Added
+- **Zero-Config Built-In Auto-Updater & Changelog**: Integrated the GitHub release repository directly into TRGVC Studio with automatic version bumping on every release, an interactive **Update Available** prompt dialog with full per-version changelogs, and one-click manual **Check for Updates** access from the Start Page, Top Header, and Status Bar.
+- **AI Image Upscaling & Free Custom Resizing**: Added 16:9 and 9:16 aspect ratio presets (`720p`, `1080p`, `1440p`, `2160p`) alongside free custom pixel dimensions, aspect-ratio lock, orientation swap, and smart framing controls.
+- **Clean Studio Start Page & Separated Workspaces**: Added a distraction-free Start Page launcher separating **Video Studio** (NLE + Song & Visualizer with grouped effects menus), **Audio Studio** (with complete Official Release Metadata for ISRC/UPC/DDEX), **Photo Studio**, and **AI Creative Lab**.
+
+### Fixed
+- **Sustained 4K 60fps Max GPU Export Performance**: Fixed mid-export VRAM pipe drops that collapsed parallel GPU workers onto single-threaded main-thread rendering (<10% GPU); capped concurrent 4K live NVENC pipes with bounded surfaces/lookahead, added multi-chunk warm-up recovery, and introduced a parallel GPU worker step-down ladder (`4× → 2×` GPU workers).
+- **Clean Session Reset on Close/Uninstall**: Automatically clears cached local studio session data when closing or uninstalling the desktop app.
+
+---
+
 ## [2.0.0] - 2026-11-30
 
 ### Changed

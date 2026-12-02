@@ -1,20 +1,33 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   Aperture,
   ArrowRight,
+  ChevronDown,
   Clapperboard,
+  ClipboardCheck,
+  Cloud,
+  Cpu,
   Disc3,
+  Download,
   FileText,
   FolderOpen,
   KeyRound,
   Keyboard,
+  LogIn,
   Moon,
   Music2,
+  Radio,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Sun,
+  User as UserIcon,
   Wand2,
+  Wrench,
 } from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
 import type { StudioThemeMode } from '../types';
+import type { AuthModalMode } from './AuthModal';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
 
 export type StudioLaunchTarget =
@@ -35,12 +48,23 @@ export interface StudioHomeLauncherProps {
   savedProjectsCount: number;
   hasActiveAudio: boolean;
   activeTrackTitle?: string | null;
+  appVersion: string;
+  updateAvailable?: boolean;
+  latestUpdateVersion?: string;
+  onOpenUpdateCenter: () => void;
+  onOpenAuthModal: (mode?: AuthModalMode) => void;
+  onOpenProductionNotes: () => void;
+  onOpenStudioTools: () => void;
+  onOpenHardwareOptimizer: () => void;
+  checklistCompletedCount?: number;
+  checklistTotalCount?: number;
+  projectBpm?: number;
 }
 
 /**
  * Clean, distraction-free TRGVC Studio Starting Page.
- * Lets creators choose directly between Audio, Video (Editor or Music Visualizer),
- * Photo, and AI Lab without landing on an overloaded multi-panel workspace.
+ * Organizes utilities into a crisp top Tools menu, provides unified Email + Google account access,
+ * and presents the 4 dedicated creative studios plus a focused quick-tools utility strip.
  */
 export function StudioHomeLauncher({
   onLaunch,
@@ -54,39 +78,234 @@ export function StudioHomeLauncher({
   savedProjectsCount,
   hasActiveAudio,
   activeTrackTitle,
+  appVersion,
+  updateAvailable = false,
+  latestUpdateVersion,
+  onOpenUpdateCenter,
+  onOpenAuthModal,
+  onOpenProductionNotes,
+  onOpenStudioTools,
+  onOpenHardwareOptimizer,
+  checklistCompletedCount = 0,
+  checklistTotalCount = 0,
+  projectBpm = 120,
 }: StudioHomeLauncherProps) {
+  const { user, cloudProjects } = useFirebase();
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (!toolsMenuRef.current?.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setToolsMenuOpen(false);
+    };
+    window.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [toolsMenuOpen]);
+
+  const runToolAction = (action: () => void) => {
+    setToolsMenuOpen(false);
+    action();
+  };
+
+  const menuItemClass =
+    'w-full flex items-center justify-between gap-3 px-3 py-2 text-xs text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/15 transition-colors text-left';
+
   return (
     <div
       data-testid="studio-home-launcher"
       className="flex-1 min-h-0 flex flex-col bg-[var(--studio-bg)] text-[var(--studio-ink)] overflow-y-auto studio-scroll"
     >
-      {/* Top Bar: Brand Mark + Minimal Utility Controls */}
-      <header className="h-14 px-6 sm:px-10 border-b border-[var(--studio-border)] flex items-center justify-between gap-6 shrink-0">
+      {/* Top Bar: Brand Mark + Organized Menu Controls */}
+      <header className="h-14 px-6 sm:px-10 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <TrgvcBrandMark size="md" showWordmark />
+          <span className="hidden md:inline text-[11px] font-mono text-[var(--studio-ink-muted)]">
+            v{appVersion}
+          </span>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Organized Tools & Settings Dropdown Menu */}
+          <div ref={toolsMenuRef} className="relative">
+            <button
+              type="button"
+              data-testid="home-tools-menu-btn"
+              aria-haspopup="menu"
+              aria-expanded={toolsMenuOpen}
+              onClick={() => setToolsMenuOpen((o) => !o)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                toolsMenuOpen
+                  ? 'bg-[var(--studio-hover)] text-[var(--studio-ink)]'
+                  : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+              <span>Tools</span>
+              <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
+            </button>
+
+            {toolsMenuOpen && (
+              <div
+                role="menu"
+                data-testid="home-tools-dropdown"
+                className="absolute right-0 top-full mt-1.5 w-64 rounded-[6px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50"
+              >
+                <div className="px-3 pt-1.5 pb-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
+                  Studio Utilities
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="home-menu-production-notes"
+                  onClick={() => runToolAction(onOpenProductionNotes)}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ClipboardCheck className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    <span>Release Checklist &amp; Notes</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="home-menu-studio-tools"
+                  onClick={() => runToolAction(onOpenStudioTools)}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Radio className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    <span>Metronome &amp; Calibration</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runToolAction(onOpenAlbumBatch)}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Disc3 className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Album &amp; Multi-File Batch</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runToolAction(onOpenHardwareOptimizer)}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Cpu className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Hardware &amp; GPU Optimizer</span>
+                  </span>
+                </button>
+
+                <div className="my-1 border-t border-[var(--studio-border)]" />
+                <div className="px-3 pt-1 pb-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
+                  Preferences &amp; Help
+                </div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="home-api-key-btn"
+                  onClick={() => runToolAction(onOpenApiKeySettings)}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                    <span>Gemini API Key...</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runToolAction(onToggleStudioTheme)}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {studioTheme === 'dark' ? (
+                      <Sun className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    ) : (
+                      <Moon className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    )}
+                    <span>
+                      {studioTheme === 'dark' ? 'Switch to Daylight Light' : 'Switch to Resolve Dark'}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runToolAction(onToggleShortcuts)}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Keyboard className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Keyboard Shortcuts</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">?</kbd>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runToolAction(onOpenOverviewGuide)}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <FileText className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Documentation &amp; Guide</span>
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
-            onClick={onOpenApiKeySettings}
-            data-testid="home-api-key-btn"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-xs font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors whitespace-nowrap shrink-0"
+            onClick={onOpenUpdateCenter}
+            data-testid="home-updates-btn"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              updateAvailable
+                ? 'bg-[#00d8ff]/15 border border-[#00d8ff]/45 text-[#00d8ff] hover:bg-[#00d8ff]/25 font-semibold'
+                : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
+            }`}
           >
-            <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-            <span className="hidden sm:inline">API Key</span>
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">
+              {updateAvailable && latestUpdateVersion
+                ? `Update v${latestUpdateVersion}`
+                : 'Updates'}
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={onToggleStudioTheme}
-            aria-label={studioTheme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-            className="inline-flex items-center justify-center w-8 h-8 rounded-[5px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors shrink-0"
+            onClick={() => onOpenAuthModal('signin')}
+            data-testid={user ? 'home-account-btn' : 'home-signin-btn'}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
           >
-            {studioTheme === 'dark' ? (
-              <Sun className="w-4 h-4" aria-hidden="true" />
+            {user ? (
+              <>
+                <UserIcon className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                <span className="hidden sm:inline max-w-[110px] truncate">
+                  {user.displayName?.split(' ')[0] || user.email?.split('@')[0] || 'Account'}
+                </span>
+              </>
             ) : (
-              <Moon className="w-4 h-4" aria-hidden="true" />
+              <>
+                <LogIn className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                <span>Sign In</span>
+              </>
             )}
           </button>
 
@@ -94,9 +313,9 @@ export function StudioHomeLauncher({
             type="button"
             onClick={onOpenProjectManager}
             data-testid="home-projects-btn"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] text-xs font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[var(--studio-accent-ink)] transition-colors whitespace-nowrap shrink-0"
           >
-            <FolderOpen className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+            <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
             <span>
               Projects{savedProjectsCount > 0 ? ` (${savedProjectsCount})` : ''}
             </span>
@@ -106,25 +325,28 @@ export function StudioHomeLauncher({
 
       {/* Main Centered Studio Chooser */}
       <main className="flex-1 flex flex-col justify-center px-6 sm:px-10 py-6 max-w-5xl w-full mx-auto">
-        <div className="mb-5 space-y-1.5">
-          <p className="text-xs font-medium text-[var(--studio-ink-muted)]">
-            TRGVC Creative Suite
-            {hasActiveAudio && activeTrackTitle ? ` · Active Track: ${activeTrackTitle}` : ''}
-          </p>
-          <h1
-            className="text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--studio-ink)]"
-            style={{ textWrap: 'balance' }}
-          >
-            Choose a studio to start creating.
-          </h1>
-          <p className="text-sm sm:text-[15px] text-[var(--studio-ink-secondary)] max-w-2xl leading-relaxed">
-            Each workspace is cleanly separated for its craft—switch studios anytime from the top navigation bar.
-          </p>
+        <div className="mb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-[var(--studio-ink-muted)]">
+              TRGVC Creative Suite
+              {user?.displayName ? ` · Welcome, ${user.displayName.split(' ')[0]}` : ''}
+              {hasActiveAudio && activeTrackTitle ? ` · Active Track: ${activeTrackTitle}` : ''}
+            </p>
+            <h1
+              className="text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--studio-ink)]"
+              style={{ textWrap: 'balance' }}
+            >
+              Choose a studio to start creating.
+            </h1>
+            <p className="text-sm text-[var(--studio-ink-secondary)] max-w-2xl leading-relaxed">
+              Four focused production workspaces—cleanly organized in menus so every tool stays within reach without visual clutter.
+            </p>
+          </div>
         </div>
 
         {/* 4 Clean Dedicated Studio Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* 1. VIDEO STUDIO (Video Editor NLE + Music Visualizer & Song Video) */}
+          {/* 1. VIDEO STUDIO */}
           <article
             data-testid="home-card-video"
             className="group rounded-[8px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 p-5 flex flex-col justify-between gap-4 transition-colors"
@@ -140,20 +362,20 @@ export function StudioHomeLauncher({
               <div className="space-y-1.5">
                 <h2 className="text-lg font-semibold text-[var(--studio-ink)]">Video Studio</h2>
                 <p className="text-xs text-[var(--studio-ink-muted)]">
-                  Multi-Track NLE · Separated Effects Studio · Song &amp; Visualizer
+                  Multi-Track NLE · Effects Inspector · Song &amp; Visualizer
                 </p>
-                <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-1">
-                  Edit video with clean menu sections for Motion, Chroma Key &amp; Masks, Lens FX, Transitions, Color Scopes, and Audio Mix—or craft beat-reactive song visualizers.
+                <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-0.5">
+                  Edit video with organized sections for Motion, Chroma Key &amp; Masks, Lens FX, Color Scopes, and Audio Mix—or craft beat-reactive song visualizers.
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--studio-border)]">
+            <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--studio-border)]">
               <button
                 type="button"
                 data-testid="home-launch-video-editor"
                 onClick={() => onLaunch({ section: 'video', videoSubMode: 'editor' })}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[var(--studio-accent-ink)] transition-colors whitespace-nowrap shrink-0"
               >
                 <span>Open Video Editor</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -170,7 +392,7 @@ export function StudioHomeLauncher({
             </div>
           </article>
 
-          {/* 2. AUDIO STUDIO (Pure Audio Mastering, Trim, Lyrics & Album Batch) */}
+          {/* 2. AUDIO STUDIO */}
           <article
             data-testid="home-card-audio"
             className="group rounded-[8px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 p-5 flex flex-col justify-between gap-4 transition-colors"
@@ -188,13 +410,13 @@ export function StudioHomeLauncher({
                 <p className="text-xs text-[var(--studio-ink-muted)]">
                   Mastering &amp; LUFS · Official Release Metadata (ISRC/UPC) · Lyrics
                 </p>
-                <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-1">
-                  Master tracks with EQ, dynamics, stereo width, and streaming LUFS targets, manage full official release metadata (ISRC, UPC, ℗/©, credits, DDEX), and sync full-song lyrics.
+                <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-0.5">
+                  Master tracks with EQ, dynamics, stereo imaging, and streaming LUFS targets, manage official release metadata (ISRC, UPC, ℗/©, DDEX), and sync lyrics.
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--studio-border)]">
+            <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--studio-border)]">
               <button
                 type="button"
                 data-testid="home-launch-audio"
@@ -217,7 +439,7 @@ export function StudioHomeLauncher({
             </div>
           </article>
 
-          {/* 3. PHOTO STUDIO (Darkroom, HSL Mixer, Tone Curves, Retouch, 4K AI Upscale) */}
+          {/* 3. PHOTO STUDIO */}
           <article
             data-testid="home-card-photo"
             className="group rounded-[8px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 p-5 flex flex-col justify-between gap-4 transition-colors"
@@ -233,15 +455,15 @@ export function StudioHomeLauncher({
               <div className="space-y-1.5">
                 <h2 className="text-lg font-semibold text-[var(--studio-ink)]">Photo Studio</h2>
                 <p className="text-xs text-[var(--studio-ink-muted)]">
-                  8-Band HSL · Tone Curves · Retouch &amp; Layers · 4K Upscale
+                  8-Band HSL · Tone Curves · Retouch &amp; Layers · 4K AI Upscale
                 </p>
-                <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-1">
-                  Develop cover art and photos with interactive curves, selective HSL color mixer, tilt-shift blur, lens geometry, healing brushes, frames, and 4K AI upscaling.
+                <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-0.5">
+                  Develop cover art and photos with curves, selective HSL color mixing, tilt-shift blur, healing brushes, and custom 16:9 / 9:16 / freeform AI upscaling.
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--studio-border)]">
+            <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--studio-border)]">
               <button
                 type="button"
                 data-testid="home-launch-photo"
@@ -254,7 +476,7 @@ export function StudioHomeLauncher({
             </div>
           </article>
 
-          {/* 4. AI LAB (Lyria Music, 4K Image, Omni Video, Voice) */}
+          {/* 4. AI LAB */}
           <article
             data-testid="home-card-ai"
             className="group rounded-[8px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 p-5 flex flex-col justify-between gap-4 transition-colors"
@@ -272,13 +494,13 @@ export function StudioHomeLauncher({
                 <p className="text-xs text-[var(--studio-ink-muted)]">
                   Music Composer · 4K Image Gen · Video Gen · Official Release Kit
                 </p>
-                <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-1">
-                  Compose songs with Lyria 3, generate 4K cover art, synthesize video clips, transcribe vocals, and build ready-to-paste Spotify pitches and promo kits.
+                <p className="text-[13px] text-[var(--studio-ink-secondary)] leading-relaxed pt-0.5">
+                  Compose songs with Lyria 3, generate 4K cover art, synthesize video clips, transcribe vocals, and build ready-to-paste release pitches and promo kits.
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--studio-border)]">
+            <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--studio-border)]">
               <button
                 type="button"
                 data-testid="home-launch-ai"
@@ -291,6 +513,78 @@ export function StudioHomeLauncher({
             </div>
           </article>
         </div>
+
+        {/* Focused Studio Utilities Strip */}
+        <section
+          aria-label="Quick production utilities"
+          className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3"
+        >
+          <button
+            type="button"
+            data-testid="home-quick-checklist-btn"
+            onClick={onOpenProductionNotes}
+            className="flex items-center justify-between gap-3 px-4 py-3 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ClipboardCheck className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                  Release Checklist &amp; Notes
+                </div>
+                <div className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] truncate">
+                  {checklistCompletedCount}/{checklistTotalCount} tasks complete
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="home-quick-metronome-btn"
+            onClick={onOpenStudioTools}
+            className="flex items-center justify-between gap-3 px-4 py-3 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Radio className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                  Metronome &amp; Calibration
+                </div>
+                <div className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] truncate">
+                  {Math.round(projectBpm)} BPM · A440 · 1 kHz Tone
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] shrink-0" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="home-quick-account-btn"
+            onClick={() => onOpenAuthModal(user ? 'signin' : 'register')}
+            className="flex items-center justify-between gap-3 px-4 py-3 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              {user ? (
+                <Cloud className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+              ) : (
+                <ShieldCheck className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                  {user ? 'Cloud Sync Active' : 'Create Free Account'}
+                </div>
+                <div className="text-[11px] text-[var(--studio-ink-muted)] truncate">
+                  {user
+                    ? `${cloudProjects.length} cloud projects · ${user.email}`
+                    : 'Any email address or Google'}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] shrink-0" aria-hidden="true" />
+          </button>
+        </section>
 
         {/* Quiet Footer Actions Row */}
         <div className="mt-5 pt-4 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--studio-ink-muted)]">
@@ -312,7 +606,14 @@ export function StudioHomeLauncher({
               <span>Documentation &amp; Desktop Guide</span>
             </button>
           </div>
-          <span>TRGVC Studio</span>
+          <button
+            type="button"
+            onClick={onOpenUpdateCenter}
+            className="font-mono hover:text-[var(--studio-ink)] transition-colors"
+            title="Check for updates and view changelog"
+          >
+            TRGVC Studio v{appVersion}
+          </button>
         </div>
       </main>
     </div>

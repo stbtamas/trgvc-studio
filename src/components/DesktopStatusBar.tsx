@@ -1,4 +1,4 @@
-import { Aperture, Clapperboard, Cpu, MonitorDown, Music2, Wand2 } from 'lucide-react';
+import { Aperture, Clapperboard, Cpu, Download, MonitorDown, Music2, Wand2 } from 'lucide-react';
 import type { GpuPerformanceProfile } from '../types';
 import { getGpuProfileSpec } from '../utils/gpuResourceOptimizer';
 import { isNativeWindowsDesktop } from '../utils/desktopBridge';
@@ -18,6 +18,10 @@ interface DesktopStatusBarProps {
   isHardwareAutoTuned?: boolean;
   onOpenHardwareOptimizer?: () => void;
   onOpenWindowsInstaller: () => void;
+  appVersion?: string;
+  updateAvailable?: boolean;
+  latestUpdateVersion?: string;
+  onOpenUpdateCenter?: () => void;
 }
 
 /**
@@ -38,6 +42,10 @@ export function DesktopStatusBar({
   isHardwareAutoTuned = false,
   onOpenHardwareOptimizer,
   onOpenWindowsInstaller,
+  appVersion,
+  updateAvailable = false,
+  latestUpdateVersion,
+  onOpenUpdateCenter,
 }: DesktopStatusBarProps) {
   const gpuSpec = getGpuProfileSpec(gpuProfile);
   const nativeDesktop = isNativeWindowsDesktop();
@@ -131,6 +139,30 @@ export function DesktopStatusBar({
             {isHardwareAutoTuned ? ' · Auto' : ''}
           </span>
         </button>
+        {onOpenUpdateCenter && appVersion && (
+          <button
+            type="button"
+            onClick={onOpenUpdateCenter}
+            data-testid="status-bar-update-btn"
+            className={`inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+              updateAvailable
+                ? 'text-[#00d8ff] hover:text-[#7ceaff] font-semibold'
+                : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+            }`}
+            title={
+              updateAvailable && latestUpdateVersion
+                ? `Update available: v${latestUpdateVersion} (Click to view changelog & update)`
+                : `TRGVC Studio v${appVersion} (Click to check for updates & changelog)`
+            }
+          >
+            <Download className="w-3 h-3" aria-hidden="true" />
+            <span>
+              {updateAvailable && latestUpdateVersion
+                ? `Update v${latestUpdateVersion}`
+                : `v${appVersion}`}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenWindowsInstaller}

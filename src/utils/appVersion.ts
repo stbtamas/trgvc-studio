@@ -1,4 +1,20 @@
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.1.0';
+export const DEFAULT_GITHUB_REPO = 'TRGVC/trgvc-studio';
+
+export interface ChangelogSection {
+  heading: string;
+  items: string[];
+}
+
+export interface ChangelogEntry {
+  version: string;
+  date: string;
+  title?: string;
+  sections: ChangelogSection[];
+  rawNotes: string;
+  changelogUrl?: string;
+  source?: 'github' | 'local';
+}
 
 export interface AppUpdateManifest {
   version: string;
@@ -587,3 +603,192 @@ export function cleanIpcErrorMessage(raw: unknown, fallback = 'Update failed.'):
     .trim();
   return cleaned || fallback;
 }
+
+/**
+ * Computes a guaranteed monotonically increasing semantic version number for automated CI builds:
+ * - Explicit `v*` git tags (e.g., `refs/tags/v2.2.0` or `v2.2.0`) use that exact semver.
+ * - Branch pushes (main/master) or manual workflow dispatches combine base `major.minor`
+ *   with `max(basePatch + 1, runNumber)` so every pushed update automatically receives a new version.
+ */
+export function computeNextReleaseVersion(input: {
+  baseVersion: string;
+  refName?: string | null;
+  runNumber?: number | null;
+}): string {
+  const rawRef = String(input.refName || '').trim();
+  const cleanRef = rawRef.replace(/^refs\/tags\//i, '');
+  if (/^v?\d+\.\d+\.\d+/i.test(cleanRef)) {
+    const parsedTag = parseSemver(cleanRef);
+    if (parsedTag) {
+      return `${parsedTag.major}.${parsedTag.minor}.${parsedTag.patch}`;
+    }
+  }
+
+  const base = parseSemver(input.baseVersion) ?? { major: 2, minor: 1, patch: 0 };
+  const runNum =
+    typeof input.runNumber === 'number' && Number.isFinite(input.runNumber) && input.runNumber > 0
+      ? Math.floor(input.runNumber)
+      : 0;
+  const nextPatch = runNum > 0 ? Math.max(base.patch + 1, runNum) : base.patch + 1;
+  return `${base.major}.${base.minor}.${nextPatch}`;
+}
+
+/**
+ * Converts GitHub release Markdown or plain-text release notes into tidy bullet lines
+ * suitable for displaying inside the in-app Update Prompt & Changelog viewer.
+ */
+export function formatReleaseNotesLines(notes?: string | null, maxLines = 18): string[] {
+  if (typeof notes !== 'string' || !notes.trim()) return [];
+  const rawLines = notes.replace(/\r\n/g, '\n').split('\n');
+  const cleaned: string[] = [];
+
+  for (const raw of rawLines) {
+    let line = raw.trim();
+    if (!line || /^[-*_]{3,}$/.test(line)) continue;
+    // Strip markdown heading hashes and bullet prefixes cleanly
+    line = line
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^[-*•]\s+/, '')
+      .replace(/^\d+\.\s+/, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
+      .trim();
+    if (!line) continue;
+    if (/^full changelog:/i.test(line)) continue;
+    cleaned.push(line);
+    if (cleaned.length >= maxLines) break;
+  }
+
+  return cleaned;
+}
+
+/**
+ * Parses Keep-a-Changelog style `CHANGELOG.md` text into structured per-version entries.
+ */
+export function parseChangelogMarkdown(markdown: string, maxEntries = 12): ChangelogEntry[] {
+  if (typeof markdown !== 'string' || !markdown.trim()) return [];
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const entries: ChangelogEntry[] = [];
+
+  let current: ChangelogEntry | null = null;
+  let currentSection: ChangelogSection | null = null;
+  let rawLines: string[] = [];
+
+  const flushCurrent = () => {
+    if (!current) return;
+    current.rawNotes = rawLines.join('\n').trim();
+    if (current.sections.length === 0 && current.rawNotes) {
+      const fallbackItems = formatReleaseNotesLines(current.rawNotes, 12);
+      if (fallbackItems.length > 0) {
+        current.sections.push({ heading: 'Highlights', items: fallbackItems });
+      }
+    }
+    entries.push(current);
+    current = null;
+    currentSection = null;
+    rawLines = [];
+  };
+
+  for (const line of lines) {
+    const verMatch = /^##\s+\[?v?(\d+\.\d+\.\d+)\]?(?:\s*[-–—]\s*(.+))?$/i.exec(line.trim());
+    if (verMatch) {
+      flushCurrent();
+      if (entries.length >= maxEntries) break;
+      current = {
+        version: verMatch[1],
+        date: (verMatch[2] || '').trim(),
+        title: `TRGVC Studio v${verMatch[1]}`,
+        sections: [],
+        rawNotes: '',
+        source: 'local',
+      };
+      continue;
+    }
+
+    if (!current) continue;
+    const trimmed = line.trim();
+    if (/^---+$/.test(trimmed)) continue;
+
+    const secMatch = /^###\s+(.+)$/.exec(trimmed);
+    if (secMatch) {
+      currentSection = { heading: secMatch[1].trim(), items: [] };
+      current.sections.push(currentSection);
+      rawLines.push(trimmed);
+      continue;
+    }
+
+    const bulletMatch = /^[-*]\s+(.+)$/.exec(trimmed);
+    if (bulletMatch) {
+      const text = bulletMatch[1]
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .trim();
+      if (text) {
+        if (!currentSection) {
+          currentSection = { heading: 'Changes', items: [] };
+          current.sections.push(currentSection);
+        }
+        currentSection.items.push(text);
+        rawLines.push(`- ${text}`);
+      }
+      continue;
+    }
+
+    if (trimmed) {
+      rawLines.push(trimmed);
+    }
+  }
+
+  flushCurrent();
+  return entries.slice(0, maxEntries);
+}
+
+/**
+ * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
+ */
+export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.1.0',
+    date: '2026-12-02',
+    title: 'TRGVC Studio v2.1.0',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'Zero-config built-in GitHub auto-updater with automatic version numbering on every update, interactive Update Available prompt dialog, and full per-version changelogs.',
+          'AI Image Upscaling with 16:9 & 9:16 presets (720p, 1080p, 1440p, 2160p) plus free custom pixel sizing and aspect-ratio lock.',
+          'Clean Start Page launcher separating Video Studio (NLE + Song & Visualizer), Audio Studio (with full Official Release Metadata), Photo Studio, and AI Creative Lab.',
+        ],
+      },
+      {
+        heading: 'Fixed',
+        items: [
+          'Sustained 4K 60fps Max GPU export utilization by capping concurrent 4K NVENC pipes, adding multi-chunk warm-up recovery, and stepping down parallel GPU workers cleanly instead of collapsing to single-threaded main-thread rendering.',
+          'Automatic session data cleanup when closing or uninstalling the desktop app.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Zero-config built-in auto-updater with automatic versioning & changelogs, 4K 60fps sustained GPU export fixes, AI image upscaling & custom resizing, and separated studio launcher.',
+  },
+  {
+    version: '2.0.0',
+    date: '2026-11-30',
+    title: 'TRGVC Studio v2.0.0',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Changed',
+        items: [
+          'Full rebrand to TRGVC Studio with native Windows desktop Electron shell, NSIS setup.exe installer, and unified creative studios.',
+          'Video NLE transition duration slider, multi-select marquee batch deletion, and smarter lyric cue merging.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Full rebrand to TRGVC Studio with native Windows desktop Electron shell, NSIS setup.exe installer, and video/lyrics upgrades.',
+  },
+];
+

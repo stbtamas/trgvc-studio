@@ -9,11 +9,17 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -82,6 +88,15 @@ interface FirebaseContextValue {
   aiCreations: CloudAiCreationRecord[];
   signInWithGoogle: () => Promise<boolean>;
   signInWithGoogleRedirect: () => Promise<void>;
+  signInWithEmail: (input: { email: string; password: string }) => Promise<boolean>;
+  registerWithEmail: (input: {
+    displayName: string;
+    email: string;
+    password: string;
+  }) => Promise<{ ok: boolean; verificationSent: boolean }>;
+  sendPasswordReset: (email: string) => Promise<boolean>;
+  resendVerificationEmail: () => Promise<boolean>;
+  refreshCurrentUser: () => Promise<boolean>;
   signOutUser: () => Promise<void>;
   saveCloudProject: (input: {
     name: string;
@@ -127,7 +142,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const profileSyncInFlightRef = useRef<Map<string, Promise<boolean>>>(new Map());
 
   const ensureUserProfile = useCallback(async (u: User): Promise<boolean> => {
-    if (!u.emailVerified || !u.email) return false;
+    if (!u.email || u.isAnonymous) return false;
     const inflight = profileSyncInFlightRef.current.get(u.uid);
     if (inflight) return inflight;
 
@@ -352,6 +367,148 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const signInWithEmail = useCallback(
+    async (input: { email: string; password: string }): Promise<boolean> => {
+      setAuthBusy(true);
+      setAuthError(null);
+      setAuthErrorDetails(null);
+      try {
+        const result = await signInWithEmailAndPassword(
+          auth,
+          input.email.trim().toLowerCase(),
+          input.password
+        );
+        if (result.user) {
+          setUser(result.user);
+          void ensureUserProfile(result.user);
+        }
+        return true;
+      } catch (err) {
+        const formatted = formatFirebaseAuthError(
+          err,
+          typeof window !== 'undefined' ? window.location.hostname : '',
+          auth.app.options.projectId || ''
+        );
+        setAuthError(formatted.message);
+        setAuthErrorDetails(formatted);
+        return false;
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [ensureUserProfile]
+  );
+
+  const registerWithEmail = useCallback(
+    async (input: {
+      displayName: string;
+      email: string;
+      password: string;
+    }): Promise<{ ok: boolean; verificationSent: boolean }> => {
+      setAuthBusy(true);
+      setAuthError(null);
+      setAuthErrorDetails(null);
+      try {
+        const normalizedEmail = input.email.trim().toLowerCase();
+        const result = await createUserWithEmailAndPassword(auth, normalizedEmail, input.password);
+        let verificationSent = false;
+        if (result.user) {
+          const cleanName = input.displayName.trim().slice(0, 120);
+          if (cleanName) {
+            try {
+              await updateProfile(result.user, { displayName: cleanName });
+            } catch {
+              // Non-fatal profile name update
+            }
+          }
+          try {
+            await sendEmailVerification(result.user);
+            verificationSent = true;
+          } catch {
+            // Non-fatal verification email trigger
+          }
+          setUser(auth.currentUser ?? result.user);
+          void ensureUserProfile(auth.currentUser ?? result.user);
+        }
+        return { ok: true, verificationSent };
+      } catch (err) {
+        const formatted = formatFirebaseAuthError(
+          err,
+          typeof window !== 'undefined' ? window.location.hostname : '',
+          auth.app.options.projectId || ''
+        );
+        setAuthError(formatted.message);
+        setAuthErrorDetails(formatted);
+        return { ok: false, verificationSent: false };
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [ensureUserProfile]
+  );
+
+  const sendPasswordReset = useCallback(async (email: string): Promise<boolean> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthErrorDetails(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+      return true;
+    } catch (err) {
+      const formatted = formatFirebaseAuthError(
+        err,
+        typeof window !== 'undefined' ? window.location.hostname : '',
+        auth.app.options.projectId || ''
+      );
+      setAuthError(formatted.message);
+      setAuthErrorDetails(formatted);
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) return false;
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthErrorDetails(null);
+    try {
+      await sendEmailVerification(activeUser);
+      return true;
+    } catch (err) {
+      const formatted = formatFirebaseAuthError(
+        err,
+        typeof window !== 'undefined' ? window.location.hostname : '',
+        auth.app.options.projectId || ''
+      );
+      setAuthError(formatted.message);
+      setAuthErrorDetails(formatted);
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const refreshCurrentUser = useCallback(async (): Promise<boolean> => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) return false;
+    setAuthBusy(true);
+    try {
+      await reload(activeUser);
+      setUser(auth.currentUser ? ({ ...auth.currentUser } as User) : null);
+      if (auth.currentUser) {
+        void ensureUserProfile(auth.currentUser);
+      }
+      return Boolean(auth.currentUser?.emailVerified);
+    } catch {
+      return false;
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [ensureUserProfile]);
+
   const signOutUser = useCallback(async (): Promise<void> => {
     setAuthBusy(true);
     setAuthError(null);
@@ -471,7 +628,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       summary?: string;
       aspectRatio?: string;
     }): Promise<void> => {
-      if (!user || !user.emailVerified) return;
+      if (!user || !user.email || user.isAnonymous) return;
       try {
         if (profileReadyUid !== user.uid) {
           await ensureUserProfile(user);
@@ -532,6 +689,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       aiCreations,
       signInWithGoogle,
       signInWithGoogleRedirect,
+      signInWithEmail,
+      registerWithEmail,
+      sendPasswordReset,
+      resendVerificationEmail,
+      refreshCurrentUser,
       signOutUser,
       saveCloudProject,
       deleteCloudProject,
@@ -551,6 +713,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       aiCreations,
       signInWithGoogle,
       signInWithGoogleRedirect,
+      signInWithEmail,
+      registerWithEmail,
+      sendPasswordReset,
+      resendVerificationEmail,
+      refreshCurrentUser,
       signOutUser,
       saveCloudProject,
       deleteCloudProject,

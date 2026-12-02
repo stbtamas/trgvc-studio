@@ -2,13 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   APP_VERSION,
+  BUNDLED_CHANGELOG,
   cleanIpcErrorMessage,
   compareSemver,
+  computeNextReleaseVersion,
+  DEFAULT_GITHUB_REPO,
   detectAssetKind,
+  formatReleaseNotesLines,
   isAllowedGithubDownloadUrl,
   isNewerVersion,
   normalizeDesktopUpdateProgress,
   normalizeUpdateManifest,
+  parseChangelogMarkdown,
   parseGithubRepoInput,
   parseGithubTagFromRedirectUrl,
   parseSemver,
@@ -26,8 +31,9 @@ test('parseSemver and compareSemver handle v-prefixed and bare semantic versions
   assert.equal(compareSemver('v1.4.0', '1.4.0'), 0);
   assert.ok(compareSemver('1.3.9', '1.4.0') < 0);
 
-  assert.equal(isNewerVersion('2.0.1', APP_VERSION), true);
+  assert.equal(isNewerVersion('2.1.1', APP_VERSION), true);
   assert.equal(isNewerVersion(APP_VERSION, APP_VERSION), false);
+  assert.ok(parseGithubRepoInput(DEFAULT_GITHUB_REPO));
 });
 
 test('normalizeUpdateManifest supports direct manifest, GitHub ZIP, and prefers setup.exe installers', () => {
@@ -267,5 +273,74 @@ test('parseGithubExpandedAssetsHtml and parseGithubReleasesAtom resolve GitHub r
   assert.equal(atomRelease?.title, 'TRGVC Studio v2.3.0');
   assert.match(atomRelease?.notes || '', /Zero-rate-limit updater & unified desktop chrome/);
 });
+
+test('computeNextReleaseVersion guarantees a strictly newer version on every CI push and honors explicit v* tags', () => {
+  assert.equal(
+    computeNextReleaseVersion({ baseVersion: '2.1.0', refName: 'refs/tags/v2.4.0', runNumber: 42 }),
+    '2.4.0'
+  );
+  assert.equal(
+    computeNextReleaseVersion({ baseVersion: '2.1.0', refName: 'main', runNumber: 15 }),
+    '2.1.15'
+  );
+  assert.equal(
+    computeNextReleaseVersion({ baseVersion: '2.1.20', refName: 'main', runNumber: 15 }),
+    '2.1.21'
+  );
+  assert.equal(
+    computeNextReleaseVersion({ baseVersion: '2.1.0', refName: 'main' }),
+    '2.1.1'
+  );
+  assert.equal(
+    isNewerVersion(
+      computeNextReleaseVersion({ baseVersion: APP_VERSION, refName: 'main', runNumber: 3 }),
+      APP_VERSION
+    ),
+    true
+  );
+});
+
+test('formatReleaseNotesLines and parseChangelogMarkdown produce clean structured changelog entries', () => {
+  const formatted = formatReleaseNotesLines(
+    [
+      '## What is New',
+      '- **Zero-config updater** with `setup.exe` auto-install',
+      '- See [Release Docs](https://github.com/TRGVC/trgvc-studio)',
+      '---',
+      'Full Changelog: https://github.com/TRGVC/trgvc-studio/compare/v2.0.0...v2.1.0',
+    ].join('\n'),
+    5
+  );
+  assert.deepEqual(formatted, [
+    'What is New',
+    'Zero-config updater with setup.exe auto-install',
+    'See Release Docs',
+  ]);
+
+  const parsed = parseChangelogMarkdown(
+    `# Changelog
+
+## [2.2.0] - 2026-12-03
+### Added
+- **Built-in repo**: No typing needed.
+### Fixed
+- Sustained 4K GPU throughput.
+
+## [2.1.0] - 2026-12-02
+- Initial zero-config release.
+`
+  );
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].version, '2.2.0');
+  assert.equal(parsed[0].date, '2026-12-03');
+  assert.equal(parsed[0].sections.length, 2);
+  assert.equal(parsed[0].sections[0].heading, 'Added');
+  assert.equal(parsed[0].sections[0].items[0], 'Built-in repo: No typing needed.');
+  assert.equal(parsed[1].version, '2.1.0');
+  assert.equal(parsed[1].sections[0].items[0], 'Initial zero-config release.');
+
+  assert.ok(BUNDLED_CHANGELOG.some((entry) => entry.version === APP_VERSION));
+});
+
 
 

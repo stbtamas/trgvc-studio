@@ -41,6 +41,12 @@ app.commandLine.appendSwitch(
   'enable-features',
   'PlatformHEVCEncoderSupport,MediaFoundationHardwareVideoEncoder,CanvasOopRasterization'
 );
+// Prevent Windows Hello / Passkey / FedCM native dialog crashes inside Electron child OAuth popups
+// right after entering an email address on accounts.google.com.
+app.commandLine.appendSwitch(
+  'disable-features',
+  'WebAuthentication,FedCm,AutofillServerCommunication'
+);
 
 if (process.platform === 'win32') {
   app.setAppUserModelId(APP_USER_MODEL_ID);
@@ -163,9 +169,9 @@ function resolveAppIconPath() {
 function readAppVersion() {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT_DIR, 'package.json'), 'utf8'));
-    return String(pkg.version || '2.0.0');
+    return String(pkg.version || '2.1.0');
   } catch {
-    return '2.0.0';
+    return '2.1.0';
   }
 }
 
@@ -645,6 +651,9 @@ function createMainWindow(port) {
             nodeIntegration: false,
             contextIsolation: true,
             sandbox: true,
+            spellcheck: false,
+            backgroundThrottling: false,
+            disableBlinkFeatures: 'AutomationControlled',
           },
         },
       };
@@ -655,8 +664,8 @@ function createMainWindow(port) {
     return { action: 'deny' };
   });
 
-  // Harden every child auth popup: strip Electron token from User-Agent (avoids Google 403 disallowed_useragent)
-  // and restrict popup navigations/redirects strictly to Firebase/Google Auth or local app origin
+  // Harden every child auth popup: strip Electron token from User-Agent (avoids Google 403 disallowed_useragent),
+  // isolate popup renderer crashes so the main studio never crashes, and restrict navigations to auth/local origins
   win.webContents.on('did-create-window', (childWin) => {
     try {
       const cleanUa = sanitizeElectronUserAgentForGoogleAuth(childWin.webContents.getUserAgent());
@@ -666,6 +675,17 @@ function createMainWindow(port) {
     } catch {
       // Ignore UA override errors
     }
+
+    childWin.webContents.on('render-process-gone', (_event, details) => {
+      logDesktopCrashEvent('auth-popup-render-process-gone', details);
+      try {
+        if (!childWin.isDestroyed()) {
+          childWin.close();
+        }
+      } catch {
+        // Ignore close error
+      }
+    });
 
     const guardAuthNavigation = (event, targetUrl) => {
       if (
@@ -689,6 +709,8 @@ function createMainWindow(port) {
               nodeIntegration: false,
               contextIsolation: true,
               sandbox: true,
+              spellcheck: false,
+              disableBlinkFeatures: 'AutomationControlled',
             },
           },
         };
@@ -1326,6 +1348,7 @@ app.whenReady().then(async () => {
     const sanitizedFallbackUa = sanitizeElectronUserAgentForGoogleAuth(app.userAgentFallback || '');
     if (sanitizedFallbackUa) {
       app.userAgentFallback = sanitizedFallbackUa;
+      session.defaultSession.setUserAgent(sanitizedFallbackUa);
     }
 
     session.defaultSession.webRequest.onBeforeSendHeaders(
@@ -1333,10 +1356,12 @@ app.whenReady().then(async () => {
         urls: [
           'https://google.com/*',
           'https://*.google.com/*',
+          'https://*.youtube.com/*',
           'https://*.googleapis.com/*',
           'https://*.gstatic.com/*',
           'https://*.firebaseapp.com/*',
           'https://*.web.app/*',
+          'https://*.recaptcha.net/*',
         ],
       },
       (details, callback) => {

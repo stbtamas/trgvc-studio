@@ -61,6 +61,26 @@ test('isAllowedAuthPopupUrl and initial handoff allow Firebase & Google OAuth po
     desktopSecurity.isAllowedAuthPopupUrl('https://evil-google.com/phish'),
     false
   );
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://accounts.google.hu/v3/signin/identifier'),
+    true
+  );
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://accounts.google.co.uk/o/oauth2/auth'),
+    true
+  );
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://www.recaptcha.net/recaptcha/api2/anchor'),
+    true
+  );
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://evil-google.hu/phish'),
+    false
+  );
+  assert.equal(
+    desktopSecurity.isAllowedAuthPopupUrl('https://google.com.evil.com/phish'),
+    false
+  );
   assert.equal(desktopSecurity.isAllowedAuthPopupInitialUrl('about:blank'), true);
   assert.equal(desktopSecurity.isAllowedAuthPopupInitialUrl(''), true);
   assert.equal(

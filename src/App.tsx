@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clapperboard, Sparkles } from 'lucide-react';
+import { Clapperboard, Download, FileText, Loader2, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { AudioMasteringWorkspace } from './components/AudioMasteringWorkspace';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
@@ -20,14 +20,24 @@ import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { ApiKeySettingsModal } from './components/ApiKeySettingsModal';
 import { UpdateCenterModal } from './components/UpdateCenterModal';
 import { HardwareOptimizerModal } from './components/HardwareOptimizerModal';
+import { AuthModal, type AuthModalMode } from './components/AuthModal';
+import { ProductionNotesModal } from './components/ProductionNotesModal';
+import { StudioToolsModal } from './components/StudioToolsModal';
+import { PerformanceHud } from './components/PerformanceHud';
 import { BatchExportFloatingIndicator } from './components/BatchExportFloatingIndicator';
 import { useBatchExportQueue } from './hooks/useBatchExportQueue';
 import { useStudioModals } from './hooks/useStudioModals';
+import {
+  computeChecklistProgress,
+  createDefaultProductionNotes,
+  type ProductionNotesState,
+} from './utils/productionNotes';
 import { useWorkspaceState } from './hooks/useWorkspaceState';
 import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
 import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
+import { formatReleaseNotesLines } from './utils/appVersion';
 import { getTrgvcDesktopBridge } from './utils/desktopBridge';
 import { prepareSafeExportGpuMemory } from './utils/safeExportGc';
 import {
@@ -431,6 +441,23 @@ export default function App() {
     setIsAlbumBatchOpen,
     isModalOccludedRef,
   } = useStudioModals();
+
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalInitialMode, setAuthModalInitialMode] = useState<AuthModalMode>('signin');
+  const openAuthModal = useCallback((mode: AuthModalMode = 'signin') => {
+    setAuthModalInitialMode(mode);
+    setIsAuthModalOpen(true);
+  }, []);
+  const [isProductionNotesOpen, setIsProductionNotesOpen] = useState(false);
+  const [isStudioToolsOpen, setIsStudioToolsOpen] = useState(false);
+  const [showPerformanceHud, setShowPerformanceHud] = useState(false);
+  const [productionNotes, setProductionNotes] = useState<ProductionNotesState>(() =>
+    createDefaultProductionNotes()
+  );
+  const checklistProgress = useMemo(
+    () => computeChecklistProgress(productionNotes.items),
+    [productionNotes.items]
+  );
 
   const {
     savedProjects,
@@ -2765,6 +2792,37 @@ export default function App() {
         onSelect: () => setIsHardwareOptimizerOpen(true),
       },
       {
+        id: 'studio-toggle-performance-hud',
+        label: showPerformanceHud
+          ? 'Performance: Hide Live FPS & Memory Monitor'
+          : 'Performance: Show Live FPS & Memory Monitor',
+        category: 'GPU & Safe',
+        keywords: 'fps performance monitor hud memory gpu frame time',
+        isActive: showPerformanceHud,
+        onSelect: () => setShowPerformanceHud((v) => !v),
+      },
+      {
+        id: 'studio-account-auth',
+        label: 'Account: Sign In / Create Account (Email or Google)',
+        category: 'Navigation',
+        keywords: 'login sign in register email password google cloud account',
+        onSelect: () => openAuthModal('signin'),
+      },
+      {
+        id: 'studio-production-notes',
+        label: 'Studio: Open Release Checklist & Session Notes',
+        category: 'Navigation',
+        keywords: 'checklist notes release tasks timecode markdown production',
+        onSelect: () => setIsProductionNotesOpen(true),
+      },
+      {
+        id: 'studio-metronome-calibration',
+        label: 'Studio: Open Metronome, Tap-Tempo & Reference Tone',
+        category: 'Navigation',
+        keywords: 'metronome bpm tap tempo calibration a440 1khz pink noise reference',
+        onSelect: () => setIsStudioToolsOpen(true),
+      },
+      {
         id: 'gpu-profile-full',
         label: 'GPU Preview Profile: Full Quality (1080p · 60fps)',
         category: 'GPU & Safe',
@@ -4233,6 +4291,20 @@ export default function App() {
             savedProjectsCount={savedProjects.length}
             hasActiveAudio={Boolean(audioBlob)}
             activeTrackTitle={config.trackTitle || fileName || null}
+            appVersion={autoUpdate.appVersion}
+            updateAvailable={autoUpdate.serverUpdate.updateAvailable || autoUpdate.swUpdateReady}
+            latestUpdateVersion={autoUpdate.serverUpdate.latestVersion}
+            onOpenUpdateCenter={() => {
+              setIsUpdateCenterOpen(true);
+              void autoUpdate.checkForUpdates();
+            }}
+            onOpenAuthModal={openAuthModal}
+            onOpenProductionNotes={() => setIsProductionNotesOpen(true)}
+            onOpenStudioTools={() => setIsStudioToolsOpen(true)}
+            onOpenHardwareOptimizer={() => setIsHardwareOptimizerOpen(true)}
+            checklistCompletedCount={checklistProgress.completed}
+            checklistTotalCount={checklistProgress.total}
+            projectBpm={config.bpmOverride ?? estimatedBpm ?? 120}
           />
         ) : (
         <TopHeader
@@ -4361,10 +4433,16 @@ export default function App() {
               ? autoUpdate.serverUpdate.latestVersion
               : undefined
           }
+          onOpenAuthModal={openAuthModal}
+          onOpenProductionNotes={() => setIsProductionNotesOpen(true)}
+          onOpenStudioTools={() => setIsStudioToolsOpen(true)}
+          onOpenHardwareOptimizer={() => setIsHardwareOptimizerOpen(true)}
+          showPerformanceHud={showPerformanceHud}
+          onTogglePerformanceHud={() => setShowPerformanceHud((v) => !v)}
         />
         )}
 
-        {firebaseAuthError && !firebaseUser && (
+        {firebaseAuthError && !firebaseUser && !isAuthModalOpen && (
           <div
             role="alert"
             data-testid="auth-error-banner"
@@ -4372,7 +4450,7 @@ export default function App() {
           >
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="font-semibold text-amber-200">
-                Google Sign-In Issue
+                Sign-In Issue
                 {firebaseAuthErrorDetails?.code && firebaseAuthErrorDetails.code !== 'auth/unknown'
                   ? ` (${firebaseAuthErrorDetails.code})`
                   : ''}
@@ -4418,12 +4496,20 @@ export default function App() {
               )}
               <button
                 type="button"
+                data-testid="auth-open-modal-btn"
+                onClick={() => openAuthModal('signin')}
+                className="px-2.5 py-1 text-[11px] font-semibold rounded-[4px] bg-amber-400 hover:bg-amber-300 text-[#1b1407] transition-colors"
+              >
+                Email &amp; Sign-In Options
+              </button>
+              <button
+                type="button"
                 data-testid="auth-retry-popup-btn"
                 disabled={firebaseAuthBusy}
                 onClick={() => void signInWithGoogle()}
-                className="px-2.5 py-1 text-[11px] font-semibold rounded-[4px] bg-amber-400 hover:bg-amber-300 text-[#1b1407] disabled:opacity-50 transition-colors"
+                className="px-2.5 py-1 text-[11px] font-medium rounded-[4px] bg-white/10 hover:bg-white/15 border border-white/15 text-white disabled:opacity-50 transition-colors"
               >
-                {firebaseAuthBusy ? 'Signing in...' : 'Try Again'}
+                {firebaseAuthBusy ? 'Signing in...' : 'Retry Google'}
               </button>
               {firebaseAuthErrorDetails?.canOfferRedirectFallback && (
                 <button
@@ -4922,6 +5008,13 @@ export default function App() {
           hardwareSummary={hardwareReport?.summary ?? null}
           isHardwareAutoTuned={isHardwareAutoTuned}
           onOpenHardwareOptimizer={() => setIsHardwareOptimizerOpen(true)}
+          appVersion={autoUpdate.appVersion}
+          updateAvailable={autoUpdate.serverUpdate.updateAvailable || autoUpdate.swUpdateReady}
+          latestUpdateVersion={autoUpdate.serverUpdate.latestVersion}
+          onOpenUpdateCenter={() => {
+            setIsUpdateCenterOpen(true);
+            void autoUpdate.checkForUpdates();
+          }}
           onOpenWindowsInstaller={() => {
             setIsShortcutsOpen(false);
             setIsExportOpen(false);
@@ -4989,6 +5082,43 @@ export default function App() {
           onImportProjectJson={(file) => {
             void handleImportProjectJson(file);
           }}
+          onOpenAuthModal={openAuthModal}
+        />
+
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          initialMode={authModalInitialMode}
+          onClose={() => setIsAuthModalOpen(false)}
+        />
+
+        <ProductionNotesModal
+          isOpen={isProductionNotesOpen}
+          onClose={() => setIsProductionNotesOpen(false)}
+          projectName={activeProjectName || config.trackTitle || 'TRGVC Session'}
+          trackTitle={config.trackTitle}
+          artistName={config.artistName}
+          currentTimeSec={currentTime}
+          state={productionNotes}
+          onChangeState={setProductionNotes}
+          onResetState={() => setProductionNotes(createDefaultProductionNotes())}
+        />
+
+        <StudioToolsModal
+          isOpen={isStudioToolsOpen}
+          onClose={() => setIsStudioToolsOpen(false)}
+          projectBpm={config.bpmOverride ?? estimatedBpm ?? 120}
+          onApplyBpmToProject={(nextBpm) => {
+            updateConfigWithHistory({ bpmOverride: nextBpm }, true);
+            showTemporaryProjectFeedback('ok', `Applied ${nextBpm} BPM to project tempo`);
+          }}
+        />
+
+        <PerformanceHud
+          visible={showPerformanceHud}
+          onClose={() => setShowPerformanceHud(false)}
+          gpuProfile={config.gpuPerformanceProfile ?? 'balanced'}
+          resolutionLabel={config.aspectRatio}
+          targetFps={config.exportFps ?? 60}
         />
 
         <WindowsInstallerModal
@@ -5202,84 +5332,172 @@ export default function App() {
 
         {!isUpdateBannerDismissed &&
           !isUpdateCenterOpen &&
-          (autoUpdate.swUpdateReady || autoUpdate.serverUpdate.updateAvailable) && (
-            <div
-              role="status"
-              data-testid="app-update-banner"
-              className="fixed bottom-10 right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)] rounded-lg bg-[#10131b] border border-[#00d8ff]/55 px-3.5 py-3 text-xs text-[#f5f5f8] shadow-2xl space-y-2"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="space-y-0.5 min-w-0">
-                  <div className="font-semibold text-[#f5f5f8]">
-                    {autoUpdate.serverUpdate.updateAvailable
-                      ? `TRGVC Studio v${autoUpdate.serverUpdate.latestVersion} available on GitHub`
-                      : 'New TRGVC Studio update ready'}
+          (autoUpdate.swUpdateReady || autoUpdate.serverUpdate.updateAvailable) && (() => {
+            const isGithubUpdate = autoUpdate.serverUpdate.updateAvailable;
+            const isInstalling =
+              autoUpdate.installProgress.status === 'downloading' ||
+              autoUpdate.installProgress.status === 'installing';
+            const notesLines = formatReleaseNotesLines(autoUpdate.serverUpdate.notes, 6);
+            const assetBytes = autoUpdate.serverUpdate.assetSizeBytes;
+            const sizeLabel =
+              assetBytes && assetBytes > 0
+                ? `${(assetBytes / (1024 * 1024)).toFixed(1)} MB`
+                : null;
+
+            return (
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="app-update-prompt-title"
+                data-testid="app-update-prompt"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+              >
+                <div className="w-full max-w-lg rounded-xl bg-[#10131b] border border-[#00d8ff]/45 shadow-2xl overflow-hidden text-[#f5f5f8]">
+                  {/* Prompt Header */}
+                  <div className="flex items-center justify-between gap-3 px-5 py-3.5 bg-[#141824] border-b border-[rgba(234,241,255,0.09)]">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-[#00d8ff]/15 border border-[#00d8ff]/35 flex items-center justify-center shrink-0">
+                        <Download className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <h2
+                          id="app-update-prompt-title"
+                          className="text-sm font-semibold text-[#f5f5f8] truncate"
+                        >
+                          {isGithubUpdate
+                            ? `New Update Available — v${autoUpdate.serverUpdate.latestVersion}`
+                            : 'New TRGVC Studio Update Ready'}
+                        </h2>
+                        <p className="text-[11px] font-mono text-[#98a1b5] truncate">
+                          v{autoUpdate.appVersion}
+                          {isGithubUpdate ? ` → v${autoUpdate.serverUpdate.latestVersion}` : ''}
+                          {sizeLabel ? ` · ${sizeLabel}` : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label="Close update prompt"
+                      onClick={() => setIsUpdateBannerDismissed(true)}
+                      className="p-1.5 rounded-md text-[#98a1b5] hover:text-[#f5f5f8] hover:bg-white/5 transition-colors"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
                   </div>
-                  <p className="text-[11px] text-[#a7b0c4] line-clamp-2 leading-snug">
-                    {autoUpdate.installProgress.status !== 'idle'
-                      ? autoUpdate.installProgress.message
-                      : autoUpdate.serverUpdate.notes ||
-                        'Update directly from inside the app to get the latest fixes and features.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  data-testid="app-update-dismiss-btn"
-                  aria-label="Dismiss update notification"
-                  onClick={() => setIsUpdateBannerDismissed(true)}
-                  className="text-[#8e97ab] hover:text-white px-1 leading-none text-sm"
-                >
-                  ×
-                </button>
-              </div>
 
-              {(autoUpdate.installProgress.status === 'downloading' ||
-                autoUpdate.installProgress.status === 'installing') && (
-                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#00d8ff] transition-all duration-300"
-                    style={{
-                      width: `${Math.max(6, Math.min(100, autoUpdate.installProgress.percent))}%`,
-                    }}
-                  />
-                </div>
-              )}
+                  {/* Prompt Body + Changelog */}
+                  <div className="p-5 space-y-4">
+                    <p className="text-xs text-[#cbd3e3] leading-relaxed">
+                      A newer version of TRGVC Studio is ready. Would you like to download and install it now?
+                    </p>
 
-              <div className="flex items-center justify-end gap-2 pt-0.5">
-                <button
-                  type="button"
-                  data-testid="app-update-details-btn"
-                  onClick={() => setIsUpdateCenterOpen(true)}
-                  className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-[11px] font-medium text-[#d7dfef] transition-colors"
-                >
-                  Details
-                </button>
-                <button
-                  type="button"
-                  data-testid="app-update-now-btn"
-                  disabled={
-                    autoUpdate.installProgress.status === 'downloading' ||
-                    autoUpdate.installProgress.status === 'installing'
-                  }
-                  onClick={() => {
-                    if (autoUpdate.swUpdateReady && !autoUpdate.serverUpdate.updateAvailable) {
-                      void autoUpdate.applySwUpdate();
-                    } else {
-                      void autoUpdate.installUpdate();
-                    }
-                  }}
-                  className="px-3 py-1 rounded bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-60 text-[11px] font-bold text-[#07141d] transition-colors"
-                >
-                  {autoUpdate.installProgress.status === 'downloading' ||
-                  autoUpdate.installProgress.status === 'installing'
-                    ? `Updating ${autoUpdate.installProgress.percent}%`
-                    : autoUpdate.swUpdateReady && !autoUpdate.serverUpdate.updateAvailable
-                      ? 'Reload Now'
-                      : 'Update Now'}
-                </button>
+                    <div
+                      data-testid="app-update-prompt-changelog"
+                      className="p-3.5 rounded-lg bg-[#090c13] border border-[rgba(234,241,255,0.1)] space-y-2"
+                    >
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#e4e9f5]">
+                        <FileText className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                        <span>
+                          What&apos;s New in v
+                          {isGithubUpdate
+                            ? autoUpdate.serverUpdate.latestVersion
+                            : autoUpdate.appVersion}
+                        </span>
+                      </div>
+                      {notesLines.length > 0 ? (
+                        <ul className="space-y-1.5 text-[11.5px] text-[#cbd3e3] leading-relaxed list-disc pl-4 max-h-44 overflow-y-auto studio-scroll">
+                          {notesLines.map((line, idx) => (
+                            <li key={idx}>{line}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-[11.5px] text-[#a7b0c4] leading-relaxed">
+                          Includes the latest performance improvements, bug fixes, and new creative studio tools.
+                        </p>
+                      )}
+                    </div>
+
+                    {autoUpdate.installProgress.status !== 'idle' && (
+                      <div
+                        data-testid="app-update-prompt-progress"
+                        className="p-3 rounded-md bg-[#090c13] border border-[#00d8ff]/35 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#d9e4f5]">
+                          <span>{autoUpdate.installProgress.message}</span>
+                          {autoUpdate.installProgress.status !== 'error' && (
+                            <span className="font-mono tabular-nums">
+                              {autoUpdate.installProgress.percent}%
+                            </span>
+                          )}
+                        </div>
+                        {autoUpdate.installProgress.status !== 'error' && (
+                          <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#00d8ff] transition-all duration-300"
+                              style={{
+                                width: `${Math.max(6, Math.min(100, autoUpdate.installProgress.percent))}%`,
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Action Buttons */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        data-testid="app-update-details-btn"
+                        onClick={() => setIsUpdateCenterOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-[#d7dfef] transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                        <span>Full Changelog</span>
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid="app-update-dismiss-btn"
+                          onClick={() => setIsUpdateBannerDismissed(true)}
+                          className="px-3.5 py-2 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-[#cbd3e3] transition-colors"
+                        >
+                          Later
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="app-update-now-btn"
+                          disabled={isInstalling}
+                          onClick={() => {
+                            if (autoUpdate.swUpdateReady && !isGithubUpdate) {
+                              void autoUpdate.applySwUpdate();
+                            } else {
+                              void autoUpdate.installUpdate();
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#00d8ff] hover:bg-[#7ae8ff] disabled:opacity-60 text-xs font-bold text-[#07141d] transition-colors"
+                        >
+                          {isInstalling ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {isInstalling
+                              ? `Updating ${autoUpdate.installProgress.percent}%`
+                              : autoUpdate.swUpdateReady && !isGithubUpdate
+                                ? 'Reload Now'
+                                : 'Update Now'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
         <BatchExportFloatingIndicator
           controller={batchExport}

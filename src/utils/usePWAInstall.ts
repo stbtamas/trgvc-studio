@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import {
   APP_VERSION,
+  BUNDLED_CHANGELOG,
   cleanIpcErrorMessage,
+  DEFAULT_GITHUB_REPO,
   isAllowedGithubDownloadUrl,
   isNewerVersion,
   normalizeDesktopUpdateProgress,
+  type ChangelogEntry,
 } from './appVersion';
 import { getTrgvcDesktopBridge } from './desktopBridge';
 
@@ -21,6 +24,8 @@ export interface ServerUpdateStatus {
   autoUpdateEnabled: boolean;
   manifestConfigured: boolean;
   githubRepo?: string;
+  builtInRepo?: string;
+  usingBuiltInRepo?: boolean;
   downloadUrl?: string;
   installerUrl?: string;
   zipDownloadUrl?: string;
@@ -31,6 +36,7 @@ export interface ServerUpdateStatus {
   publishedAt?: string;
   changelogUrl?: string;
   notes?: string;
+  changelogEntries?: ChangelogEntry[];
   runtimeMode?: 'desktop' | 'web';
   canInstallInApp?: boolean;
   checkedAt?: string;
@@ -152,25 +158,46 @@ export function useAppAutoUpdate() {
   const [serverUpdate, setServerUpdate] = useState<ServerUpdateStatus>(() => {
     const previewVersion = readPreviewUpdateParam();
     if (previewVersion && isNewerVersion(previewVersion, APP_VERSION)) {
+      const previewEntry: ChangelogEntry = {
+        version: previewVersion,
+        date: new Date().toISOString().slice(0, 10),
+        title: `TRGVC Studio v${previewVersion}`,
+        source: 'github',
+        sections: [
+          {
+            heading: "What's New",
+            items: [
+              'Zero-config built-in GitHub updater with automatic version numbering on every release.',
+              'Sustained 4K 60fps Max GPU export utilization with parallel GPU worker step-down protection.',
+              'AI Image Upscaling (16:9 & 9:16, 720p–2160p) plus free custom pixel sizing.',
+            ],
+          },
+        ],
+        rawNotes:
+          '- Zero-config built-in GitHub updater with automatic version numbering on every release.\n- Sustained 4K 60fps Max GPU export utilization with parallel GPU worker step-down protection.\n- AI Image Upscaling (16:9 & 9:16, 720p–2160p) plus free custom pixel sizing.',
+        changelogUrl: `https://github.com/${DEFAULT_GITHUB_REPO}/releases/tag/v${previewVersion}`,
+      };
       return {
         currentVersion: APP_VERSION,
         latestVersion: previewVersion,
         updateAvailable: true,
         autoUpdateEnabled: true,
         manifestConfigured: true,
-        githubRepo: 'TRGVC/trgvc-studio',
+        githubRepo: DEFAULT_GITHUB_REPO,
+        builtInRepo: DEFAULT_GITHUB_REPO,
+        usingBuiltInRepo: true,
         releaseName: `TRGVC Studio v${previewVersion}`,
         tagName: `v${previewVersion}`,
         assetName: `TRGVC-Studio-Setup-${previewVersion}.exe`,
         assetSizeBytes: 118_400_000,
-        downloadUrl: `https://github.com/TRGVC/trgvc-studio/releases/download/v${previewVersion}/setup.exe`,
-        installerUrl: `https://github.com/TRGVC/trgvc-studio/releases/download/v${previewVersion}/setup.exe`,
-        changelogUrl: `https://github.com/TRGVC/trgvc-studio/releases/tag/v${previewVersion}`,
-        notes:
-          'Safe Export pre-flight GPU texture GC, faster NVENC encoding, and direct GitHub in-app updates.',
+        downloadUrl: `https://github.com/${DEFAULT_GITHUB_REPO}/releases/download/v${previewVersion}/setup.exe`,
+        installerUrl: `https://github.com/${DEFAULT_GITHUB_REPO}/releases/download/v${previewVersion}/setup.exe`,
+        changelogUrl: `https://github.com/${DEFAULT_GITHUB_REPO}/releases/tag/v${previewVersion}`,
+        notes: previewEntry.rawNotes,
+        changelogEntries: [previewEntry, ...BUNDLED_CHANGELOG],
         canInstallInApp: true,
         checkedAt: new Date().toISOString(),
-        message: `New GitHub release v${previewVersion} is available.`,
+        message: `New version v${previewVersion} is available.`,
       };
     }
     return {
@@ -178,7 +205,11 @@ export function useAppAutoUpdate() {
       latestVersion: APP_VERSION,
       updateAvailable: false,
       autoUpdateEnabled: true,
-      manifestConfigured: false,
+      manifestConfigured: true,
+      githubRepo: DEFAULT_GITHUB_REPO,
+      builtInRepo: DEFAULT_GITHUB_REPO,
+      usingBuiltInRepo: true,
+      changelogEntries: BUNDLED_CHANGELOG,
     };
   });
 
@@ -258,10 +289,18 @@ export function useAppAutoUpdate() {
             return {
               ...prev,
               githubRepo: data.githubRepo || prev.githubRepo,
+              builtInRepo: data.builtInRepo || prev.builtInRepo,
+              usingBuiltInRepo: data.usingBuiltInRepo ?? prev.usingBuiltInRepo,
               autoUpdateEnabled: data.autoUpdateEnabled,
             };
           }
-          return data;
+          return {
+            ...data,
+            changelogEntries:
+              Array.isArray(data.changelogEntries) && data.changelogEntries.length > 0
+                ? data.changelogEntries
+                : prev.changelogEntries ?? BUNDLED_CHANGELOG,
+          };
         });
         return data;
       }
@@ -296,12 +335,16 @@ export function useAppAutoUpdate() {
         if (cfgRes.ok) {
           const cfg = (await cfgRes.json()) as {
             githubRepo?: string;
+            builtInRepo?: string;
+            usingBuiltInRepo?: boolean;
             autoCheck?: boolean;
             runtimeMode?: 'desktop' | 'web';
           };
           setServerUpdate((prev) => ({
             ...prev,
             githubRepo: cfg.githubRepo || prev.githubRepo,
+            builtInRepo: cfg.builtInRepo || prev.builtInRepo,
+            usingBuiltInRepo: cfg.usingBuiltInRepo ?? prev.usingBuiltInRepo,
             autoUpdateEnabled: cfg.autoCheck !== false,
             runtimeMode: cfg.runtimeMode || prev.runtimeMode,
           }));

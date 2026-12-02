@@ -5,6 +5,7 @@ import {
   Bookmark,
   Check,
   Clapperboard,
+  ClipboardCheck,
   Cloud,
   Cpu,
   Disc3,
@@ -14,7 +15,9 @@ import {
   FileText,
   Film,
   FolderOpen,
+  Gauge,
   Headphones,
+  Home,
   ImagePlus,
   KeyRound,
   Keyboard,
@@ -28,11 +31,13 @@ import {
   Music2,
   PanelLeft,
   PanelRight,
+  Radio,
   Redo2,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Sun,
@@ -55,12 +60,13 @@ import {
   type TrgvcDesktopWindowState,
 } from '../utils/desktopBridge';
 import { GPU_PERFORMANCE_PROFILES } from '../utils/gpuResourceOptimizer';
+import type { AuthModalMode } from './AuthModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
 
 export type MobilePaneId = 'stage' | 'customize' | 'lyrics';
 export type StudioPrimarySection = 'audio' | 'video' | 'picture' | 'ai';
-type MenuId = 'file' | 'edit' | 'view' | 'help' | 'account';
+type MenuId = 'file' | 'edit' | 'studio' | 'view' | 'performance' | 'help' | 'account';
 
 interface TopHeaderProps {
   activeSection: StudioPrimarySection;
@@ -108,6 +114,12 @@ interface TopHeaderProps {
   onOpenUpdateCenter?: () => void;
   updateAvailable?: boolean;
   latestUpdateVersion?: string;
+  onOpenAuthModal?: (mode?: AuthModalMode) => void;
+  onOpenProductionNotes?: () => void;
+  onOpenStudioTools?: () => void;
+  onOpenHardwareOptimizer?: () => void;
+  showPerformanceHud?: boolean;
+  onTogglePerformanceHud?: () => void;
 }
 
 export function TopHeader({
@@ -153,6 +165,12 @@ export function TopHeader({
   onOpenUpdateCenter,
   updateAvailable = false,
   latestUpdateVersion,
+  onOpenAuthModal,
+  onOpenProductionNotes,
+  onOpenStudioTools,
+  onOpenHardwareOptimizer,
+  showPerformanceHud = false,
+  onTogglePerformanceHud,
 }: TopHeaderProps) {
   const {
     user,
@@ -251,6 +269,14 @@ export function TopHeader({
     action();
   };
 
+  const openSignInFlow = (mode: AuthModalMode = 'signin') => {
+    if (onOpenAuthModal) {
+      onOpenAuthModal(mode);
+    } else {
+      void signInWithGoogle();
+    }
+  };
+
   const menuButtonClass = (id: MenuId) =>
     `inline-flex items-center h-7 px-2 text-[11.5px] font-medium rounded-[4px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--studio-accent)] ${
       openMenu === id
@@ -259,13 +285,13 @@ export function TopHeader({
     }`;
 
   const menuItemClass =
-    'w-full flex items-center justify-between gap-3 px-3 py-1.5 text-[11.5px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/20 transition-colors text-left';
+    'w-full flex items-center justify-between gap-3 px-3 py-1.5 text-[11.5px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/15 transition-colors text-left';
+
+  const menuSectionHeaderClass =
+    'px-3 pt-1.5 pb-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]';
 
   const dropdownPanelClass =
-    'absolute left-0 top-full mt-1 w-64 rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50';
-
-  const iconActionBtnClass =
-    'inline-flex items-center justify-center h-7 w-7 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/80 rounded-[4px] transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--studio-accent)]';
+    'absolute left-0 top-full mt-1 w-64 rounded-[6px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50';
 
   const primarySections: Array<{
     id: StudioPrimarySection;
@@ -293,7 +319,7 @@ export function TopHeader({
         isNativeDesktop ? 'trgvc-drag-region' : ''
       } ${isWindowsDesktop ? 'pr-[148px]' : 'pr-3'}`}
     >
-      {/* Zone 1: Single Brand Mark (clicks back to clean Home Launcher) + Clean 4-Item Native Menu Bar */}
+      {/* Zone 1: Brand Lockup + Clean 6-Menu Native Workstation Menu Bar */}
       <div className="trgvc-no-drag flex items-center gap-2 min-w-0">
         <a
           href="#home"
@@ -314,16 +340,16 @@ export function TopHeader({
         </a>
 
         <span
-          className="hidden md:block h-4 w-px bg-[var(--studio-border-strong)] shrink-0"
+          className="hidden lg:block h-4 w-px bg-[var(--studio-border-strong)] shrink-0"
           aria-hidden="true"
         />
 
-        {/* Workstation Menu Bar: File | Edit | View | Help */}
+        {/* Organized 6-Menu Workstation Bar: File | Edit | Studio | View | Performance | Help */}
         <div
           ref={menuBarRef}
           role="menubar"
           aria-label="Studio menu bar"
-          className="hidden md:flex items-center gap-0.5 shrink-0"
+          className="hidden lg:flex items-center gap-0.5 shrink-0"
         >
           {/* FILE */}
           <div className="relative">
@@ -342,6 +368,24 @@ export function TopHeader({
 
             {openMenu === 'file' && (
               <div role="menu" data-testid="menu-file-dropdown" className={dropdownPanelClass}>
+                {onReturnHome && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="menu-file-home"
+                      onClick={() => runMenuAction(onReturnHome)}
+                      className={menuItemClass}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Home className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                        <span>Start Page / Studio Chooser</span>
+                      </span>
+                    </button>
+                    <div className="my-1 border-t border-[var(--studio-border)]" />
+                  </>
+                )}
+
                 <button
                   type="button"
                   role="menuitem"
@@ -565,21 +609,7 @@ export function TopHeader({
                   </>
                 )}
 
-                {onOpenProTools && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid="menu-edit-pro-tools"
-                    onClick={() => runMenuAction(onOpenProTools)}
-                    className={menuItemClass}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
-                      <span>Studio Pro Workbench...</span>
-                    </span>
-                    <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Shift+P</kbd>
-                  </button>
-                )}
+                <div className={menuSectionHeaderClass}>Audio &amp; Visualizer Modules</div>
                 <button
                   type="button"
                   role="menuitem"
@@ -613,9 +643,6 @@ export function TopHeader({
                     <span>Audio Track &amp; Trim</span>
                   </span>
                 </button>
-
-                <div className="my-1 border-t border-[var(--studio-border)]" />
-
                 <button
                   type="button"
                   role="menuitem"
@@ -738,6 +765,157 @@ export function TopHeader({
             )}
           </div>
 
+          {/* STUDIO (Workspaces + Production Utilities) */}
+          <div className="relative">
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'studio'}
+              data-testid="menu-studio-btn"
+              onClick={() => handleMenuButtonClick('studio')}
+              onMouseEnter={() => handleMenuButtonMouseEnter('studio')}
+              className={menuButtonClass('studio')}
+            >
+              <span>Studio</span>
+            </button>
+
+            {openMenu === 'studio' && (
+              <div role="menu" data-testid="menu-studio-dropdown" className={dropdownPanelClass}>
+                <div className={menuSectionHeaderClass}>Workspaces</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runMenuAction(() => onSelectSection('audio'))}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Music2 className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Audio Mastering Studio</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Alt+1</kbd>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() =>
+                    runMenuAction(() => {
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('editor');
+                    })
+                  }
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Clapperboard className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Video Editor (NLE)</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Alt+2</kbd>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() =>
+                    runMenuAction(() => {
+                      onSelectSection('video');
+                      onSelectVideoSubMode?.('visualizer');
+                    })
+                  }
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    <span>Song &amp; Visualizer Stage</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runMenuAction(() => onSelectSection('picture'))}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Aperture className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Photo Darkroom &amp; Upscaler</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Alt+3</kbd>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runMenuAction(() => onSelectSection('ai'))}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Wand2 className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>AI Creative Lab</span>
+                  </span>
+                  <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Alt+4</kbd>
+                </button>
+
+                <div className="my-1 border-t border-[var(--studio-border)]" />
+                <div className={menuSectionHeaderClass}>Production Tools</div>
+
+                {onOpenProductionNotes && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-studio-production-notes"
+                    onClick={() => runMenuAction(onOpenProductionNotes)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ClipboardCheck className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>Release Checklist &amp; Notes...</span>
+                    </span>
+                  </button>
+                )}
+                {onOpenStudioTools && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-studio-audio-tools"
+                    onClick={() => runMenuAction(onOpenStudioTools)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Radio className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>Metronome &amp; Calibration...</span>
+                    </span>
+                  </button>
+                )}
+                {onOpenProTools && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-edit-pro-tools"
+                    onClick={() => runMenuAction(onOpenProTools)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Sliders className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                      <span>Studio Pro Workbench...</span>
+                    </span>
+                    <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Shift+P</kbd>
+                  </button>
+                )}
+                {onOpenAlbumBatch && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMenuAction(onOpenAlbumBatch)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Disc3 className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                      <span>Album &amp; Multi-File Batch...</span>
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* VIEW */}
           <div className="relative">
             <button
@@ -755,6 +933,7 @@ export function TopHeader({
 
             {openMenu === 'view' && (
               <div role="menu" data-testid="menu-view-dropdown" className={dropdownPanelClass}>
+                <div className={menuSectionHeaderClass}>Panels &amp; Guides</div>
                 <button
                   type="button"
                   role="menuitem"
@@ -795,9 +974,7 @@ export function TopHeader({
                 {onSelectWorkspaceLayout && (
                   <>
                     <div className="my-1 border-t border-[var(--studio-border)]" />
-                    <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
-                      Visualizer Layout Preset
-                    </div>
+                    <div className={menuSectionHeaderClass}>Visualizer Layout Preset</div>
                     {(
                       [
                         { id: 'balanced', label: 'Balanced 3-Column' },
@@ -828,38 +1005,14 @@ export function TopHeader({
                   </>
                 )}
 
-                {onChangeGpuProfile && (
-                  <>
-                    <div className="my-1 border-t border-[var(--studio-border)]" />
-                    <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
-                      GPU Preview Profile
-                    </div>
-                    {GPU_PERFORMANCE_PROFILES.map((prof) => (
-                      <button
-                        key={prof.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => runMenuAction(() => onChangeGpuProfile(prof.id))}
-                        className={menuItemClass}
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <Cpu className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                          <span>{prof.label}</span>
-                        </span>
-                        {gpuProfile === prof.id && (
-                          <Check className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
-                        )}
-                      </button>
-                    ))}
-                  </>
-                )}
-
                 <div className="my-1 border-t border-[var(--studio-border)]" />
+                <div className={menuSectionHeaderClass}>Appearance</div>
 
                 {onToggleStudioTheme && (
                   <button
                     type="button"
                     role="menuitem"
+                    data-testid="menu-view-theme-toggle"
                     onClick={() => runMenuAction(onToggleStudioTheme)}
                     className={menuItemClass}
                   >
@@ -903,6 +1056,84 @@ export function TopHeader({
             )}
           </div>
 
+          {/* PERFORMANCE */}
+          <div className="relative">
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'performance'}
+              data-testid="menu-performance-btn"
+              onClick={() => handleMenuButtonClick('performance')}
+              onMouseEnter={() => handleMenuButtonMouseEnter('performance')}
+              className={menuButtonClass('performance')}
+            >
+              <span>Performance</span>
+            </button>
+
+            {openMenu === 'performance' && (
+              <div role="menu" data-testid="menu-performance-dropdown" className={dropdownPanelClass}>
+                {onChangeGpuProfile && (
+                  <>
+                    <div className={menuSectionHeaderClass}>GPU Preview &amp; Export Profile</div>
+                    {GPU_PERFORMANCE_PROFILES.map((prof) => (
+                      <button
+                        key={prof.id}
+                        type="button"
+                        role="menuitem"
+                        data-testid={`menu-gpu-profile-${prof.id}`}
+                        onClick={() => runMenuAction(() => onChangeGpuProfile(prof.id))}
+                        className={menuItemClass}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Cpu className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                          <span>{prof.label}</span>
+                        </span>
+                        {gpuProfile === prof.id && (
+                          <Check className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                        )}
+                      </button>
+                    ))}
+                    <div className="my-1 border-t border-[var(--studio-border)]" />
+                  </>
+                )}
+
+                {onTogglePerformanceHud && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-performance-hud-toggle"
+                    onClick={() => runMenuAction(onTogglePerformanceHud)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Gauge className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <span>Live FPS &amp; Memory Monitor</span>
+                    </span>
+                    {showPerformanceHud && (
+                      <Check className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+
+                {onOpenHardwareOptimizer && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-performance-hardware-optimizer"
+                    onClick={() => runMenuAction(onOpenHardwareOptimizer)}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Sliders className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                      <span>Hardware &amp; NVENC Optimizer...</span>
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* HELP */}
           <div className="relative">
             <button
@@ -920,6 +1151,19 @@ export function TopHeader({
 
             {openMenu === 'help' && (
               <div role="menu" data-testid="menu-help-dropdown" className={dropdownPanelClass}>
+                <div className={menuSectionHeaderClass}>Account &amp; Credentials</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-help-account"
+                  onClick={() => runMenuAction(() => openSignInFlow('signin'))}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    <span>{user ? 'Account & Cloud Sync...' : 'Sign In / Create Account...'}</span>
+                  </span>
+                </button>
                 {onOpenApiKeySettings && (
                   <button
                     type="button"
@@ -929,11 +1173,15 @@ export function TopHeader({
                     className={menuItemClass}
                   >
                     <span className="inline-flex items-center gap-2">
-                      <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      <KeyRound className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                       <span>Gemini API Key...</span>
                     </span>
                   </button>
                 )}
+
+                <div className="my-1 border-t border-[var(--studio-border)]" />
+                <div className={menuSectionHeaderClass}>Updates &amp; Guides</div>
+
                 {onOpenUpdateCenter && (
                   <button
                     type="button"
@@ -971,9 +1219,6 @@ export function TopHeader({
                     </span>
                   </button>
                 )}
-
-                <div className="my-1 border-t border-[var(--studio-border)]" />
-
                 <button
                   type="button"
                   role="menuitem"
@@ -982,7 +1227,7 @@ export function TopHeader({
                   className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
-                    <FileText className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                    <FileText className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     <span>README &amp; Instructions Guide</span>
                   </span>
                 </button>
@@ -1057,7 +1302,7 @@ export function TopHeader({
         {/* Quiet ephemeral feedback toast */}
         {projectSyncFeedback && (
           <span
-            className={`hidden xl:inline text-[11px] font-medium truncate max-w-[180px] ${
+            className={`hidden 2xl:inline text-[11px] font-medium truncate max-w-[160px] ${
               projectSyncFeedback.kind === 'ok' ? 'text-emerald-400' : 'text-red-400'
             }`}
           >
@@ -1135,7 +1380,7 @@ export function TopHeader({
         )}
       </div>
 
-      {/* Zone 3: Disciplined, Zero-Duplicate Utility & Primary Export Bar */}
+      {/* Zone 3: Focused Utility Bar (Search + Account + Export) */}
       <div className="trgvc-no-drag flex items-center gap-1.5 shrink-0">
         <input
           ref={importInputRef}
@@ -1159,40 +1404,11 @@ export function TopHeader({
             data-testid="open-command-palette-btn"
             onClick={onOpenCommandPalette}
             aria-label="Search tools and presets (Ctrl+K)"
-            title="Search Tools & Presets (Ctrl+K)"
-            className={iconActionBtnClass}
+            title="Command Palette & Tool Search (Ctrl+K)"
+            className="inline-flex items-center gap-1.5 h-7 px-2 text-[11px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-[4px] transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        )}
-
-        {onOpenApiKeySettings && (
-          <button
-            type="button"
-            data-testid="open-api-key-btn"
-            onClick={onOpenApiKeySettings}
-            aria-label="Configure Gemini API Key"
-            title="Gemini API Key Settings"
-            className={iconActionBtnClass}
-          >
-            <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        )}
-
-        {onToggleStudioTheme && (
-          <button
-            type="button"
-            data-testid="header-theme-toggle-btn"
-            onClick={onToggleStudioTheme}
-            aria-label={studioTheme === 'dark' ? 'Switch to Light Studio Theme' : 'Switch to Dark Studio Theme'}
-            title={studioTheme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-            className={iconActionBtnClass}
-          >
-            {studioTheme === 'dark' ? (
-              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-            ) : (
-              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-            )}
+            <span className="hidden xl:inline font-mono text-[10px]">Ctrl+K</span>
           </button>
         )}
 
@@ -1216,7 +1432,7 @@ export function TopHeader({
           aria-hidden="true"
         />
 
-        {/* Cloud Auth / Google Sign-In */}
+        {/* Account / Unified Sign-In (Email + Google) */}
         <div ref={accountMenuRef} className="relative shrink-0">
           {user ? (
             <>
@@ -1237,15 +1453,15 @@ export function TopHeader({
                 ) : (
                   <UserIcon className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                 )}
-                <span className="hidden xl:inline max-w-[84px] truncate">
-                  {user.displayName?.split(' ')[0] || 'Account'}
+                <span className="hidden xl:inline max-w-[92px] truncate">
+                  {user.displayName?.split(' ')[0] || user.email?.split('@')[0] || 'Account'}
                 </span>
               </button>
               {openMenu === 'account' && (
                 <div
                   role="menu"
                   data-testid="header-account-dropdown"
-                  className="absolute right-0 top-full mt-1 w-60 rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50"
+                  className="absolute right-0 top-full mt-1 w-64 rounded-[6px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50"
                 >
                   <div className="px-3 py-2 border-b border-[var(--studio-border)]">
                     <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
@@ -1254,7 +1470,21 @@ export function TopHeader({
                     <div className="text-[11px] text-[var(--studio-ink-muted)] truncate">
                       {user.email}
                     </div>
+                    <div className="text-[10px] font-mono text-[var(--studio-ink-muted)] mt-0.5">
+                      {user.emailVerified ? 'Verified account' : 'Verification email pending'}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => runMenuAction(() => openSignInFlow('signin'))}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                      <span>Account &amp; Security</span>
+                    </span>
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
@@ -1262,10 +1492,11 @@ export function TopHeader({
                     className={menuItemClass}
                   >
                     <span className="inline-flex items-center gap-2">
-                      <Cloud className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                      <Cloud className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                       <span>Cloud Projects ({cloudProjects.length})</span>
                     </span>
                   </button>
+                  <div className="my-1 border-t border-[var(--studio-border)]" />
                   <button
                     type="button"
                     role="menuitem"
@@ -1286,8 +1517,8 @@ export function TopHeader({
               type="button"
               data-testid="header-signin-btn"
               disabled={authBusy}
-              onClick={() => void signInWithGoogle()}
-              title={authError || 'Sign in with Google to sync projects and AI history'}
+              onClick={() => openSignInFlow('signin')}
+              title={authError || 'Sign in or create a TRGVC Studio account with any email or Google'}
               className={`inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-medium rounded-[4px] transition-colors whitespace-nowrap shrink-0 disabled:opacity-55 ${
                 authError
                   ? 'text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45'

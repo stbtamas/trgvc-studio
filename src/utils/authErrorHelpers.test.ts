@@ -34,3 +34,27 @@ test('formatFirebaseAuthError produces clear messages and offers redirect fallba
   assert.equal(closed.isBenignCancel, true);
   assert.equal(closed.canOfferRedirectFallback, true);
 });
+
+test('formatFirebaseAuthError handles email/password provider and credential errors cleanly', () => {
+  const disabled = formatFirebaseAuthError(
+    { code: 'auth/operation-not-allowed' },
+    'localhost',
+    'trgvc-website-514821'
+  );
+  assert.match(disabled.message, /Email\/Password/i);
+  assert.equal(
+    disabled.consoleSettingsUrl,
+    'https://console.firebase.google.com/project/trgvc-website-514821/authentication/providers'
+  );
+
+  const badCred = formatFirebaseAuthError({ code: 'auth/invalid-credential' });
+  assert.match(badCred.message, /email or password/i);
+  assert.equal(badCred.canOfferRedirectFallback, false);
+
+  const inUse = formatFirebaseAuthError({ code: 'auth/email-already-in-use' });
+  assert.match(inUse.message, /already exists/i);
+
+  const rateLimited = formatFirebaseAuthError({ code: 'auth/too-many-requests' });
+  assert.match(rateLimited.message, /Too many/i);
+});
+

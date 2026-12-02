@@ -18,6 +18,8 @@ import {
 import { useFirebase, type CloudStudioProject } from '../contexts/FirebaseContext';
 import type { SavedStudioProject } from '../utils/projectLibrary';
 
+import type { AuthModalMode } from './AuthModal';
+
 interface ProjectManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -31,6 +33,7 @@ interface ProjectManagerModalProps {
   onLoadCloudProject: (project: CloudStudioProject) => void;
   onExportProjectJson: () => void;
   onImportProjectJson: (file: File) => void;
+  onOpenAuthModal?: (mode?: AuthModalMode) => void;
 }
 
 function formatSavedDate(timestamp: number): string {
@@ -59,6 +62,7 @@ export function ProjectManagerModal({
   onLoadCloudProject,
   onExportProjectJson,
   onImportProjectJson,
+  onOpenAuthModal,
 }: ProjectManagerModalProps) {
   const {
     user,
@@ -136,7 +140,7 @@ export function ProjectManagerModal({
                 Save &amp; Load Studio Projects
               </h2>
               <p className="text-[11px] text-[var(--studio-ink-muted)] truncate">
-                Sync projects to Cloud Firestore with Google Sign-In, store locally, or export as .json
+                Sync projects to Cloud Firestore with Email or Google Sign-In, store locally, or export as .json
               </p>
             </div>
           </div>
@@ -258,25 +262,45 @@ export function ProjectManagerModal({
               >
                 <Cloud className="w-8 h-8 text-[var(--studio-accent)] mx-auto" aria-hidden="true" />
                 <div className="space-y-1">
-                  <h3 className="text-sm font-semibold">Sign in with Google for Cloud Sync</h3>
+                  <h3 className="text-sm font-semibold">Sign in for Cloud Project Sync</h3>
                   <p className="text-xs text-[var(--studio-ink-muted)] max-w-md mx-auto">
-                    Persist your TRGVC Studio presets, mastering chains, synced lyric cues, and AI creation history securely in Firestore across sessions.
+                    Use any email address or Google to persist your TRGVC Studio presets, mastering chains, synced lyric cues, and AI creation history securely in Firestore.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  data-testid="project-modal-google-signin-btn"
-                  disabled={authBusy}
-                  onClick={() => void signInWithGoogle()}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] rounded-lg transition-colors disabled:opacity-50"
-                >
-                  {authBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {onOpenAuthModal && (
+                    <button
+                      type="button"
+                      data-testid="project-modal-email-signin-btn"
+                      onClick={() => {
+                        onClose();
+                        onOpenAuthModal('signin');
+                      }}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] rounded-lg transition-colors"
+                    >
+                      <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Sign In / Create Account</span>
+                    </button>
                   )}
-                  <span>Continue with Google</span>
-                </button>
+                  <button
+                    type="button"
+                    data-testid="project-modal-google-signin-btn"
+                    disabled={authBusy}
+                    onClick={() => void signInWithGoogle()}
+                    className={`inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors disabled:opacity-50 ${
+                      onOpenAuthModal
+                        ? 'text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)]'
+                        : 'text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)]'
+                    }`}
+                  >
+                    {authBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>Continue with Google</span>
+                  </button>
+                </div>
                 {authError && <p className="text-xs text-red-400">{authError}</p>}
               </div>
             ) : (

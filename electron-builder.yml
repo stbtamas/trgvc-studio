@@ -12,6 +12,7 @@ asarUnpack:
   - dist/**/*
   - public/**/*
   - package.json
+  - CHANGELOG.md
   - metadata.json
   - firebase-applet-config.json
 files:
@@ -20,6 +21,7 @@ files:
   - electron/**/*
   - firebase-applet-config.json
   - metadata.json
+  - CHANGELOG.md
   - public/pwa-192x192.png
   - public/pwa-512x512.png
   - public/assets/**/*

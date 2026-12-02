@@ -21,7 +21,7 @@ export function extractFirebaseAuthCode(error: unknown): string {
 
 /**
  * Converts raw Firebase Auth errors into clear, actionable studio messages
- * and indicates whether a redirect sign-in fallback should be offered.
+ * covering both Google Sign-In and Email/Password registration & login.
  */
 export function formatFirebaseAuthError(
   error: unknown,
@@ -30,43 +30,43 @@ export function formatFirebaseAuthError(
 ): FormattedAuthError {
   const code = extractFirebaseAuthCode(error);
   const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+  const safeProjectId = projectId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
 
   switch (code) {
     case 'auth/popup-closed-by-user':
       return {
         code,
-        message: 'Google Sign-In popup was closed before finishing. Click Try Again or use Redirect Sign-In.',
+        message:
+          'Google Sign-In popup was closed before finishing. Click Try Again, use Redirect Sign-In, or sign in with your email and password.',
         canOfferRedirectFallback: true,
         isBenignCancel: true,
       };
     case 'auth/cancelled-popup-request':
       return {
         code,
-        message: 'Another sign-in window was already open. Please complete sign-in in the active popup or click Try Again.',
+        message: 'Another sign-in window was already open. Complete sign-in there or click Try Again.',
         canOfferRedirectFallback: false,
         isBenignCancel: true,
       };
     case 'auth/popup-blocked':
       return {
         code,
-        message: 'Your browser blocked the Google Sign-In popup. Allow popups for this site or use Redirect Sign-In below.',
+        message: 'Your browser blocked the Google Sign-In popup. Allow popups, use Redirect Sign-In, or sign in with email & password.',
         canOfferRedirectFallback: true,
         isBenignCancel: false,
       };
     case 'auth/operation-not-supported-in-this-environment':
       return {
         code,
-        message: 'Popup sign-in is restricted in this embedded view. Try Redirect Sign-In or open the app in a new tab.',
+        message: 'Popup sign-in is restricted in this environment. Use Email & Password or Redirect Sign-In below.',
         canOfferRedirectFallback: true,
         isBenignCancel: false,
       };
     case 'auth/unauthorized-domain': {
       const cleanHost = currentHostname.trim();
-      const hostHint = cleanHost ? ` (${cleanHost})` : '';
-      const safeProjectId = projectId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
       return {
         code,
-        message: `Add "${cleanHost || 'localhost'}" under Firebase Authentication → Settings → Authorized Domains${hostHint ? '' : ''}, then click Try Again.`,
+        message: `Add "${cleanHost || 'localhost'}" under Firebase Authentication → Settings → Authorized Domains, then try again.`,
         canOfferRedirectFallback: false,
         isBenignCancel: false,
         consoleSettingsUrl: safeProjectId
@@ -74,24 +74,79 @@ export function formatFirebaseAuthError(
           : undefined,
       };
     }
+    case 'auth/operation-not-allowed':
+      return {
+        code,
+        message:
+          'Email/Password sign-in is not yet enabled in your Firebase project. Enable "Email/Password" under Firebase Authentication → Sign-in method, then try again.',
+        canOfferRedirectFallback: false,
+        isBenignCancel: false,
+        consoleSettingsUrl: safeProjectId
+          ? `https://console.firebase.google.com/project/${safeProjectId}/authentication/providers`
+          : undefined,
+      };
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return {
+        code,
+        message: 'Invalid email or password. Check your credentials or use "Forgot password?" to reset.',
+        canOfferRedirectFallback: false,
+        isBenignCancel: false,
+      };
+    case 'auth/email-already-in-use':
+      return {
+        code,
+        message: 'An account with this email already exists. Switch to Sign In or reset your password.',
+        canOfferRedirectFallback: false,
+        isBenignCancel: false,
+      };
+    case 'auth/weak-password':
+      return {
+        code,
+        message: 'Password is too weak. Use at least 8 characters with letters, numbers, or symbols.',
+        canOfferRedirectFallback: false,
+        isBenignCancel: false,
+      };
+    case 'auth/invalid-email':
+      return {
+        code,
+        message: 'Please enter a valid email address.',
+        canOfferRedirectFallback: false,
+        isBenignCancel: false,
+      };
+    case 'auth/too-many-requests':
+      return {
+        code,
+        message: 'Too many sign-in attempts. Wait a minute before trying again, or reset your password.',
+        canOfferRedirectFallback: false,
+        isBenignCancel: false,
+      };
+    case 'auth/user-disabled':
+      return {
+        code,
+        message: 'This account has been disabled. Contact your administrator for help.',
+        canOfferRedirectFallback: false,
+        isBenignCancel: false,
+      };
     case 'auth/network-request-failed':
       return {
         code,
-        message: 'Network error while contacting Google Sign-In. Check your internet connection or firewall and try again.',
+        message: 'Network error while contacting authentication service. Check your connection and try again.',
         canOfferRedirectFallback: false,
         isBenignCancel: false,
       };
     case 'auth/internal-error':
       return {
         code,
-        message: 'Google Sign-In encountered a browser or cookie restriction. Try allowing third-party cookies or use Redirect Sign-In.',
+        message: 'Sign-In encountered a browser or cookie restriction. Try Email & Password or Redirect Sign-In.',
         canOfferRedirectFallback: true,
         isBenignCancel: false,
       };
     default:
       return {
         code,
-        message: rawMessage || 'Google Sign-In failed. Please try again.',
+        message: rawMessage || 'Sign-In failed. Please try again.',
         canOfferRedirectFallback:
           rawMessage.toLowerCase().includes('popup') ||
           rawMessage.toLowerCase().includes('blocked'),

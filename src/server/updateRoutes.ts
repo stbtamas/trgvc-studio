@@ -5,10 +5,15 @@ import path from 'path';
 import { spawn } from 'child_process';
 import {
   APP_VERSION,
+  BUNDLED_CHANGELOG,
+  compareSemver,
+  DEFAULT_GITHUB_REPO,
   detectAssetKind,
+  formatReleaseNotesLines,
   isAllowedGithubDownloadUrl,
   isNewerVersion,
   normalizeUpdateManifest,
+  parseChangelogMarkdown,
   parseGithubExpandedAssetsHtml,
   parseGithubReleasesAtom,
   parseGithubRepoInput,
@@ -16,6 +21,7 @@ import {
   selectBestGithubRelease,
   shouldSendGithubAuthHeader,
   type AppUpdateManifest,
+  type ChangelogEntry,
   type ParsedGithubRepo,
 } from '../utils/appVersion';
 import { WINDOWS_INSTALLER_DOWNLOAD_PATH } from '../utils/windowsInstallerKit';
@@ -81,7 +87,68 @@ export function registerUpdateRoutes(
     }
   }
 
-  function readSavedUpdateConfig(): SavedUpdateConfig {
+  function readLocalChangelogEntries(): ChangelogEntry[] {
+    const candidates = [
+      path.join(appRootDir, 'CHANGELOG.md'),
+      path.join(envRootDir, 'CHANGELOG.md'),
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (!fs.existsSync(candidate)) continue;
+        const raw = fs.readFileSync(candidate, 'utf8');
+        const parsed = parseChangelogMarkdown(raw, 12);
+        if (parsed.length > 0) return parsed;
+      } catch {
+        // Fall through to bundled changelog
+      }
+    }
+    return BUNDLED_CHANGELOG;
+  }
+
+  function mergeChangelogEntries(
+    remoteEntries: ChangelogEntry[],
+    localEntries: ChangelogEntry[]
+  ): ChangelogEntry[] {
+    const byVersion = new Map<string, ChangelogEntry>();
+    for (const item of localEntries) {
+      byVersion.set(item.version, item);
+    }
+    for (const remote of remoteEntries) {
+      const existing = byVersion.get(remote.version);
+      if (!existing || (remote.sections.length > 0 && remote.rawNotes.length >= existing.rawNotes.length)) {
+        byVersion.set(remote.version, {
+          ...remote,
+          changelogUrl: remote.changelogUrl || existing?.changelogUrl,
+        });
+      } else if (remote.changelogUrl && !existing.changelogUrl) {
+        byVersion.set(remote.version, {
+          ...existing,
+          changelogUrl: remote.changelogUrl,
+        });
+      }
+    }
+    return Array.from(byVersion.values())
+      .sort((a, b) => compareSemver(b.version, a.version))
+      .slice(0, 12);
+  }
+
+  function resolveBuiltInGithubRepo(): string {
+    const envRepo = (process.env.GITHUB_UPDATE_REPO || '').trim();
+    const envManifest = (process.env.TRGVC_UPDATE_MANIFEST_URL || '').trim();
+    const inferredFromManifest = envManifest ? parseGithubRepoInput(envManifest)?.slug || '' : '';
+    const pkgRepo = readPackageJsonGithubRepo();
+    return (
+      parseGithubRepoInput(envRepo)?.slug ||
+      inferredFromManifest ||
+      pkgRepo ||
+      DEFAULT_GITHUB_REPO
+    );
+  }
+
+  function readSavedUpdateConfig(): SavedUpdateConfig & {
+    builtInRepo: string;
+    usingBuiltInRepo: boolean;
+  } {
     let fileRepo = '';
     // Default auto-check is enabled in update-config.json without requiring an env secret
     let autoCheck = true;
@@ -99,13 +166,11 @@ export function registerUpdateRoutes(
       // Ignore corrupt config
     }
 
-    const envRepo = (process.env.GITHUB_UPDATE_REPO || '').trim();
-    const envManifest = (process.env.TRGVC_UPDATE_MANIFEST_URL || '').trim();
-    const inferredFromManifest = envManifest ? parseGithubRepoInput(envManifest)?.slug || '' : '';
-    const pkgRepo = readPackageJsonGithubRepo();
-    const githubRepo = fileRepo || envRepo || inferredFromManifest || pkgRepo;
+    const builtInRepo = resolveBuiltInGithubRepo();
+    const githubRepo = fileRepo || builtInRepo;
+    const usingBuiltInRepo = !fileRepo || fileRepo.toLowerCase() === builtInRepo.toLowerCase();
 
-    return { githubRepo, autoCheck };
+    return { githubRepo, autoCheck, builtInRepo, usingBuiltInRepo };
   }
 
   async function writeSavedUpdateConfig(next: SavedUpdateConfig): Promise<SavedUpdateConfig> {
@@ -161,19 +226,45 @@ export function registerUpdateRoutes(
 
   const releaseCache = new Map<
     string,
-    { fetchedAt: number; result: { manifest: AppUpdateManifest | null; noReleasesYet?: boolean } }
+    {
+      fetchedAt: number;
+      result: {
+        manifest: AppUpdateManifest | null;
+        noReleasesYet?: boolean;
+        remoteReleases?: ChangelogEntry[];
+      };
+    }
   >();
   const RELEASE_CACHE_TTL_MS = 60_000;
 
+  function toChangelogEntryFromManifest(manifest: AppUpdateManifest): ChangelogEntry {
+    const lines = formatReleaseNotesLines(manifest.notes, 12);
+    const dateStr = manifest.releasedAt ? manifest.releasedAt.slice(0, 10) : '';
+    return {
+      version: manifest.version,
+      date: dateStr,
+      title: manifest.releaseName || `TRGVC Studio v${manifest.version}`,
+      sections: lines.length > 0 ? [{ heading: "What's New", items: lines }] : [],
+      rawNotes: manifest.notes || '',
+      changelogUrl: manifest.changelogUrl,
+      source: 'github',
+    };
+  }
+
   async function fetchGithubReleaseViaWeb(
     repo: ParsedGithubRepo
-  ): Promise<{ manifest: AppUpdateManifest | null; noReleasesYet?: boolean }> {
+  ): Promise<{
+    manifest: AppUpdateManifest | null;
+    noReleasesYet?: boolean;
+    remoteReleases?: ChangelogEntry[];
+  }> {
     const webHeaders = {
       'User-Agent': 'TRGVC-Studio',
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     };
 
-    // 1. Follow /releases/latest redirect (zero API rate limit)
+    // 1. Follow /releases/latest redirect (zero API rate limit).
+    // Do NOT return early on 404 — a repo with only pre-releases still exposes releases.atom.
     const htmlLatestUrl = `https://github.com/${repo.owner}/${repo.repo}/releases/latest`;
     let tag: string | null = null;
     try {
@@ -183,12 +274,11 @@ export function registerUpdateRoutes(
         headers: webHeaders,
         signal: AbortSignal.timeout(10000),
       });
-      if (redirRes.status === 404) {
-        return { manifest: null, noReleasesYet: true };
-      }
-      const loc = redirRes.headers.get('location') || '';
-      if (loc) {
-        tag = parseGithubTagFromRedirectUrl(new URL(loc, htmlLatestUrl).toString());
+      if (redirRes.status >= 300 && redirRes.status < 400) {
+        const loc = redirRes.headers.get('location') || '';
+        if (loc) {
+          tag = parseGithubTagFromRedirectUrl(new URL(loc, htmlLatestUrl).toString());
+        }
       }
     } catch {
       // Continue to Atom feed fallback below
@@ -215,7 +305,7 @@ export function registerUpdateRoutes(
     }
 
     if (!tag) {
-      return { manifest: null, noReleasesYet: true };
+      return { manifest: null, noReleasesYet: true, remoteReleases: [] };
     }
 
     // 3. Discover exact release assets (.exe / .zip) from GitHub's zero-rate-limit expanded_assets fragment
@@ -280,15 +370,19 @@ export function registerUpdateRoutes(
     });
 
     if (!manifest) {
-      return { manifest: null, noReleasesYet: true };
+      return { manifest: null, noReleasesYet: true, remoteReleases: [] };
     }
-    return { manifest };
+    return { manifest, remoteReleases: [toChangelogEntryFromManifest(manifest)] };
   }
 
   async function fetchGithubReleaseWithFallback(
     repo: ParsedGithubRepo,
     bypassCache = false
-  ): Promise<{ manifest: AppUpdateManifest | null; noReleasesYet?: boolean }> {
+  ): Promise<{
+    manifest: AppUpdateManifest | null;
+    noReleasesYet?: boolean;
+    remoteReleases?: ChangelogEntry[];
+  }> {
     const cacheKey = repo.slug.toLowerCase();
     const cached = releaseCache.get(cacheKey);
     if (!bypassCache && cached && Date.now() - cached.fetchedAt < RELEASE_CACHE_TTL_MS) {
@@ -297,81 +391,66 @@ export function registerUpdateRoutes(
 
     const ghToken = resolveGithubToken();
 
-    // Without GITHUB_TOKEN, prefer zero-rate-limit GitHub web endpoints FIRST so users never hit
-    // the 60 req/hr unauthenticated GitHub REST API HTTP 403 limit.
-    if (!ghToken) {
-      try {
-        const webResult = await fetchGithubReleaseViaWeb(repo);
-        releaseCache.set(cacheKey, { fetchedAt: Date.now(), result: webResult });
-        return webResult;
-      } catch {
-        // Fall through to REST API only if web endpoints failed
-      }
-    }
-
+    // Try GitHub Releases REST API first so we receive rich Markdown changelogs,
+    // exact setup.exe asset sizes, prerelease fallback, and multi-version history.
+    // If rate-limited (403/429), auth-rejected (401), or unreachable, seamlessly fall back
+    // to zero-rate-limit public GitHub web endpoints (/releases/latest + /releases.atom).
     try {
-      const latestRes = await fetch(repo.apiLatestReleaseUrl, {
-        headers: buildGithubApiHeaders(repo.apiLatestReleaseUrl),
+      const listUrl = `https://api.github.com/repos/${repo.owner}/${repo.repo}/releases?per_page=8`;
+      const listRes = await fetch(listUrl, {
+        headers: buildGithubApiHeaders(listUrl),
         signal: AbortSignal.timeout(10000),
       });
 
-      if (latestRes.ok) {
-        const raw: unknown = await latestRes.json();
-        const manifest = normalizeUpdateManifest(raw, { useApiAssetUrl: Boolean(ghToken) });
-        if (!manifest) {
-          throw new Error(
-            'Latest release did not include a valid semantic version tag (e.g., v2.1.0).'
-          );
+      if (listRes.ok) {
+        const listData: unknown = await listRes.json();
+        if (Array.isArray(listData) && listData.length > 0) {
+          const picked = selectBestGithubRelease(listData, {
+            useApiAssetUrl: Boolean(ghToken),
+          });
+          const remoteReleases: ChangelogEntry[] = [];
+          for (const item of listData) {
+            if (!item || typeof item !== 'object') continue;
+            if ((item as Record<string, unknown>).draft === true) continue;
+            const norm = normalizeUpdateManifest(item, { useApiAssetUrl: Boolean(ghToken) });
+            if (norm) remoteReleases.push(toChangelogEntryFromManifest(norm));
+          }
+          if (picked) {
+            const result = { manifest: picked, remoteReleases };
+            releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
+            return result;
+          }
         }
-        const result = { manifest };
-        releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
-        return result;
+        // Empty releases array — double check web redirect/atom just in case before reporting noReleasesYet
+        const webCheck = await fetchGithubReleaseViaWeb(repo).catch(() => ({
+          manifest: null,
+          noReleasesYet: true,
+          remoteReleases: [],
+        }));
+        releaseCache.set(cacheKey, { fetchedAt: Date.now(), result: webCheck });
+        return webCheck;
       }
 
-      // Repo may only have pre-releases (so /releases/latest returns 404)
-      if (latestRes.status === 404) {
-        const listUrl = `https://api.github.com/repos/${repo.owner}/${repo.repo}/releases?per_page=10`;
-        const listRes = await fetch(listUrl, {
-          headers: buildGithubApiHeaders(listUrl),
-          signal: AbortSignal.timeout(10000),
-        });
-        if (listRes.ok) {
-          const listData: unknown = await listRes.json();
-          if (Array.isArray(listData) && listData.length > 0) {
-            const picked = selectBestGithubRelease(listData, {
-              useApiAssetUrl: Boolean(ghToken),
-            });
-            if (picked) {
-              const result = { manifest: picked };
-              releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
-              return result;
-            }
-          }
-          const result = { manifest: null, noReleasesYet: true };
-          releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
-          return result;
-        }
-        if (listRes.status === 404) {
-          const result = { manifest: null, noReleasesYet: true };
-          releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
-          return result;
-        }
+      if (listRes.status === 404) {
+        const result = { manifest: null, noReleasesYet: true, remoteReleases: [] };
+        releaseCache.set(cacheKey, { fetchedAt: Date.now(), result });
+        return result;
       }
 
       // On invalid/expired token (401), API rate limit (403/429), or transient 5xx,
       // fall back cleanly to zero-rate-limit public GitHub web endpoints.
       if (
-        latestRes.status === 401 ||
-        latestRes.status === 403 ||
-        latestRes.status === 429 ||
-        latestRes.status >= 500
+        listRes.status === 401 ||
+        listRes.status === 403 ||
+        listRes.status === 429 ||
+        listRes.status >= 500
       ) {
         const webResult = await fetchGithubReleaseViaWeb(repo);
         releaseCache.set(cacheKey, { fetchedAt: Date.now(), result: webResult });
         return webResult;
       }
 
-      throw new Error(`GitHub returned HTTP ${latestRes.status}.`);
+      throw new Error(`GitHub returned HTTP ${listRes.status}.`);
     } catch (err) {
       try {
         const webResult = await fetchGithubReleaseViaWeb(repo);
@@ -468,6 +547,21 @@ export function registerUpdateRoutes(
       releasedAt: new Date().toISOString(),
       downloadUrl: `${baseUrl}${WINDOWS_INSTALLER_DOWNLOAD_PATH}`,
       notes: 'TRGVC Studio update package.',
+    });
+  });
+
+  app.get('/api/app/changelog', (_req, res) => {
+    const cfg = readSavedUpdateConfig();
+    const cached = cfg.githubRepo ? releaseCache.get(cfg.githubRepo.toLowerCase()) : undefined;
+    const entries = mergeChangelogEntries(
+      cached?.result.remoteReleases ?? [],
+      readLocalChangelogEntries()
+    );
+    res.json({
+      currentVersion: APP_VERSION,
+      githubRepo: cfg.githubRepo,
+      builtInRepo: cfg.builtInRepo,
+      entries,
     });
   });
 
@@ -606,11 +700,15 @@ export function registerUpdateRoutes(
       }
     }
 
+    const localChangelog = readLocalChangelogEntries();
+
     try {
       let manifest: AppUpdateManifest | null = null;
+      let remoteReleases: ChangelogEntry[] = [];
       if (activeRepo) {
         const bypassCache = req.query?.force === '1' || req.query?.force === 'true';
         const result = await fetchGithubReleaseWithFallback(activeRepo, bypassCache);
+        remoteReleases = result.remoteReleases ?? [];
         if (result.noReleasesYet || !result.manifest) {
           const hasToken = Boolean(resolveGithubToken());
           res.json({
@@ -620,13 +718,16 @@ export function registerUpdateRoutes(
             autoUpdateEnabled,
             manifestConfigured: true,
             githubRepo: activeRepo.slug,
+            builtInRepo: savedCfg.builtInRepo,
+            usingBuiltInRepo: savedCfg.usingBuiltInRepo,
             changelogUrl: activeRepo.releasesPageUrl,
+            changelogEntries: mergeChangelogEntries(remoteReleases, localChangelog),
             runtimeMode,
             canInstallInApp: runtimeMode === 'desktop' || process.platform === 'win32',
             checkedAt: new Date().toISOString(),
             message: hasToken
-              ? `Connected to ${activeRepo.slug} — no published GitHub releases found yet (push a v* tag to publish, or verify your GITHUB_TOKEN has repo Contents read access).`
-              : `Connected to ${activeRepo.slug} — no public GitHub releases found. If this repository is private, make it public (recommended) or add GITHUB_TOKEN to your .env file.`,
+              ? `Connected to ${activeRepo.slug} — no published GitHub releases found yet. Push to main to build and publish a versioned release automatically.`
+              : `Connected to ${activeRepo.slug} — no public GitHub releases published yet. Every push to main automatically publishes a new versioned release with setup.exe.`,
           });
           return;
         }
@@ -646,6 +747,7 @@ export function registerUpdateRoutes(
             'Update manifest did not include a valid semantic version tag (e.g., v2.1.0).'
           );
         }
+        remoteReleases = [toChangelogEntryFromManifest(manifest)];
       }
 
       const updateAvailable = isNewerVersion(manifest.version, APP_VERSION);
@@ -656,6 +758,8 @@ export function registerUpdateRoutes(
         autoUpdateEnabled,
         manifestConfigured: true,
         githubRepo: activeRepo?.slug || '',
+        builtInRepo: savedCfg.builtInRepo,
+        usingBuiltInRepo: savedCfg.usingBuiltInRepo,
         downloadUrl: manifest.downloadUrl,
         installerUrl: manifest.installerUrl,
         zipDownloadUrl: manifest.zipDownloadUrl,
@@ -666,13 +770,14 @@ export function registerUpdateRoutes(
         publishedAt: manifest.releasedAt,
         changelogUrl: manifest.changelogUrl || activeRepo?.releasesPageUrl,
         notes: manifest.notes,
+        changelogEntries: mergeChangelogEntries(remoteReleases, localChangelog),
         runtimeMode,
         canInstallInApp: Boolean(
           manifest.installerUrl || manifest.zipDownloadUrl || manifest.downloadUrl
         ),
         checkedAt: new Date().toISOString(),
         message: updateAvailable
-          ? `New GitHub release v${manifest.version} is available.`
+          ? `New version v${manifest.version} is available.`
           : `TRGVC Studio v${APP_VERSION} is up to date.`,
       });
     } catch (err) {
@@ -683,7 +788,10 @@ export function registerUpdateRoutes(
         autoUpdateEnabled,
         manifestConfigured: true,
         githubRepo: activeRepo?.slug || '',
+        builtInRepo: savedCfg.builtInRepo,
+        usingBuiltInRepo: savedCfg.usingBuiltInRepo,
         changelogUrl: activeRepo?.releasesPageUrl,
+        changelogEntries: localChangelog,
         runtimeMode,
         canInstallInApp: runtimeMode === 'desktop' || process.platform === 'win32',
         checkedAt: new Date().toISOString(),

@@ -20,12 +20,17 @@ const ALLOWED_AUTH_HOSTS = new Set([
 
 const ALLOWED_AUTH_SUFFIXES = [
   '.google.com',
+  '.youtube.com',
   '.gstatic.com',
   '.googleapis.com',
   '.firebaseapp.com',
   '.web.app',
   '.googleusercontent.com',
+  '.recaptcha.net',
 ];
+
+// Matches legitimate regional Google sign-in domains (e.g. accounts.google.hu, accounts.google.co.uk, google.de)
+const REGIONAL_GOOGLE_HOST_RE = /^(?:[a-z0-9-]+\.)*google\.(?:[a-z]{2,3}|co\.[a-z]{2}|com\.[a-z]{2})$/i;
 
 const ALLOWED_GITHUB_UPDATE_HOSTS = new Set([
   'github.com',
@@ -81,6 +86,7 @@ function isAllowedAuthPopupUrl(rawUrl) {
     if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
     if (ALLOWED_AUTH_HOSTS.has(host)) return true;
+    if (REGIONAL_GOOGLE_HOST_RE.test(host)) return true;
     return ALLOWED_AUTH_SUFFIXES.some(
       (suffix) => host.endsWith(suffix) && host.length > suffix.length
     );

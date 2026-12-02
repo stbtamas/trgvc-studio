@@ -414,7 +414,7 @@ try {
   }
 
   # Write clean packaged desktop package.json pointing main -> electron/main.cjs
-  $pkgVersion = '2.0.0'
+  $pkgVersion = '2.1.0'
   $srcPkgPath = Join-Path $SourceRoot 'package.json'
   if (Test-Path -LiteralPath $srcPkgPath) {
     try {
