@@ -60,6 +60,7 @@ import {
   type TrgvcDesktopWindowState,
 } from '../utils/desktopBridge';
 import { GPU_PERFORMANCE_PROFILES } from '../utils/gpuResourceOptimizer';
+import { dispatchResetAllPanelLayouts } from '../utils/panelLayout';
 import type { AuthModalMode } from './AuthModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
@@ -1004,6 +1005,20 @@ export function TopHeader({
                     ))}
                   </>
                 )}
+
+                <div className="my-1 border-t border-[var(--studio-border)]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="menu-view-reset-panels"
+                  onClick={() => runMenuAction(() => dispatchResetAllPanelLayouts())}
+                  className={menuItemClass}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <RotateCcw className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    <span>Reset Workspace Panel Sizes</span>
+                  </span>
+                </button>
 
                 <div className="my-1 border-t border-[var(--studio-border)]" />
                 <div className={menuSectionHeaderClass}>Appearance</div>

@@ -7,6 +7,7 @@ import { ExportModal } from './components/ExportModal';
 import { InspectorSidebar } from './components/InspectorSidebar';
 import { KeyboardShortcutsPanel } from './components/KeyboardShortcutsPanel';
 import { LyricsPanel } from './components/LyricsPanel';
+import { PanelResizeHandle } from './components/PanelResizeHandle';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { StagePreview } from './components/StagePreview';
@@ -49,6 +50,11 @@ import {
   setManualGpuProfileOverride,
   type SystemHardwareReport,
 } from './utils/systemHardwareOptimizer';
+import {
+  applyPaneDelta,
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+} from './utils/panelLayout';
 import type { VideoEditorExportJob } from './utils/videoEditorExportBridge';
 
 const StudioProToolsModal = lazy(() =>
@@ -507,6 +513,23 @@ export default function App() {
   } = useWorkspaceState();
 
   const [showBeatGuide, setShowBeatGuide] = useState<boolean>(true);
+  const [visualizerLeftPx, setVisualizerLeftPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.visualizerLeftPx
+  );
+  const [visualizerRightPx, setVisualizerRightPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.visualizerRightPx
+  );
+  const vizLeftDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerLeftPx);
+  const vizRightDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerRightPx);
+
+  useEffect(() => {
+    const handleResetPanels = () => {
+      setVisualizerLeftPx(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerLeftPx);
+      setVisualizerRightPx(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerRightPx);
+    };
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleResetPanels);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleResetPanels);
+  }, []);
 
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const [transcriptionError, setTranscriptionError] = useState<string | null>(null);
@@ -4749,18 +4772,20 @@ export default function App() {
             <div
               className={`${
                 isVideoVisualizerVisible ? 'flex' : 'hidden'
-              } flex-1 min-w-0 min-h-0 flex-col md:flex-row gap-[2px]`}
+              } flex-1 min-w-0 min-h-0 flex-col md:flex-row`}
             >
               {/* Left Studio Inspector */}
               <AnimatePresence initial={false}>
                 {isInspectorVisible && (
                   <motion.div
                     key="inspector-pane"
+                    data-testid="visualizer-inspector-pane"
                     initial="hidden"
                     animate="visible"
                     exit="exit"
                     variants={leftPanelVariants}
-                    className="flex min-h-0 w-full md:w-auto shrink-0"
+                    style={{ '--viz-left-px': `${visualizerLeftPx}px` } as React.CSSProperties}
+                    className="flex min-h-0 w-full md:w-[var(--viz-left-px)] shrink-0"
                   >
                     <InspectorSidebar
                       config={config}
@@ -4794,6 +4819,30 @@ export default function App() {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              {isInspectorVisible && (
+                <PanelResizeHandle
+                  orientation="vertical"
+                  ariaLabel="Resize visualizer effect controls width"
+                  testId="visualizer-resize-left"
+                  valueNow={visualizerLeftPx}
+                  valueMin={240}
+                  valueMax={560}
+                  onDragStart={() => {
+                    vizLeftDragStartRef.current = visualizerLeftPx;
+                  }}
+                  onDragDelta={(deltaPx) => {
+                    setVisualizerLeftPx(
+                      applyPaneDelta(vizLeftDragStartRef.current, deltaPx, 1, 240, 560)
+                    );
+                  }}
+                  onReset={() => setVisualizerLeftPx(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerLeftPx)}
+                  onKeyboardStep={(stepPx) =>
+                    setVisualizerLeftPx((prev) => applyPaneDelta(prev, stepPx, 1, 240, 560))
+                  }
+                  className="hidden md:flex"
+                />
+              )}
 
               {/* Center Canvas Visualizer Stage (always mounted so canvas/playback refs never drop) */}
               <div className={`${mobilePane === 'stage' ? 'flex' : 'hidden'} md:flex flex-1 min-w-0 min-h-0`}>
@@ -4889,15 +4938,42 @@ export default function App() {
               </div>
 
               {/* Right Synced Lyrics Panel (mounted only when visualizer is active so testids never duplicate Audio Studio) */}
+              {isVideoVisualizerVisible && isLyricsVisible && (
+                <PanelResizeHandle
+                  orientation="vertical"
+                  ariaLabel="Resize synced lyrics panel width"
+                  testId="visualizer-resize-right"
+                  valueNow={visualizerRightPx}
+                  valueMin={240}
+                  valueMax={560}
+                  onDragStart={() => {
+                    vizRightDragStartRef.current = visualizerRightPx;
+                  }}
+                  onDragDelta={(deltaPx) => {
+                    setVisualizerRightPx(
+                      applyPaneDelta(vizRightDragStartRef.current, deltaPx, -1, 240, 560)
+                    );
+                  }}
+                  onReset={() =>
+                    setVisualizerRightPx(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerRightPx)
+                  }
+                  onKeyboardStep={(stepPx) =>
+                    setVisualizerRightPx((prev) => applyPaneDelta(prev, stepPx, -1, 240, 560))
+                  }
+                  className="hidden md:flex"
+                />
+              )}
               <AnimatePresence initial={false}>
                 {isVideoVisualizerVisible && isLyricsVisible && (
                   <motion.div
                     key="lyrics-pane"
+                    data-testid="visualizer-lyrics-pane"
                     initial="hidden"
                     animate="visible"
                     exit="exit"
                     variants={rightPanelVariants}
-                    className="flex min-h-0 w-full md:w-auto shrink-0"
+                    style={{ '--viz-right-px': `${visualizerRightPx}px` } as React.CSSProperties}
+                    className="flex min-h-0 w-full md:w-[var(--viz-right-px)] shrink-0"
                   >
                     {renderSharedLyricsPanel()}
                   </motion.div>

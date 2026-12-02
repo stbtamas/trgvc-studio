@@ -39,6 +39,13 @@ import {
   Waves,
   X,
 } from 'lucide-react';
+import { PanelResizeHandle } from './PanelResizeHandle';
+import {
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+  applyPaneDelta,
+  applySplitRatioDelta,
+} from '../utils/panelLayout';
 import {
   ACCEPTED_VIDEO_INPUT_EXTENSIONS,
   buildLiveCanvasFilterString,
@@ -731,6 +738,20 @@ export function VideoEditorModal({
 
   // Pro Multi-Track Timeline & Media Bin State
   const [showMediaBin, setShowMediaBin] = useState<boolean>(true);
+  const quadrantGridRef = useRef<HTMLDivElement | null>(null);
+  const [topRowPct, setTopRowPct] = useState<number>(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTopPct);
+  const [leftColPx, setLeftColPx] = useState<number>(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorLeftTopPx);
+  const dragStartTopPctRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTopPct);
+  const dragStartLeftPxRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorLeftTopPx);
+
+  useEffect(() => {
+    const handleReset = () => {
+      setTopRowPct(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTopPct);
+      setLeftColPx(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorLeftTopPx);
+    };
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+  }, []);
   const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([]);
   const [selectedOverlayIds, setSelectedOverlayIds] = useState<string[]>([]);
@@ -3542,14 +3563,95 @@ export function VideoEditorModal({
           onClose={onClose}
         />
 
-        {/* AUTHENTIC ADOBE PREMIERE PRO CC 4-QUADRANT DOCKED WORKSTATION */}
+        {/* AUTHENTIC ADOBE PREMIERE PRO CC 4-QUADRANT RESIZABLE DOCKED WORKSTATION */}
         <div
+          ref={quadrantGridRef}
           data-testid="premiere-4quadrant-grid"
-          className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[370px_1fr] xl:grid-cols-[410px_1fr] lg:grid-rows-[minmax(0,54%)_minmax(0,46%)] gap-[3px] bg-[#111111] p-[3px] overflow-hidden"
+          style={
+            {
+              '--ve-left-px': `${leftColPx}px`,
+              '--ve-top-pct': `${topRowPct}%`,
+            } as React.CSSProperties
+          }
+          className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[var(--ve-left-px)_7px_minmax(0,1fr)] lg:grid-rows-[minmax(0,var(--ve-top-pct))_7px_minmax(0,1fr)] gap-0 bg-[#111111] p-[3px] overflow-hidden"
         >
+          {/* TOP-ROW VERTICAL SPLITTER (Effect Controls <-> Program Monitor) */}
+          <PanelResizeHandle
+            orientation="vertical"
+            ariaLabel="Resize Effect Controls and Program Monitor width"
+            testId="video-resize-top-col"
+            valueNow={leftColPx}
+            valueMin={240}
+            valueMax={680}
+            onDragStart={() => {
+              dragStartLeftPxRef.current = leftColPx;
+            }}
+            onDragDelta={(deltaPx) => {
+              const containerW = quadrantGridRef.current?.clientWidth ?? 1280;
+              const maxAllowed = Math.max(320, Math.min(680, containerW - 360));
+              setLeftColPx(applyPaneDelta(dragStartLeftPxRef.current, deltaPx, 1, 240, maxAllowed));
+            }}
+            onReset={() => setLeftColPx(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorLeftTopPx)}
+            onKeyboardStep={(step) =>
+              setLeftColPx((prev) => applyPaneDelta(prev, step, 1, 240, 680))
+            }
+            className="hidden lg:flex lg:col-start-2 lg:row-start-1"
+          />
+
+          {/* HORIZONTAL CENTER SPLITTER (Program Monitor / Effects <-> Timeline / Project Bin) */}
+          <PanelResizeHandle
+            orientation="horizontal"
+            ariaLabel="Resize Video Preview and Multi-Track Timeline height"
+            testId="video-resize-row-split"
+            valueNow={Math.round(topRowPct)}
+            valueMin={22}
+            valueMax={78}
+            onDragStart={() => {
+              dragStartTopPctRef.current = topRowPct;
+            }}
+            onDragDelta={(deltaPx) => {
+              const containerH = quadrantGridRef.current?.clientHeight ?? 800;
+              setTopRowPct(applySplitRatioDelta(dragStartTopPctRef.current, deltaPx, containerH, 22, 78));
+            }}
+            onReset={() => setTopRowPct(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTopPct)}
+            onKeyboardStep={(step) => {
+              const containerH = quadrantGridRef.current?.clientHeight ?? 800;
+              setTopRowPct((prev) => applySplitRatioDelta(prev, step, containerH, 22, 78));
+            }}
+            className="hidden lg:flex lg:col-span-3 lg:row-start-2"
+          />
+
+          {/* BOTTOM-ROW VERTICAL SPLITTER (Project Bin <-> Multi-Track Timeline) */}
+          {showMediaBin && (
+            <PanelResizeHandle
+              orientation="vertical"
+              ariaLabel="Resize Project Bin and Timeline width"
+              testId="video-resize-bottom-col"
+              valueNow={leftColPx}
+              valueMin={240}
+              valueMax={680}
+              onDragStart={() => {
+                dragStartLeftPxRef.current = leftColPx;
+              }}
+              onDragDelta={(deltaPx) => {
+                const containerW = quadrantGridRef.current?.clientWidth ?? 1280;
+                const maxAllowed = Math.max(320, Math.min(680, containerW - 360));
+                setLeftColPx(applyPaneDelta(dragStartLeftPxRef.current, deltaPx, 1, 240, maxAllowed));
+              }}
+              onReset={() => setLeftColPx(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorLeftTopPx)}
+              onKeyboardStep={(step) =>
+                setLeftColPx((prev) => applyPaneDelta(prev, step, 1, 240, 680))
+              }
+              className="hidden lg:flex lg:col-start-2 lg:row-start-3"
+            />
+          )}
+
           {/* QUADRANT 3 (BOTTOM-LEFT): PREMIERE PROJECT BIN */}
           {showMediaBin && (
-            <div className="lg:col-start-1 lg:row-start-2 min-h-0 min-w-0 flex border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden">
+            <div
+              data-testid="video-media-bin-pane"
+              className="lg:col-start-1 lg:row-start-3 min-h-0 min-w-0 flex border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden"
+            >
               <VideoMediaBin
                 assets={mediaBinItems}
                 pictureAssets={pictureAssets}
@@ -3573,7 +3675,8 @@ export function VideoEditorModal({
           {/* QUADRANT 2 (TOP-RIGHT): PREMIERE PROGRAM MONITOR + STEREO VU METER + TRANSPORT */}
           <section
             aria-label="Program Monitor"
-            className="lg:col-start-2 lg:row-start-1 min-h-0 min-w-0 flex flex-col border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden"
+            data-testid="video-program-monitor-pane"
+            className="lg:col-start-3 lg:row-start-1 min-h-0 min-w-0 flex flex-col border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden"
           >
             {/* Premiere Program Panel Tab Bar */}
             <div className="h-8 px-2.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 text-[10.5px] shrink-0">
@@ -3910,9 +4013,10 @@ export function VideoEditorModal({
 
           {/* QUADRANT 4 (BOTTOM-RIGHT): PREMIERE VERTICAL TOOL STRIP + MULTI-TRACK TIMELINE */}
           <div
+            data-testid="video-timeline-pane"
             className={`${
-              showMediaBin ? 'lg:col-start-2' : 'lg:col-span-2'
-            } lg:row-start-2 min-h-0 min-w-0 flex border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden`}
+              showMediaBin ? 'lg:col-start-3' : 'lg:col-span-3'
+            } lg:row-start-3 min-h-0 min-w-0 flex border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden`}
           >
             {/* Premiere Pro CC Vertical Editing Tool Bar */}
             <VideoEditorVerticalToolbar
@@ -4293,7 +4397,10 @@ export function VideoEditorModal({
           </div>
 
           {/* QUADRANT 1 (TOP-LEFT): CONTEXTUAL SECTION PANEL (NO DUPLICATE TAB STRIP) */}
-          <aside className="lg:col-start-1 lg:row-start-1 flex flex-col min-h-0 min-w-0 border border-[var(--studio-border)] bg-[var(--studio-panel)] overflow-hidden">
+          <aside
+            data-testid="video-effects-pane"
+            className="lg:col-start-1 lg:row-start-1 flex flex-col min-h-0 min-w-0 border border-[var(--studio-border)] bg-[var(--studio-panel)] overflow-hidden"
+          >
             {/* Clean Contextual Section Bar */}
             <div className="px-3 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] shrink-0 space-y-2">
               <div className="flex items-center justify-between gap-2">

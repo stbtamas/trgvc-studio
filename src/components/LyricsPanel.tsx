@@ -841,7 +841,7 @@ export function LyricsPanel({
       id="section-lyrics"
       aria-label="Synced lyrics editor"
       data-testid="lyrics-panel"
-      className="w-full md:w-[324px] lg:w-[360px] h-full bg-[var(--studio-panel)] flex flex-col shrink-0 min-h-0"
+      className="w-full h-full bg-[var(--studio-panel)] flex flex-col shrink-0 min-h-0"
     >
       <motion.div
         initial="hidden"

@@ -102,6 +102,9 @@ interface StudioTimelineProps {
   abLoop?: ABLoopRegion;
   onChangeABLoop?: (next: ABLoopRegion) => void;
   detectedBeatPeaks?: ReadonlyArray<{ timeSec: number; strength: number; isDownbeat: boolean }>;
+  fillContainer?: boolean;
+  isHeightExpanded?: boolean;
+  onToggleHeightExpand?: () => void;
 }
 
 type DragSession =
@@ -144,6 +147,9 @@ export function StudioTimeline({
   abLoop = EMPTY_AB_LOOP,
   onChangeABLoop,
   detectedBeatPeaks = [],
+  fillContainer = false,
+  isHeightExpanded,
+  onToggleHeightExpand,
 }: StudioTimelineProps) {
   const lanesRef = useRef<HTMLDivElement>(null);
   const dragSessionRef = useRef<DragSession | null>(null);
@@ -153,7 +159,9 @@ export function StudioTimeline({
   const [zoomIdx, setZoomIdx] = useState<number>(0);
   const [localSnapEnabled, setLocalSnapEnabled] = useState<boolean>(true);
   const [showBeatGrid, setShowBeatGrid] = useState<boolean>(true);
-  const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [localExpanded, setLocalExpanded] = useState<boolean>(false);
+  const isExpanded = isHeightExpanded ?? localExpanded;
+  const toggleExpanded = onToggleHeightExpand ?? (() => setLocalExpanded((v) => !v));
   const [selectedCueId, setSelectedCueId] = useState<string | null>(null);
   const [snapBadge, setSnapBadge] = useState<string | null>(null);
 
@@ -438,10 +446,12 @@ export function StudioTimeline({
   return (
     <div
       data-testid="studio-timeline"
-      className="border-t-[2px] border-[var(--studio-frame)] bg-[var(--studio-panel)] select-none"
+      className={`${
+        fillContainer ? 'h-full flex flex-col overflow-hidden' : 'border-t-[2px] border-[var(--studio-frame)]'
+      } bg-[var(--studio-panel)] select-none`}
     >
       {/* Adobe Premiere Pro Timeline Docked Panel Tab Strip */}
-      <div className="h-[30px] bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between pr-3 gap-2 text-[11px] text-[var(--studio-ink-muted)]">
+      <div className="h-[30px] shrink-0 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between pr-3 gap-2 text-[11px] text-[var(--studio-ink-muted)]">
         <div className="flex items-center h-full min-w-0 gap-2.5">
           <div className="adobe-panel-tab shrink-0">
             <span>Timeline</span>
@@ -564,7 +574,7 @@ export function StudioTimeline({
               aria-pressed={isExpanded}
               aria-label={isExpanded ? 'Compact timeline tracks' : 'Expand timeline tracks'}
               title={isExpanded ? 'Compact timeline height' : 'Expand timeline tracks for fine editing'}
-              onClick={() => setIsExpanded((v) => !v)}
+              onClick={toggleExpanded}
               className="p-1 rounded text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 transition-colors"
             >
               {isExpanded ? (
@@ -577,8 +587,8 @@ export function StudioTimeline({
         </div>
 
       {/* Timeline Body: NLE Edit Tools + Multi-Track Workspace + Transport */}
-      <div className="px-3 py-2 space-y-2">
-        <div className="text-[11px] text-[var(--studio-ink-muted)]">
+      <div className={`px-3 py-2 ${fillContainer ? 'flex-1 min-h-0 flex flex-col gap-2 overflow-hidden' : 'space-y-2'}`}>
+        <div className="shrink-0 text-[11px] text-[var(--studio-ink-muted)]">
           {/* Row 2: Direct NLE Edit Tools + Quick Marker Jumps */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
@@ -738,16 +748,16 @@ export function StudioTimeline({
       </div>
 
       {/* Multi-Track NLE Workspace */}
-      <div className="rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.12)] overflow-hidden">
-        <div className="flex">
+      <div className={`rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.12)] overflow-hidden ${fillContainer ? 'flex-1 min-h-0 flex flex-col' : ''}`}>
+        <div className={`flex ${fillContainer ? 'flex-1 min-h-0' : ''}`}>
           {/* Left Track Headers */}
           <div className="w-[72px] sm:w-[78px] shrink-0 border-r border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-col text-[10px] font-mono text-[var(--studio-ink-muted)]">
-            <div className="h-5 px-1.5 flex items-center border-b border-[var(--studio-border)]">
+            <div className="h-5 shrink-0 px-1.5 flex items-center border-b border-[var(--studio-border)]">
               Time
             </div>
             <div
               className={`${
-                isExpanded ? 'h-16' : 'h-11'
+                fillContainer ? 'flex-[1.65] min-h-[38px]' : isExpanded ? 'h-16' : 'h-11'
               } px-1.5 flex items-center gap-1 border-b border-[var(--studio-border)] text-[var(--studio-accent-strong)] transition-all`}
             >
               <span className="px-1 py-0.5 rounded-[2px] bg-[var(--studio-accent)]/20 text-[9px] font-bold leading-none">
@@ -757,7 +767,7 @@ export function StudioTimeline({
             </div>
             <div
               className={`${
-                isExpanded ? 'h-10' : 'h-7'
+                fillContainer ? 'flex-1 min-h-[26px]' : isExpanded ? 'h-10' : 'h-7'
               } px-1.5 flex items-center gap-1 text-[#a992ff] transition-all`}
             >
               <span className="px-1 py-0.5 rounded-[2px] bg-[#a992ff]/20 text-[9px] font-bold leading-none">
@@ -774,7 +784,7 @@ export function StudioTimeline({
               if (e.deltaY < 0) handleZoomIn();
               else if (e.deltaY > 0) handleZoomOut();
             }}
-            className="relative flex-1 min-w-0 overflow-hidden"
+            className={`relative flex-1 min-w-0 overflow-hidden ${fillContainer ? 'flex flex-col' : ''}`}
           >
             {/* Track 0: Time Ruler + Markers */}
             <div
@@ -783,7 +793,7 @@ export function StudioTimeline({
               onPointerMove={moveDrag}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
-              className="relative h-5 border-b border-[rgba(234,241,255,0.08)] bg-[#090c12] cursor-ew-resize"
+              className="relative h-5 shrink-0 border-b border-[rgba(234,241,255,0.08)] bg-[#090c12] cursor-ew-resize"
             >
               {rulerTicks.map((tick, idx) => (
                 <div
@@ -866,7 +876,7 @@ export function StudioTimeline({
                 if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - stepSec));
               }}
               className={`relative ${
-                isExpanded ? 'h-16' : 'h-11'
+                fillContainer ? 'flex-[1.65] min-h-[38px]' : isExpanded ? 'h-16' : 'h-11'
               } flex items-center gap-[2px] px-0.5 border-b border-[rgba(234,241,255,0.08)] cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-[#00d8ff]`}
             >
               {/* Waveform Bars */}
@@ -1021,7 +1031,7 @@ export function StudioTimeline({
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               className={`relative ${
-                isExpanded ? 'h-10' : 'h-7'
+                fillContainer ? 'flex-1 min-h-[26px]' : isExpanded ? 'h-10' : 'h-7'
               } bg-[#06080d] transition-all overflow-hidden`}
             >
               {cues.length === 0 ? (
@@ -1169,7 +1179,7 @@ export function StudioTimeline({
       </div>
 
       {/* Bottom Transport, Frame/Beat Step, Speed & Timecode Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <button
             type="button"

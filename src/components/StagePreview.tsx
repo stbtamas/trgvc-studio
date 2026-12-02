@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   Camera,
   Crosshair,
@@ -68,7 +68,13 @@ import {
 } from '../utils/visualizerChanges';
 import type { ABLoopRegion, ABSlotId } from '../utils/studioWorkflow';
 import { formatBarsBeatsTimecode } from '../utils/studioProSuite';
+import {
+  applyPaneDelta,
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+} from '../utils/panelLayout';
 import { LiveAudioMeterStrip } from './LiveAudioMeterStrip';
+import { PanelResizeHandle } from './PanelResizeHandle';
 import { SnapBeatGuideOverlay, type StageDragTarget } from './SnapBeatGuideOverlay';
 import { StageSafeAreaOverlay } from './StageSafeAreaOverlay';
 import { StudioTimeline } from './StudioTimeline';
@@ -239,6 +245,17 @@ export function StagePreview({
     x: null,
     y: null,
   });
+  const [timelineHeightPx, setTimelineHeightPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTimelinePx
+  );
+  const timelineDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTimelinePx);
+
+  useEffect(() => {
+    const handleReset = () =>
+      setTimelineHeightPx(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTimelinePx);
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+  }, []);
 
   const normalizedOffset = normalizeVisualizerOffset(visualizerOffset);
   const offsetIsCentered = isDefaultVisualizerOffset(normalizedOffset);
@@ -342,12 +359,12 @@ export function StagePreview({
   return (
     <section
       aria-label="Visualizer stage preview"
-      className="flex-1 flex flex-col min-w-0 bg-[var(--studio-panel)]"
+      className="@container flex-1 flex flex-col min-w-0 bg-[var(--studio-panel)]"
     >
       {/* Adobe Program Monitor Docked Panel Tab Bar */}
-      <div className="h-[30px] shrink-0 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between pr-2.5 gap-2 text-[11px] text-[var(--studio-ink-muted)]">
-        <div className="flex items-center h-full min-w-0 gap-2">
-          <div className="adobe-panel-tab shrink-0 max-w-[230px]">
+      <div className="h-[30px] shrink-0 overflow-hidden border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between pr-2.5 gap-2 text-[11px] text-[var(--studio-ink-muted)]">
+        <div className="flex items-center h-full min-w-0 flex-1 gap-2 overflow-hidden">
+          <div className="adobe-panel-tab min-w-0 max-w-[230px]">
             {onToggleInspector && (
               <button
                 type="button"
@@ -370,13 +387,13 @@ export function StagePreview({
             </span>
           </div>
 
-          <span className="font-mono text-[10.5px] tabular-nums shrink-0 text-[var(--studio-ink-secondary)]" data-testid="stage-resolution">
+          <span className="hidden @[580px]:inline font-mono text-[10.5px] tabular-nums shrink-0 text-[var(--studio-ink-secondary)]" data-testid="stage-resolution">
             {dimensions.width}×{dimensions.height}
           </span>
-          <span className="hidden 2xl:inline text-[var(--studio-ink-muted)] opacity-50 shrink-0" aria-hidden="true">
+          <span className="hidden @[760px]:inline text-[var(--studio-ink-muted)] opacity-50 shrink-0" aria-hidden="true">
             |
           </span>
-          <span className="hidden 2xl:inline truncate text-[10.5px] text-[var(--studio-ink-muted)]">
+          <span className="hidden @[760px]:inline truncate text-[10.5px] text-[var(--studio-ink-muted)]">
             {dimensions.label} · {dimensions.qualityTag} ({ratioMeta.sublabel})
           </span>
         </div>
@@ -424,7 +441,7 @@ export function StagePreview({
                 ? `Detected musical key: ${keyIndicator.label}${keyIndicator.camelot ? ` (Camelot ${keyIndicator.camelot})` : ''} · ${keyIndicator.confidencePct}% harmonic confidence`
                 : 'Musical key not yet determined'
             }
-            className="inline-flex items-center gap-1 text-[10.5px] whitespace-nowrap text-[var(--studio-ink-secondary)]"
+            className="hidden @[640px]:inline-flex items-center gap-1 text-[10.5px] whitespace-nowrap text-[var(--studio-ink-secondary)]"
           >
             <Music2
               className={`w-3 h-3 shrink-0 ${
@@ -444,19 +461,21 @@ export function StagePreview({
               </span>
             )}
           </span>
-          <span className="opacity-40" aria-hidden="true">|</span>
-          <span className="text-[var(--studio-ink-secondary)]">
+          <span className="hidden @[640px]:inline opacity-40" aria-hidden="true">|</span>
+          <span className="text-[var(--studio-ink-secondary)] whitespace-nowrap">
             {estimatedBpm} BPM{isManualBpm ? ' · Manual' : ''}
           </span>
-          <span className="hidden md:inline opacity-40" aria-hidden="true">|</span>
+          <span className="hidden @[480px]:inline opacity-40" aria-hidden="true">|</span>
           <span
             data-testid="stage-bars-beats-readout"
-            className="hidden md:inline text-[var(--studio-accent-strong)] tabular-nums"
+            className="hidden @[480px]:inline text-[var(--studio-accent-strong)] tabular-nums whitespace-nowrap"
             title="Musical Bar.Beat position synced to tempo"
           >
             {formatBarsBeatsTimecode(currentTime, estimatedBpm)}
           </span>
-          <LiveAudioMeterStrip subscribeBeatMetrics={subscribeBeatMetrics} isPlaying={isPlaying} />
+          <span className="hidden @[620px]:inline-flex items-center">
+            <LiveAudioMeterStrip subscribeBeatMetrics={subscribeBeatMetrics} isPlaying={isPlaying} />
+          </span>
           {onToggleLyricsPanel && (
             <button
               type="button"
@@ -756,7 +775,7 @@ export function StagePreview({
             onDropAudioFile?.(file);
           }
         }}
-        className="relative flex-1 min-h-0 p-4 md:p-6 flex items-center justify-center overflow-hidden trgvc-stage-backdrop"
+        className="relative flex-1 min-h-[150px] p-4 md:p-6 flex items-center justify-center overflow-hidden trgvc-stage-backdrop"
       >
         <div
           className="relative flex items-center justify-center w-full h-full"
@@ -902,39 +921,73 @@ export function StagePreview({
         </div>
       </div>
 
-      <StudioTimeline
-        currentTime={rawCurrentTime ?? currentTime}
-        duration={totalDuration}
-        waveformPeaks={waveformPeaks}
-        audioTrim={audioTrim}
-        onChangeAudioTrim={onChangeAudioTrim}
-        cues={cues}
-        onUpdateCues={onUpdateCues}
-        markers={timelineMarkers}
-        onUpdateMarkers={onUpdateTimelineMarkers}
-        bpm={estimatedBpm}
-        beatOriginSec={beatOriginSec}
-        beatPhaseOffsetMs={beatPhaseOffsetMs}
-        snapToGrid={lyricSnapToGrid}
-        onToggleSnapToGrid={onToggleLyricSnapToGrid}
-        gridDivision={lyricGridDivision}
-        exportFps={exportFps}
-        isPlaying={isPlaying}
-        isMuted={isMuted}
-        isLooping={isLooping}
-        playbackRate={playbackRate}
-        onChangePlaybackRate={onChangePlaybackRate}
-        onTogglePlay={onTogglePlay}
-        onSeek={onSeek}
-        onToggleMute={onToggleMute}
-        onToggleLoop={onToggleLoop}
-        isShortcutsOpen={isShortcutsOpen}
-        onToggleShortcuts={onToggleShortcuts}
-        onCloseShortcuts={onCloseShortcuts}
-        abLoop={abLoop}
-        onChangeABLoop={onChangeABLoop}
-        detectedBeatPeaks={detectedBeatPeaks}
+      <PanelResizeHandle
+        orientation="horizontal"
+        ariaLabel="Resize stage preview and timeline height"
+        testId="visualizer-resize-timeline"
+        valueNow={timelineHeightPx}
+        valueMin={180}
+        valueMax={520}
+        onDragStart={() => {
+          timelineDragStartRef.current = timelineHeightPx;
+        }}
+        onDragDelta={(deltaPx) => {
+          setTimelineHeightPx(
+            applyPaneDelta(timelineDragStartRef.current, deltaPx, -1, 180, 520)
+          );
+        }}
+        onReset={() => setTimelineHeightPx(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTimelinePx)}
+        onKeyboardStep={(stepPx) =>
+          setTimelineHeightPx((prev) => applyPaneDelta(prev, stepPx, -1, 180, 520))
+        }
       />
+
+      <div
+        data-testid="visualizer-timeline-pane"
+        className="shrink-0 min-h-0 overflow-hidden"
+        style={{ height: `${timelineHeightPx}px` }}
+      >
+        <StudioTimeline
+          fillContainer
+          isHeightExpanded={timelineHeightPx >= 330}
+          onToggleHeightExpand={() =>
+            setTimelineHeightPx((prev) =>
+              prev >= 330 ? DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTimelinePx : 368
+            )
+          }
+          currentTime={rawCurrentTime ?? currentTime}
+          duration={totalDuration}
+          waveformPeaks={waveformPeaks}
+          audioTrim={audioTrim}
+          onChangeAudioTrim={onChangeAudioTrim}
+          cues={cues}
+          onUpdateCues={onUpdateCues}
+          markers={timelineMarkers}
+          onUpdateMarkers={onUpdateTimelineMarkers}
+          bpm={estimatedBpm}
+          beatOriginSec={beatOriginSec}
+          beatPhaseOffsetMs={beatPhaseOffsetMs}
+          snapToGrid={lyricSnapToGrid}
+          onToggleSnapToGrid={onToggleLyricSnapToGrid}
+          gridDivision={lyricGridDivision}
+          exportFps={exportFps}
+          isPlaying={isPlaying}
+          isMuted={isMuted}
+          isLooping={isLooping}
+          playbackRate={playbackRate}
+          onChangePlaybackRate={onChangePlaybackRate}
+          onTogglePlay={onTogglePlay}
+          onSeek={onSeek}
+          onToggleMute={onToggleMute}
+          onToggleLoop={onToggleLoop}
+          isShortcutsOpen={isShortcutsOpen}
+          onToggleShortcuts={onToggleShortcuts}
+          onCloseShortcuts={onCloseShortcuts}
+          abLoop={abLoop}
+          onChangeABLoop={onChangeABLoop}
+          detectedBeatPeaks={detectedBeatPeaks}
+        />
+      </div>
     </section>
   );
 }

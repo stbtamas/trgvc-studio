@@ -124,6 +124,12 @@ import {
   isLensGeometryActive,
   type PhotoProToolsState,
 } from '../utils/photoProTools';
+import {
+  applyPaneDelta,
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+} from '../utils/panelLayout';
+import { PanelResizeHandle } from './PanelResizeHandle';
 
 export interface PictureEditorWorkspaceProps {
   onApplyToAudioStage?: (file: File) => void;
@@ -978,6 +984,27 @@ export function PictureEditorWorkspace({
 
   const [selectedPhotoId, setSelectedPhotoId] = useState<string>('');
   const [showFilmstrip, setShowFilmstrip] = useState<boolean>(true);
+  const [leftBinPx, setLeftBinPx] = useState<number>(DEFAULT_STUDIO_PANEL_LAYOUT.photoLeftBinPx);
+  const [rightInspectorPx, setRightInspectorPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.photoRightInspectorPx
+  );
+  const [histogramPx, setHistogramPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.photoHistogramPx
+  );
+  const binDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.photoLeftBinPx);
+  const inspectorDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.photoRightInspectorPx);
+  const histogramDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.photoHistogramPx);
+
+  useEffect(() => {
+    const handleReset = () => {
+      setLeftBinPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoLeftBinPx);
+      setRightInspectorPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoRightInspectorPx);
+      setHistogramPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoHistogramPx);
+    };
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+  }, []);
+
   const [showQuickFilters, setShowQuickFilters] = useState<boolean>(true);
   const [draggingQuickFilter, setDraggingQuickFilter] = useState<QuickFilterPreset | null>(null);
   const [isCanvasFilterDragOver, setIsCanvasFilterDragOver] = useState<boolean>(false);
@@ -2572,7 +2599,7 @@ export function PictureEditorWorkspace({
     <section
       aria-label="Picture and Photo Studio Workspace"
       data-testid="picture-editor-workspace"
-      className="flex-1 flex min-w-0 min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px]"
+      className="flex-1 flex min-w-0 min-h-0 overflow-hidden bg-[var(--studio-frame)]"
     >
       <input
         ref={fileInputRef}
@@ -2642,11 +2669,13 @@ export function PictureEditorWorkspace({
 
       {/* LEFT PANEL: Collapsible Photo Bin Filmstrip */}
       {showFilmstrip && (
-        <aside
-          aria-label="Photo Filmstrip Library"
-          data-testid="picture-filmstrip-panel"
-          className="w-48 lg:w-52 shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
-        >
+        <>
+          <aside
+            aria-label="Photo Filmstrip Library"
+            data-testid="picture-filmstrip-panel"
+            style={{ '--photo-bin-px': `${leftBinPx}px` } as React.CSSProperties}
+            className="w-[var(--photo-bin-px)] shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
+          >
           <div className="h-9 px-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-1.5 shrink-0">
             <span className="text-[11px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5 truncate">
               <Aperture className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0" />
@@ -2821,6 +2850,25 @@ export function PictureEditorWorkspace({
             )}
           </div>
         </aside>
+        <PanelResizeHandle
+          orientation="vertical"
+          ariaLabel="Resize photo bin filmstrip width"
+          testId="photo-resize-bin"
+          valueNow={leftBinPx}
+          valueMin={140}
+          valueMax={380}
+          onDragStart={() => {
+            binDragStartRef.current = leftBinPx;
+          }}
+          onDragDelta={(deltaPx) => {
+            setLeftBinPx(applyPaneDelta(binDragStartRef.current, deltaPx, 1, 140, 380));
+          }}
+          onReset={() => setLeftBinPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoLeftBinPx)}
+          onKeyboardStep={(stepPx) =>
+            setLeftBinPx((prev) => applyPaneDelta(prev, stepPx, 1, 140, 380))
+          }
+        />
+        </>
       )}
 
       {/* CENTER STAGE: Photoshop Contextual Options Bar + Interactive Canvas + Footer Bar */}
@@ -3460,15 +3508,41 @@ export function PictureEditorWorkspace({
         </div>
       </div>
 
+      <PanelResizeHandle
+        orientation="vertical"
+        ariaLabel="Resize photo inspector panel width"
+        testId="photo-resize-inspector"
+        valueNow={rightInspectorPx}
+        valueMin={260}
+        valueMax={580}
+        onDragStart={() => {
+          inspectorDragStartRef.current = rightInspectorPx;
+        }}
+        onDragDelta={(deltaPx) => {
+          setRightInspectorPx(
+            applyPaneDelta(inspectorDragStartRef.current, deltaPx, -1, 260, 580)
+          );
+        }}
+        onReset={() => setRightInspectorPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoRightInspectorPx)}
+        onKeyboardStep={(stepPx) =>
+          setRightInspectorPx((prev) => applyPaneDelta(prev, stepPx, -1, 260, 580))
+        }
+      />
+
       {/* RIGHT PANEL: Live RGB Histogram + 6-Tab Photoshop CC Inspector */}
       <aside
         aria-label="Photoshop CC Inspector"
         data-testid="picture-inspector-panel"
-        className="w-[320px] xl:w-[348px] shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
+        style={{ '--photo-inspector-px': `${rightInspectorPx}px` } as React.CSSProperties}
+        className="w-[var(--photo-inspector-px)] shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
       >
         {/* Pinned Live RGB Histogram */}
-        <div className="p-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-bg)]/65 shrink-0">
-          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] mb-1">
+        <div
+          data-testid="photo-histogram-pane"
+          style={{ height: `${histogramPx}px` }}
+          className="p-2.5 bg-[var(--studio-bg)]/65 shrink-0 flex flex-col min-h-0 overflow-hidden"
+        >
+          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] mb-1 shrink-0">
             <span className="font-sans font-semibold text-[11px] text-[var(--studio-ink-secondary)]">
               RGB &amp; Luma Histogram
             </span>
@@ -3477,7 +3551,7 @@ export function PictureEditorWorkspace({
               {histogram.highlightClipPct}%
             </span>
           </div>
-          <div className="h-14 w-full rounded-[3px] bg-[#0d0f14] border border-[var(--studio-border)] overflow-hidden relative">
+          <div className="flex-1 min-h-[40px] w-full rounded-[3px] bg-[#0d0f14] border border-[var(--studio-border)] overflow-hidden relative">
             <svg
               viewBox={`0 0 ${histogram.luma.length} 100`}
               preserveAspectRatio="none"
@@ -3506,6 +3580,25 @@ export function PictureEditorWorkspace({
             </svg>
           </div>
         </div>
+
+        <PanelResizeHandle
+          orientation="horizontal"
+          ariaLabel="Resize RGB histogram height"
+          testId="photo-resize-histogram"
+          valueNow={histogramPx}
+          valueMin={76}
+          valueMax={240}
+          onDragStart={() => {
+            histogramDragStartRef.current = histogramPx;
+          }}
+          onDragDelta={(deltaPx) => {
+            setHistogramPx(applyPaneDelta(histogramDragStartRef.current, deltaPx, 1, 76, 240));
+          }}
+          onReset={() => setHistogramPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoHistogramPx)}
+          onKeyboardStep={(stepPx) =>
+            setHistogramPx((prev) => applyPaneDelta(prev, stepPx, 1, 76, 240))
+          }
+        />
 
         {/* 6 Clean Photoshop CC Inspector Tabs */}
         <div

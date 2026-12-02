@@ -703,7 +703,7 @@ export function InspectorSidebar({
     <aside
       aria-label="Visualizer studio controls"
       data-testid="inspector-sidebar"
-      className="w-full md:w-[324px] lg:w-[348px] h-full bg-[var(--studio-panel)] flex flex-col shrink-0 min-h-0"
+      className="w-full h-full bg-[var(--studio-panel)] flex flex-col shrink-0 min-h-0"
     >
       {/* Adobe Docked Panel Tab Bar */}
       <div className="h-[30px] shrink-0 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between pr-2">

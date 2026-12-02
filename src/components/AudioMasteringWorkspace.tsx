@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Clapperboard,
   Disc3,
@@ -23,6 +23,12 @@ import { AudioMasteringSection } from './inspector/AudioMasteringSection';
 import { AudioTrimSection, type ResolvedAudioTrimView } from './inspector/AudioTrimSection';
 import { FrequencyBarGraph } from './FrequencyBarGraph';
 import { LiveAudioMeterStrip } from './LiveAudioMeterStrip';
+import { PanelResizeHandle } from './PanelResizeHandle';
+import {
+  applyPaneDelta,
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+} from '../utils/panelLayout';
 
 export type AudioStudioMenuSectionId = 'mastering' | 'trim' | 'metadata';
 
@@ -96,6 +102,23 @@ export function AudioMasteringWorkspace({
   lyricsPanelSlot,
 }: AudioMasteringWorkspaceProps) {
   const [activeMenu, setActiveMenu] = useState<AudioStudioMenuSectionId>('mastering');
+  const [rightLyricsPx, setRightLyricsPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx
+  );
+  const [topDeckPx, setTopDeckPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.audioTopDeckPx
+  );
+  const lyricsDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx);
+  const deckDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.audioTopDeckPx);
+
+  useEffect(() => {
+    const handleReset = () => {
+      setRightLyricsPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx);
+      setTopDeckPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioTopDeckPx);
+    };
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+  }, []);
 
   const safeDuration = Math.max(0.01, duration);
   const progressPct = duration > 0 ? Math.max(0, Math.min(100, (currentTime / safeDuration) * 100)) : 0;
@@ -109,10 +132,12 @@ export function AudioMasteringWorkspace({
     musicalKey: keyLabel || '',
   });
 
+  const showResizableDeck = activeMenu !== 'metadata' && hasAudio;
+
   return (
     <div
       data-testid="audio-mastering-workspace"
-      className="flex-1 min-w-0 min-h-0 flex flex-col lg:flex-row gap-[2px] bg-[var(--studio-frame)] overflow-hidden"
+      className="flex-1 min-w-0 min-h-0 flex flex-col lg:flex-row bg-[var(--studio-frame)] overflow-hidden"
     >
       {/* LEFT + CENTER: Dedicated Audio Workstation with Clean Section Menu */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[var(--studio-panel)] overflow-hidden">
@@ -210,48 +235,16 @@ export function AudioMasteringWorkspace({
           </div>
         </div>
 
-        {/* Scrollable Audio Workspace Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto studio-scroll p-4 sm:p-5 space-y-5">
-          {/* Shared Compact Transport / Audio Deck (always visible when mastering or trimming) */}
-          {activeMenu !== 'metadata' && (
-            !hasAudio ? (
-              <div
-                data-testid="audio-studio-empty-state"
-                className="rounded-[8px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/60 p-8 text-center space-y-4"
-              >
-                <div className="w-12 h-12 rounded-[8px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center mx-auto text-[var(--studio-accent-strong)]">
-                  <Music2 className="w-6 h-6" aria-hidden="true" />
-                </div>
-                <div className="space-y-1.5 max-w-md mx-auto">
-                  <h2 className="text-base font-semibold text-[var(--studio-ink)]">
-                    Import an audio track to begin mastering
-                  </h2>
-                  <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Drop an MP3, WAV, FLAC, M4A, or OGG file anywhere, or browse from your computer to adjust EQ, compression, official release metadata, and full-song lyrics.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={onTriggerUploadAudio}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
-                  >
-                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Import Audio File</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveMenu('metadata')}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
-                  >
-                    <FileBadge2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                    <span>Prepare Release Metadata</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <section className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-4 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Resizable Top Audio Waveform Deck (when audio loaded in Mastering or Trim) */}
+        {showResizableDeck && (
+          <>
+            <div
+              data-testid="audio-deck-pane"
+              style={{ '--audio-deck-px': `${topDeckPx}px` } as React.CSSProperties}
+              className="shrink-0 lg:h-[var(--audio-deck-px)] p-4 sm:p-5 pb-2.5 flex flex-col min-h-0 overflow-hidden"
+            >
+              <section className="flex-1 min-h-0 rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-3.5 sm:p-4 flex flex-col gap-3 overflow-hidden">
+                <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
                     <input
                       type="text"
@@ -281,7 +274,7 @@ export function AudioMasteringWorkspace({
                 </div>
 
                 {/* Interactive Full-Track Waveform Scrubber */}
-                <div className="space-y-2">
+                <div className="flex-1 min-h-[76px] flex flex-col gap-2">
                   <div
                     role="slider"
                     tabIndex={0}
@@ -298,7 +291,7 @@ export function AudioMasteringWorkspace({
                       if (e.key === 'ArrowRight') onSeek(Math.min(duration, currentTime + 5));
                       if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - 5));
                     }}
-                    className="relative h-20 rounded-[5px] bg-[#0a0c12] border border-[var(--studio-border)] overflow-hidden cursor-pointer select-none px-1 flex items-center gap-[2px]"
+                    className="relative flex-1 min-h-[48px] h-20 rounded-[5px] bg-[#0a0c12] border border-[var(--studio-border)] overflow-hidden cursor-pointer select-none px-1 flex items-center gap-[2px]"
                   >
                     {resolvedTrim.isTrimmed && (
                       <>
@@ -414,7 +407,7 @@ export function AudioMasteringWorkspace({
                 </div>
 
                 {/* Live 32-Band Frequency Analyzer */}
-                <div className="pt-2 border-t border-[var(--studio-border)]">
+                <div className="shrink-0 pt-2 border-t border-[var(--studio-border)]">
                   <FrequencyBarGraph
                     subscribeFrequencyData={subscribeFrequencyData}
                     primaryColor={palettePrimary}
@@ -423,7 +416,72 @@ export function AudioMasteringWorkspace({
                   />
                 </div>
               </section>
-            )
+            </div>
+
+            <PanelResizeHandle
+              orientation="horizontal"
+              ariaLabel="Resize audio waveform deck and mastering console"
+              testId="audio-resize-deck"
+              valueNow={topDeckPx}
+              valueMin={190}
+              valueMax={540}
+              onDragStart={() => {
+                deckDragStartRef.current = topDeckPx;
+              }}
+              onDragDelta={(deltaPx) => {
+                setTopDeckPx(applyPaneDelta(deckDragStartRef.current, deltaPx, 1, 190, 540));
+              }}
+              onReset={() => setTopDeckPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioTopDeckPx)}
+              onKeyboardStep={(stepPx) =>
+                setTopDeckPx((prev) => applyPaneDelta(prev, stepPx, 1, 190, 540))
+              }
+              className="hidden lg:flex"
+            />
+          </>
+        )}
+
+        {/* Scrollable Audio Workspace Body */}
+        <div
+          data-testid="audio-console-pane"
+          className={`flex-1 min-h-0 overflow-y-auto studio-scroll p-4 sm:p-5 ${
+            showResizableDeck ? 'pt-3' : ''
+          } space-y-5`}
+        >
+          {activeMenu !== 'metadata' && !hasAudio && (
+            <div
+              data-testid="audio-studio-empty-state"
+              className="rounded-[8px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/60 p-8 text-center space-y-4"
+            >
+              <div className="w-12 h-12 rounded-[8px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center mx-auto text-[var(--studio-accent-strong)]">
+                <Music2 className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <div className="space-y-1.5 max-w-md mx-auto">
+                <h2 className="text-base font-semibold text-[var(--studio-ink)]">
+                  Import an audio track to begin mastering
+                </h2>
+                <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
+                  Drop an MP3, WAV, FLAC, M4A, or OGG file anywhere, or browse from your computer to adjust EQ, compression, official release metadata, and full-song lyrics.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={onTriggerUploadAudio}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Import Audio File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMenu('metadata')}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                >
+                  <FileBadge2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                  <span>Prepare Release Metadata</span>
+                </button>
+              </div>
+            </div>
           )}
 
           {/* SECTION 1: PRO MASTERING CONSOLE */}
@@ -520,8 +578,32 @@ export function AudioMasteringWorkspace({
         </div>
       </div>
 
+      <PanelResizeHandle
+        orientation="vertical"
+        ariaLabel="Resize audio workstation and synced lyrics panel"
+        testId="audio-resize-lyrics"
+        valueNow={rightLyricsPx}
+        valueMin={240}
+        valueMax={600}
+        onDragStart={() => {
+          lyricsDragStartRef.current = rightLyricsPx;
+        }}
+        onDragDelta={(deltaPx) => {
+          setRightLyricsPx(applyPaneDelta(lyricsDragStartRef.current, deltaPx, -1, 240, 600));
+        }}
+        onReset={() => setRightLyricsPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx)}
+        onKeyboardStep={(stepPx) =>
+          setRightLyricsPx((prev) => applyPaneDelta(prev, stepPx, -1, 240, 600))
+        }
+        className="hidden lg:flex"
+      />
+
       {/* RIGHT COLUMN: Essential Lyrics & Full-Song AI Transcription */}
-      <div className="w-full lg:w-[340px] xl:w-[360px] shrink-0 min-h-0 flex flex-col">
+      <div
+        data-testid="audio-lyrics-pane"
+        style={{ '--audio-right-px': `${rightLyricsPx}px` } as React.CSSProperties}
+        className="w-full lg:w-[var(--audio-right-px)] shrink-0 min-h-0 flex flex-col"
+      >
         {lyricsPanelSlot}
       </div>
     </div>

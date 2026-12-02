@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -60,6 +60,13 @@ import {
 } from '../utils/aiImageUpscale';
 
 import { ReleaseKitPanel } from './ai/ReleaseKitPanel';
+import { PanelResizeHandle } from './PanelResizeHandle';
+import {
+  applyPaneDelta,
+  applySplitRatioDelta,
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+} from '../utils/panelLayout';
 
 export type AIStudioTab = 'transcribe' | 'music' | 'live' | 'video' | 'image' | 'release-kit';
 
@@ -272,6 +279,54 @@ export function AIStudioSuiteModal({
     pixelHeight?: number;
     groundingSources?: Array<{ title: string; uri: string }>;
   } | null>(null);
+
+  const [aiSplitLeftPct, setAiSplitLeftPct] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct
+  );
+  const [aiHistoryPx, setAiHistoryPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.aiHistoryRightPx
+  );
+  const aiSplitContainerRef = useRef<HTMLDivElement | null>(null);
+  const aiSplitStartPctRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct);
+  const aiHistoryStartPxRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.aiHistoryRightPx);
+
+  useEffect(() => {
+    const handleReset = () => {
+      setAiSplitLeftPct(DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct);
+      setAiHistoryPx(DEFAULT_STUDIO_PANEL_LAYOUT.aiHistoryRightPx);
+    };
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+  }, []);
+
+  const aiSplitGridStyle = {
+    '--ai-split-left': `${aiSplitLeftPct}%`,
+  } as CSSProperties;
+  const aiSplitGridClass =
+    'grid grid-cols-1 lg:grid-cols-[minmax(0,var(--ai-split-left))_11px_minmax(0,1fr)] gap-4 lg:gap-0 items-stretch';
+  const renderAiSplitHandle = (label: string) => (
+    <PanelResizeHandle
+      orientation="vertical"
+      ariaLabel={label}
+      testId="ai-resize-split"
+      valueNow={aiSplitLeftPct}
+      valueMin={28}
+      valueMax={74}
+      onDragStart={() => {
+        aiSplitStartPctRef.current = aiSplitLeftPct;
+      }}
+      onDragDelta={(deltaPx) => {
+        const w = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 960;
+        setAiSplitLeftPct(applySplitRatioDelta(aiSplitStartPctRef.current, deltaPx, w, 28, 74));
+      }}
+      onReset={() => setAiSplitLeftPct(DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct)}
+      onKeyboardStep={(stepPx) => {
+        const w = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 960;
+        setAiSplitLeftPct((prev) => applySplitRatioDelta(prev, stepPx, w, 28, 74));
+      }}
+      className="hidden lg:flex mx-0.5 rounded-full"
+    />
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -1119,9 +1174,16 @@ export function AIStudioSuiteModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div
+                  ref={aiSplitContainerRef}
+                  style={aiSplitGridStyle}
+                  className={aiSplitGridClass}
+                >
                   {/* Recorder Controls */}
-                  <div className="p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4">
+                  <div
+                    data-testid="ai-split-left-pane"
+                    className="min-w-0 lg:mr-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4"
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-[var(--studio-ink-secondary)]">
                         Capture Input
@@ -1222,8 +1284,13 @@ export function AIStudioSuiteModal({
                     )}
                   </div>
 
+                  {renderAiSplitHandle('Resize transcription controls and output width')}
+
                   {/* Transcript Output */}
-                  <div className="p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col gap-3">
+                  <div
+                    data-testid="ai-split-right-pane"
+                    className="min-w-0 lg:ml-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col gap-3"
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-[var(--studio-ink-secondary)]">
                         Transcript Output
@@ -1315,8 +1382,15 @@ export function AIStudioSuiteModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-7 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4">
+                <div
+                  ref={aiSplitContainerRef}
+                  style={aiSplitGridStyle}
+                  className={aiSplitGridClass}
+                >
+                  <div
+                    data-testid="ai-split-left-pane"
+                    className="min-w-0 lg:mr-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4"
+                  >
                     {/* Track Length Mode */}
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -1446,8 +1520,13 @@ export function AIStudioSuiteModal({
                     )}
                   </div>
 
+                  {renderAiSplitHandle('Resize music composer controls and preview width')}
+
                   {/* Music Preview & Load to Stage */}
-                  <div className="lg:col-span-5 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col justify-between gap-4">
+                  <div
+                    data-testid="ai-split-right-pane"
+                    className="min-w-0 lg:ml-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col justify-between gap-4"
+                  >
                     {generatedMusic ? (
                       <>
                         <div className="space-y-3">
@@ -1533,9 +1612,16 @@ export function AIStudioSuiteModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div
+                  ref={aiSplitContainerRef}
+                  style={aiSplitGridStyle}
+                  className={aiSplitGridClass}
+                >
                   {/* Voice Session Control */}
-                  <div className="lg:col-span-5 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4">
+                  <div
+                    data-testid="ai-split-left-pane"
+                    className="min-w-0 lg:mr-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4"
+                  >
                     <div className="space-y-1.5">
                       <label htmlFor="live-voice-select" className="block text-xs font-medium">
                         Director Voice Persona
@@ -1645,8 +1731,13 @@ export function AIStudioSuiteModal({
                     )}
                   </div>
 
+                  {renderAiSplitHandle('Resize live voice controls and transcript width')}
+
                   {/* Live Bidirectional Transcript Feed */}
-                  <div className="lg:col-span-7 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col gap-3 min-h-[300px]">
+                  <div
+                    data-testid="ai-split-right-pane"
+                    className="min-w-0 lg:ml-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col gap-3 min-h-[300px]"
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-[var(--studio-ink-secondary)]">
                         Live Conversation Transcript
@@ -1731,8 +1822,15 @@ export function AIStudioSuiteModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-6 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4">
+                <div
+                  ref={aiSplitContainerRef}
+                  style={aiSplitGridStyle}
+                  className={aiSplitGridClass}
+                >
+                  <div
+                    data-testid="ai-split-left-pane"
+                    className="min-w-0 lg:mr-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-4"
+                  >
                     {/* Mode Switch */}
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -1898,8 +1996,13 @@ export function AIStudioSuiteModal({
                     )}
                   </div>
 
+                  {renderAiSplitHandle('Resize AI video prompt controls and preview width')}
+
                   {/* Video Preview */}
-                  <div className="lg:col-span-6 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col justify-between gap-3">
+                  <div
+                    data-testid="ai-split-right-pane"
+                    className="min-w-0 lg:ml-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col justify-between gap-3"
+                  >
                     {generatedVideo ? (
                       <>
                         <video
@@ -1956,8 +2059,15 @@ export function AIStudioSuiteModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                  <div className="lg:col-span-6 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-3.5">
+                <div
+                  ref={aiSplitContainerRef}
+                  style={aiSplitGridStyle}
+                  className={aiSplitGridClass}
+                >
+                  <div
+                    data-testid="ai-split-left-pane"
+                    className="min-w-0 lg:mr-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-3.5"
+                  >
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
@@ -2435,8 +2545,13 @@ export function AIStudioSuiteModal({
                     </div>
                   </div>
 
+                  {renderAiSplitHandle('Resize 4K image controls and rendered preview width')}
+
                   {/* Image Preview & Direct Stage / Video Handoff */}
-                  <div className="lg:col-span-6 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col justify-between gap-3">
+                  <div
+                    data-testid="ai-split-right-pane"
+                    className="min-w-0 lg:ml-2 p-4 rounded-xl bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] flex flex-col justify-between gap-3"
+                  >
                     {generatedImage ? (
                       <>
                         <div className="space-y-2">
@@ -2591,7 +2706,30 @@ export function AIStudioSuiteModal({
 
           {/* Optional Cloud Creation History Sidebar */}
           {showHistory && user && (
-            <aside className="w-72 border-l border-[var(--studio-border)] bg-[var(--studio-bg)]/60 p-3.5 overflow-y-auto studio-scroll shrink-0 space-y-2.5">
+            <>
+              <PanelResizeHandle
+                orientation="vertical"
+                ariaLabel="Resize synced AI history sidebar width"
+                testId="ai-resize-history"
+                valueNow={aiHistoryPx}
+                valueMin={220}
+                valueMax={480}
+                onDragStart={() => {
+                  aiHistoryStartPxRef.current = aiHistoryPx;
+                }}
+                onDragDelta={(deltaPx) => {
+                  setAiHistoryPx(applyPaneDelta(aiHistoryStartPxRef.current, deltaPx, -1, 220, 480));
+                }}
+                onReset={() => setAiHistoryPx(DEFAULT_STUDIO_PANEL_LAYOUT.aiHistoryRightPx)}
+                onKeyboardStep={(stepPx) =>
+                  setAiHistoryPx((prev) => applyPaneDelta(prev, stepPx, -1, 220, 480))
+                }
+              />
+              <aside
+                data-testid="ai-history-pane"
+                style={{ width: `${aiHistoryPx}px` }}
+                className="bg-[var(--studio-bg)]/60 p-3.5 overflow-y-auto studio-scroll shrink-0 space-y-2.5"
+              >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold">Synced AI History</span>
                 <Clock className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
@@ -2649,7 +2787,8 @@ export function AIStudioSuiteModal({
                   ))}
                 </div>
               )}
-            </aside>
+              </aside>
+            </>
           )}
         </div>
       </div>
