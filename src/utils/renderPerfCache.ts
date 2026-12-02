@@ -568,7 +568,12 @@ export function getStudioPerfSnapshot(): StudioPerfSnapshot {
   };
 }
 
-export function flushAllRenderPerfCaches(): {
+/**
+ * Clears lightweight JS caches (color parse cache, FFT scratch pool, frame pacer)
+ * WITHOUT shrinking or destroying active GPU OffscreenCanvas scratch textures.
+ * Safe to invoke periodically mid-render inside active export workers.
+ */
+export function flushLightweightRenderCaches(): {
   clearedRgb: number;
   clearedRgba: number;
   clearedFftBuffers: number;
@@ -577,7 +582,31 @@ export function flushAllRenderPerfCaches(): {
 } {
   const color = getColorParseCacheStats();
   const pool = sharedFftScratchPool.stats();
-  const texturePurge = purgeRenderPerfCacheTextures();
+  clearColorParseCache();
+  sharedFftScratchPool.clear();
+  sharedStageFramePacer.reset();
+  return {
+    clearedRgb: color.rgbEntries,
+    clearedRgba: color.rgbaEntries,
+    clearedFftBuffers: pool.pooledBuffers,
+    releasedTextures: 0,
+    estimatedReclaimedVramMb: 0,
+  };
+}
+
+export function flushAllRenderPerfCaches(options?: { purgeTextures?: boolean }): {
+  clearedRgb: number;
+  clearedRgba: number;
+  clearedFftBuffers: number;
+  releasedTextures: number;
+  estimatedReclaimedVramMb: number;
+} {
+  const color = getColorParseCacheStats();
+  const pool = sharedFftScratchPool.stats();
+  const shouldPurgeTextures = options?.purgeTextures !== false;
+  const texturePurge = shouldPurgeTextures
+    ? purgeRenderPerfCacheTextures()
+    : { releasedTextures: 0, estimatedReclaimedVramMb: 0 };
   clearColorParseCache();
   sharedFftScratchPool.clear();
   sharedStageFramePacer.reset();
@@ -589,5 +618,3 @@ export function flushAllRenderPerfCaches(): {
     estimatedReclaimedVramMb: texturePurge.estimatedReclaimedVramMb,
   };
 }
-
-

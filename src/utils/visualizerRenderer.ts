@@ -136,6 +136,39 @@ interface BloomPostBuffers {
 const bloomBufferByStream = new WeakMap<Float32Array, BloomPostBuffers>();
 const beatPulseOverlayByStream = new WeakMap<Float32Array, BeatPulseOverlayScratch>();
 
+function isSurfaceUsable(
+  surface: { width?: number; height?: number } | null | undefined,
+  expectedWidth?: number,
+  expectedHeight?: number
+): boolean {
+  if (!surface) return false;
+  const w = Number(surface.width);
+  const h = Number(surface.height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return false;
+  }
+  if (typeof expectedWidth === 'number' && w !== expectedWidth) return false;
+  if (typeof expectedHeight === 'number' && h !== expectedHeight) return false;
+  return true;
+}
+
+function isCanvasSourceDrawable(source: unknown): boolean {
+  if (!source || typeof source !== 'object') return false;
+  const dims = source as {
+    width?: number;
+    height?: number;
+    naturalWidth?: number;
+    naturalHeight?: number;
+  };
+  if (typeof dims.naturalWidth === 'number' && typeof dims.naturalHeight === 'number') {
+    return dims.naturalWidth > 0 && dims.naturalHeight > 0;
+  }
+  if (typeof dims.width === 'number' && typeof dims.height === 'number') {
+    return dims.width > 0 && dims.height > 0;
+  }
+  return true;
+}
+
 function getOrCreateBeatPulseOverlayScratch(
   streamKey: Float32Array | undefined,
   width: number,
@@ -144,7 +177,13 @@ function getOrCreateBeatPulseOverlayScratch(
   const dims = getBeatPulseOverlayScratchDims(width, height);
   if (streamKey) {
     const existing = beatPulseOverlayByStream.get(streamKey);
-    if (existing && existing.width === dims.width && existing.height === dims.height) {
+    if (
+      existing &&
+      existing.width === dims.width &&
+      existing.height === dims.height &&
+      isSurfaceUsable(existing.redSlot.surface as RenderCanvasSurface, dims.width, dims.height) &&
+      isSurfaceUsable(existing.cyanSlot.surface as RenderCanvasSurface, dims.width, dims.height)
+    ) {
       return existing;
     }
   }
@@ -170,7 +209,13 @@ function getOrCreateBloomBuffers(
   height: number
 ): BloomPostBuffers | null {
   const existing = bloomBufferByStream.get(streamKey);
-  if (existing && existing.width === width && existing.height === height) {
+  if (
+    existing &&
+    existing.width === width &&
+    existing.height === height &&
+    isSurfaceUsable(existing.extractSlot.surface, width, height) &&
+    isSurfaceUsable(existing.blurSlot.surface, width, height)
+  ) {
     return existing;
   }
   const extractSlot = createOffscreen2DSurface(width, height);
@@ -211,7 +256,8 @@ function getOrCreateBlurredBackground(
     existing.width === width &&
     existing.height === height &&
     existing.fit === fit &&
-    existing.blurPx === blurPx
+    existing.blurPx === blurPx &&
+    isSurfaceUsable(existing.slot.surface, existing.cacheWidth, existing.cacheHeight)
   ) {
     return existing;
   }
@@ -275,10 +321,10 @@ function getOrCreateBlurredBackground(
 function isDrawableCanvasSource(candidate: unknown): candidate is CanvasImageSource {
   if (!candidate || typeof candidate !== 'object') return false;
   if (typeof HTMLCanvasElement !== 'undefined' && candidate instanceof HTMLCanvasElement) {
-    return true;
+    return candidate.width > 0 && candidate.height > 0;
   }
   if (typeof OffscreenCanvas !== 'undefined' && candidate instanceof OffscreenCanvas) {
-    return true;
+    return candidate.width > 0 && candidate.height > 0;
   }
   return false;
 }
@@ -409,7 +455,12 @@ function getOrCreateEffectBuffers(
   currentTime: number
 ): VisualizerEffectBuffers | null {
   const existing = effectBuffersByStream.get(streamKey);
-  if (existing && existing.width === width && existing.height === height) {
+  if (
+    existing &&
+    existing.width === width &&
+    existing.height === height &&
+    isSurfaceUsable(existing.frameSurface, width, height)
+  ) {
     // Clear stale previous frames when switching templates or scrubbing the timeline
     const timeJump = Math.abs(currentTime - existing.lastTime);
     if (existing.lastTemplate !== templateId || timeJump > 0.35) {
@@ -450,6 +501,27 @@ function getOrCreateEffectBuffers(
 
 function ensureHistoryCapacity(buffers: VisualizerEffectBuffers, desiredFrames: number): void {
   const target = Math.max(0, Math.min(MOTION_BLUR_LIMITS.maxTrailFrames, desiredFrames));
+  // Verify existing ring slots were not externally shrunk to 0x0; replace any invalidated slot
+  // and reset history counters so drawImage never touches an empty/zeroed OffscreenCanvas.
+  let anySlotReplaced = false;
+  for (let i = 0; i < buffers.historySlots.length; i++) {
+    if (!isSurfaceUsable(buffers.historySlots[i]?.surface, buffers.historyWidth, buffers.historyHeight)) {
+      const fresh = createOffscreen2DSurface(buffers.historyWidth, buffers.historyHeight);
+      if (fresh) {
+        buffers.historySlots[i] = fresh;
+        anySlotReplaced = true;
+      } else {
+        buffers.historySlots.length = 0;
+        buffers.historyHead = 0;
+        buffers.historyCount = 0;
+        return;
+      }
+    }
+  }
+  if (anySlotReplaced) {
+    buffers.historyHead = 0;
+    buffers.historyCount = 0;
+  }
   while (buffers.historySlots.length < target) {
     const slot = createOffscreen2DSurface(buffers.historyWidth, buffers.historyHeight);
     if (!slot) break;
@@ -482,18 +554,22 @@ export function drawTrailingPreviousFrames(
   if (scaleToTarget) {
     ctx.imageSmoothingEnabled = true;
   }
+  let drawn = 0;
   for (let i = 0; i < count; i++) {
+    const surface = previousFramesOldestToNewest[i];
+    if (!isCanvasSourceDrawable(surface)) continue;
     const alpha = Math.max(0, Math.min(1, frameAlphasOldestToNewest[i] * layerOpacity));
     if (alpha <= 0.002) continue;
     ctx.globalAlpha = alpha;
     if (scaleToTarget) {
-      ctx.drawImage(previousFramesOldestToNewest[i], 0, 0, targetWidth, targetHeight);
+      ctx.drawImage(surface, 0, 0, targetWidth, targetHeight);
     } else {
-      ctx.drawImage(previousFramesOldestToNewest[i], 0, 0);
+      ctx.drawImage(surface, 0, 0);
     }
+    drawn += 1;
   }
   ctx.restore();
-  return count;
+  return drawn;
 }
 
 function ensureChromaticSlots(buffers: VisualizerEffectBuffers): {
@@ -510,7 +586,8 @@ function ensureChromaticSlots(buffers: VisualizerEffectBuffers): {
   if (
     !buffers.chromaRedSlot ||
     buffers.chromaWidth !== proxy.width ||
-    buffers.chromaHeight !== proxy.height
+    buffers.chromaHeight !== proxy.height ||
+    !isSurfaceUsable(buffers.chromaRedSlot.surface, proxy.width, proxy.height)
   ) {
     const slot = createOffscreen2DSurface(proxy.width, proxy.height);
     if (!slot) return null;
@@ -519,7 +596,8 @@ function ensureChromaticSlots(buffers: VisualizerEffectBuffers): {
   if (
     !buffers.chromaCyanSlot ||
     buffers.chromaWidth !== proxy.width ||
-    buffers.chromaHeight !== proxy.height
+    buffers.chromaHeight !== proxy.height ||
+    !isSurfaceUsable(buffers.chromaCyanSlot.surface, proxy.width, proxy.height)
   ) {
     const slot = createOffscreen2DSurface(proxy.width, proxy.height);
     if (!slot) return null;
@@ -551,7 +629,8 @@ function ensureOuterGlowSlot(
   if (
     buffers.outerGlowSlot &&
     buffers.outerGlowSlot.width === proxy.width &&
-    buffers.outerGlowSlot.height === proxy.height
+    buffers.outerGlowSlot.height === proxy.height &&
+    isSurfaceUsable(buffers.outerGlowSlot.slot.surface, proxy.width, proxy.height)
   ) {
     return buffers.outerGlowSlot;
   }
@@ -578,6 +657,13 @@ export function drawChromaticAberrationPass(
   slotHeight?: number
 ): boolean {
   if (!plan.enabled || plan.offsetXPx <= 0.05 || layerOpacity <= 0.001) {
+    return false;
+  }
+  if (
+    !isCanvasSourceDrawable(frameSurface) ||
+    !isCanvasSourceDrawable(redSlot.surface) ||
+    !isCanvasSourceDrawable(cyanSlot.surface)
+  ) {
     return false;
   }
 
@@ -675,6 +761,13 @@ export function drawGlowBloomPostPass(
   blurSlot?: SurfaceSlot
 ): boolean {
   if (!plan.enabled || (plan.coreAlpha <= 0.002 && plan.wideAlpha <= 0.002)) {
+    return false;
+  }
+  if (
+    !isCanvasSourceDrawable(sourceFrame) ||
+    !isCanvasSourceDrawable(bloomSlot.surface) ||
+    (blurSlot && !isCanvasSourceDrawable(blurSlot.surface))
+  ) {
     return false;
   }
 
@@ -1255,7 +1348,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     baseAlpha: number
   ) => {
     const finalAlpha = Math.max(0, Math.min(1, baseAlpha * layer.alpha));
-    if (finalAlpha <= 0.002) return;
+    if (finalAlpha <= 0.002 || !isCanvasSourceDrawable(source)) return;
     targetCtx.save();
     targetCtx.globalAlpha = finalAlpha;
     targetCtx.translate(visCx + layer.translateX, visCy + layer.translateY);

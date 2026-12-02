@@ -225,7 +225,14 @@ export function drawMirrorSymmetryPass(
   mirrorMode: CinemaMirrorMode,
   alpha = 1
 ): void {
-  if (mirrorMode === 'off' || typeof ctx.drawImage !== 'function') return;
+  if (mirrorMode === 'off' || width <= 0 || height <= 0 || typeof ctx.drawImage !== 'function') return;
+  const srcDims = source as { width?: number; height?: number };
+  if (
+    (typeof srcDims.width === 'number' && srcDims.width <= 0) ||
+    (typeof srcDims.height === 'number' && srcDims.height <= 0)
+  ) {
+    return;
+  }
   const halfW = width * 0.5;
   const halfH = height * 0.5;
 

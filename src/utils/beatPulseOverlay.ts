@@ -143,7 +143,21 @@ export function drawBeatPulseOverlayPass(
   ctx.save();
 
   // 1. Full-frame RGB channel offset dispersion using scratch surfaces when available
-  if (sourceCanvas && scratch && scratch.width > 0 && scratch.height > 0 && typeof ctx.drawImage === 'function') {
+  const hasUsableScratchSurfaces = ((): boolean => {
+    if (!sourceCanvas || !scratch || scratch.width <= 0 || scratch.height <= 0) return false;
+    const redSurf = scratch.redSlot?.surface as { width?: number; height?: number } | null;
+    const cyanSurf = scratch.cyanSlot?.surface as { width?: number; height?: number } | null;
+    const src = sourceCanvas as { width?: number; height?: number };
+    if (typeof src.width === 'number' && src.width <= 0) return false;
+    if (typeof src.height === 'number' && src.height <= 0) return false;
+    if (typeof redSurf?.width === 'number' && redSurf.width <= 0) return false;
+    if (typeof redSurf?.height === 'number' && redSurf.height <= 0) return false;
+    if (typeof cyanSurf?.width === 'number' && cyanSurf.width <= 0) return false;
+    if (typeof cyanSurf?.height === 'number' && cyanSurf.height <= 0) return false;
+    return true;
+  })();
+
+  if (hasUsableScratchSurfaces && sourceCanvas && scratch && typeof ctx.drawImage === 'function') {
     const sw = scratch.width;
     const sh = scratch.height;
 

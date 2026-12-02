@@ -123,6 +123,7 @@ import {
 } from '../utils/projectRecoveryStore';
 import {
   flushAllRenderPerfCaches,
+  flushLightweightRenderCaches,
   getOffscreenTextureRegistryStats,
 } from '../utils/renderPerfCache';
 import {
@@ -132,6 +133,7 @@ import {
 import {
   applyScreenWideBeatPulseOverlay,
   clearVisualizerWrapTextCache,
+  releaseAllVisualizerEffectBuffers,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
   renderVisualizerFrame,
@@ -2332,10 +2334,10 @@ export function ExportModal({
                   worker.postMessage(payload, transferables);
                 });
 
-                // Between recycled worker batches: reclaim caches & wait for OS/GC RAM headroom
+                // Between recycled worker batches: reclaim lightweight caches & check OS/GC RAM headroom
                 if (!isFinalBatch && !cancelledRef.current) {
                   setWorkerRecycleCount((c) => c + 1);
-                  flushAllRenderPerfCaches();
+                  flushLightweightRenderCaches();
                   clearVisualizerWrapTextCache();
                   const recycleMem = await fetchServerMemorySnapshot(streamAbortController.signal);
                   if (recycleMem) {
@@ -2436,7 +2438,8 @@ export function ExportModal({
           }
           const attempt = ladder[stepIdx];
           if (stepIdx > 0) {
-            // Reset frame progress & flush caches cleanly before starting the stepped-down parallel GPU tier
+            // Reset frame progress & release/flush caches cleanly before starting the stepped-down parallel GPU tier
+            releaseAllVisualizerEffectBuffers();
             flushAllRenderPerfCaches();
             clearVisualizerWrapTextCache();
             renderStartMsRef.current = performance.now();

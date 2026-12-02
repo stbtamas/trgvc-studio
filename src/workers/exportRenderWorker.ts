@@ -10,7 +10,10 @@ import {
 } from '../utils/gpuAcceleration';
 import { releaseCanvasSurface } from '../utils/gpuResourceOptimizer';
 import { computeSpectrumFrameFromPcm } from '../utils/offlineAudioSpectrum';
-import { flushAllRenderPerfCaches } from '../utils/renderPerfCache';
+import {
+  flushAllRenderPerfCaches,
+  flushLightweightRenderCaches,
+} from '../utils/renderPerfCache';
 import { getStreamChunkFrameCount } from '../utils/streamingExport';
 import {
   applyScreenWideBeatPulseOverlay,
@@ -299,7 +302,12 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       await waitForInFlightBelow(0);
     }
     if (chunksPostedInBatch % cacheFlushCadence === 0) {
-      flushAllRenderPerfCaches();
+      // Mid-stream maintenance: clear lightweight JS lookup/FFT caches ONLY.
+      // Never purge active OffscreenCanvas scratch textures mid-render — shrinking live
+      // motion-blur/bloom/glow/background surfaces to 0x0 crashes ctx.drawImage on the
+      // next frame and forces GPU texture reallocation stalls. Full texture deallocation
+      // happens cleanly in the finally block when this worker batch finishes.
+      flushLightweightRenderCaches();
       clearVisualizerWrapTextCache();
       if (!isMaxGpu) {
         const gcFn = (globalThis as { gc?: () => void }).gc;
