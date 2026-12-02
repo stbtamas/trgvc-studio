@@ -17,6 +17,7 @@ const {
   shouldSendGithubAuthHeader,
   isAllowedWindowAction,
   isSafeExternalUrl,
+  isAllowedLocalDesktopAuthUrl,
   resolveAllowedAppFolder,
   sanitizeSaveFilename,
 } = require('./desktopSecurity.cjs');
@@ -892,7 +893,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle('trgvc:open-external', async (event, url) => {
     assertTrustedSender(event);
-    if (!isSafeExternalUrl(url)) {
+    const allowedLocalAuth =
+      typeof activeServerPort === 'number' &&
+      isAllowedLocalDesktopAuthUrl(url, activeServerPort);
+    if (!isSafeExternalUrl(url) && !allowedLocalAuth) {
       throw new Error('Blocked unsafe external URL.');
     }
     await shell.openExternal(url);
@@ -933,6 +937,11 @@ function registerIpcHandlers() {
         break;
       case 'reload':
         mainWindow.webContents.reload();
+        break;
+      case 'focus':
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
         break;
       case 'close':
         mainWindow.close();

@@ -27,7 +27,8 @@ export type TrgvcDesktopWindowAction =
   | 'maximize'
   | 'close'
   | 'toggle-fullscreen'
-  | 'reload';
+  | 'reload'
+  | 'focus';
 
 export interface TrgvcDesktopWindowState {
   isMaximized: boolean;

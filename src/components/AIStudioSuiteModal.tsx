@@ -280,19 +280,31 @@ export function AIStudioSuiteModal({
     groundingSources?: Array<{ title: string; uri: string }>;
   } | null>(null);
 
-  const [aiSplitLeftPct, setAiSplitLeftPct] = useState<number>(
-    DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct
-  );
+  const [aiTabSplitPcts, setAiTabSplitPcts] = useState<Partial<Record<AIStudioTab, number>>>({});
+  const [aiTabMinHeights, setAiTabMinHeights] = useState<Partial<Record<AIStudioTab, number>>>({});
   const [aiHistoryPx, setAiHistoryPx] = useState<number>(
     DEFAULT_STUDIO_PANEL_LAYOUT.aiHistoryRightPx
   );
   const aiSplitContainerRef = useRef<HTMLDivElement | null>(null);
   const aiSplitStartPctRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct);
+  const aiHeightStartPxRef = useRef<number>(420);
   const aiHistoryStartPxRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.aiHistoryRightPx);
+
+  const aiSplitLeftPct = aiTabSplitPcts[activeTab] ?? DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct;
+  const activeTabMinHeightPx = aiTabMinHeights[activeTab] ?? null;
+
+  const setActiveTabSplitPct = (nextPct: number | ((prev: number) => number)) => {
+    setAiTabSplitPcts((prev) => {
+      const current = prev[activeTab] ?? DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct;
+      const resolved = typeof nextPct === 'function' ? nextPct(current) : nextPct;
+      return { ...prev, [activeTab]: resolved };
+    });
+  };
 
   useEffect(() => {
     const handleReset = () => {
-      setAiSplitLeftPct(DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct);
+      setAiTabSplitPcts({});
+      setAiTabMinHeights({});
       setAiHistoryPx(DEFAULT_STUDIO_PANEL_LAYOUT.aiHistoryRightPx);
     };
     window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
@@ -301,6 +313,7 @@ export function AIStudioSuiteModal({
 
   const aiSplitGridStyle = {
     '--ai-split-left': `${aiSplitLeftPct}%`,
+    ...(activeTabMinHeightPx ? { minHeight: `${activeTabMinHeightPx}px` } : {}),
   } as CSSProperties;
   const aiSplitGridClass =
     'grid grid-cols-1 lg:grid-cols-[minmax(0,var(--ai-split-left))_11px_minmax(0,1fr)] gap-4 lg:gap-0 items-stretch';
@@ -317,12 +330,12 @@ export function AIStudioSuiteModal({
       }}
       onDragDelta={(deltaPx) => {
         const w = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 960;
-        setAiSplitLeftPct(applySplitRatioDelta(aiSplitStartPctRef.current, deltaPx, w, 28, 74));
+        setActiveTabSplitPct(applySplitRatioDelta(aiSplitStartPctRef.current, deltaPx, w, 28, 74));
       }}
-      onReset={() => setAiSplitLeftPct(DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct)}
+      onReset={() => setActiveTabSplitPct(DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct)}
       onKeyboardStep={(stepPx) => {
         const w = aiSplitContainerRef.current?.getBoundingClientRect().width ?? 960;
-        setAiSplitLeftPct((prev) => applySplitRatioDelta(prev, stepPx, w, 28, 74));
+        setActiveTabSplitPct((prev) => applySplitRatioDelta(prev, stepPx, w, 28, 74));
       }}
       className="hidden lg:flex mx-0.5 rounded-full"
     />
@@ -2700,6 +2713,41 @@ export function AIStudioSuiteModal({
                   onNotify('Loaded 1:1 Album Cover prompt into 4K Image Lab.');
                 }}
                 onNotify={onNotify}
+              />
+            )}
+
+            {/* Independent Vertical Height Resizer for the Active AI Workspace Block */}
+            {activeTab !== 'release-kit' && (
+              <PanelResizeHandle
+                orientation="horizontal"
+                ariaLabel="Resize active AI workspace cards height"
+                testId="ai-resize-stage-height"
+                valueNow={activeTabMinHeightPx ?? 420}
+                valueMin={280}
+                valueMax={960}
+                onDragStart={() => {
+                  const measured =
+                    aiSplitContainerRef.current?.getBoundingClientRect().height ?? 420;
+                  aiHeightStartPxRef.current = activeTabMinHeightPx ?? Math.round(measured);
+                }}
+                onDragDelta={(deltaPx) => {
+                  const nextH = applyPaneDelta(aiHeightStartPxRef.current, deltaPx, 1, 280, 960);
+                  setAiTabMinHeights((prev) => ({ ...prev, [activeTab]: nextH }));
+                }}
+                onReset={() =>
+                  setAiTabMinHeights((prev) => {
+                    const next = { ...prev };
+                    delete next[activeTab];
+                    return next;
+                  })
+                }
+                onKeyboardStep={(stepPx) =>
+                  setAiTabMinHeights((prev) => {
+                    const cur = prev[activeTab] ?? 420;
+                    return { ...prev, [activeTab]: applyPaneDelta(cur, stepPx, 1, 280, 960) };
+                  })
+                }
+                className="mt-2 rounded-full"
               />
             )}
           </div>

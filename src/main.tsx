@@ -1,5 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client';
 import App from './App.tsx';
+import { DesktopGoogleAuthBridge } from './components/DesktopGoogleAuthBridge.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { FirebaseProvider } from './contexts/FirebaseContext.tsx';
 import {
@@ -15,10 +16,15 @@ import {
 import './styles/promo.css';
 import './index.css';
 
-// Always boot fresh unless recovering from an active export crash, and clear all
-// persisted settings/recovery data immediately when the app closes.
-wipeStudioSessionOnStartup();
-registerCleanCloseDataWipe();
+const startupParams = new URLSearchParams(window.location.search);
+const isDesktopGoogleAuthBridgeMode = startupParams.get('desktopGoogleAuth') === '1';
+
+// Always boot fresh unless recovering from an active export crash or running the
+// lightweight system-browser Google sign-in handoff bridge.
+if (!isDesktopGoogleAuthBridgeMode) {
+  wipeStudioSessionOnStartup();
+  registerCleanCloseDataWipe();
+}
 
 declare global {
   interface Window {
@@ -130,7 +136,23 @@ const autoLaunch = shouldAutoLaunchStudio({
   userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
 });
 
-if (wantsPromoPage) {
+if (isDesktopGoogleAuthBridgeMode) {
+  const promoEl = document.getElementById('trgvc-promo-page');
+  const rootEl = document.getElementById('root');
+  if (promoEl) {
+    promoEl.hidden = true;
+    promoEl.style.display = 'none';
+  }
+  if (rootEl) {
+    rootEl.hidden = false;
+    rootEl.style.display = '';
+    createRoot(rootEl).render(
+      <ErrorBoundary>
+        <DesktopGoogleAuthBridge stateToken={startupParams.get('state') || ''} />
+      </ErrorBoundary>
+    );
+  }
+} else if (wantsPromoPage) {
   const rootEl = document.getElementById('root');
   if (rootEl) {
     rootEl.hidden = true;

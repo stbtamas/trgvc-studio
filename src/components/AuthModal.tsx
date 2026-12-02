@@ -40,7 +40,10 @@ export function AuthModal({ isOpen, initialMode = 'signin', onClose }: AuthModal
     authError,
     authErrorDetails,
     cloudProjects,
+    desktopGoogleAuthPending,
     signInWithGoogle,
+    cancelDesktopGoogleSignIn,
+    reopenDesktopGoogleBrowser,
     signInWithGoogleRedirect,
     signInWithEmail,
     registerWithEmail,
@@ -50,6 +53,7 @@ export function AuthModal({ isOpen, initialMode = 'signin', onClose }: AuthModal
     signOutUser,
     clearAuthError,
   } = useFirebase();
+  const isNativeDesktop = Boolean(getTrgvcDesktopBridge()?.isNativeDesktop);
 
   const [mode, setMode] = useState<AuthModalMode>(initialMode);
   const [displayName, setDisplayName] = useState('');
@@ -80,6 +84,12 @@ export function AuthModal({ isOpen, initialMode = 'signin', onClose }: AuthModal
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen && desktopGoogleAuthPending) {
+      cancelDesktopGoogleSignIn();
+    }
+  }, [isOpen, desktopGoogleAuthPending, cancelDesktopGoogleSignIn]);
 
   if (!isOpen) return null;
 
@@ -676,6 +686,38 @@ export function AuthModal({ isOpen, initialMode = 'signin', onClose }: AuthModal
                 </div>
               )}
 
+              {/* Desktop System-Browser Google Auth Waiting Banner */}
+              {desktopGoogleAuthPending && (
+                <div
+                  data-testid="auth-desktop-browser-banner"
+                  className="p-3.5 rounded-md bg-[var(--studio-accent)]/12 border border-[var(--studio-accent)]/40 text-xs space-y-2.5"
+                >
+                  <div className="flex items-start gap-2 text-[var(--studio-ink)]">
+                    <Loader2 className="w-4 h-4 text-[var(--studio-accent-strong)] animate-spin shrink-0 mt-0.5" aria-hidden="true" />
+                    <span className="leading-relaxed">
+                      Finish signing in with Google in your default web browser. TRGVC Studio will connect automatically as soon as you complete sign-in.
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pl-6">
+                    <button
+                      type="button"
+                      onClick={() => void reopenDesktopGoogleBrowser()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-medium text-[var(--studio-ink)] transition-colors"
+                    >
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      <span>Re-open Browser</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cancelDesktopGoogleSignIn}
+                      className="px-2.5 py-1 rounded text-[11px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Divider + Google Sign-In Option */}
               {mode !== 'reset' && (
                 <>
@@ -710,7 +752,11 @@ export function AuthModal({ isOpen, initialMode = 'signin', onClose }: AuthModal
                         d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.63l4 3.09c.95-2.85 3.6-4.96 6.72-4.96z"
                       />
                     </svg>
-                    <span>Continue with Google</span>
+                    <span>
+                      {isNativeDesktop
+                        ? 'Continue with Google (Opens Browser)'
+                        : 'Continue with Google'}
+                    </span>
                   </button>
                 </>
               )}

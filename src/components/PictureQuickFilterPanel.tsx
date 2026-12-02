@@ -19,6 +19,7 @@ export interface PictureQuickFilterPanelProps {
   onResetFilter: () => void;
   onDragFilterStart: (preset: QuickFilterPreset) => void;
   onDragFilterEnd: () => void;
+  heightPx?: number;
 }
 
 export function PictureQuickFilterPanel({
@@ -31,6 +32,7 @@ export function PictureQuickFilterPanel({
   onResetFilter,
   onDragFilterStart,
   onDragFilterEnd,
+  heightPx,
 }: PictureQuickFilterPanelProps) {
   const [activeCategory, setActiveCategory] = useState<QuickFilterCategoryId>('all');
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -58,7 +60,8 @@ export function PictureQuickFilterPanel({
     <section
       aria-label="Quick Filter Preset Dock"
       data-testid="picture-quick-filter-panel"
-      className="border-t border-[var(--studio-border)] bg-[var(--studio-panel)] shrink-0 select-none"
+      style={heightPx ? { height: `${heightPx}px` } : undefined}
+      className="bg-[var(--studio-panel)] shrink-0 select-none flex flex-col overflow-hidden"
     >
       {/* Compact Header Strip */}
       <div className="px-3 py-1.5 border-b border-[var(--studio-border)]/70 bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-2">
@@ -135,10 +138,12 @@ export function PictureQuickFilterPanel({
       </div>
 
       {/* Horizontal Draggable Thumbnail Strip */}
-      <div className="px-3 py-2 flex items-center gap-2 overflow-x-auto studio-scroll">
+      <div className="flex-1 min-h-0 px-3 py-2 flex items-center gap-2 overflow-x-auto studio-scroll">
         {visiblePresets.map((preset) => {
           const isActive = activePresetId === preset.id;
           const isDragging = draggingId === preset.id;
+          const cardHeight = heightPx ? Math.max(52, Math.min(180, heightPx - 50)) : 68;
+          const cardWidth = Math.round(cardHeight * 1.6);
           return (
             <button
               key={preset.id}
@@ -152,7 +157,8 @@ export function PictureQuickFilterPanel({
               onDragStart={(e) => handleDragStart(e, preset)}
               onDragEnd={handleDragEnd}
               onClick={() => onApplyFilter(preset.id)}
-              className={`group relative w-[112px] h-[68px] shrink-0 rounded-[4px] overflow-hidden border text-left transition-all cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F8BFF] ${
+              style={{ width: `${cardWidth}px`, height: `${cardHeight}px` }}
+              className={`group relative shrink-0 rounded-[4px] overflow-hidden border text-left transition-all cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F8BFF] ${
                 isActive
                   ? 'border-[#2F8BFF] ring-1 ring-[#2F8BFF]/60 shadow-[0_0_0_1px_rgba(47,139,255,0.3)]'
                   : 'border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'

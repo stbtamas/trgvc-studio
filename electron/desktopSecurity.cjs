@@ -51,6 +51,7 @@ const ALLOWED_WINDOW_ACTIONS = new Set([
   'close',
   'toggle-fullscreen',
   'reload',
+  'focus',
 ]);
 
 const ALLOWED_APP_FOLDERS = new Set(['install', 'logs']);
@@ -198,6 +199,32 @@ function isSafeExternalUrl(rawUrl) {
 }
 
 /**
+ * Allows shell.openExternal to open ONLY the local loopback desktop Google OAuth
+ * handoff URL in the user's real system browser (Chrome / Edge / Firefox).
+ */
+function isAllowedLocalDesktopAuthUrl(rawUrl, expectedPort) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  if (!Number.isInteger(expectedPort) || expectedPort <= 0 || expectedPort > 65535) {
+    return false;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:') return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'localhost' && host !== '127.0.0.1') return false;
+    const port = parsed.port ? Number(parsed.port) : 80;
+    if (port !== expectedPort) return false;
+    if (parsed.pathname !== '/') return false;
+    if (parsed.searchParams.get('desktopGoogleAuth') !== '1') return false;
+    const state = parsed.searchParams.get('state') || '';
+    return /^[a-f0-9]{32,128}$/i.test(state);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Strips directory components, control chars, and invalid Windows filename chars.
  */
 function sanitizeSaveFilename(rawName, fallbackName = 'trgvc-export.bin') {
@@ -242,6 +269,7 @@ module.exports = {
   isAllowedGithubUpdateUrl,
   shouldSendGithubAuthHeader,
   isSafeExternalUrl,
+  isAllowedLocalDesktopAuthUrl,
   sanitizeSaveFilename,
   resolveAllowedAppFolder,
   isAllowedWindowAction,

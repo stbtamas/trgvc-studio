@@ -53,15 +53,22 @@ export interface StudioPanelLayoutDefaults {
   visualizerLeftPx: number;
   visualizerRightPx: number;
   visualizerTimelinePx: number;
+  visualizerTrackHeaderPx: number;
+  visualizerAudioTrackPct: number;
   videoEditorTopPct: number;
   videoEditorLeftTopPx: number;
   videoEditorLeftBottomPx: number;
+  videoEditorTrackHeaderPx: number;
   audioRightLyricsPx: number;
   audioTopDeckPx: number;
+  audioSpectrumPx: number;
+  audioEmptyCardPx: number;
   photoLeftBinPx: number;
   photoRightInspectorPx: number;
   photoHistogramPx: number;
+  photoQuickFiltersPx: number;
   aiSplitLeftPct: number;
+  aiReleaseKitLeftPct: number;
   aiHistoryRightPx: number;
 }
 
@@ -69,15 +76,22 @@ export const DEFAULT_STUDIO_PANEL_LAYOUT: StudioPanelLayoutDefaults = {
   visualizerLeftPx: 344,
   visualizerRightPx: 352,
   visualizerTimelinePx: 256,
+  visualizerTrackHeaderPx: 78,
+  visualizerAudioTrackPct: 62,
   videoEditorTopPct: 54,
   videoEditorLeftTopPx: 392,
   videoEditorLeftBottomPx: 392,
+  videoEditorTrackHeaderPx: 148,
   audioRightLyricsPx: 356,
-  audioTopDeckPx: 292,
+  audioTopDeckPx: 304,
+  audioSpectrumPx: 88,
+  audioEmptyCardPx: 232,
   photoLeftBinPx: 204,
   photoRightInspectorPx: 336,
   photoHistogramPx: 104,
+  photoQuickFiltersPx: 118,
   aiSplitLeftPct: 52,
+  aiReleaseKitLeftPct: 42,
   aiHistoryRightPx: 288,
 };
 

@@ -27,6 +27,7 @@ import {
 } from './src/server/aiStudioRoutes';
 import { registerVideoEditorRoutes } from './src/server/videoEditorRoutes';
 import { registerAlbumBatchRoutes } from './src/server/albumBatchRoutes';
+import { registerDesktopAuthRoutes } from './src/server/desktopAuthRoutes';
 
 const RESOLVED_SCRIPT_DIR =
   typeof __dirname !== 'undefined'
@@ -193,6 +194,11 @@ registerSystemRoutes(app, {
   serverInstanceTag: SERVER_INSTANCE_TAG,
   resolveActiveGeminiKey,
   getExportCapabilities: ffmpegRuntime.getExportCapabilities,
+});
+
+registerDesktopAuthRoutes(app, {
+  port: PORT,
+  isLoopbackRequest: canEditLocalGeminiKey,
 });
 
 registerMediaAiRoutes(app, {

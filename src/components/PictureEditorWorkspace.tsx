@@ -991,15 +991,20 @@ export function PictureEditorWorkspace({
   const [histogramPx, setHistogramPx] = useState<number>(
     DEFAULT_STUDIO_PANEL_LAYOUT.photoHistogramPx
   );
+  const [quickFiltersPx, setQuickFiltersPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.photoQuickFiltersPx
+  );
   const binDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.photoLeftBinPx);
   const inspectorDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.photoRightInspectorPx);
   const histogramDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.photoHistogramPx);
+  const quickFiltersDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.photoQuickFiltersPx);
 
   useEffect(() => {
     const handleReset = () => {
       setLeftBinPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoLeftBinPx);
       setRightInspectorPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoRightInspectorPx);
       setHistogramPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoHistogramPx);
+      setQuickFiltersPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoQuickFiltersPx);
     };
     window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
     return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
@@ -3416,28 +3421,51 @@ export function PictureEditorWorkspace({
           )}
         </div>
 
-        {/* Quick Filter Drag-and-Drop Preset Dock */}
+        {/* Quick Filter Drag-and-Drop Preset Dock (Independently Resizable Height) */}
         {showQuickFilters && activePhoto && (
-          <PictureQuickFilterPanel
-            thumbnailUrl={activePhoto.thumbnailUrl}
-            activePresetId={settings.activePresetId}
-            presetStrength={settings.presetStrength}
-            hasActiveFilter={!isDefaultPhotoDevelopSettings(settings)}
-            onApplyFilter={handleApplyQuickFilter}
-            onChangeStrength={(strength) => {
-              if (!activePresetObj) return;
-              updateActiveSettings((cur) =>
-                applyPhotoPresetWithStrength(cur, activePresetObj, strength)
-              );
-            }}
-            onResetFilter={handleResetQuickFilter}
-            onDragFilterStart={(preset) => setDraggingQuickFilter(preset)}
-            onDragFilterEnd={() => {
-              canvasFilterDragDepthRef.current = 0;
-              setIsCanvasFilterDragOver(false);
-              setDraggingQuickFilter(null);
-            }}
-          />
+          <>
+            <PanelResizeHandle
+              orientation="horizontal"
+              ariaLabel="Resize Quick Filters preset dock height"
+              testId="photo-resize-quickfilters"
+              valueNow={quickFiltersPx}
+              valueMin={88}
+              valueMax={260}
+              onDragStart={() => {
+                quickFiltersDragStartRef.current = quickFiltersPx;
+              }}
+              onDragDelta={(deltaPx) => {
+                setQuickFiltersPx(
+                  applyPaneDelta(quickFiltersDragStartRef.current, deltaPx, -1, 88, 260)
+                );
+              }}
+              onReset={() => setQuickFiltersPx(DEFAULT_STUDIO_PANEL_LAYOUT.photoQuickFiltersPx)}
+              onKeyboardStep={(stepPx) =>
+                setQuickFiltersPx((prev) => applyPaneDelta(prev, stepPx, -1, 88, 260))
+              }
+            />
+            <PictureQuickFilterPanel
+              heightPx={quickFiltersPx}
+              thumbnailUrl={activePhoto.thumbnailUrl}
+              activePresetId={settings.activePresetId}
+              presetStrength={settings.presetStrength}
+              hasActiveFilter={!isDefaultPhotoDevelopSettings(settings)}
+              onApplyFilter={handleApplyQuickFilter}
+              onChangeStrength={(strength) => {
+                if (!activePresetObj) return;
+                updateActiveSettings((cur) =>
+                  applyPhotoPresetWithStrength(cur, activePresetObj, strength)
+                );
+              }}
+              onResetFilter={handleResetQuickFilter}
+              onDragFilterStart={(preset) => setDraggingQuickFilter(preset)}
+              onDragFilterEnd={() => {
+                canvasFilterDragDepthRef.current = 0;
+                setIsCanvasFilterDragOver(false);
+                setDraggingQuickFilter(null);
+              }}
+            />
+          </>
         )}
 
         {/* Bottom Studio Status & Export Bar */}

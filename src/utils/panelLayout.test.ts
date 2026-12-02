@@ -37,10 +37,19 @@ test('applySplitRatioDelta converts pixel drag deltas cleanly into clamped split
   assert.equal(applySplitRatioDelta(54, 100, 0, 22, 78), 54);
 });
 
-test('DEFAULT_STUDIO_PANEL_LAYOUT defines sensible non-zero starting dimensions for all 4 studios', () => {
+test('DEFAULT_STUDIO_PANEL_LAYOUT defines sensible non-zero starting dimensions for every independent studio block', () => {
   assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTopPct >= 40 && DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTopPct <= 65);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorLeftTopPx >= 300);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorLeftBottomPx >= 300);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTrackHeaderPx >= 120);
   assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTimelinePx >= 200);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTrackHeaderPx >= 60);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerAudioTrackPct >= 40 && DEFAULT_STUDIO_PANEL_LAYOUT.visualizerAudioTrackPct <= 75);
   assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx >= 300);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.audioSpectrumPx >= 60);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.audioEmptyCardPx >= 180);
   assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.photoRightInspectorPx >= 300);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.photoQuickFiltersPx >= 96);
   assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct >= 40 && DEFAULT_STUDIO_PANEL_LAYOUT.aiSplitLeftPct <= 60);
+  assert.ok(DEFAULT_STUDIO_PANEL_LAYOUT.aiReleaseKitLeftPct >= 35 && DEFAULT_STUDIO_PANEL_LAYOUT.aiReleaseKitLeftPct <= 55);
 });

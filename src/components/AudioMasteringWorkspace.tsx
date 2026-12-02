@@ -108,13 +108,23 @@ export function AudioMasteringWorkspace({
   const [topDeckPx, setTopDeckPx] = useState<number>(
     DEFAULT_STUDIO_PANEL_LAYOUT.audioTopDeckPx
   );
+  const [spectrumPx, setSpectrumPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.audioSpectrumPx
+  );
+  const [emptyCardPx, setEmptyCardPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.audioEmptyCardPx
+  );
   const lyricsDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx);
   const deckDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.audioTopDeckPx);
+  const spectrumDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.audioSpectrumPx);
+  const emptyCardDragStartRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.audioEmptyCardPx);
 
   useEffect(() => {
     const handleReset = () => {
       setRightLyricsPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx);
       setTopDeckPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioTopDeckPx);
+      setSpectrumPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioSpectrumPx);
+      setEmptyCardPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioEmptyCardPx);
     };
     window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
     return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
@@ -406,8 +416,32 @@ export function AudioMasteringWorkspace({
                   </div>
                 </div>
 
-                {/* Live 32-Band Frequency Analyzer */}
-                <div className="shrink-0 pt-2 border-t border-[var(--studio-border)]">
+                <PanelResizeHandle
+                  orientation="horizontal"
+                  ariaLabel="Resize waveform scrubber and 32-band spectrum analyzer"
+                  testId="audio-resize-spectrum"
+                  valueNow={spectrumPx}
+                  valueMin={52}
+                  valueMax={220}
+                  onDragStart={() => {
+                    spectrumDragStartRef.current = spectrumPx;
+                  }}
+                  onDragDelta={(deltaPx) => {
+                    setSpectrumPx(applyPaneDelta(spectrumDragStartRef.current, deltaPx, -1, 52, 220));
+                  }}
+                  onReset={() => setSpectrumPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioSpectrumPx)}
+                  onKeyboardStep={(stepPx) =>
+                    setSpectrumPx((prev) => applyPaneDelta(prev, stepPx, -1, 52, 220))
+                  }
+                  className="-mx-1"
+                />
+
+                {/* Live 32-Band Frequency Analyzer (Independently Resizable Height) */}
+                <div
+                  data-testid="audio-spectrum-pane"
+                  style={{ height: `${spectrumPx}px` }}
+                  className="shrink-0 overflow-hidden flex flex-col justify-center"
+                >
                   <FrequencyBarGraph
                     subscribeFrequencyData={subscribeFrequencyData}
                     primaryColor={palettePrimary}
@@ -448,39 +482,61 @@ export function AudioMasteringWorkspace({
           } space-y-5`}
         >
           {activeMenu !== 'metadata' && !hasAudio && (
-            <div
-              data-testid="audio-studio-empty-state"
-              className="rounded-[8px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/60 p-8 text-center space-y-4"
-            >
-              <div className="w-12 h-12 rounded-[8px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center mx-auto text-[var(--studio-accent-strong)]">
-                <Music2 className="w-6 h-6" aria-hidden="true" />
+            <div className="space-y-0">
+              <div
+                data-testid="audio-studio-empty-state"
+                style={{ minHeight: `${emptyCardPx}px` }}
+                className="rounded-[8px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/60 p-6 text-center flex flex-col items-center justify-center space-y-3.5 overflow-hidden"
+              >
+                <div className="w-11 h-11 rounded-[8px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center mx-auto text-[var(--studio-accent-strong)]">
+                  <Music2 className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <div className="space-y-1 max-w-md mx-auto">
+                  <h2 className="text-base font-semibold text-[var(--studio-ink)]">
+                    Import an audio track to begin mastering
+                  </h2>
+                  <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
+                    Drop an MP3, WAV, FLAC, M4A, or OGG file anywhere, or browse from your computer to adjust EQ, compression, official release metadata, and full-song lyrics.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={onTriggerUploadAudio}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Import Audio File</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveMenu('metadata')}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                  >
+                    <FileBadge2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                    <span>Prepare Release Metadata</span>
+                  </button>
+                </div>
               </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <h2 className="text-base font-semibold text-[var(--studio-ink)]">
-                  Import an audio track to begin mastering
-                </h2>
-                <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
-                  Drop an MP3, WAV, FLAC, M4A, or OGG file anywhere, or browse from your computer to adjust EQ, compression, official release metadata, and full-song lyrics.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={onTriggerUploadAudio}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
-                >
-                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Import Audio File</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveMenu('metadata')}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
-                >
-                  <FileBadge2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                  <span>Prepare Release Metadata</span>
-                </button>
-              </div>
+              <PanelResizeHandle
+                orientation="horizontal"
+                ariaLabel="Resize audio import block and mastering console"
+                testId="audio-resize-empty-deck"
+                valueNow={emptyCardPx}
+                valueMin={150}
+                valueMax={440}
+                onDragStart={() => {
+                  emptyCardDragStartRef.current = emptyCardPx;
+                }}
+                onDragDelta={(deltaPx) => {
+                  setEmptyCardPx(applyPaneDelta(emptyCardDragStartRef.current, deltaPx, 1, 150, 440));
+                }}
+                onReset={() => setEmptyCardPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioEmptyCardPx)}
+                onKeyboardStep={(stepPx) =>
+                  setEmptyCardPx((prev) => applyPaneDelta(prev, stepPx, 1, 150, 440))
+                }
+                className="mt-1.5 rounded-full"
+              />
             </div>
           )}
 

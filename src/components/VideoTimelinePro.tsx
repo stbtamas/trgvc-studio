@@ -1,4 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  applyPaneDelta,
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+} from '../utils/panelLayout';
 import {
   Check,
   CheckSquare,
@@ -171,7 +176,7 @@ const LAYOUT_SHORT: Record<BrollOverlayClip['layout'], string> = {
   'full-blend': 'Blend',
 };
 
-const TRACK_HEADER_W = 154;
+const DEFAULT_TRACK_HEADER_W = DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTrackHeaderPx;
 
 export function VideoTimelinePro({
   clips,
@@ -266,6 +271,69 @@ export function VideoTimelinePro({
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [isExpandedHeight, setIsExpandedHeight] = useState(false);
   const [marqueeBox, setMarqueeBox] = useState<MarqueeRect | null>(null);
+  const [trackHeaderPx, setTrackHeaderPx] = useState<number>(DEFAULT_TRACK_HEADER_W);
+  const [trackRowHeights, setTrackRowHeights] = useState<Record<string, number>>({});
+  const headerDragStartRef = useRef<number>(DEFAULT_TRACK_HEADER_W);
+
+  useEffect(() => {
+    const handleReset = () => {
+      setTrackHeaderPx(DEFAULT_TRACK_HEADER_W);
+      setTrackRowHeights({});
+    };
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+  }, []);
+
+  const startHeaderWidthResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    headerDragStartRef.current = trackHeaderPx;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    const onMove = (ev: PointerEvent) => {
+      setTrackHeaderPx(applyPaneDelta(headerDragStartRef.current, ev.clientX - startX, 1, 108, 280));
+    };
+    const onUp = () => {
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startTrackRowHeightResize = (
+    trackId: string,
+    defaultHeightPx: number,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startY = e.clientY;
+    const startH = trackRowHeights[trackId] ?? defaultHeightPx;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'row-resize';
+    const onMove = (ev: PointerEvent) => {
+      const nextH = applyPaneDelta(startH, ev.clientY - startY, 1, 28, 160);
+      setTrackRowHeights((prev) => ({ ...prev, [trackId]: nextH }));
+    };
+    const onUp = () => {
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   const totalSelectedCount =
     selectedClipIds.length + selectedOverlayIds.length + selectedAudioIds.length;
@@ -334,7 +402,7 @@ export function VideoTimelinePro({
     const gridRect = gridEl.getBoundingClientRect();
     const clickOffsetX = e.clientX - gridRect.left;
     // Ignore pointer downs inside the sticky left track header column
-    if (clickOffsetX < TRACK_HEADER_W) return;
+    if (clickOffsetX < trackHeaderPx) return;
 
     const shouldStartMarquee = e.shiftKey || multiSelectMode;
     if (!shouldStartMarquee) return;
@@ -1041,15 +1109,29 @@ export function VideoTimelinePro({
         >
           {/* Sticky Top SMPTE Ruler Row */}
           <div className="sticky top-0 z-30 flex h-7 shrink-0">
-            {/* Top-Left Corner */}
+            {/* Top-Left Corner with Draggable Track Header Width Resizer */}
             <div
-              style={{ width: TRACK_HEADER_W }}
-              className="shrink-0 sticky left-0 z-40 px-2 border-r border-b border-[var(--studio-border)] bg-[var(--studio-bg)] flex items-center justify-between text-[10px] font-mono text-[var(--studio-ink-muted)]"
+              data-testid="video-timeline-track-header-corner"
+              style={{ width: trackHeaderPx }}
+              className="relative shrink-0 sticky left-0 z-40 px-2 border-r border-b border-[var(--studio-border)] bg-[var(--studio-bg)] flex items-center justify-between text-[10px] font-mono text-[var(--studio-ink-muted)]"
             >
-              <span>Tracks ({tracks.length})</span>
-              <span className="tabular-nums text-[var(--studio-accent-strong)]">
+              <span className="truncate">Tracks ({tracks.length})</span>
+              <span className="tabular-nums text-[var(--studio-accent-strong)] shrink-0">
                 {markers.length > 0 ? `${markers.length} mk` : 'SMPTE'}
               </span>
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize timeline track headers width"
+                data-testid="video-resize-track-headers"
+                title="Drag to resize track headers width — double-click to reset"
+                onPointerDown={startHeaderWidthResize}
+                onDoubleClick={(ev) => {
+                  ev.stopPropagation();
+                  setTrackHeaderPx(DEFAULT_TRACK_HEADER_W);
+                }}
+                className="absolute top-0 bottom-0 -right-[3px] w-[6px] cursor-col-resize z-50 hover:bg-[var(--studio-accent)]/50 transition-colors"
+              />
             </div>
 
             {/* Interactive Timecode Ruler */}
@@ -1148,13 +1230,8 @@ export function VideoTimelinePro({
               const isPicture = kind === 'picture';
               const isOverlayVideo = kind === 'video' && !isV1;
 
-              const rowHeightClass = isV1
-                ? 'h-[62px]'
-                : isT1
-                  ? 'h-8'
-                  : isAudio
-                    ? 'h-10'
-                    : 'h-9';
+              const defaultRowPx = isV1 ? 62 : isT1 ? 32 : isAudio ? 40 : 36;
+              const resolvedRowPx = trackRowHeights[track.id] ?? defaultRowPx;
 
               const trackOverlays =
                 isOverlayVideo || isPicture
@@ -1175,7 +1252,8 @@ export function VideoTimelinePro({
                 <div
                   key={track.id}
                   data-testid={`timeline-row-${track.id}`}
-                  className={`flex ${rowHeightClass} shrink-0 ${
+                  style={{ height: `${resolvedRowPx}px` }}
+                  className={`flex shrink-0 ${
                     isTrackReorderTarget ? 'border-t-2 border-t-[#2d8ceb]' : ''
                   }`}
                 >
@@ -1230,16 +1308,34 @@ export function VideoTimelinePro({
                       setDraggingTrackId(null);
                       setDropReorderTrackId(null);
                     }}
-                    style={{ width: TRACK_HEADER_W }}
+                    style={{ width: trackHeaderPx }}
                     title={
                       canReorderHeader
                         ? `Drag ${shortCode} header vertically to reorder track stacking`
                         : undefined
                     }
-                    className={`shrink-0 sticky left-0 z-20 px-1.5 border-r border-b border-[var(--studio-border)]/70 bg-[var(--studio-bg)] flex items-center justify-between gap-1 ${
+                    className={`relative shrink-0 sticky left-0 z-20 px-1.5 border-r border-b border-[var(--studio-border)]/70 bg-[var(--studio-bg)] flex items-center justify-between gap-1 ${
                       canReorderHeader ? 'cursor-grab active:cursor-grabbing' : ''
                     } ${draggingTrackId === track.id ? 'opacity-50' : ''}`}
                   >
+                    {/* Independent Track Row Height Resizer (Bottom Edge of Track Header) */}
+                    <div
+                      role="separator"
+                      aria-orientation="horizontal"
+                      aria-label={`Resize ${shortCode} track height`}
+                      data-testid={`video-resize-track-row-${track.id}`}
+                      title={`Drag to resize ${shortCode} track height — double-click to reset`}
+                      onPointerDown={(ev) => startTrackRowHeightResize(track.id, defaultRowPx, ev)}
+                      onDoubleClick={(ev) => {
+                        ev.stopPropagation();
+                        setTrackRowHeights((prev) => {
+                          const next = { ...prev };
+                          delete next[track.id];
+                          return next;
+                        });
+                      }}
+                      className="absolute left-0 right-0 -bottom-[2px] h-[5px] cursor-row-resize z-30 hover:bg-[var(--studio-accent)]/60 transition-colors"
+                    />
                     <div className="flex items-center gap-1 min-w-0">
                       {canReorderHeader && (
                         <GripVertical
@@ -2149,7 +2245,7 @@ export function VideoTimelinePro({
 
             {/* Full-Height Playhead Needle Spanning All Dynamic Track Lanes */}
             <div
-              style={{ left: TRACK_HEADER_W }}
+              style={{ left: trackHeaderPx }}
               className="absolute top-0 bottom-0 right-0 pointer-events-none z-10"
             >
               <div

@@ -11,10 +11,12 @@ import {
 import {
   createUserWithEmailAndPassword,
   getRedirectResult,
+  GoogleAuthProvider,
   onAuthStateChanged,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -48,6 +50,8 @@ import {
   formatFirebaseAuthError,
   type FormattedAuthError,
 } from '../utils/authErrorHelpers';
+import { getTrgvcDesktopBridge } from '../utils/desktopBridge';
+import type { DesktopGoogleAuthPollResult } from '../utils/desktopGoogleAuth';
 
 export interface CloudStudioProject {
   id: string;
@@ -86,7 +90,10 @@ interface FirebaseContextValue {
   cloudBusy: boolean;
   cloudProjects: CloudStudioProject[];
   aiCreations: CloudAiCreationRecord[];
+  desktopGoogleAuthPending: boolean;
   signInWithGoogle: () => Promise<boolean>;
+  cancelDesktopGoogleSignIn: () => void;
+  reopenDesktopGoogleBrowser: () => Promise<void>;
   signInWithGoogleRedirect: () => Promise<void>;
   signInWithEmail: (input: { email: string; password: string }) => Promise<boolean>;
   registerWithEmail: (input: {
@@ -139,6 +146,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [cloudProjects, setCloudProjects] = useState<CloudStudioProject[]>([]);
   const [aiCreations, setAiCreations] = useState<CloudAiCreationRecord[]>([]);
   const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
+  const [desktopGoogleAuthPending, setDesktopGoogleAuthPending] = useState(false);
+  const desktopAuthSessionRef = useRef<{
+    state: string;
+    authUrl: string;
+    cancelled: boolean;
+  } | null>(null);
   const profileSyncInFlightRef = useRef<Map<string, Promise<boolean>>>(new Map());
 
   const ensureUserProfile = useCallback(async (u: User): Promise<boolean> => {
@@ -323,10 +336,133 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, user]);
 
+  const cancelDesktopGoogleSignIn = useCallback(() => {
+    const activeSession = desktopAuthSessionRef.current;
+    if (activeSession) {
+      activeSession.cancelled = true;
+      void fetch('/api/auth/desktop-google/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: activeSession.state }),
+      }).catch(() => {});
+      desktopAuthSessionRef.current = null;
+    }
+    setDesktopGoogleAuthPending(false);
+    setAuthBusy(false);
+  }, []);
+
+  const reopenDesktopGoogleBrowser = useCallback(async () => {
+    const bridge = getTrgvcDesktopBridge();
+    const activeSession = desktopAuthSessionRef.current;
+    if (bridge && activeSession?.authUrl) {
+      await bridge.openExternal(activeSession.authUrl).catch(() => {});
+    }
+  }, []);
+
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
     setAuthBusy(true);
     setAuthError(null);
     setAuthErrorDetails(null);
+
+    // Native Electron Desktop: Google blocks embedded WebViews ("This browser or app may not be secure").
+    // Use RFC 8252 System-Browser Loopback OAuth handoff in the user's real Chrome/Edge/Firefox browser.
+    const desktopBridge = getTrgvcDesktopBridge();
+    if (desktopBridge?.isNativeDesktop) {
+      try {
+        // Cancel any previous pending handoff cleanly
+        if (desktopAuthSessionRef.current) {
+          desktopAuthSessionRef.current.cancelled = true;
+        }
+        const startRes = await fetch('/api/auth/desktop-google/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        const startPayload = (await startRes.json().catch(() => ({}))) as {
+          state?: string;
+          authUrl?: string;
+          expiresAtMs?: number;
+          error?: string;
+        };
+        if (!startRes.ok || !startPayload.state || !startPayload.authUrl) {
+          throw new Error(
+            startPayload.error || 'Could not start system-browser Google sign-in.'
+          );
+        }
+
+        const sessionState = {
+          state: startPayload.state,
+          authUrl: startPayload.authUrl,
+          cancelled: false,
+        };
+        desktopAuthSessionRef.current = sessionState;
+        setDesktopGoogleAuthPending(true);
+
+        await desktopBridge.openExternal(startPayload.authUrl);
+
+        const deadlineMs =
+          typeof startPayload.expiresAtMs === 'number'
+            ? startPayload.expiresAtMs
+            : Date.now() + 5 * 60 * 1000;
+
+        while (!sessionState.cancelled && Date.now() < deadlineMs) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 850));
+          if (sessionState.cancelled) return false;
+
+          const pollRes = await fetch(
+            `/api/auth/desktop-google/poll?state=${encodeURIComponent(sessionState.state)}`,
+            { cache: 'no-store' }
+          );
+          if (!pollRes.ok) {
+            throw new Error('Google sign-in session expired. Please try again.');
+          }
+          const pollData = (await pollRes.json()) as DesktopGoogleAuthPollResult;
+          if (sessionState.cancelled) return false;
+
+          if (pollData.status === 'pending') {
+            continue;
+          }
+          if (pollData.status === 'expired') {
+            throw new Error('Google sign-in timed out. Click Continue with Google to try again.');
+          }
+          if (pollData.status === 'error') {
+            throw new Error(pollData.error || 'Google sign-in failed in browser.');
+          }
+          if (pollData.status === 'completed') {
+            const credential = GoogleAuthProvider.credential(
+              pollData.idToken ?? null,
+              pollData.accessToken ?? null
+            );
+            const result = await signInWithCredential(auth, credential);
+            if (result.user) {
+              setUser(result.user);
+              void ensureUserProfile(result.user);
+            }
+            void desktopBridge.windowControl('focus').catch(() => {});
+            return true;
+          }
+        }
+
+        if (!sessionState.cancelled) {
+          throw new Error('Google sign-in timed out. Please try again.');
+        }
+        return false;
+      } catch (err) {
+        const formatted = formatFirebaseAuthError(
+          err,
+          typeof window !== 'undefined' ? window.location.hostname : '',
+          auth.app.options.projectId || ''
+        );
+        setAuthError(formatted.message);
+        setAuthErrorDetails(formatted);
+        return false;
+      } finally {
+        desktopAuthSessionRef.current = null;
+        setDesktopGoogleAuthPending(false);
+        setAuthBusy(false);
+      }
+    }
+
+    // Standard Web Browser: signInWithPopup works natively
     try {
       const result = await signInWithPopup(auth, googleProvider);
       if (result.user) {
@@ -687,7 +823,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       cloudBusy,
       cloudProjects,
       aiCreations,
+      desktopGoogleAuthPending,
       signInWithGoogle,
+      cancelDesktopGoogleSignIn,
+      reopenDesktopGoogleBrowser,
       signInWithGoogleRedirect,
       signInWithEmail,
       registerWithEmail,
@@ -711,7 +850,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       cloudBusy,
       cloudProjects,
       aiCreations,
+      desktopGoogleAuthPending,
       signInWithGoogle,
+      cancelDesktopGoogleSignIn,
+      reopenDesktopGoogleBrowser,
       signInWithGoogleRedirect,
       signInWithEmail,
       registerWithEmail,

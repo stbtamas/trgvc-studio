@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
   ChevronLeft,
@@ -69,6 +69,13 @@ import {
   type ABLoopRegion,
 } from '../utils/studioWorkflow';
 import { KeyboardShortcutsPopover } from './KeyboardShortcutsPopover';
+import { PanelResizeHandle } from './PanelResizeHandle';
+import {
+  applyPaneDelta,
+  applySplitRatioDelta,
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+} from '../utils/panelLayout';
 
 interface StudioTimelineProps {
   currentTime: number;
@@ -164,6 +171,28 @@ export function StudioTimeline({
   const toggleExpanded = onToggleHeightExpand ?? (() => setLocalExpanded((v) => !v));
   const [selectedCueId, setSelectedCueId] = useState<string | null>(null);
   const [snapBadge, setSnapBadge] = useState<string | null>(null);
+  const [trackHeaderPx, setTrackHeaderPx] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTrackHeaderPx
+  );
+  const [audioTrackPct, setAudioTrackPct] = useState<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.visualizerAudioTrackPct
+  );
+  const trackHeaderDragStartRef = useRef<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTrackHeaderPx
+  );
+  const trackRatioDragStartRef = useRef<number>(
+    DEFAULT_STUDIO_PANEL_LAYOUT.visualizerAudioTrackPct
+  );
+  const trackStackRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleReset = () => {
+      setTrackHeaderPx(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTrackHeaderPx);
+      setAudioTrackPct(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerAudioTrackPct);
+    };
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+  }, []);
 
   const snapEnabled = controlledSnapToGrid ?? localSnapEnabled;
   const toggleSnapEnabled = onToggleSnapToGrid ?? (() => setLocalSnapEnabled((v) => !v));
@@ -749,26 +778,41 @@ export function StudioTimeline({
 
       {/* Multi-Track NLE Workspace */}
       <div className={`rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.12)] overflow-hidden ${fillContainer ? 'flex-1 min-h-0 flex flex-col' : ''}`}>
-        <div className={`flex ${fillContainer ? 'flex-1 min-h-0' : ''}`}>
-          {/* Left Track Headers */}
-          <div className="w-[72px] sm:w-[78px] shrink-0 border-r border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-col text-[10px] font-mono text-[var(--studio-ink-muted)]">
+        <div ref={trackStackRef} className={`flex ${fillContainer ? 'flex-1 min-h-0' : ''}`}>
+          {/* Left Track Headers (Independently Resizable Width) */}
+          <div
+            data-testid="visualizer-track-headers-pane"
+            style={{ width: `${trackHeaderPx}px` }}
+            className="shrink-0 bg-[var(--studio-panel-header)] flex flex-col text-[10px] font-mono text-[var(--studio-ink-muted)]"
+          >
             <div className="h-5 shrink-0 px-1.5 flex items-center border-b border-[var(--studio-border)]">
               Time
             </div>
             <div
+              style={
+                fillContainer
+                  ? { flexGrow: audioTrackPct, flexBasis: 0 }
+                  : undefined
+              }
               className={`${
-                fillContainer ? 'flex-[1.65] min-h-[38px]' : isExpanded ? 'h-16' : 'h-11'
-              } px-1.5 flex items-center gap-1 border-b border-[var(--studio-border)] text-[var(--studio-accent-strong)] transition-all`}
+                fillContainer ? 'min-h-[34px]' : isExpanded ? 'h-16' : 'h-11'
+              } px-1.5 flex items-center gap-1 border-b border-[var(--studio-border)] text-[var(--studio-accent-strong)]`}
             >
               <span className="px-1 py-0.5 rounded-[2px] bg-[var(--studio-accent)]/20 text-[9px] font-bold leading-none">
                 A1
               </span>
               <span className="truncate text-[9.5px] text-[var(--studio-ink-secondary)]">Audio</span>
             </div>
+            {fillContainer && <div className="h-[7px] shrink-0 bg-[var(--studio-frame)]" aria-hidden="true" />}
             <div
+              style={
+                fillContainer
+                  ? { flexGrow: Math.max(20, 100 - audioTrackPct), flexBasis: 0 }
+                  : undefined
+              }
               className={`${
-                fillContainer ? 'flex-1 min-h-[26px]' : isExpanded ? 'h-10' : 'h-7'
-              } px-1.5 flex items-center gap-1 text-[#a992ff] transition-all`}
+                fillContainer ? 'min-h-[26px]' : isExpanded ? 'h-10' : 'h-7'
+              } px-1.5 flex items-center gap-1 text-[#a992ff]`}
             >
               <span className="px-1 py-0.5 rounded-[2px] bg-[#a992ff]/20 text-[9px] font-bold leading-none">
                 T1
@@ -776,6 +820,25 @@ export function StudioTimeline({
               <span className="truncate text-[9.5px] text-[var(--studio-ink-secondary)]">Lyrics</span>
             </div>
           </div>
+
+          <PanelResizeHandle
+            orientation="vertical"
+            ariaLabel="Resize visualizer timeline track headers width"
+            testId="visualizer-resize-track-headers"
+            valueNow={trackHeaderPx}
+            valueMin={56}
+            valueMax={180}
+            onDragStart={() => {
+              trackHeaderDragStartRef.current = trackHeaderPx;
+            }}
+            onDragDelta={(deltaPx) => {
+              setTrackHeaderPx(applyPaneDelta(trackHeaderDragStartRef.current, deltaPx, 1, 56, 180));
+            }}
+            onReset={() => setTrackHeaderPx(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerTrackHeaderPx)}
+            onKeyboardStep={(stepPx) =>
+              setTrackHeaderPx((prev) => applyPaneDelta(prev, stepPx, 1, 56, 180))
+            }
+          />
 
           {/* Right Scroll/Scrub Track Canvas */}
           <div
@@ -875,9 +938,14 @@ export function StudioTimeline({
                 if (e.key === 'ArrowRight') onSeek(Math.min(safeDuration, currentTime + stepSec));
                 if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - stepSec));
               }}
+              style={
+                fillContainer
+                  ? { flexGrow: audioTrackPct, flexBasis: 0 }
+                  : undefined
+              }
               className={`relative ${
-                fillContainer ? 'flex-[1.65] min-h-[38px]' : isExpanded ? 'h-16' : 'h-11'
-              } flex items-center gap-[2px] px-0.5 border-b border-[rgba(234,241,255,0.08)] cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-[#00d8ff]`}
+                fillContainer ? 'min-h-[34px]' : isExpanded ? 'h-16' : 'h-11'
+              } flex items-center gap-[2px] px-0.5 border-b border-[rgba(234,241,255,0.08)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[#00d8ff]`}
             >
               {/* Waveform Bars */}
               {visiblePeaks.map((peak, idx) => {
@@ -1020,9 +1088,46 @@ export function StudioTimeline({
               )}
             </div>
 
+            {/* Independent Audio A1 <-> Lyrics T1 Track Height Splitter */}
+            {fillContainer && (
+              <PanelResizeHandle
+                orientation="horizontal"
+                ariaLabel="Resize Audio Waveform and Lyrics track heights"
+                testId="visualizer-resize-tracks"
+                valueNow={Math.round(audioTrackPct)}
+                valueMin={25}
+                valueMax={80}
+                onDragStart={() => {
+                  trackRatioDragStartRef.current = audioTrackPct;
+                }}
+                onDragDelta={(deltaPx) => {
+                  const stackH = Math.max(
+                    80,
+                    (trackStackRef.current?.clientHeight ?? 140) - 27
+                  );
+                  setAudioTrackPct(
+                    applySplitRatioDelta(trackRatioDragStartRef.current, deltaPx, stackH, 25, 80)
+                  );
+                }}
+                onReset={() => setAudioTrackPct(DEFAULT_STUDIO_PANEL_LAYOUT.visualizerAudioTrackPct)}
+                onKeyboardStep={(stepPx) => {
+                  const stackH = Math.max(
+                    80,
+                    (trackStackRef.current?.clientHeight ?? 140) - 27
+                  );
+                  setAudioTrackPct((prev) => applySplitRatioDelta(prev, stepPx, stackH, 25, 80));
+                }}
+              />
+            )}
+
             {/* Track 2: Synced Lyric Cue Clips (Draggable & Edge-Resizable) */}
             <div
               data-testid="timeline-lyrics-lane"
+              style={
+                fillContainer
+                  ? { flexGrow: Math.max(20, 100 - audioTrackPct), flexBasis: 0 }
+                  : undefined
+              }
               onPointerDown={(e) => {
                 setSelectedCueId(null);
                 startDrag({ kind: 'scrub' }, e);
@@ -1031,8 +1136,8 @@ export function StudioTimeline({
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               className={`relative ${
-                fillContainer ? 'flex-1 min-h-[26px]' : isExpanded ? 'h-10' : 'h-7'
-              } bg-[#06080d] transition-all overflow-hidden`}
+                fillContainer ? 'min-h-[26px]' : isExpanded ? 'h-10' : 'h-7'
+              } bg-[#06080d] overflow-hidden`}
             >
               {cues.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-[10px] text-[#7b8394]">

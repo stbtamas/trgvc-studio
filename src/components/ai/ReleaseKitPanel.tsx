@@ -1,10 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Copy, FileText, Image as ImageIcon, Sparkles } from 'lucide-react';
 import {
   generateOfficialReleaseKit,
   type GeneratedReleaseKit,
 } from '../../utils/releaseKitGenerator';
 import { PRIMARY_GENRE_OPTIONS } from '../../utils/audioReleaseMetadata';
+import { PanelResizeHandle } from '../PanelResizeHandle';
+import {
+  applySplitRatioDelta,
+  DEFAULT_STUDIO_PANEL_LAYOUT,
+  PANEL_LAYOUT_RESET_EVENT,
+} from '../../utils/panelLayout';
 
 export interface ReleaseKitPanelProps {
   onSendCoverPromptToImageLab: (prompt: string) => void;
@@ -25,6 +31,15 @@ export function ReleaseKitPanel({
   const [highlights, setHighlights] = useState('');
   const [kit, setKit] = useState<GeneratedReleaseKit | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [leftPct, setLeftPct] = useState<number>(DEFAULT_STUDIO_PANEL_LAYOUT.aiReleaseKitLeftPct);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragStartPctRef = useRef<number>(DEFAULT_STUDIO_PANEL_LAYOUT.aiReleaseKitLeftPct);
+
+  useEffect(() => {
+    const handleReset = () => setLeftPct(DEFAULT_STUDIO_PANEL_LAYOUT.aiReleaseKitLeftPct);
+    window.addEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+    return () => window.removeEventListener(PANEL_LAYOUT_RESET_EVENT, handleReset);
+  }, []);
 
   const handleGenerate = () => {
     const generated = generateOfficialReleaseKit({
@@ -67,9 +82,16 @@ export function ReleaseKitPanel({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div
+        ref={containerRef}
+        style={{ '--rk-left-pct': `${leftPct}%` } as CSSProperties}
+        className="grid grid-cols-1 lg:grid-cols-[minmax(0,var(--rk-left-pct))_11px_minmax(0,1fr)] gap-4 lg:gap-0 items-stretch"
+      >
         {/* Left Form */}
-        <div className="lg:col-span-5 space-y-3 rounded-[6px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] p-4">
+        <div
+          data-testid="release-kit-form-pane"
+          className="min-w-0 lg:mr-2 space-y-3 rounded-[6px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] p-4"
+        >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label htmlFor="rk-title" className="block text-[11px] font-medium text-[var(--studio-ink-secondary)] mb-1">
@@ -200,8 +222,30 @@ export function ReleaseKitPanel({
           </button>
         </div>
 
+        <PanelResizeHandle
+          orientation="vertical"
+          ariaLabel="Resize Release Kit form and generated output width"
+          testId="ai-resize-release-kit"
+          valueNow={Math.round(leftPct)}
+          valueMin={28}
+          valueMax={68}
+          onDragStart={() => {
+            dragStartPctRef.current = leftPct;
+          }}
+          onDragDelta={(deltaPx) => {
+            const w = containerRef.current?.getBoundingClientRect().width ?? 960;
+            setLeftPct(applySplitRatioDelta(dragStartPctRef.current, deltaPx, w, 28, 68));
+          }}
+          onReset={() => setLeftPct(DEFAULT_STUDIO_PANEL_LAYOUT.aiReleaseKitLeftPct)}
+          onKeyboardStep={(stepPx) => {
+            const w = containerRef.current?.getBoundingClientRect().width ?? 960;
+            setLeftPct((prev) => applySplitRatioDelta(prev, stepPx, w, 28, 68));
+          }}
+          className="hidden lg:flex mx-0.5 rounded-full"
+        />
+
         {/* Right Output */}
-        <div className="lg:col-span-7 space-y-3">
+        <div data-testid="release-kit-output-pane" className="min-w-0 lg:ml-2 space-y-3">
           {!kit ? (
             <div className="h-full min-h-[260px] rounded-[6px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/40 p-8 flex flex-col items-center justify-center text-center space-y-2">
               <FileText className="w-6 h-6 text-[var(--studio-ink-muted)]" aria-hidden="true" />
