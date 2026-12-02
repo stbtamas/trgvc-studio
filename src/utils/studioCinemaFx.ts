@@ -314,8 +314,16 @@ export function drawStudioScanlinesPass(
   const lineH = Math.max(1, Math.floor(step * 0.45));
   ctx.save();
   ctx.fillStyle = `rgba(0, 0, 0, ${(intensity * 0.42).toFixed(3)})`;
-  for (let y = 0; y < height; y += step) {
-    ctx.fillRect(0, y, width, lineH);
+  if (typeof ctx.beginPath === 'function' && typeof ctx.rect === 'function' && typeof ctx.fill === 'function') {
+    ctx.beginPath();
+    for (let y = 0; y < height; y += step) {
+      ctx.rect(0, y, width, lineH);
+    }
+    ctx.fill();
+  } else {
+    for (let y = 0; y < height; y += step) {
+      ctx.fillRect(0, y, width, lineH);
+    }
   }
   ctx.restore();
 }
@@ -334,17 +342,45 @@ export function drawAnalogFilmGrainPass(
   const frameSeed = Math.floor(currentTime * 24) + 1;
 
   ctx.save();
-  for (let i = 0; i < speckCount; i++) {
-    const h1 = Math.sin(i * 12.9898 + frameSeed * 78.233) * 43758.5453;
-    const h2 = Math.sin(i * 93.9898 + frameSeed * 37.719) * 43758.5453;
-    const x = (h1 - Math.floor(h1)) * width;
-    const y = (h2 - Math.floor(h2)) * height;
-    const bright = (i + frameSeed) % 2 === 0;
-    const alpha = intensity * (bright ? 0.24 : 0.28);
-    ctx.fillStyle = bright
-      ? `rgba(255,255,255,${alpha.toFixed(3)})`
-      : `rgba(0,0,0,${alpha.toFixed(3)})`;
-    ctx.fillRect(x, y, grainScale, grainScale);
+  const brightAlpha = (intensity * 0.24).toFixed(3);
+  const darkAlpha = (intensity * 0.28).toFixed(3);
+  const canBatch =
+    typeof ctx.beginPath === 'function' &&
+    typeof ctx.rect === 'function' &&
+    typeof ctx.fill === 'function';
+
+  if (canBatch) {
+    ctx.beginPath();
+    for (let i = 0; i < speckCount; i++) {
+      if ((i + frameSeed) % 2 !== 0) continue;
+      const h1 = Math.sin(i * 12.9898 + frameSeed * 78.233) * 43758.5453;
+      const h2 = Math.sin(i * 93.9898 + frameSeed * 37.719) * 43758.5453;
+      ctx.rect((h1 - Math.floor(h1)) * width, (h2 - Math.floor(h2)) * height, grainScale, grainScale);
+    }
+    ctx.fillStyle = `rgba(255,255,255,${brightAlpha})`;
+    ctx.fill();
+
+    ctx.beginPath();
+    for (let i = 0; i < speckCount; i++) {
+      if ((i + frameSeed) % 2 === 0) continue;
+      const h1 = Math.sin(i * 12.9898 + frameSeed * 78.233) * 43758.5453;
+      const h2 = Math.sin(i * 93.9898 + frameSeed * 37.719) * 43758.5453;
+      ctx.rect((h1 - Math.floor(h1)) * width, (h2 - Math.floor(h2)) * height, grainScale, grainScale);
+    }
+    ctx.fillStyle = `rgba(0,0,0,${darkAlpha})`;
+    ctx.fill();
+  } else {
+    for (let i = 0; i < speckCount; i++) {
+      const h1 = Math.sin(i * 12.9898 + frameSeed * 78.233) * 43758.5453;
+      const h2 = Math.sin(i * 93.9898 + frameSeed * 37.719) * 43758.5453;
+      const x = (h1 - Math.floor(h1)) * width;
+      const y = (h2 - Math.floor(h2)) * height;
+      const bright = (i + frameSeed) % 2 === 0;
+      ctx.fillStyle = bright
+        ? `rgba(255,255,255,${brightAlpha})`
+        : `rgba(0,0,0,${darkAlpha})`;
+      ctx.fillRect(x, y, grainScale, grainScale);
+    }
   }
   ctx.restore();
 }

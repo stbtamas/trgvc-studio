@@ -648,3 +648,64 @@ test('drawGlowBloomPostPass fast blurSlot path runs blurs on downsampled scratch
   assert.equal(mainDraws[1].composite, 'lighter');
 });
 
+test('drawGlowBloomPostPass 3-slot path downsamples 4K source with filter=none before bright-pass filter', () => {
+  const downsampleDraws: Array<{ filter: string; dw: number; dh: number }> = [];
+  const extractDraws: Array<{ filter: string; dw: number; dh: number }> = [];
+  const blurDraws: Array<{ filter: string; dw: number; dh: number }> = [];
+  const mainDraws: Array<{ filter: string; dw: number; dh: number }> = [];
+
+  function makeRecorderCtx(recorder: (entry: { filter: string; dw: number; dh: number }) => void) {
+    let filter = 'none';
+    let comp = 'source-over';
+    let alpha = 1;
+    const stack: Array<{ filter: string; comp: string; alpha: number }> = [];
+    return {
+      imageSmoothingEnabled: true,
+      get filter() { return filter; },
+      set filter(v: string) { filter = v; },
+      get globalCompositeOperation() { return comp; },
+      set globalCompositeOperation(v: string) { comp = v; },
+      get globalAlpha() { return alpha; },
+      set globalAlpha(v: number) { alpha = v; },
+      save() { stack.push({ filter, comp, alpha }); },
+      restore() {
+        const prev = stack.pop();
+        if (prev) {
+          filter = prev.filter;
+          comp = prev.comp;
+          alpha = prev.alpha;
+        }
+      },
+      clearRect() {},
+      drawImage(...args: unknown[]) {
+        const dw = typeof args[7] === 'number' ? args[7] : (args[3] as number);
+        const dh = typeof args[8] === 'number' ? args[8] : (args[4] as number);
+        recorder({ filter, dw, dh });
+      },
+    } as unknown as CanvasRenderingContext2D;
+  }
+
+  const plan = computeGlowBloomPlan(1.0, makeMetrics({ isBeat: true, beatPulse: 0.9 }), 3840, 2160, true);
+  const downsampleSlot = { surface: { id: 'downsample' } as unknown as HTMLCanvasElement, ctx: makeRecorderCtx((e) => downsampleDraws.push(e)) };
+  const extractSlot = { surface: { id: 'extract' } as unknown as HTMLCanvasElement, ctx: makeRecorderCtx((e) => extractDraws.push(e)) };
+  const blurSlot = { surface: { id: 'blur' } as unknown as HTMLCanvasElement, ctx: makeRecorderCtx((e) => blurDraws.push(e)) };
+  const mainCtx = makeRecorderCtx((e) => mainDraws.push(e));
+  const sourceFrame = { id: '4k-frame' } as unknown as CanvasImageSource;
+
+  const applied = drawGlowBloomPostPass(mainCtx, sourceFrame, 3840, 2160, plan, extractSlot, blurSlot, downsampleSlot);
+  assert.equal(applied, true);
+  assert.equal(downsampleDraws.length, 1);
+  assert.equal(downsampleDraws[0].filter, 'none');
+  assert.equal(downsampleDraws[0].dw, 480);
+  assert.equal(downsampleDraws[0].dh, 270);
+
+  // Bright-pass color filter runs on the tiny 480x270 downsampled buffer, never the 4K source
+  assert.equal(extractDraws.length, 1);
+  assert.equal(extractDraws[0].filter, plan.brightPassFilter);
+  assert.equal(extractDraws[0].dw, 480);
+  assert.equal(extractDraws[0].dh, 270);
+
+  assert.equal(blurDraws.length, 2);
+  assert.equal(mainDraws.length, 2);
+  assert.equal(mainDraws[0].filter, 'none');
+});

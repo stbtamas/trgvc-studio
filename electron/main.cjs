@@ -31,9 +31,13 @@ const MAX_IPC_SAVE_BYTES = 250 * 1024 * 1024; // 250 MB safety bound for direct 
 // Safe hardware GPU & HEVC acceleration flags for native desktop rendering.
 // Force the dedicated discrete GPU on dual-GPU laptops and disable Chromium timer/background
 // throttling so multi-worker 4K exports saturate the GPU even when minimized.
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('force_high_performance_gpu');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('enable-accelerated-video-encode');
+app.commandLine.appendSwitch('enable-gpu-memory-buffer-video-frames');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');

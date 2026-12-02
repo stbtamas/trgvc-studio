@@ -117,8 +117,8 @@ interface VisualizerEffectBuffers {
   chromaCyanSlot?: SurfaceSlot;
   chromaWidth?: number;
   chromaHeight?: number;
-  /** Lazily allocated downscaled buffer for fast FHD/2K/4K outer-glow Gaussian blur passes */
-  outerGlowSlot?: { width: number; height: number; slot: SurfaceSlot };
+  /** Lazily allocated downscaled buffers for fast FHD/2K/4K outer-glow Gaussian blur passes */
+  outerGlowSlot?: { width: number; height: number; slot: SurfaceSlot; downsampleSlot: SurfaceSlot };
   /** Lazily allocated full-resolution scratch surfaces for template-to-template transitions */
   transitionOutSlot?: SurfaceSlot;
   transitionInSlot?: SurfaceSlot;
@@ -129,6 +129,7 @@ const effectBuffersByStream = new WeakMap<Float32Array, VisualizerEffectBuffers>
 interface BloomPostBuffers {
   width: number;
   height: number;
+  downsampleSlot: SurfaceSlot;
   extractSlot: SurfaceSlot;
   blurSlot: SurfaceSlot;
 }
@@ -213,15 +214,17 @@ function getOrCreateBloomBuffers(
     existing &&
     existing.width === width &&
     existing.height === height &&
+    isSurfaceUsable(existing.downsampleSlot.surface, width, height) &&
     isSurfaceUsable(existing.extractSlot.surface, width, height) &&
     isSurfaceUsable(existing.blurSlot.surface, width, height)
   ) {
     return existing;
   }
+  const downsampleSlot = createOffscreen2DSurface(width, height);
   const extractSlot = createOffscreen2DSurface(width, height);
   const blurSlot = createOffscreen2DSurface(width, height);
-  if (!extractSlot || !blurSlot) return null;
-  const created: BloomPostBuffers = { width, height, extractSlot, blurSlot };
+  if (!downsampleSlot || !extractSlot || !blurSlot) return null;
+  const created: BloomPostBuffers = { width, height, downsampleSlot, extractSlot, blurSlot };
   bloomBufferByStream.set(streamKey, created);
   trackEffectStreamKey(streamKey);
   return created;
@@ -365,6 +368,7 @@ export function releaseVisualizerEffectBuffers(streamKey: Float32Array): void {
     shrinkSurfaceForImmediateGpuRelease(fx.chromaRedSlot?.surface);
     shrinkSurfaceForImmediateGpuRelease(fx.chromaCyanSlot?.surface);
     shrinkSurfaceForImmediateGpuRelease(fx.outerGlowSlot?.slot.surface);
+    shrinkSurfaceForImmediateGpuRelease(fx.outerGlowSlot?.downsampleSlot.surface);
     shrinkSurfaceForImmediateGpuRelease(fx.transitionOutSlot?.surface);
     shrinkSurfaceForImmediateGpuRelease(fx.transitionInSlot?.surface);
     effectBuffersByStream.delete(streamKey);
@@ -372,6 +376,7 @@ export function releaseVisualizerEffectBuffers(streamKey: Float32Array): void {
 
   const bloom = bloomBufferByStream.get(streamKey);
   if (bloom) {
+    shrinkSurfaceForImmediateGpuRelease(bloom.downsampleSlot.surface);
     shrinkSurfaceForImmediateGpuRelease(bloom.extractSlot.surface);
     shrinkSurfaceForImmediateGpuRelease(bloom.blurSlot.surface);
     bloomBufferByStream.delete(streamKey);
@@ -617,9 +622,9 @@ function ensureOuterGlowSlot(
   buffers: VisualizerEffectBuffers,
   width: number,
   height: number
-): { width: number; height: number; slot: SurfaceSlot } | null {
+): { width: number; height: number; slot: SurfaceSlot; downsampleSlot: SurfaceSlot } | null {
   // Align outer glow Gaussian blur to a consistent <= 640px long-edge budget across FHD, 2K, and 4K
-  // (16:9 and 9:16), keeping GPU glow rasterization fast and identical across every resolution profile.
+  // (16:9 and 9:16), downsampling with filter='none' FIRST so Skia blurs 0.23 MP instead of 8.3 MP.
   const proxy = computeAlignedProxyDimensions(
     width,
     height,
@@ -630,13 +635,15 @@ function ensureOuterGlowSlot(
     buffers.outerGlowSlot &&
     buffers.outerGlowSlot.width === proxy.width &&
     buffers.outerGlowSlot.height === proxy.height &&
-    isSurfaceUsable(buffers.outerGlowSlot.slot.surface, proxy.width, proxy.height)
+    isSurfaceUsable(buffers.outerGlowSlot.slot.surface, proxy.width, proxy.height) &&
+    isSurfaceUsable(buffers.outerGlowSlot.downsampleSlot.surface, proxy.width, proxy.height)
   ) {
     return buffers.outerGlowSlot;
   }
   const slot = createOffscreen2DSurface(proxy.width, proxy.height);
-  if (!slot) return null;
-  buffers.outerGlowSlot = { width: proxy.width, height: proxy.height, slot };
+  const downsampleSlot = createOffscreen2DSurface(proxy.width, proxy.height);
+  if (!slot || !downsampleSlot) return null;
+  buffers.outerGlowSlot = { width: proxy.width, height: proxy.height, slot, downsampleSlot };
   return buffers.outerGlowSlot;
 }
 
@@ -758,7 +765,8 @@ export function drawGlowBloomPostPass(
   height: number,
   plan: GlowBloomPlan,
   bloomSlot: SurfaceSlot,
-  blurSlot?: SurfaceSlot
+  blurSlot?: SurfaceSlot,
+  downsampleSlot?: SurfaceSlot
 ): boolean {
   if (!plan.enabled || (plan.coreAlpha <= 0.002 && plan.wideAlpha <= 0.002)) {
     return false;
@@ -766,7 +774,8 @@ export function drawGlowBloomPostPass(
   if (
     !isCanvasSourceDrawable(sourceFrame) ||
     !isCanvasSourceDrawable(bloomSlot.surface) ||
-    (blurSlot && !isCanvasSourceDrawable(blurSlot.surface))
+    (blurSlot && !isCanvasSourceDrawable(blurSlot.surface)) ||
+    (downsampleSlot && !isCanvasSourceDrawable(downsampleSlot.surface))
   ) {
     return false;
   }
@@ -774,16 +783,39 @@ export function drawGlowBloomPostPass(
   const bw = plan.bufferWidth;
   const bh = plan.bufferHeight;
 
-  // 1. Bright-pass highlight extraction on downsampled offscreen buffer
-  bloomSlot.ctx.save();
-  bloomSlot.ctx.globalCompositeOperation = 'source-over';
-  bloomSlot.ctx.globalAlpha = 1;
-  bloomSlot.ctx.clearRect(0, 0, bw, bh);
-  bloomSlot.ctx.imageSmoothingEnabled = true;
-  bloomSlot.ctx.filter = plan.brightPassFilter;
-  bloomSlot.ctx.drawImage(sourceFrame, 0, 0, width, height, 0, 0, bw, bh);
-  bloomSlot.ctx.filter = 'none';
-  bloomSlot.ctx.restore();
+  // 1. Bright-pass highlight extraction on downsampled offscreen buffer.
+  // When downsampleSlot is provided, downsample 4K->480p with filter='none' FIRST so Skia runs
+  // brightness/contrast/saturate over 0.13 MP instead of 8.3 MP (64x fewer filtered pixels!).
+  if (downsampleSlot) {
+    downsampleSlot.ctx.save();
+    downsampleSlot.ctx.globalCompositeOperation = 'source-over';
+    downsampleSlot.ctx.globalAlpha = 1;
+    downsampleSlot.ctx.filter = 'none';
+    downsampleSlot.ctx.clearRect(0, 0, bw, bh);
+    downsampleSlot.ctx.imageSmoothingEnabled = true;
+    downsampleSlot.ctx.drawImage(sourceFrame, 0, 0, width, height, 0, 0, bw, bh);
+    downsampleSlot.ctx.restore();
+
+    bloomSlot.ctx.save();
+    bloomSlot.ctx.globalCompositeOperation = 'source-over';
+    bloomSlot.ctx.globalAlpha = 1;
+    bloomSlot.ctx.clearRect(0, 0, bw, bh);
+    bloomSlot.ctx.imageSmoothingEnabled = true;
+    bloomSlot.ctx.filter = plan.brightPassFilter;
+    bloomSlot.ctx.drawImage(downsampleSlot.surface as CanvasImageSource, 0, 0, bw, bh);
+    bloomSlot.ctx.filter = 'none';
+    bloomSlot.ctx.restore();
+  } else {
+    bloomSlot.ctx.save();
+    bloomSlot.ctx.globalCompositeOperation = 'source-over';
+    bloomSlot.ctx.globalAlpha = 1;
+    bloomSlot.ctx.clearRect(0, 0, bw, bh);
+    bloomSlot.ctx.imageSmoothingEnabled = true;
+    bloomSlot.ctx.filter = plan.brightPassFilter;
+    bloomSlot.ctx.drawImage(sourceFrame, 0, 0, width, height, 0, 0, bw, bh);
+    bloomSlot.ctx.filter = 'none';
+    bloomSlot.ctx.restore();
+  }
 
   // 2. Dual-stage additive blur compositing (tight high-intensity core + wide ethereal wash)
   if (blurSlot) {
@@ -1518,18 +1550,37 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       const glowProxy = ensureOuterGlowSlot(buffers, width, height);
       if (glowProxy) {
         const gScale = glowProxy.width / width;
+        const dCtx = glowProxy.downsampleSlot.ctx;
         const gCtx = glowProxy.slot.ctx;
+
+        // Downsample full-resolution frameSurface ONCE with filter='none' so Skia runs Gaussian
+        // blurs exclusively on the tiny <=640px proxy instead of filtering all 8.3M 4K pixels twice.
+        dCtx.save();
+        dCtx.globalCompositeOperation = 'source-over';
+        dCtx.globalAlpha = 1;
+        dCtx.filter = 'none';
+        dCtx.clearRect(0, 0, glowProxy.width, glowProxy.height);
+        dCtx.imageSmoothingEnabled = true;
+        dCtx.drawImage(
+          frameSurface as CanvasImageSource,
+          0,
+          0,
+          width,
+          height,
+          0,
+          0,
+          glowProxy.width,
+          glowProxy.height
+        );
+        dCtx.restore();
+
         gCtx.save();
         gCtx.globalCompositeOperation = 'source-over';
         gCtx.globalAlpha = 1;
         gCtx.clearRect(0, 0, glowProxy.width, glowProxy.height);
         gCtx.filter = `blur(${Math.max(1, outerGlow.bloomBlurPx * gScale).toFixed(1)}px)`;
         gCtx.drawImage(
-          frameSurface as CanvasImageSource,
-          0,
-          0,
-          width,
-          height,
+          glowProxy.downsampleSlot.surface as CanvasImageSource,
           0,
           0,
           glowProxy.width,
@@ -1563,11 +1614,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
           gCtx.clearRect(0, 0, glowProxy.width, glowProxy.height);
           gCtx.filter = `blur(${Math.max(1.5, wideBlurPx * gScale).toFixed(1)}px)`;
           gCtx.drawImage(
-            frameSurface as CanvasImageSource,
-            0,
-            0,
-            width,
-            height,
+            glowProxy.downsampleSlot.surface as CanvasImageSource,
             0,
             0,
             glowProxy.width,
@@ -1718,7 +1765,8 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
         height,
         glowBloomPlan,
         bloomBuffers.extractSlot,
-        bloomBuffers.blurSlot
+        bloomBuffers.blurSlot,
+        bloomBuffers.downsampleSlot
       );
     }
   }

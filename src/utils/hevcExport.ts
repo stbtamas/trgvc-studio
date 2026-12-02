@@ -9,6 +9,7 @@ export interface ExportCapabilities {
   encoder: string;
   label: string;
   detectedEncoders: string[];
+  cudaMjpegDecode?: boolean;
   maxUploadMb: number;
   maxTranscribeMb: number;
 }
@@ -206,6 +207,7 @@ export function buildVideoCodecArgsForBackend(
     nvencPreset?: NvencPreset;
     videoFormat?: ExportVideoFormatId;
     fromMjpeg?: boolean;
+    cudaMjpegDecode?: boolean;
     videoBitrateBps?: number;
   }
 ): { preInputArgs: string[]; outputArgs: string[] } {
@@ -295,10 +297,14 @@ export function buildVideoCodecArgsForBackend(
 
   switch (backend) {
     case 'nvenc': {
-      // Avoid -hwaccel auto on raw MJPEG inputs: NVDEC/CUVID MJPEG fails with software scale filters
-      // on many Windows drivers and forces a silent fallback to CPU libx265.
+      // Avoid -hwaccel auto on raw MJPEG inputs: only enable explicit CUDA hardware MJPEG decode
+      // when mjpeg_cuvid + scale_cuda have been verified via startup probe (zero CPU decode/swscale).
       const nvPreset = options?.nvencPreset ?? 'p4';
       const ffmpegPreset = nvPreset === 'fast' ? 'fast' : 'p4';
+      const useCudaMjpeg = Boolean(options?.cudaMjpegDecode && options?.fromMjpeg);
+      const cudaScaleFilter = hasDims
+        ? `scale_cuda=${evenW}:${evenH}:format=nv12`
+        : 'scale_cuda=format=nv12';
       const out = [
         '-c:v',
         useH264 ? 'h264_nvenc' : 'hevc_nvenc',
@@ -323,14 +329,20 @@ export function buildVideoCodecArgsForBackend(
         '-rc',
         'cbr',
         ...cbrRateArgs,
-        '-pix_fmt',
-        'yuv420p',
+        ...(useCudaMjpeg ? [] : ['-pix_fmt', 'yuv420p']),
         ...BT709_COLOR_METADATA_ARGS,
         ...(useH264 ? ['-profile:v', 'high'] : ['-tag:v', HEVC_EXPORT_SPEC.codecTag]),
       ];
-      if (scaleFilter) out.push('-vf', scaleFilter);
+      if (useCudaMjpeg) {
+        out.push('-vf', cudaScaleFilter);
+      } else if (scaleFilter) {
+        out.push('-vf', scaleFilter);
+      }
       out.push('-r', String(fps));
-      return { preInputArgs: [], outputArgs: out };
+      return {
+        preInputArgs: useCudaMjpeg ? ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'] : [],
+        outputArgs: out,
+      };
     }
     case 'amf': {
       const out = [

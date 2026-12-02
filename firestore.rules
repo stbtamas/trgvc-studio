@@ -25,10 +25,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn()
-        && request.auth.token.email is string
-        && request.auth.token.email.size() >= 3
-        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
@@ -177,13 +174,13 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
 
-      // Collection 2: Cloud-synced VEXORA Studio projects (Master Gate + Action Updates)
+      // Collection 2: Cloud-synced TRGVC Studio projects (Master Gate + Action Updates)
       match /projects/{projectId} {
         allow get: if isSignedIn()
           && isValidId(userId)
           && isValidId(projectId)
           && isOwner(userId)
-          && existing().uid == request.auth.uid;
+          && (resource == null || existing().uid == request.auth.uid);
 
         allow list: if isSignedIn()
           && isOwner(userId)
@@ -241,7 +238,7 @@ service cloud.firestore {
           && isValidId(userId)
           && isValidId(creationId)
           && isOwner(userId)
-          && existing().uid == request.auth.uid;
+          && (resource == null || existing().uid == request.auth.uid);
 
         allow list: if isSignedIn()
           && isOwner(userId)

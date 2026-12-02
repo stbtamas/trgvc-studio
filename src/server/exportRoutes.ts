@@ -67,6 +67,7 @@ interface StreamSegmentState {
   procStderr: string;
   usedBackend: GpuEncoderBackend;
   usedNvencPreset: NvencPreset;
+  usedCudaMjpegDecode: boolean;
   chunksReceived: number;
   bytesReceived: number;
   startupChunksBackup: Buffer[];
@@ -105,6 +106,7 @@ interface StreamingExportSession {
   maxConcurrentEncoders: number;
   guardSensitivity: 'aggressive' | 'standard' | 'relaxed';
   gpuUtilizationMode: 'balanced' | 'max-gpu';
+  cudaMjpegDecode: boolean;
   segments: StreamSegmentState[];
   activeEncoderCount: number;
   aborted: boolean;
@@ -343,6 +345,7 @@ export function registerExportRoutes(
       multiSession: session.maxConcurrentEncoders > 1,
       guardSensitivity: session.guardSensitivity,
       gpuUtilizationMode: session.gpuUtilizationMode,
+      cudaMjpegDecode: seg.usedCudaMjpegDecode,
     });
 
     const proc = spawn(ffmpegBin, ffmpegArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
@@ -387,7 +390,11 @@ export function registerExportRoutes(
     await closeWriteStreamSafe(seg.spoolStream);
     seg.spoolStream = null;
 
-    const runWith = (backend: GpuEncoderBackend, nvPreset: NvencPreset) =>
+    const runWith = (
+      backend: GpuEncoderBackend,
+      nvPreset: NvencPreset,
+      cudaMjpeg: boolean
+    ) =>
       new Promise<{ code: number | null; stderr: string; spawnErr?: Error }>((resolve) => {
         const args = buildStreamSegmentFfmpegArgs({
           inputPath: seg.spoolPath,
@@ -402,6 +409,7 @@ export function registerExportRoutes(
           multiSession: session.maxConcurrentEncoders > 1,
           guardSensitivity: session.guardSensitivity,
           gpuUtilizationMode: session.gpuUtilizationMode,
+          cudaMjpegDecode: cudaMjpeg,
         });
         const proc = spawn(ffmpegBin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
         seg.proc = proc;
@@ -424,15 +432,20 @@ export function registerExportRoutes(
     try {
       let backend: GpuEncoderBackend = session.preferredBackend;
       let nvPreset: NvencPreset = getDetectedNvencPreset();
-      let result = await runWith(backend, nvPreset);
+      let useCudaMjpeg = backend === 'nvenc' && session.cudaMjpegDecode;
+      let result = await runWith(backend, nvPreset, useCudaMjpeg);
 
+      if (!session.aborted && result.code !== 0 && backend === 'nvenc' && useCudaMjpeg) {
+        useCudaMjpeg = false;
+        result = await runWith('nvenc', nvPreset, false);
+      }
       if (!session.aborted && result.code !== 0 && backend === 'nvenc' && nvPreset === 'p4-hq') {
         nvPreset = 'p4';
-        result = await runWith('nvenc', nvPreset);
+        result = await runWith('nvenc', nvPreset, false);
       }
       if (!session.aborted && result.code !== 0 && backend === 'nvenc' && nvPreset === 'p4') {
         nvPreset = 'fast';
-        result = await runWith('nvenc', nvPreset);
+        result = await runWith('nvenc', nvPreset, false);
       }
       if (!session.aborted && result.code !== 0 && backend !== 'cpu') {
         console.warn(
@@ -440,7 +453,7 @@ export function registerExportRoutes(
           result.stderr
         );
         backend = 'cpu';
-        result = await runWith('cpu', nvPreset);
+        result = await runWith('cpu', nvPreset, false);
       }
 
       if (session.aborted) return;
@@ -452,6 +465,7 @@ export function registerExportRoutes(
 
       seg.usedBackend = backend;
       seg.usedNvencPreset = nvPreset;
+      seg.usedCudaMjpegDecode = useCudaMjpeg;
       if (backend === 'cpu') {
         session.usedBackend = 'cpu';
       }
@@ -1175,6 +1189,10 @@ export function registerExportRoutes(
           : 0;
 
       const nvPreset = getDetectedNvencPreset();
+      const cudaMjpegDecode =
+        inputKind === 'mjpeg' &&
+        preferredBackend === 'nvenc' &&
+        Boolean(caps.cudaMjpegDecode);
       const segments: StreamSegmentState[] = [];
       for (let i = 0; i < segmentCount; i++) {
         const shouldPipeLive = inputKind === 'mjpeg' && i < maxConcurrentEncoders;
@@ -1194,6 +1212,7 @@ export function registerExportRoutes(
           procStderr: '',
           usedBackend: preferredBackend,
           usedNvencPreset: nvPreset,
+          usedCudaMjpegDecode: cudaMjpegDecode,
           chunksReceived: 0,
           bytesReceived: 0,
           startupChunksBackup: [],
@@ -1234,6 +1253,7 @@ export function registerExportRoutes(
         maxConcurrentEncoders,
         guardSensitivity,
         gpuUtilizationMode,
+        cudaMjpegDecode,
         segments,
         activeEncoderCount: 0,
         aborted: false,

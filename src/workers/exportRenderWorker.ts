@@ -560,11 +560,11 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       1,
       requestedRingSize ?? getExportRingBufferSize(width, height, 'mjpeg')
     );
-    // In Max GPU mode, keep 2 alternating OffscreenCanvas surfaces so GPU drawing frame N+1
-    // overlaps JPEG readback of frame N, while strictly capping in-flight convertToBlob() to 1
-    // per worker so Chromium's OOP-R GPU transfer buffer never rejects with EncodingError at 4K.
-    const poolSize = isMaxGpu ? Math.max(2, Math.min(2, rawPoolSize)) : isHighRes ? 1 : Math.min(2, rawPoolSize);
-    const jpegQuality = requestedMjpegQuality ?? getExportMjpegQuality(width, height);
+    // In Max GPU mode, honor the budgeted 1-surface or 2-surface ring (1 surface when running
+    // 4-6 parallel 4K workers keeps total VRAM compact; 2 surfaces overlaps draw & JPEG readback),
+    // while strictly capping in-flight convertToBlob() to 1 per worker to prevent EncodingError.
+    const poolSize = isMaxGpu ? Math.max(1, Math.min(2, rawPoolSize)) : isHighRes ? 1 : Math.min(2, rawPoolSize);
+    const jpegQuality = requestedMjpegQuality ?? getExportMjpegQuality(width, height, gpuUtilizationMode);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
     activeRing = ring;
     jpegEncoder = createResilientJpegSurfaceEncoder({

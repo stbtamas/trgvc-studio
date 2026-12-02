@@ -339,7 +339,43 @@ test('planGpuWorkerStepDownLadder prevents abrupt collapse from 4x GPU workers s
       [1, 1],
     ]
   );
+
+  // High-core 4K MJPEG workstation scales to 6x GPU Canvas workers with 1-surface ring and steps 6 -> 4 -> 2
+  const highCore4kBudget = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'mjpeg',
+    sensitivity: 'standard',
+    gpuUtilizationMode: 'max-gpu',
+    deviceMemoryGb: 32,
+    cpuCores: 16,
+    isHardwareGpu: true,
+    serverMemory: {
+      totalMb: 32768,
+      freeMb: 24000,
+      usedMb: 8768,
+      usedRatio: 0.268,
+      serverRssMb: 180,
+      serverHeapMb: 70,
+    },
+  });
+  assert.equal(highCore4kBudget.maxWorkers, 6);
+  assert.equal(highCore4kBudget.ringBufferSize, 1);
+
+  const mjpeg6Ladder = planGpuWorkerStepDownLadder({
+    workerMode: 'mjpeg',
+    budgetMaxWorkers: highCore4kBudget.maxWorkers,
+    budgetRingBufferSize: highCore4kBudget.ringBufferSize,
+    width: 3840,
+    height: 2160,
+  });
+  assert.deepEqual(
+    mjpeg6Ladder.map((s) => [s.maxWorkers, s.ringBufferSize]),
+    [
+      [6, 1],
+      [4, 1],
+      [2, 1],
+    ]
+  );
 });
-
-
-

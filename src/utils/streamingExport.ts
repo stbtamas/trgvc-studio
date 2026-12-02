@@ -158,6 +158,7 @@ export interface StreamSegmentEncodeOptions {
   multiSession?: boolean;
   guardSensitivity?: 'aggressive' | 'standard' | 'relaxed';
   gpuUtilizationMode?: 'balanced' | 'max-gpu';
+  cudaMjpegDecode?: boolean;
 }
 
 /**
@@ -182,6 +183,12 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
 
   // For GIF loops, encode intermediate MKV segments cleanly with H.264 and apply 2-pass palettegen on final concat.
   const segmentFormat: ExportVideoFormatId = videoFormat === 'gif-hq' ? 'mp4-h264' : videoFormat;
+  const useCudaMjpegDecode = Boolean(
+    options.cudaMjpegDecode &&
+      options.gpuBackend === 'nvenc' &&
+      segmentFormat !== 'webm-vp9' &&
+      segmentFormat !== 'mov-prores'
+  );
 
   const codecArgs = buildVideoCodecArgsForBackend(
     options.gpuBackend,
@@ -195,6 +202,7 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
       nvencPreset: options.nvencPreset ?? (isMaxGpu ? 'p4-hq' : 'p4'),
       videoFormat: segmentFormat,
       fromMjpeg: true,
+      cudaMjpegDecode: useCudaMjpegDecode,
       videoBitrateBps: targetBitrateBps,
     }
   );
@@ -304,7 +312,7 @@ export function buildStreamSegmentFfmpegArgs(options: StreamSegmentEncodeOptions
     '-f',
     'image2pipe',
     '-vcodec',
-    'mjpeg',
+    useCudaMjpegDecode ? 'mjpeg_cuvid' : 'mjpeg',
     '-framerate',
     String(fps),
     '-i',

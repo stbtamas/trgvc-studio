@@ -218,6 +218,41 @@ test('4K max-gpu live streaming caps concurrent live NVENC pipes to 2 and bounds
   assert.equal(nvencMulti4k[nvencMulti4k.indexOf('-rc-lookahead') + 1], '8');
 });
 
+test('buildStreamSegmentFfmpegArgs enables zero-copy CUDA mjpeg_cuvid + scale_cuda when probed on NVENC and falls back cleanly otherwise', () => {
+  const cudaArgs = buildStreamSegmentFfmpegArgs({
+    inputPath: 'pipe:0',
+    outputPath: '/tmp/seg-cuda.mkv',
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    gpuBackend: 'nvenc',
+    nvencPreset: 'p4-hq',
+    videoFormat: 'mp4-hevc',
+    gpuUtilizationMode: 'max-gpu',
+    cudaMjpegDecode: true,
+  });
+
+  assert.equal(cudaArgs[cudaArgs.indexOf('-hwaccel') + 1], 'cuda');
+  assert.equal(cudaArgs[cudaArgs.indexOf('-hwaccel_output_format') + 1], 'cuda');
+  assert.equal(cudaArgs[cudaArgs.indexOf('-vcodec') + 1], 'mjpeg_cuvid');
+  assert.equal(cudaArgs[cudaArgs.indexOf('-vf') + 1], 'scale_cuda=format=nv12');
+  assert.equal(cudaArgs.includes('-pix_fmt'), false, 'CUDA hwframe pipeline must not force CPU yuv420p download');
+  assert.ok(cudaArgs.includes('hevc_nvenc'));
+
+  const cpuArgs = buildStreamSegmentFfmpegArgs({
+    inputPath: 'pipe:0',
+    outputPath: '/tmp/seg-cpu.mkv',
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    gpuBackend: 'cpu',
+    videoFormat: 'mp4-hevc',
+    cudaMjpegDecode: true,
+  });
+  assert.equal(cpuArgs.includes('mjpeg_cuvid'), false);
+  assert.equal(cpuArgs[cpuArgs.indexOf('-vcodec') + 1], 'mjpeg');
+});
+
 
 
 

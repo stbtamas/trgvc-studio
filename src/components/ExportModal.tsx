@@ -809,7 +809,7 @@ export function ExportModal({
       height: dimensions.height,
       fps: exportFps,
       preferHevc: videoFormat === 'mp4-hevc',
-      isHardwareGpu: clientGpu.isHardwareGpu,
+      isHardwareGpu: effectiveHardwareGpu,
     })
       .then((res) => {
         if (active) setWebCodecsProbe(res);
@@ -828,7 +828,7 @@ export function ExportModal({
     dimensions.width,
     dimensions.height,
     exportFps,
-    clientGpu.isHardwareGpu,
+    effectiveHardwareGpu,
   ]);
 
   const isPreviewPlayingRef = useRef(isPreviewPlaying);
@@ -2488,7 +2488,7 @@ export function ExportModal({
               height: dimensions.height,
               fps,
               preferHevc: videoFormat === 'mp4-hevc',
-              isHardwareGpu: clientGpu.isHardwareGpu,
+              isHardwareGpu: effectiveHardwareGpu,
             }))
           : null;
 
@@ -2502,6 +2502,15 @@ export function ExportModal({
         hasWebCodecs: probeMatchesFormat,
         serverBackend: isCpuOnlyVideoFormat ? null : (capabilities?.activeBackend ?? null),
         preference: gpuPipelinePreference,
+      });
+
+      pushDiagnostic({
+        level: 'info',
+        phase: 'prep',
+        message:
+          selectedPipeline === 'webcodecs-parallel' && activeProbe
+            ? `GPU Pipeline: Direct Hardware WebCodecs (${activeProbe.codecString} @ ${Math.round(activeProbe.bitrate / 1_000_000)} Mbps) · Adapter: ${clientGpu.adapterName ?? capabilities?.label ?? 'Hardware GPU'}`
+            : `GPU Pipeline: Parallel GPU Canvas → ${capabilities?.label ?? 'Server Encoder'}${capabilities?.cudaMjpegDecode ? ' (CUDA NVDEC + NVENC)' : ''} · WebCodecs HW ${activeProbe ? 'deferred by preference' : 'unavailable in runtime'} · Adapter: ${clientGpu.adapterName ?? (effectiveHardwareGpu ? 'Server Hardware GPU' : 'Software Canvas')}`,
       });
 
       const renderMjpegFramesForServer = async (): Promise<ExportUploadPayload | null> => {
@@ -2566,7 +2575,11 @@ export function ExportModal({
         });
         const poolSize = Math.max(1, Math.min(2, fallbackBudget.ringBufferSize));
         const chunkFrameCount = fallbackBudget.chunkFrameCount;
-        const fallbackJpegQuality = getExportMjpegQuality(dimensions.width, dimensions.height);
+        const fallbackJpegQuality = getExportMjpegQuality(
+          dimensions.width,
+          dimensions.height,
+          gpuUtilizationMode
+        );
 
         const fallbackAbort = new AbortController();
         abortControllerRef.current = fallbackAbort;

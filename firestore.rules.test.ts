@@ -101,4 +101,15 @@ describe('Firestore Security Rules — Dirty Dozen & Blueprint Synchronicity', (
       );
     }
   });
+
+  it('13. Safely allows owner get checks on non-existent subcollection docs without null-dereferencing resource.data', () => {
+    assert.match(
+      rulesSource,
+      /match \/projects\/\{projectId\}\s*\{\s*allow get:[\s\S]*?\(resource == null \|\| existing\(\)\.uid == request\.auth\.uid\);/
+    );
+    assert.match(
+      rulesSource,
+      /match \/aiCreations\/\{creationId\}\s*\{\s*allow get:[\s\S]*?\(resource == null \|\| existing\(\)\.uid == request\.auth\.uid\);/
+    );
+  });
 });

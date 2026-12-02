@@ -155,7 +155,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const profileSyncInFlightRef = useRef<Map<string, Promise<boolean>>>(new Map());
 
   const ensureUserProfile = useCallback(async (u: User): Promise<boolean> => {
-    if (!u.email || u.isAnonymous) return false;
+    if (!u.email || u.isAnonymous || !u.emailVerified) return false;
     const inflight = profileSyncInFlightRef.current.get(u.uid);
     if (inflight) return inflight;
 
@@ -633,6 +633,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     setAuthBusy(true);
     try {
       await reload(activeUser);
+      if (auth.currentUser?.emailVerified) {
+        // Force ID token refresh so Firestore security rules immediately see email_verified == true
+        await auth.currentUser.getIdToken(true);
+      }
       setUser(auth.currentUser ? ({ ...auth.currentUser } as User) : null);
       if (auth.currentUser) {
         void ensureUserProfile(auth.currentUser);
@@ -677,8 +681,20 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       setCloudError(null);
 
       try {
+        if (!user.emailVerified) {
+          setCloudError(
+            'Please verify your email address (check your inbox, then click "I\'ve Verified" in Account) before syncing projects to the cloud.'
+          );
+          return null;
+        }
+
         if (profileReadyUid !== user.uid) {
-          await ensureUserProfile(user);
+          const profileSynced = await ensureUserProfile(user);
+          if (!profileSynced) {
+            throw new Error(
+              'Could not sync your account profile to Cloud Firestore yet. Please try saving again.'
+            );
+          }
         }
 
         const sanitized = sanitizeCloudProjectPayload({
@@ -700,13 +716,21 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         const projectRef = doc(db, 'users', user.uid, 'projects', docId);
 
         try {
-          const existingSnap = await getDoc(projectRef);
-          if (existingSnap.exists()) {
-            await setDoc(projectRef, {
-              ...sanitized,
-              createdAt: existingSnap.data().createdAt,
-              updatedAt: serverTimestamp(),
-            });
+          if (existingMatch) {
+            const existingSnap = await getDoc(projectRef);
+            if (existingSnap.exists()) {
+              await setDoc(projectRef, {
+                ...sanitized,
+                createdAt: existingSnap.data().createdAt,
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              await setDoc(projectRef, {
+                ...sanitized,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
           } else {
             await setDoc(projectRef, {
               ...sanitized,
@@ -764,10 +788,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       summary?: string;
       aspectRatio?: string;
     }): Promise<void> => {
-      if (!user || !user.email || user.isAnonymous) return;
+      if (!user || !user.email || user.isAnonymous || !user.emailVerified) return;
       try {
         if (profileReadyUid !== user.uid) {
-          await ensureUserProfile(user);
+          const synced = await ensureUserProfile(user);
+          if (!synced) return;
         }
         const sanitized = sanitizeAiCreationPayload({
           uid: user.uid,

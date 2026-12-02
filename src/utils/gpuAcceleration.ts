@@ -607,18 +607,23 @@ export function getExportRingBufferSize(
   return mode === 'webcodecs' ? 2 : 2;
 }
 
-export function getExportMjpegQuality(width: number, height: number): number {
+export function getExportMjpegQuality(
+  width: number,
+  height: number,
+  gpuUtilizationMode: 'balanced' | 'max-gpu' = 'balanced'
+): number {
   const pixels = Math.max(1, Math.round(width) * Math.round(height));
-  // At 4K, 0.88 preserves sharp lyrics & glow gradients while keeping 4:2:0 chroma alignment
-  // (matching final HEVC yuv420p output), ~2.5x smaller payloads and ~2x faster CPU JPEG encode
-  // so GPU 3D rasterization stays saturated instead of waiting on libjpeg-turbo.
+  const turbo = gpuUtilizationMode === 'max-gpu';
+  // At 4K, 0.88 (balanced) / 0.83 (max-gpu) preserves sharp lyrics & glow gradients while matching
+  // final HEVC yuv420p chroma alignment and accelerating CPU libjpeg-turbo frame feeding so GPU
+  // rasterization & live NVENC stay heavily saturated instead of idling on JPEG compression.
   if (pixels >= 6_000_000) {
-    return 0.88;
+    return turbo ? 0.83 : 0.88;
   }
   if (pixels >= 3_000_000) {
-    return 0.91;
+    return turbo ? 0.87 : 0.91;
   }
-  return 0.94;
+  return turbo ? 0.91 : 0.94;
 }
 
 export type ClientWebCodecsCodec = 'hevc' | 'h264';

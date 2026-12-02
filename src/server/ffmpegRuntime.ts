@@ -37,6 +37,7 @@ export interface FfmpegRuntime {
   getBackendLabel: (backend: GpuEncoderBackend) => string;
   getExportCapabilities: (forceRefresh?: boolean) => Promise<ExportCapabilities>;
   getDetectedNvencPreset: () => NvencPreset;
+  getSupportsCudaMjpegDecode: () => boolean;
   probeSourceAudioCodec: (audioPath: string) => Promise<string | null>;
   probeExportedMediaStreams: (mediaPath: string) => Promise<ExportedMediaProbe>;
 }
@@ -164,6 +165,7 @@ export function createFfmpegRuntime(options: FfmpegRuntimeOptions): FfmpegRuntim
 
   let cachedCapabilitiesPromise: Promise<ExportCapabilities> | null = null;
   let detectedNvencPreset: NvencPreset = 'p4';
+  let detectedCudaMjpegDecode = false;
 
   async function probeGpuCapabilities(): Promise<ExportCapabilities> {
     const encodersRes = await runProcessCapture(ffmpegBin, ['-hide_banner', '-encoders'], 5000);
@@ -354,12 +356,91 @@ export function createFfmpegRuntime(options: FfmpegRuntimeOptions): FfmpegRuntim
       }
     }
 
+    // When NVIDIA NVENC is active, probe whether this FFmpeg + GPU driver supports hardware
+    // zero-copy CUDA MJPEG decoding (mjpeg_cuvid -> scale_cuda=format=nv12 -> hevc_nvenc).
+    // This eliminates CPU MJPEG decode + CPU swscale bottlenecks during visualizer exports.
+    detectedCudaMjpegDecode = false;
+    if (activeBackend === 'nvenc') {
+      try {
+        const [decodersRes, filtersRes] = await Promise.all([
+          runProcessCapture(ffmpegBin, ['-hide_banner', '-decoders'], 4000),
+          runProcessCapture(ffmpegBin, ['-hide_banner', '-filters'], 4000),
+        ]);
+        const hasCuvid = decodersRes.stdout.includes('mjpeg_cuvid');
+        const hasScaleCuda = filtersRes.stdout.includes('scale_cuda');
+        if (hasCuvid && hasScaleCuda) {
+          const probeJpg = path.join(os.tmpdir(), `trgvc-cuvid-probe-${process.pid}-${Date.now()}.jpg`);
+          try {
+            const genRes = await runProcessCapture(
+              ffmpegBin,
+              [
+                '-y',
+                '-hide_banner',
+                '-loglevel',
+                'error',
+                '-f',
+                'lavfi',
+                '-i',
+                'color=c=black:s=256x256:d=0.05',
+                '-frames:v',
+                '1',
+                '-pix_fmt',
+                'yuvj420p',
+                '-q:v',
+                '4',
+                probeJpg,
+              ],
+              4000
+            );
+            if (genRes.code === 0 && fs.existsSync(probeJpg)) {
+              const cudaProbe = await runProcessCapture(
+                ffmpegBin,
+                [
+                  '-hide_banner',
+                  '-loglevel',
+                  'error',
+                  '-hwaccel',
+                  'cuda',
+                  '-hwaccel_output_format',
+                  'cuda',
+                  '-f',
+                  'image2pipe',
+                  '-vcodec',
+                  'mjpeg_cuvid',
+                  '-i',
+                  probeJpg,
+                  '-vf',
+                  'scale_cuda=format=nv12',
+                  '-frames:v',
+                  '1',
+                  '-c:v',
+                  'hevc_nvenc',
+                  '-preset',
+                  detectedNvencPreset === 'fast' ? 'fast' : 'p4',
+                  '-f',
+                  'null',
+                  '-',
+                ],
+                5000
+              );
+              detectedCudaMjpegDecode = cudaProbe.code === 0;
+            }
+          } finally {
+            await fs.promises.unlink(probeJpg).catch(() => undefined);
+          }
+        }
+      } catch {
+        detectedCudaMjpegDecode = false;
+      }
+    }
+
     return {
       gpuAvailable: activeBackend !== 'cpu',
       activeBackend,
       encoder: getEncoderNameForBackend(activeBackend),
       label: getBackendLabel(activeBackend),
       detectedEncoders,
+      cudaMjpegDecode: detectedCudaMjpegDecode,
       maxUploadMb: EXPORT_MAX_UPLOAD_MB,
       maxTranscribeMb,
     };
@@ -373,6 +454,7 @@ export function createFfmpegRuntime(options: FfmpegRuntimeOptions): FfmpegRuntim
         encoder: 'libx265',
         label: getBackendLabel('cpu'),
         detectedEncoders: [],
+        cudaMjpegDecode: false,
         maxUploadMb: EXPORT_MAX_UPLOAD_MB,
         maxTranscribeMb,
       }));
@@ -485,6 +567,7 @@ export function createFfmpegRuntime(options: FfmpegRuntimeOptions): FfmpegRuntim
     getBackendLabel,
     getExportCapabilities,
     getDetectedNvencPreset: () => detectedNvencPreset,
+    getSupportsCudaMjpegDecode: () => detectedCudaMjpegDecode,
     probeSourceAudioCodec,
     probeExportedMediaStreams,
   };

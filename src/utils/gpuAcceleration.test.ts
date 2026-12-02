@@ -200,6 +200,9 @@ test('getExportRingBufferSize and getExportMjpegQuality tune 4K VRAM ring and 4:
   assert.equal(getExportMjpegQuality(1080, 1920), 0.94);
   assert.equal(getExportMjpegQuality(2560, 1440), 0.91);
   assert.equal(getExportMjpegQuality(3840, 2160), 0.88);
+  assert.equal(getExportMjpegQuality(3840, 2160, 'max-gpu'), 0.83);
+  assert.equal(getExportMjpegQuality(2560, 1440, 'max-gpu'), 0.87);
+  assert.equal(getExportMjpegQuality(1920, 1080, 'max-gpu'), 0.91);
 });
 
 test('stripAnnexBEosNalUnits removes H.264 EOS/EOB (10/11) and HEVC EOS/EOB (36/37) NAL units while keeping video NALs intact', () => {

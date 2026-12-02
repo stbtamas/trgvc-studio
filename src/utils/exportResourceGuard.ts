@@ -504,14 +504,30 @@ export function computeLosslessExportBudget(
     const coreWorkerCap = Math.max(2, Math.min(8, Math.floor(cpuCores / 2) || 2));
     workerRecycleFrames = Math.round(workerRecycleFrames * 3);
     if (is4k) {
-      const target4k =
-        deviceMemoryGb >= 24 && cpuCores >= 12
-          ? 4
-          : deviceMemoryGb >= 12 && cpuCores >= 6
-            ? 3
-            : 2;
-      maxWorkers = Math.min(target4k, coreWorkerCap);
-      ringBufferSize = 2;
+      if (input.workerMode === 'mjpeg') {
+        // In MJPEG -> Live NVENC mode, scaling parallel workers to 6 with a 1-surface ring on
+        // high-core/high-RAM workstations uses LESS VRAM than 4×2 surfaces (6 vs 8 4K canvases)
+        // while parallelizing libjpeg-turbo + GPU rasterization to keep NVENC heavily saturated.
+        const target4k =
+          deviceMemoryGb >= 24 && cpuCores >= 12
+            ? 6
+            : deviceMemoryGb >= 12 && cpuCores >= 8
+              ? 4
+              : deviceMemoryGb >= 12 && cpuCores >= 6
+                ? 3
+                : 2;
+        maxWorkers = Math.min(target4k, coreWorkerCap);
+        ringBufferSize = maxWorkers >= 5 ? 1 : 2;
+      } else {
+        const target4k =
+          deviceMemoryGb >= 24 && cpuCores >= 12
+            ? 4
+            : deviceMemoryGb >= 12 && cpuCores >= 6
+              ? 3
+              : 2;
+        maxWorkers = Math.min(target4k, coreWorkerCap);
+        ringBufferSize = 2;
+      }
       chunkFrameCount = input.workerMode === 'webcodecs' ? 32 : 18;
       maxInFlightChunks = 2;
       yieldPauseMs = 0;
@@ -834,8 +850,11 @@ export function planGpuWorkerStepDownLadder(input: {
 
   // Parallel MJPEG GPU Canvas workers -> server live NVENC
   pushUnique(safeWorkers, safeRing, `${safeWorkers}× GPU Canvas`);
+  if (safeWorkers >= 5) {
+    pushUnique(4, 1, '4× GPU Canvas (1-surface)');
+  }
   if (safeWorkers >= 3) {
-    // Step down to 2 parallel GPU workers with 1-surface ring (~25-35fps at 4K)
+    // Step down to 2 parallel GPU workers with 1-surface ring
     // before ever considering single-threaded main-thread fallback (~10fps).
     pushUnique(2, 1, '2× GPU Canvas (low-VRAM)');
   } else if (safeWorkers === 2 && safeRing > 1) {
