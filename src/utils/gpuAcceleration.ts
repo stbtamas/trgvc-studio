@@ -229,9 +229,9 @@ export function createExportCanvasSurface(
   return { surface: canvas, ctx };
 }
 
-export function encodeSurfaceToJpegBlob(
+function encodeCanvasRawToJpegBlob(
   surface: ExportCanvasSurface,
-  quality: number = 0.92
+  quality: number
 ): Promise<Blob> {
   if (typeof OffscreenCanvas !== 'undefined' && surface instanceof OffscreenCanvas) {
     return surface.convertToBlob({ type: 'image/jpeg', quality });
@@ -251,6 +251,332 @@ export function encodeSurfaceToJpegBlob(
       quality
     );
   });
+}
+
+function createCpuReadbackCanvasSurface(
+  width: number,
+  height: number
+): ExportSurfaceBuffer | null {
+  const safeW = Math.max(2, Math.round(width));
+  const safeH = Math.max(2, Math.round(height));
+  const readbackOpts: CanvasRenderingContext2DSettings = {
+    alpha: false,
+    willReadFrequently: true,
+    colorSpace: 'srgb',
+  };
+  try {
+    // On main thread, HTMLCanvasElement with willReadFrequently:true uses a pure CPU SkSurface
+    // and HTMLCanvasElement.toBlob, completely bypassing OffscreenCanvas OOP-R GPU readback bugs.
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      const canvas = document.createElement('canvas');
+      canvas.width = safeW;
+      canvas.height = safeH;
+      const ctx = canvas.getContext('2d', readbackOpts);
+      if (ctx) {
+        return { surface: canvas, ctx };
+      }
+    }
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const offscreen = new OffscreenCanvas(safeW, safeH);
+      const ctx = offscreen.getContext('2d', readbackOpts);
+      if (ctx) {
+        return { surface: offscreen, ctx };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function isCanvasSurfaceHealthy(
+  surface: ExportCanvasSurface | null | undefined,
+  ctx?: Canvas2DContext | null
+): boolean {
+  if (!surface) return false;
+  const w = Number(surface.width);
+  const h = Number(surface.height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return false;
+  }
+  const maybeLossCheck = ctx as { isContextLost?: () => boolean } | null | undefined;
+  if (maybeLossCheck && typeof maybeLossCheck.isContextLost === 'function') {
+    try {
+      if (maybeLossCheck.isContextLost()) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function shrinkReadbackSurface(surface: ExportCanvasSurface | null | undefined): void {
+  if (!surface) return;
+  try {
+    surface.width = 0;
+    surface.height = 0;
+  } catch {
+    try {
+      surface.width = 1;
+      surface.height = 1;
+    } catch {
+      // Ignore already-detached surface
+    }
+  }
+}
+
+export interface ResilientJpegEncoderOptions {
+  width: number;
+  height: number;
+  quality: number;
+  /** Optional custom CPU-backed readback surface factory (for tests / custom runtimes). */
+  createReadbackSurface?: (width: number, height: number) => ExportSurfaceBuffer | null;
+  /** Optional custom raw blob encoder (for tests). */
+  encodeBlob?: (surface: ExportCanvasSurface, quality: number) => Promise<Blob>;
+  /** Brief pause (ms) before retrying a transient GPU readback failure (default 24ms). */
+  retryDelayMs?: number;
+}
+
+export interface ResilientJpegFrameEncodeParams {
+  surface: ExportCanvasSurface;
+  ctx?: Canvas2DContext | null;
+  /**
+   * Optional recovery callback invoked if the GPU surface lost its context or failed
+   * readback: caller recreates the surface and re-renders the exact frame onto it.
+   */
+  recoverAndRerender?: () => ExportSurfaceBuffer | null;
+}
+
+export interface ResilientJpegSurfaceEncoder {
+  encodeFrameBytes: (params: ResilientJpegFrameEncodeParams) => Promise<Uint8Array>;
+  isUsingReadbackFallback: () => boolean;
+  getRecoveryCount: () => number;
+  dispose: () => void;
+}
+
+/**
+ * Multi-stage resilient JPEG frame encoder for 4K/2K/HD GPU export surfaces.
+ *
+ * Fast path has zero overhead (direct GPU OffscreenCanvas.convertToBlob).
+ * If Chromium/Skia throws `EncodingError: "Encoding of the source image has failed."`
+ * under 4K D3D11/OOP-R readback contention or a transient GPU context reset:
+ * 1. Yields briefly for the GPU command buffer to drain and retries once;
+ * 2. Blits the rendered GPU frame onto a reusable CPU-backed (`willReadFrequently: true`)
+ *    readback canvas and encodes JPEG without GPU-mailbox snapshot contention;
+ * 3. If the GPU surface lost its context, invokes `recoverAndRerender()` to allocate a
+ *    fresh surface, re-render the exact frame cleanly, and encode;
+ * 4. Automatically switches to sticky CPU-readback JPEG encoding after 2 consecutive
+ *    GPU-mailbox failures while keeping 100% GPU visualizer rendering & GPU NVENC active.
+ */
+export function createResilientJpegSurfaceEncoder(
+  options: ResilientJpegEncoderOptions
+): ResilientJpegSurfaceEncoder {
+  const width = Math.max(2, Math.round(options.width));
+  const height = Math.max(2, Math.round(options.height));
+  const quality = Math.max(0.5, Math.min(0.98, Number.isFinite(options.quality) ? options.quality : 0.9));
+  const fallbackQuality = Math.max(0.74, Number((quality - 0.08).toFixed(2)));
+  const retryDelayMs = Math.max(0, Math.min(250, options.retryDelayMs ?? 24));
+  const encodeRaw = options.encodeBlob ?? encodeCanvasRawToJpegBlob;
+  const makeReadback = options.createReadbackSurface ?? createCpuReadbackCanvasSurface;
+
+  let readbackSlot: ExportSurfaceBuffer | null = null;
+  let stickyReadbackFallback = false;
+  let consecutiveGpuFailures = 0;
+  let recoveryCount = 0;
+
+  const ensureReadbackSlot = (): ExportSurfaceBuffer | null => {
+    if (readbackSlot && isCanvasSurfaceHealthy(readbackSlot.surface, readbackSlot.ctx)) {
+      if (readbackSlot.surface.width === width && readbackSlot.surface.height === height) {
+        return readbackSlot;
+      }
+      shrinkReadbackSurface(readbackSlot.surface);
+      readbackSlot = null;
+    }
+    readbackSlot = makeReadback(width, height);
+    return readbackSlot;
+  };
+
+  const blobToBytes = async (blob: Blob): Promise<Uint8Array> => {
+    if (!blob || blob.size <= 0) {
+      throw new Error('Canvas frame encoder returned an empty JPEG frame.');
+    }
+    const ab = await blob.arrayBuffer();
+    if (!ab || ab.byteLength <= 0) {
+      throw new Error('Canvas frame encoder produced an empty ArrayBuffer.');
+    }
+    return new Uint8Array(ab);
+  };
+
+  const encodeViaReadbackSurface = async (
+    sourceSurface: ExportCanvasSurface,
+    targetQuality: number
+  ): Promise<Uint8Array> => {
+    const rb = ensureReadbackSlot();
+    if (!rb) {
+      throw new Error('Unable to allocate CPU readback canvas for JPEG frame recovery.');
+    }
+    rb.ctx.save();
+    rb.ctx.globalCompositeOperation = 'source-over';
+    rb.ctx.globalAlpha = 1;
+    rb.ctx.filter = 'none';
+    rb.ctx.drawImage(sourceSurface as CanvasImageSource, 0, 0, width, height);
+    rb.ctx.restore();
+    return blobToBytes(await encodeRaw(rb.surface, targetQuality));
+  };
+
+  const pauseBriefly = async (ms: number): Promise<void> => {
+    if (ms <= 0) return;
+    await new Promise<void>((resolve) => setTimeout(resolve, ms));
+  };
+
+  return {
+    async encodeFrameBytes(params: ResilientJpegFrameEncodeParams): Promise<Uint8Array> {
+      let activeSurface = params.surface;
+      let activeCtx = params.ctx;
+      let lastError: unknown = null;
+
+      // 1. Direct GPU fast path (zero extra copies when healthy and not in sticky readback mode)
+      if (!stickyReadbackFallback && isCanvasSurfaceHealthy(activeSurface, activeCtx)) {
+        try {
+          const bytes = await blobToBytes(await encodeRaw(activeSurface, quality));
+          consecutiveGpuFailures = 0;
+          return bytes;
+        } catch (err) {
+          lastError = err;
+          // Brief drain pause + single direct retry for transient Skia/D3D11 readback spikes
+          await pauseBriefly(retryDelayMs);
+          if (isCanvasSurfaceHealthy(activeSurface, activeCtx)) {
+            try {
+              const bytes = await blobToBytes(await encodeRaw(activeSurface, quality));
+              consecutiveGpuFailures = 0;
+              recoveryCount += 1;
+              return bytes;
+            } catch (retryErr) {
+              lastError = retryErr;
+            }
+          }
+          consecutiveGpuFailures += 1;
+          if (consecutiveGpuFailures >= 2) {
+            stickyReadbackFallback = true;
+          }
+        }
+      }
+
+      // 2. CPU-backed readback canvas path (avoids Chromium OOP-R OffscreenCanvas convertToBlob bugs)
+      if (isCanvasSurfaceHealthy(activeSurface, activeCtx)) {
+        try {
+          const bytes = await encodeViaReadbackSurface(activeSurface, quality);
+          if (!stickyReadbackFallback) {
+            recoveryCount += 1;
+          }
+          return bytes;
+        } catch (rbErr) {
+          lastError = rbErr;
+          try {
+            const bytes = await encodeViaReadbackSurface(activeSurface, fallbackQuality);
+            recoveryCount += 1;
+            return bytes;
+          } catch (rbLowerErr) {
+            lastError = rbLowerErr;
+          }
+        }
+      }
+
+      // 3. Full surface context-loss recovery: recreate surface, re-render the exact frame, and encode
+      if (params.recoverAndRerender) {
+        await pauseBriefly(Math.max(retryDelayMs, 35));
+        const recovered = params.recoverAndRerender();
+        if (recovered && isCanvasSurfaceHealthy(recovered.surface, recovered.ctx)) {
+          activeSurface = recovered.surface;
+          activeCtx = recovered.ctx;
+          // Prefer CPU-backed readback encoding on recovered frames to guarantee success
+          try {
+            const bytes = await encodeViaReadbackSurface(activeSurface, quality);
+            recoveryCount += 1;
+            stickyReadbackFallback = true;
+            return bytes;
+          } catch (recRbErr) {
+            lastError = recRbErr;
+          }
+          try {
+            const bytes = await blobToBytes(await encodeRaw(activeSurface, quality));
+            recoveryCount += 1;
+            return bytes;
+          } catch (recDirectErr) {
+            lastError = recDirectErr;
+          }
+          try {
+            const bytes = await blobToBytes(await encodeRaw(activeSurface, fallbackQuality));
+            recoveryCount += 1;
+            return bytes;
+          } catch (recLowerErr) {
+            lastError = recLowerErr;
+          }
+        }
+      }
+
+      throw lastError instanceof Error
+        ? lastError
+        : new Error(String(lastError || 'Encoding of the source image has failed.'));
+    },
+
+    isUsingReadbackFallback(): boolean {
+      return stickyReadbackFallback;
+    },
+
+    getRecoveryCount(): number {
+      return recoveryCount;
+    },
+
+    dispose(): void {
+      if (readbackSlot) {
+        shrinkReadbackSurface(readbackSlot.surface);
+        readbackSlot = null;
+      }
+    },
+  };
+}
+
+export async function encodeSurfaceToJpegBlob(
+  surface: ExportCanvasSurface,
+  quality: number = 0.92
+): Promise<Blob> {
+  const safeQ = Math.max(0.5, Math.min(0.98, Number.isFinite(quality) ? quality : 0.92));
+  try {
+    const blob = await encodeCanvasRawToJpegBlob(surface, safeQ);
+    if (blob && blob.size > 0) return blob;
+  } catch {
+    // Fall through to brief drain retry + CPU readback fallback below
+  }
+
+  await new Promise<void>((resolve) => setTimeout(resolve, 24));
+  try {
+    const retryBlob = await encodeCanvasRawToJpegBlob(surface, safeQ);
+    if (retryBlob && retryBlob.size > 0) return retryBlob;
+  } catch {
+    // Fall through to CPU-backed readback canvas copy
+  }
+
+  const w = Math.max(2, Number(surface.width) || 0);
+  const h = Math.max(2, Number(surface.height) || 0);
+  if (w > 0 && h > 0) {
+    const rb = createCpuReadbackCanvasSurface(w, h);
+    if (rb) {
+      try {
+        rb.ctx.drawImage(surface as CanvasImageSource, 0, 0, w, h);
+        const recoveredBlob = await encodeCanvasRawToJpegBlob(rb.surface, safeQ);
+        if (recoveredBlob && recoveredBlob.size > 0) {
+          return recoveredBlob;
+        }
+      } finally {
+        shrinkReadbackSurface(rb.surface);
+      }
+    }
+  }
+
+  throw new Error('Encoding of the source image has failed.');
 }
 
 export function yieldToEventLoop(): Promise<void> {

@@ -2,10 +2,12 @@
 import type { LyricCue, PalettePreset, VisualizerConfig } from '../types';
 import { createBeatDetectorState, stepBeatDetector } from '../utils/beatDetector';
 import {
+  createResilientJpegSurfaceEncoder,
   createWebCodecsFramePipeline,
   getExportMjpegQuality,
   getExportRingBufferSize,
   type ClientWebCodecsCodec,
+  type ResilientJpegSurfaceEncoder,
   type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
 import { releaseCanvasSurface } from '../utils/gpuResourceOptimizer';
@@ -104,21 +106,28 @@ export type ExportWorkerResponse =
       message: string;
     };
 
+function createSingleOffscreenSurface(
+  width: number,
+  height: number
+): { surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D } {
+  const surface = new OffscreenCanvas(width, height);
+  const ctx = surface.getContext('2d', {
+    alpha: false,
+    // Synchronized surface avoids D3D11 SharedImage mailbox crashes during sustained export readbacks
+    desynchronized: false,
+    willReadFrequently: false,
+    colorSpace: 'srgb',
+  });
+  if (!ctx) {
+    throw new Error('GPU OffscreenCanvas 2D context is unavailable inside worker.');
+  }
+  return { surface, ctx };
+}
+
 function createOffscreenRingBuffer(width: number, height: number, count: number) {
   const surfaces: Array<{ surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D }> = [];
   for (let i = 0; i < count; i++) {
-    const surface = new OffscreenCanvas(width, height);
-    const ctx = surface.getContext('2d', {
-      alpha: false,
-      // Synchronized surface avoids D3D11 SharedImage mailbox crashes during sustained export readbacks
-      desynchronized: false,
-      willReadFrequently: false,
-      colorSpace: 'srgb',
-    });
-    if (!ctx) {
-      throw new Error('GPU OffscreenCanvas 2D context is unavailable inside worker.');
-    }
-    surfaces.push({ surface, ctx });
+    surfaces.push(createSingleOffscreenSurface(width, height));
   }
   return surfaces;
 }
@@ -244,6 +253,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   }));
 
   let pipeline: ReturnType<typeof createWebCodecsFramePipeline> | null = null;
+  let jpegEncoder: ResilientJpegSurfaceEncoder | null = null;
   const peakCaps = new Float32Array(64);
   let activeRing: Array<{ surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D }> = [];
 
@@ -550,28 +560,42 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       1,
       requestedRingSize ?? getExportRingBufferSize(width, height, 'mjpeg')
     );
-    // In Max GPU mode, keep at least 2 alternating OffscreenCanvas surfaces even at 2K/4K so GPU
-    // drawing frame N+1 overlaps convertToBlob() readback of frame N instead of blocking every frame!
-    const poolSize = isMaxGpu ? Math.max(2, Math.min(3, rawPoolSize)) : isHighRes ? 1 : rawPoolSize;
+    // In Max GPU mode, keep 2 alternating OffscreenCanvas surfaces so GPU drawing frame N+1
+    // overlaps JPEG readback of frame N, while strictly capping in-flight convertToBlob() to 1
+    // per worker so Chromium's OOP-R GPU transfer buffer never rejects with EncodingError at 4K.
+    const poolSize = isMaxGpu ? Math.max(2, Math.min(2, rawPoolSize)) : isHighRes ? 1 : Math.min(2, rawPoolSize);
     const jpegQuality = requestedMjpegQuality ?? getExportMjpegQuality(width, height);
     const ring = createOffscreenRingBuffer(width, height, poolSize);
     activeRing = ring;
-    const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
+    jpegEncoder = createResilientJpegSurfaceEncoder({
+      width,
+      height,
+      quality: jpegQuality,
+    });
 
     const jpegBatch: Uint8Array[] = streaming
       ? new Array<Uint8Array>(effectiveChunkFrames)
       : new Array<Uint8Array>(frameCount);
     let batchWriteCursor = 0;
+    let inFlightEncode: Promise<void> | null = null;
+    let inFlightEncodeError: unknown = null;
+
+    const drainInFlightEncode = async () => {
+      if (inFlightEncode) {
+        const pending = inFlightEncode;
+        inFlightEncode = null;
+        await pending;
+      }
+      if (inFlightEncodeError) {
+        const err = inFlightEncodeError;
+        inFlightEncodeError = null;
+        throw err;
+      }
+    };
 
     const flushMjpegBatch = async () => {
       if (batchWriteCursor <= 0) return;
-      // Ensure every in-flight convertToBlob belonging to this batch has finished before merging
-      for (let s = 0; s < poolSize; s++) {
-        if (slotPromises[s]) {
-          await slotPromises[s];
-          slotPromises[s] = null;
-        }
-      }
+      await drainInFlightEncode();
       const readySlice = jpegBatch.slice(0, batchWriteCursor);
       const count = batchWriteCursor;
       batchWriteCursor = 0;
@@ -580,6 +604,63 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         jpegBatch[i] = undefined as unknown as Uint8Array;
       }
       await postStreamChunk(readySlice, count);
+    };
+
+    const renderFrameToSurface = (
+      target: { surface: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D },
+      tSec: number,
+      metrics: ReturnType<typeof stepBeatDetector>
+    ) => {
+      renderVisualizerFrame({
+        ctx: target.ctx,
+        width,
+        height,
+        currentTime: tSec,
+        duration,
+        isPlaying: true,
+        frequencyData: freqBuffer,
+        timeDomainData: timeBuffer,
+        metrics,
+        config,
+        palette,
+        peakCaps,
+        sampleRate,
+        backgroundImage: backgroundBitmap,
+        cues,
+      });
+
+      if (upscaledPlates.length > 0) {
+        compositeUpscaledKeyframePlate({
+          ctx: target.ctx,
+          width,
+          height,
+          keyframes: upscaledPlates,
+          timeSec: tSec,
+          compositeMode: upscaledCompositeMode,
+          blendStrength: upscaledBlendStrength,
+          beatBoost: metrics.beatPulse,
+        });
+      }
+
+      renderLyricsOverlay(
+        target.ctx,
+        width,
+        height,
+        tSec,
+        cues,
+        metrics,
+        config,
+        palette
+      );
+
+      applyScreenWideBeatPulseOverlay(
+        target.ctx,
+        width,
+        height,
+        metrics,
+        config,
+        peakCaps
+      );
     };
 
     for (let localIdx = 0; localIdx < frameCount; localIdx++) {
@@ -610,76 +691,65 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       );
 
       const slotIndex = localIdx % poolSize;
-      if (slotPromises[slotIndex]) {
-        await slotPromises[slotIndex];
-        slotPromises[slotIndex] = null;
+      // When poolSize === 1, wait for previous readback before redrawing the sole surface.
+      // When poolSize === 2, ring[slotIndex] is idle while ring[1 - slotIndex] encodes in parallel!
+      if (poolSize === 1) {
+        await drainInFlightEncode();
       }
 
-      const activeSurface = ring[slotIndex];
-
-      renderVisualizerFrame({
-        ctx: activeSurface.ctx,
-        width,
-        height,
-        currentTime: tSec,
-        duration,
-        isPlaying: true,
-        frequencyData: freqBuffer,
-        timeDomainData: timeBuffer,
-        metrics,
-        config,
-        palette,
-        peakCaps,
-        sampleRate,
-        backgroundImage: backgroundBitmap,
-        cues,
-      });
-
-      if (upscaledPlates.length > 0) {
-        compositeUpscaledKeyframePlate({
-          ctx: activeSurface.ctx,
-          width,
-          height,
-          keyframes: upscaledPlates,
-          timeSec: tSec,
-          compositeMode: upscaledCompositeMode,
-          blendStrength: upscaledBlendStrength,
-          beatBoost: metrics.beatPulse,
-        });
+      let activeSurface = ring[slotIndex];
+      if (
+        activeSurface.surface.width !== width ||
+        activeSurface.surface.height !== height ||
+        (typeof activeSurface.ctx.isContextLost === 'function' && activeSurface.ctx.isContextLost())
+      ) {
+        releaseCanvasSurface(activeSurface.surface);
+        activeSurface = createSingleOffscreenSurface(width, height);
+        ring[slotIndex] = activeSurface;
       }
 
-      renderLyricsOverlay(
-        activeSurface.ctx,
-        width,
-        height,
-        tSec,
-        cues,
-        metrics,
-        config,
-        palette
-      );
+      renderFrameToSurface(activeSurface, tSec, metrics);
 
-      applyScreenWideBeatPulseOverlay(
-        activeSurface.ctx,
-        width,
-        height,
-        metrics,
-        config,
-        peakCaps
-      );
+      // Ensure the previous frame's JPEG readback has completed BEFORE starting this frame's
+      // readback: preserves 100% GPU-draw <-> JPEG-encode overlap while keeping at most 1 active
+      // 4K convertToBlob() per worker (prevents Chromium D3D11/OOP-R EncodingError readback storms).
+      await drainInFlightEncode();
 
       const targetIdx = streaming ? batchWriteCursor++ : localIdx;
-      const encodePromise = activeSurface.surface
-        .convertToBlob({ type: 'image/jpeg', quality: jpegQuality })
-        .then((blob) => blob.arrayBuffer())
-        .then((ab) => {
-          jpegBatch[targetIdx] = new Uint8Array(ab);
+      const capturedSlotIdx = slotIndex;
+      const capturedSurface = activeSurface;
+      const capturedTimeSec = tSec;
+      const capturedMetrics = metrics;
+
+      const encodePromise = jpegEncoder
+        .encodeFrameBytes({
+          surface: capturedSurface.surface,
+          ctx: capturedSurface.ctx,
+          recoverAndRerender: () => {
+            try {
+              releaseVisualizerEffectBuffers(peakCaps);
+              releaseCanvasSurface(ring[capturedSlotIdx].surface);
+              const fresh = createSingleOffscreenSurface(width, height);
+              ring[capturedSlotIdx] = fresh;
+              renderFrameToSurface(fresh, capturedTimeSec, capturedMetrics);
+              return fresh;
+            } catch {
+              return null;
+            }
+          },
+        })
+        .then((bytes) => {
+          jpegBatch[targetIdx] = bytes;
+        })
+        .catch((err) => {
+          inFlightEncodeError = err;
         });
+
       if (poolSize === 1) {
-        // Complete single-surface readback before reusing the surface so GPU never clones backing textures
         await encodePromise;
+        await drainInFlightEncode();
       } else {
-        slotPromises[slotIndex] = encodePromise;
+        inFlightEncode = encodePromise;
       }
 
       if (streaming && batchWriteCursor >= effectiveChunkFrames) {
@@ -717,7 +787,7 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       return;
     }
 
-    await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
+    await drainInFlightEncode();
     const mergedBuffer = mergeByteChunks(jpegBatch);
 
     const response: ExportWorkerResponse = {
@@ -736,6 +806,8 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
     };
     self.postMessage(response);
   } finally {
+    jpegEncoder?.dispose();
+    jpegEncoder = null;
     releaseVisualizerEffectBuffers(peakCaps);
     flushAllRenderPerfCaches();
     clearVisualizerWrapTextCache();

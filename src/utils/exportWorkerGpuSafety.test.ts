@@ -15,6 +15,11 @@ import {
   renderVisualizerFrame,
 } from './visualizerRenderer';
 import { PALETTE_PRESETS } from '../constants/presets';
+import {
+  createResilientJpegSurfaceEncoder,
+  type ExportCanvasSurface,
+  type ExportSurfaceBuffer,
+} from './gpuAcceleration';
 import { DEFAULT_STUDIO_CONFIG } from './inspectorSections';
 import { DEFAULT_CINEMA_FX } from './studioCinemaFx';
 import type { AudioMetrics, PalettePreset, VisualizerConfig } from '../types';
@@ -281,3 +286,193 @@ test('Mid-export cache maintenance and hostile 0x0 texture purges never crash re
     }
   }
 });
+
+function makeJpegBlob(tag: number[]): Blob {
+  return new Blob([new Uint8Array(tag)], { type: 'image/jpeg' });
+}
+
+function makeFakeSurfaceBuffer(
+  width: number,
+  height: number,
+  options?: { contextLost?: boolean }
+): ExportSurfaceBuffer & { rawSurface: StrictOffscreenCanvas; rawCtx: StrictOffscreen2DContext & { isContextLost: () => boolean } } {
+  const rawSurface = new StrictOffscreenCanvas(width, height);
+  const rawCtx = rawSurface.getContext('2d')! as StrictOffscreen2DContext & {
+    isContextLost: () => boolean;
+  };
+  let lost = Boolean(options?.contextLost);
+  rawCtx.isContextLost = () => lost;
+  return {
+    surface: rawSurface as unknown as ExportCanvasSurface,
+    ctx: rawCtx as unknown as ExportSurfaceBuffer['ctx'],
+    rawSurface,
+    rawCtx,
+  };
+}
+
+test('createResilientJpegSurfaceEncoder: fast path encodes directly with zero overhead or fallback', async () => {
+  const gpuSlot = makeFakeSurfaceBuffer(3840, 2160);
+  let directCalls = 0;
+  let readbackAllocated = 0;
+
+  const encoder = createResilientJpegSurfaceEncoder({
+    width: 3840,
+    height: 2160,
+    quality: 0.88,
+    retryDelayMs: 0,
+    encodeBlob: async (surface) => {
+      assert.equal(surface, gpuSlot.surface);
+      directCalls += 1;
+      return makeJpegBlob([0xff, 0xd8, 0x01, 0xff, 0xd9]);
+    },
+    createReadbackSurface: (w, h) => {
+      readbackAllocated += 1;
+      return makeFakeSurfaceBuffer(w, h);
+    },
+  });
+
+  try {
+    const bytes = await encoder.encodeFrameBytes({
+      surface: gpuSlot.surface,
+      ctx: gpuSlot.ctx,
+    });
+    assert.deepEqual(Array.from(bytes), [0xff, 0xd8, 0x01, 0xff, 0xd9]);
+    assert.equal(directCalls, 1);
+    assert.equal(readbackAllocated, 0);
+    assert.equal(encoder.getRecoveryCount(), 0);
+    assert.equal(encoder.isUsingReadbackFallback(), false);
+  } finally {
+    encoder.dispose();
+  }
+});
+
+test('createResilientJpegSurfaceEncoder: recovers from transient "Encoding of the source image has failed." on retry', async () => {
+  const gpuSlot = makeFakeSurfaceBuffer(3840, 2160);
+  let attempts = 0;
+
+  const encoder = createResilientJpegSurfaceEncoder({
+    width: 3840,
+    height: 2160,
+    quality: 0.88,
+    retryDelayMs: 0,
+    encodeBlob: async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('Encoding of the source image has failed.');
+      }
+      return makeJpegBlob([0xff, 0xd8, 0x02, 0xff, 0xd9]);
+    },
+    createReadbackSurface: (w, h) => makeFakeSurfaceBuffer(w, h),
+  });
+
+  try {
+    const bytes = await encoder.encodeFrameBytes({
+      surface: gpuSlot.surface,
+      ctx: gpuSlot.ctx,
+    });
+    assert.deepEqual(Array.from(bytes), [0xff, 0xd8, 0x02, 0xff, 0xd9]);
+    assert.equal(attempts, 2);
+    assert.equal(encoder.getRecoveryCount(), 1);
+    assert.equal(encoder.isUsingReadbackFallback(), false);
+  } finally {
+    encoder.dispose();
+  }
+});
+
+test('createResilientJpegSurfaceEncoder: falls back to CPU readback canvas and engages sticky mode after 2 GPU failures', async () => {
+  const gpuSlot = makeFakeSurfaceBuffer(3840, 2160);
+  let readbackSlot: ReturnType<typeof makeFakeSurfaceBuffer> | null = null;
+  let gpuEncodeAttempts = 0;
+  let readbackEncodeAttempts = 0;
+
+  const encoder = createResilientJpegSurfaceEncoder({
+    width: 3840,
+    height: 2160,
+    quality: 0.88,
+    retryDelayMs: 0,
+    encodeBlob: async (surface) => {
+      if (surface === gpuSlot.surface) {
+        gpuEncodeAttempts += 1;
+        throw new Error('Encoding of the source image has failed.');
+      }
+      readbackEncodeAttempts += 1;
+      return makeJpegBlob([0xff, 0xd8, 0x03, readbackEncodeAttempts, 0xff, 0xd9]);
+    },
+    createReadbackSurface: (w, h) => {
+      readbackSlot = makeFakeSurfaceBuffer(w, h);
+      return readbackSlot;
+    },
+  });
+
+  // Frame 1: GPU fails twice (initial + retry), falls back to CPU readback (consecutiveGpuFailures = 1)
+  const frame1 = await encoder.encodeFrameBytes({
+    surface: gpuSlot.surface,
+    ctx: gpuSlot.ctx,
+  });
+  assert.equal(frame1[3], 1);
+  assert.equal(gpuEncodeAttempts, 2);
+  assert.equal(readbackEncodeAttempts, 1);
+  assert.equal(encoder.isUsingReadbackFallback(), false);
+  assert.equal(readbackSlot!.rawCtx.drawImageCalls, 1);
+
+  // Frame 2: GPU fails twice again -> switches to sticky readback mode (consecutiveGpuFailures = 2)
+  const frame2 = await encoder.encodeFrameBytes({
+    surface: gpuSlot.surface,
+    ctx: gpuSlot.ctx,
+  });
+  assert.equal(frame2[3], 2);
+  assert.equal(gpuEncodeAttempts, 4);
+  assert.equal(readbackEncodeAttempts, 2);
+  assert.equal(encoder.isUsingReadbackFallback(), true);
+
+  // Frame 3: Sticky mode skips failing GPU convertToBlob completely and goes straight to CPU readback
+  const frame3 = await encoder.encodeFrameBytes({
+    surface: gpuSlot.surface,
+    ctx: gpuSlot.ctx,
+  });
+  assert.equal(frame3[3], 3);
+  assert.equal(gpuEncodeAttempts, 4, 'Sticky readback mode must skip broken GPU convertToBlob');
+  assert.equal(readbackEncodeAttempts, 3);
+  assert.equal(readbackSlot!.rawCtx.drawImageCalls, 3);
+
+  // dispose() shrinks the reusable readback surface to 0x0 to free memory
+  encoder.dispose();
+  assert.equal(readbackSlot!.rawSurface.width, 0);
+  assert.equal(readbackSlot!.rawSurface.height, 0);
+});
+
+test('createResilientJpegSurfaceEncoder: recovers from lost GPU context via recoverAndRerender', async () => {
+  const lostGpuSlot = makeFakeSurfaceBuffer(3840, 2160, { contextLost: true });
+  const freshGpuSlot = makeFakeSurfaceBuffer(3840, 2160, { contextLost: false });
+  let rerenderCalled = 0;
+
+  const encoder = createResilientJpegSurfaceEncoder({
+    width: 3840,
+    height: 2160,
+    quality: 0.88,
+    retryDelayMs: 0,
+    encodeBlob: async (surface) => {
+      assert.notEqual(surface, lostGpuSlot.surface, 'Must never encode a lost GPU surface');
+      return makeJpegBlob([0xff, 0xd8, 0x04, 0xff, 0xd9]);
+    },
+    createReadbackSurface: (w, h) => makeFakeSurfaceBuffer(w, h),
+  });
+
+  try {
+    const bytes = await encoder.encodeFrameBytes({
+      surface: lostGpuSlot.surface,
+      ctx: lostGpuSlot.ctx,
+      recoverAndRerender: () => {
+        rerenderCalled += 1;
+        return freshGpuSlot;
+      },
+    });
+    assert.deepEqual(Array.from(bytes), [0xff, 0xd8, 0x04, 0xff, 0xd9]);
+    assert.equal(rerenderCalled, 1);
+    assert.equal(encoder.getRecoveryCount(), 1);
+    assert.equal(encoder.isUsingReadbackFallback(), true);
+  } finally {
+    encoder.dispose();
+  }
+});
+

@@ -73,8 +73,8 @@ import {
 } from '../utils/backgroundExportKeepalive';
 import {
   createExportCanvasSurface,
+  createResilientJpegSurfaceEncoder,
   detectClientGpuStatus,
-  encodeSurfaceToJpegBlob,
   getExportMjpegQuality,
   planParallelGpuExportSegments,
   probeClientWebCodecsEncoder,
@@ -2564,7 +2564,7 @@ export function ExportModal({
           serverMemory: serverMemoryRef.current,
           isHardwareGpu: effectiveHardwareGpu,
         });
-        const poolSize = fallbackBudget.ringBufferSize;
+        const poolSize = Math.max(1, Math.min(2, fallbackBudget.ringBufferSize));
         const chunkFrameCount = fallbackBudget.chunkFrameCount;
         const fallbackJpegQuality = getExportMjpegQuality(dimensions.width, dimensions.height);
 
@@ -2579,7 +2579,13 @@ export function ExportModal({
         let surfaces = Array.from({ length: poolSize }, () =>
           createExportCanvasSurface(dimensions.width, dimensions.height, exportGpuAcceleration)
         );
-        const slotPromises: Array<Promise<void> | null> = new Array(poolSize).fill(null);
+        const mainJpegEncoder = createResilientJpegSurfaceEncoder({
+          width: dimensions.width,
+          height: dimensions.height,
+          quality: fallbackJpegQuality,
+        });
+        let inFlightEncode: Promise<void> | null = null;
+        let inFlightEncodeError: unknown = null;
         let batchBuffers: Array<Uint8Array | null> = new Array(chunkFrameCount).fill(null);
         let batchStartFrame = 0;
         let batchFilled = 0;
@@ -2590,11 +2596,80 @@ export function ExportModal({
         const tracker = createInitializedTracker();
         const yieldInterval = fps === 60 ? 12 : 6;
 
+        const drainInFlightEncode = async () => {
+          if (inFlightEncode) {
+            const pending = inFlightEncode;
+            inFlightEncode = null;
+            await pending;
+          }
+          if (inFlightEncodeError) {
+            const err = inFlightEncodeError;
+            inFlightEncodeError = null;
+            throw err;
+          }
+        };
+
+        const renderMainFrameToSurface = (
+          target: (typeof surfaces)[number],
+          tSec: number,
+          metrics: ReturnType<typeof stepBeatDetector>
+        ) => {
+          renderVisualizerFrame({
+            ctx: target.ctx,
+            width: dimensions.width,
+            height: dimensions.height,
+            currentTime: tSec,
+            duration,
+            isPlaying: true,
+            frequencyData: tracker.freqBuffer,
+            timeDomainData: tracker.timeBuffer,
+            metrics,
+            config: effectiveExportConfig,
+            palette,
+            peakCaps: tracker.peakCaps,
+            sampleRate,
+            backgroundImage,
+            cues,
+          });
+
+          if (upscaledPlatesForMainThread.length > 0) {
+            compositeUpscaledKeyframePlate({
+              ctx: target.ctx,
+              width: dimensions.width,
+              height: dimensions.height,
+              keyframes: upscaledPlatesForMainThread,
+              timeSec: tSec,
+              compositeMode: aiUpscaleSettings.compositeMode,
+              blendStrength: aiUpscaleSettings.blendStrength,
+              beatBoost: metrics.beatPulse,
+            });
+          }
+
+          renderLyricsOverlay(
+            target.ctx,
+            dimensions.width,
+            dimensions.height,
+            tSec,
+            cues,
+            metrics,
+            effectiveExportConfig,
+            palette
+          );
+
+          applyScreenWideBeatPulseOverlay(
+            target.ctx,
+            dimensions.width,
+            dimensions.height,
+            metrics,
+            effectiveExportConfig,
+            tracker.peakCaps
+          );
+        };
+
         const flushMainThreadBatch = async (frameCountInBatch: number) => {
           if (frameCountInBatch <= 0) return;
-          // Wait for any in-flight surface JPEG encodes in this batch before copying
-          await Promise.all(slotPromises.filter((p): p is Promise<void> => p !== null));
-          for (let s = 0; s < slotPromises.length; s++) slotPromises[s] = null;
+          // Wait for any in-flight surface JPEG encode in this batch before copying
+          await drainInFlightEncode();
 
           let totalBytes = 0;
           for (let i = 0; i < frameCountInBatch; i++) {
@@ -2700,74 +2775,72 @@ export function ExportModal({
             );
 
             const slot = frameIdx % poolSize;
-            if (slotPromises[slot]) {
-              await slotPromises[slot];
-              slotPromises[slot] = null;
+            if (poolSize === 1) {
+              await drainInFlightEncode();
             }
 
-            const activeSurface = surfaces[slot];
-
-            renderVisualizerFrame({
-              ctx: activeSurface.ctx,
-              width: dimensions.width,
-              height: dimensions.height,
-              currentTime: tSec,
-              duration,
-              isPlaying: true,
-              frequencyData: tracker.freqBuffer,
-              timeDomainData: tracker.timeBuffer,
-              metrics,
-              config: effectiveExportConfig,
-              palette,
-              peakCaps: tracker.peakCaps,
-              sampleRate,
-              backgroundImage,
-              cues,
-            });
-
-            if (upscaledPlatesForMainThread.length > 0) {
-              compositeUpscaledKeyframePlate({
-                ctx: activeSurface.ctx,
-                width: dimensions.width,
-                height: dimensions.height,
-                keyframes: upscaledPlatesForMainThread,
-                timeSec: tSec,
-                compositeMode: aiUpscaleSettings.compositeMode,
-                blendStrength: aiUpscaleSettings.blendStrength,
-                beatBoost: metrics.beatPulse,
-              });
+            let activeSurface = surfaces[slot];
+            if (
+              activeSurface.surface.width !== dimensions.width ||
+              activeSurface.surface.height !== dimensions.height ||
+              (typeof activeSurface.ctx.isContextLost === 'function' &&
+                activeSurface.ctx.isContextLost())
+            ) {
+              releaseCanvasSurface(activeSurface.surface);
+              activeSurface = createExportCanvasSurface(
+                dimensions.width,
+                dimensions.height,
+                exportGpuAcceleration
+              );
+              surfaces[slot] = activeSurface;
             }
 
-            renderLyricsOverlay(
-              activeSurface.ctx,
-              dimensions.width,
-              dimensions.height,
-              tSec,
-              cues,
-              metrics,
-              effectiveExportConfig,
-              palette
-            );
+            renderMainFrameToSurface(activeSurface, tSec, metrics);
 
-            applyScreenWideBeatPulseOverlay(
-              activeSurface.ctx,
-              dimensions.width,
-              dimensions.height,
-              metrics,
-              effectiveExportConfig,
-              tracker.peakCaps
-            );
+            // Serialize GPU readbacks to at most 1 active encode while keeping draw/encode overlap
+            await drainInFlightEncode();
 
             const localIdx = frameIdx - batchStartFrame;
             const currentBatch = batchBuffers;
-            slotPromises[slot] = encodeSurfaceToJpegBlob(
-              activeSurface.surface,
-              fallbackJpegQuality
-            )
-              .then((blob) => blob.arrayBuffer())
-              .then((buf) => {
-                currentBatch[localIdx] = new Uint8Array(buf);
+            const capturedSlot = slot;
+            const capturedSurface = activeSurface;
+            const capturedTimeSec = tSec;
+            const capturedMetrics = metrics;
+
+            const encodePromise = mainJpegEncoder
+              .encodeFrameBytes({
+                surface: capturedSurface.surface,
+                ctx: capturedSurface.ctx,
+                recoverAndRerender: () => {
+                  try {
+                    releaseVisualizerEffectBuffers(tracker.peakCaps);
+                    releaseCanvasSurface(surfaces[capturedSlot].surface);
+                    const fresh = createExportCanvasSurface(
+                      dimensions.width,
+                      dimensions.height,
+                      exportGpuAcceleration
+                    );
+                    surfaces[capturedSlot] = fresh;
+                    renderMainFrameToSurface(fresh, capturedTimeSec, capturedMetrics);
+                    return fresh;
+                  } catch {
+                    return null;
+                  }
+                },
+              })
+              .then((bytes) => {
+                currentBatch[localIdx] = bytes;
+              })
+              .catch((err) => {
+                inFlightEncodeError = err;
               });
+
+            if (poolSize === 1) {
+              await encodePromise;
+              await drainInFlightEncode();
+            } else {
+              inFlightEncode = encodePromise;
+            }
             batchFilled += 1;
 
             if (batchFilled >= chunkFrameCount) {
@@ -2784,6 +2857,8 @@ export function ExportModal({
               if (batchFilled > 0) {
                 await flushMainThreadBatch(batchFilled);
                 batchStartFrame = frameIdx + 1;
+              } else {
+                await drainInFlightEncode();
               }
               await inFlightUpload;
               releaseVisualizerEffectBuffers(tracker.peakCaps);
@@ -2817,6 +2892,8 @@ export function ExportModal({
 
           if (batchFilled > 0) {
             await flushMainThreadBatch(batchFilled);
+          } else {
+            await drainInFlightEncode();
           }
           await inFlightUpload;
           if (cancelledRef.current) return null;
@@ -2828,6 +2905,7 @@ export function ExportModal({
           });
           fallbackSucceeded = true;
         } finally {
+          mainJpegEncoder.dispose();
           releaseVisualizerEffectBuffers(tracker.peakCaps);
           for (const s of surfaces) {
             releaseCanvasSurface(s.surface);
