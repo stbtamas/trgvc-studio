@@ -129,6 +129,10 @@ import {
   DEFAULT_STUDIO_PANEL_LAYOUT,
   PANEL_LAYOUT_RESET_EVENT,
 } from '../utils/panelLayout';
+import {
+  OMNI_PHOTO_PRESET_EVENT,
+  type OmniPhotoPresetDispatch,
+} from '../utils/studioOmni1000';
 import { PanelResizeHandle } from './PanelResizeHandle';
 
 export interface PictureEditorWorkspaceProps {
@@ -1185,6 +1189,23 @@ export function PictureEditorWorkspace({
   const handleResetQuickFilter = useCallback(() => {
     updateActiveSettings((cur) => clearQuickFilterFromSettings(cur), 'Reset Quick Filter');
     onNotify?.('Reset Quick Filter back to original tone');
+  }, [updateActiveSettings, onNotify]);
+
+  useEffect(() => {
+    const onOmniPhotoPreset = (ev: Event) => {
+      const detail = (ev as CustomEvent<OmniPhotoPresetDispatch>).detail;
+      if (!detail?.patch) return;
+      updateActiveSettings(
+        (cur) => ({
+          ...cur,
+          ...detail.patch,
+        }),
+        `Feature Suite: ${detail.label}`
+      );
+      onNotify?.(`Applied Photo Preset: ${detail.label}`);
+    };
+    window.addEventListener(OMNI_PHOTO_PRESET_EVENT, onOmniPhotoPreset);
+    return () => window.removeEventListener(OMNI_PHOTO_PRESET_EVENT, onOmniPhotoPreset);
   }, [updateActiveSettings, onNotify]);
 
   const hasQuickFilterDragData = useCallback(

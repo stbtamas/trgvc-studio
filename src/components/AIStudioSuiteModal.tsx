@@ -67,6 +67,10 @@ import {
   DEFAULT_STUDIO_PANEL_LAYOUT,
   PANEL_LAYOUT_RESET_EVENT,
 } from '../utils/panelLayout';
+import {
+  OMNI_AI_PRESET_EVENT,
+  type OmniAiPromptDispatch,
+} from '../utils/studioOmni1000';
 
 export type AIStudioTab = 'transcribe' | 'music' | 'live' | 'video' | 'image' | 'release-kit';
 
@@ -346,6 +350,34 @@ export function AIStudioSuiteModal({
       setActiveTab(initialTab);
     }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    const onOmniAiPreset = (ev: Event) => {
+      const detail = (ev as CustomEvent<OmniAiPromptDispatch>).detail;
+      if (!detail?.prompt) return;
+      setActiveTab(detail.tab);
+      if (detail.tab === 'music') {
+        setMusicPrompt(detail.prompt);
+      } else if (detail.tab === 'image') {
+        setImageMode('create');
+        setImagePrompt(detail.prompt);
+        if (detail.aspectRatio === '16:9' || detail.aspectRatio === '9:16' || detail.aspectRatio === '1:1') {
+          setImageAspect(detail.aspectRatio);
+        } else if (detail.aspectRatio === '4:5') {
+          setImageAspect('3:4');
+        }
+        if (detail.upscaleResolution === '4k') {
+          setImageSize('4K');
+        }
+      } else if (detail.tab === 'video') {
+        setVideoMode('text');
+        setVideoPrompt(detail.prompt);
+      }
+      onNotify(`Loaded AI Blueprint: ${detail.title}`);
+    };
+    window.addEventListener(OMNI_AI_PRESET_EVENT, onOmniAiPreset);
+    return () => window.removeEventListener(OMNI_AI_PRESET_EVENT, onOmniAiPreset);
+  }, [onNotify]);
 
   useEffect(() => {
     if (!externalEditImage || externalEditImage.id === lastExternalImgIdRef.current) return;

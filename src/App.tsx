@@ -53,10 +53,26 @@ import {
 import {
   applyPaneDelta,
   DEFAULT_STUDIO_PANEL_LAYOUT,
+  dispatchResetAllPanelLayouts,
   PANEL_LAYOUT_RESET_EVENT,
 } from './utils/panelLayout';
+import {
+  dispatchOmniAiPreset,
+  dispatchOmniPhotoPreset,
+  dispatchOmniVideoPreset,
+  executeOmni1000Feature,
+  OMNI_1000_FEATURES,
+  resolveSurfaceTheme,
+  STUDIO_SURFACE_THEMES,
+  SURFACE_THEME_STORAGE_KEY,
+  type Omni1000CategoryId,
+  type StudioSurfaceThemeId,
+} from './utils/studioOmni1000';
 import type { VideoEditorExportJob } from './utils/videoEditorExportBridge';
 
+const StudioOmni1000Hub = lazy(() =>
+  import('./components/StudioOmni1000Hub').then((m) => ({ default: m.StudioOmni1000Hub }))
+);
 const StudioProToolsModal = lazy(() =>
   import('./components/StudioProToolsModal').then((m) => ({ default: m.StudioProToolsModal }))
 );
@@ -513,6 +529,40 @@ export default function App() {
   } = useWorkspaceState();
 
   const [showBeatGuide, setShowBeatGuide] = useState<boolean>(true);
+  const [isOmniHubOpen, setIsOmniHubOpen] = useState<boolean>(false);
+  const [omniHubInitialCategory, setOmniHubInitialCategory] = useState<'all' | Omni1000CategoryId>('all');
+  const [surfaceTheme, setSurfaceTheme] = useState<StudioSurfaceThemeId>(() => {
+    try {
+      const saved = window.localStorage.getItem(SURFACE_THEME_STORAGE_KEY);
+      if (saved) return resolveSurfaceTheme(saved).id;
+    } catch {
+      // Ignore storage access errors
+    }
+    return studioTheme === 'light' ? 'alabaster-daylight' : 'graphite-pro';
+  });
+
+  const handleSelectSurfaceTheme = useCallback(
+    (nextThemeId: StudioSurfaceThemeId) => {
+      const resolved = resolveSurfaceTheme(nextThemeId);
+      setSurfaceTheme(resolved.id);
+      setStudioTheme(resolved.baseMode);
+      try {
+        window.localStorage.setItem(SURFACE_THEME_STORAGE_KEY, resolved.id);
+      } catch {
+        // Ignore storage quota errors
+      }
+      showTemporaryProjectFeedback('ok', `Studio Theme: ${resolved.name}`);
+    },
+    [setStudioTheme, showTemporaryProjectFeedback]
+  );
+
+  const handleOpenOmniHub = useCallback((initialCategory: 'all' | Omni1000CategoryId = 'all') => {
+    setOmniHubInitialCategory(initialCategory);
+    setIsCommandPaletteOpen(false);
+    setIsShortcutsOpen(false);
+    setIsOmniHubOpen(true);
+  }, [setIsCommandPaletteOpen, setIsShortcutsOpen]);
+
   const [visualizerLeftPx, setVisualizerLeftPx] = useState<number>(
     DEFAULT_STUDIO_PANEL_LAYOUT.visualizerLeftPx
   );
@@ -1702,12 +1752,22 @@ export default function App() {
         }
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setIsCommandPaletteOpen(false);
+        setIsShortcutsOpen(false);
+        setIsProToolsOpen(false);
+        setIsOmniHubOpen((open) => !open);
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsShortcutsOpen(false);
         setIsWindowsInstallerOpen(false);
         setIsProToolsOpen(false);
         setIsAiStudioOpen(false);
+        setIsOmniHubOpen(false);
         setIsCommandPaletteOpen((open) => !open);
         return;
       }
@@ -3213,14 +3273,31 @@ export default function App() {
           ),
       },
       {
+        id: 'workspace-omni-1000-hub',
+        label: `Studio: Open ${OMNI_1000_FEATURES.length.toLocaleString()}+ Multifunction Feature Suite`,
+        category: 'Workspace',
+        shortcut: 'Ctrl+Shift+F',
+        keywords: '1000 features omni suite presets tools lut mastering photo ai export themes',
+        onSelect: () => handleOpenOmniHub('all'),
+      },
+      ...STUDIO_SURFACE_THEMES.map((theme) => ({
+        id: `workspace-surface-theme-${theme.id}`,
+        label: `Theme: ${theme.name} (${theme.baseMode === 'light' ? 'Daylight' : 'Dark'})`,
+        category: 'Workspace' as const,
+        keywords: `theme surface appearance ${theme.id} ${theme.name} ${theme.baseMode}`,
+        isActive: surfaceTheme === theme.id,
+        onSelect: () => handleSelectSurfaceTheme(theme.id),
+      })),
+      {
         id: 'workspace-theme-toggle',
         label:
           studioTheme === 'dark'
-            ? 'Theme: Switch to Daylight Light Studio (2026)'
-            : 'Theme: Switch to Obsidian Dark Studio (2026)',
+            ? 'Theme: Switch to Alabaster Daylight Studio'
+            : 'Theme: Switch to Graphite Pro Dark Studio',
         category: 'Workspace',
         keywords: 'theme dark light daylight obsidian mode appearance',
-        onSelect: () => setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark')),
+        onSelect: () =>
+          handleSelectSurfaceTheme(studioTheme === 'dark' ? 'alabaster-daylight' : 'graphite-pro'),
       },
       {
         id: 'workspace-layout-balanced',
@@ -4214,6 +4291,7 @@ export default function App() {
         data-playing={isPlaying ? 'true' : 'false'}
         data-template={config.template}
         data-studio-theme={studioTheme}
+        data-surface-theme={surfaceTheme}
         data-palette-id={activeStudioBackdropPalette.id}
         data-palette-source={backdropPaletteSource}
         data-palette-bg={studioPaletteCssVars['--studio-palette-bg']}
@@ -4310,7 +4388,12 @@ export default function App() {
             onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
             onOpenOverviewGuide={() => window.__showTrgvcPromo?.()}
             studioTheme={studioTheme}
-            onToggleStudioTheme={() => setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            onToggleStudioTheme={() =>
+              handleSelectSurfaceTheme(studioTheme === 'dark' ? 'alabaster-daylight' : 'graphite-pro')
+            }
+            activeSurfaceTheme={surfaceTheme}
+            onSelectSurfaceTheme={handleSelectSurfaceTheme}
+            onOpenOmniHub={handleOpenOmniHub}
             savedProjectsCount={savedProjects.length}
             hasActiveAudio={Boolean(audioBlob)}
             activeTrackTitle={config.trackTitle || fileName || null}
@@ -4403,8 +4486,13 @@ export default function App() {
           onUndo={handleUndo}
           onRedo={handleRedo}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+          onOpenOmniHub={handleOpenOmniHub}
           studioTheme={studioTheme}
-          onToggleStudioTheme={() => setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onToggleStudioTheme={() =>
+            handleSelectSurfaceTheme(studioTheme === 'dark' ? 'alabaster-daylight' : 'graphite-pro')
+          }
+          activeSurfaceTheme={surfaceTheme}
+          onSelectSurfaceTheme={handleSelectSurfaceTheme}
           gpuProfile={config.gpuPerformanceProfile ?? 'balanced'}
           onChangeGpuProfile={(gpuPerformanceProfile) => {
             setManualGpuProfileOverride(true);
@@ -5274,6 +5362,135 @@ export default function App() {
         />
 
         <Suspense fallback={null}>
+          {isOmniHubOpen && (
+            <StudioOmni1000Hub
+              isOpen={isOmniHubOpen}
+              initialCategory={omniHubInitialCategory}
+              activeSurfaceTheme={surfaceTheme}
+              canUndo={history.past.length > 0}
+              onClose={() => setIsOmniHubOpen(false)}
+              onSelectSurfaceTheme={handleSelectSurfaceTheme}
+              onUndo={handleUndo}
+              onApplySmartCombo={(featureIds) => {
+                const mergedPatch: Partial<VisualizerConfig> = {};
+                const labels: string[] = [];
+                for (const id of featureIds) {
+                  const res = executeOmni1000Feature(id, {
+                    config,
+                    activePalette,
+                    cues,
+                    markers: timelineMarkers,
+                    durationSec: duration,
+                    currentTime,
+                    effectiveBpm: config.bpmOverride ?? estimatedBpm,
+                    fileName,
+                  });
+                  if (!res) continue;
+                  if (res.configPatch) Object.assign(mergedPatch, res.configPatch);
+                  labels.push(res.feature.title);
+                }
+                if (Object.keys(mergedPatch).length > 0) {
+                  updateConfigWithHistory(mergedPatch, true);
+                }
+                showTemporaryProjectFeedback('ok', `Smart Mix Applied: ${labels[0] ?? '3-Part Studio Rig'}`);
+              }}
+              onApplyFeature={(featureId) => {
+                const res = executeOmni1000Feature(featureId, {
+                  config,
+                  activePalette,
+                  cues,
+                  markers: timelineMarkers,
+                  durationSec: duration,
+                  currentTime,
+                  effectiveBpm: config.bpmOverride ?? estimatedBpm,
+                  fileName,
+                });
+                if (!res) return;
+                if (res.configPatch) {
+                  updateConfigWithHistory(res.configPatch, true);
+                }
+                if (res.nextCues) {
+                  updateCuesWithHistory(res.nextCues);
+                }
+                if (res.nextMarkers) {
+                  setTimelineMarkers(res.nextMarkers);
+                }
+                if (res.surfaceThemeId) {
+                  handleSelectSurfaceTheme(res.surfaceThemeId);
+                }
+                if (res.workspaceLayout) {
+                  const next = resolveWorkspaceLayoutPanels(res.workspaceLayout);
+                  setShowInspector(next.showInspector);
+                  setShowLyricsPanel(next.showLyricsPanel);
+                }
+                if (res.resetPanelLayouts) {
+                  dispatchResetAllPanelLayouts();
+                }
+                if (res.toggleBeatGuide) {
+                  setShowBeatGuide((v) => !v);
+                }
+                if (res.switchStudio) {
+                  setShowHomeLauncher(false);
+                  if (res.switchStudio.section === 'video') {
+                    setActiveSection('video');
+                    setVideoSubMode(res.switchStudio.videoSubMode);
+                  } else if (res.switchStudio.section === 'ai') {
+                    if (res.switchStudio.aiTab) setAiStudioTab(res.switchStudio.aiTab);
+                    setActiveSection('ai');
+                  } else {
+                    setActiveSection(res.switchStudio.section);
+                  }
+                }
+                if (res.photoDispatch) {
+                  const payload = res.photoDispatch;
+                  window.setTimeout(() => dispatchOmniPhotoPreset(payload), 80);
+                }
+                if (res.videoDispatch) {
+                  const payload = res.videoDispatch;
+                  window.setTimeout(() => dispatchOmniVideoPreset(payload), 80);
+                }
+                if (res.aiDispatch) {
+                  const payload = res.aiDispatch;
+                  window.setTimeout(() => dispatchOmniAiPreset(payload), 80);
+                }
+                if (res.openModal) {
+                  setIsOmniHubOpen(false);
+                  if (res.openModal === 'export') {
+                    setExportInitialMode('both');
+                    setIsExportOpen(true);
+                  } else if (res.openModal === 'projects') {
+                    setSavedProjects(readSavedProjects());
+                    setIsProjectManagerOpen(true);
+                  } else if (res.openModal === 'batch') {
+                    setIsAlbumBatchOpen(true);
+                  } else if (res.openModal === 'checklist') {
+                    setIsProductionNotesOpen(true);
+                  } else if (res.openModal === 'tools') {
+                    setIsStudioToolsOpen(true);
+                  } else if (res.openModal === 'hardware') {
+                    setIsHardwareOptimizerOpen(true);
+                  } else if (res.openModal === 'shortcuts') {
+                    setIsShortcutsOpen(true);
+                  }
+                }
+                if (res.downloadFile) {
+                  const blob = new Blob([res.downloadFile.content], { type: res.downloadFile.mime });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = res.downloadFile.filename;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }
+                if (res.copyText) {
+                  void navigator.clipboard?.writeText(res.copyText.content).catch(() => {});
+                }
+                showTemporaryProjectFeedback('ok', res.summary);
+              }}
+            />
+          )}
           {isProToolsOpen && (
             <StudioProToolsModal
               isOpen={isProToolsOpen}

@@ -27,6 +27,12 @@ import {
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 import type { StudioThemeMode } from '../types';
+import {
+  OMNI_1000_FEATURES,
+  STUDIO_SURFACE_THEMES,
+  type Omni1000CategoryId,
+  type StudioSurfaceThemeId,
+} from '../utils/studioOmni1000';
 import type { AuthModalMode } from './AuthModal';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
 
@@ -59,6 +65,9 @@ export interface StudioHomeLauncherProps {
   checklistCompletedCount?: number;
   checklistTotalCount?: number;
   projectBpm?: number;
+  activeSurfaceTheme?: StudioSurfaceThemeId;
+  onSelectSurfaceTheme?: (themeId: StudioSurfaceThemeId) => void;
+  onOpenOmniHub?: (initialCategory?: 'all' | Omni1000CategoryId) => void;
 }
 
 /**
@@ -89,6 +98,9 @@ export function StudioHomeLauncher({
   checklistCompletedCount = 0,
   checklistTotalCount = 0,
   projectBpm = 120,
+  activeSurfaceTheme = 'graphite-pro',
+  onSelectSurfaceTheme,
+  onOpenOmniHub,
 }: StudioHomeLauncherProps) {
   const { user, cloudProjects } = useFirebase();
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
@@ -135,6 +147,21 @@ export function StudioHomeLauncher({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {onOpenOmniHub && (
+            <button
+              type="button"
+              data-testid="home-omni-hub-btn"
+              onClick={() => onOpenOmniHub('all')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+              <span>Feature Suite</span>
+              <span className="hidden md:inline font-mono text-[10.5px] tabular-nums text-[var(--studio-ink-muted)]">
+                {OMNI_1000_FEATURES.length.toLocaleString()}
+              </span>
+            </button>
+          )}
+
           {/* Organized Tools & Settings Dropdown Menu */}
           <div ref={toolsMenuRef} className="relative">
             <button
@@ -324,24 +351,57 @@ export function StudioHomeLauncher({
       </header>
 
       {/* Main Centered Studio Chooser */}
-      <main className="flex-1 flex flex-col justify-center px-6 sm:px-10 py-6 max-w-5xl w-full mx-auto">
-        <div className="mb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <main className="flex-1 flex flex-col justify-center px-6 sm:px-10 py-5 max-w-6xl w-full mx-auto">
+        <div className="mb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-[var(--studio-ink-muted)]">
-              TRGVC Creative Suite
+              TRGVC Creative Suite · 4 Studios · {OMNI_1000_FEATURES.length.toLocaleString()} Live Tools
               {user?.displayName ? ` · Welcome, ${user.displayName.split(' ')[0]}` : ''}
-              {hasActiveAudio && activeTrackTitle ? ` · Active Track: ${activeTrackTitle}` : ''}
+              {hasActiveAudio && activeTrackTitle ? ` · Track: ${activeTrackTitle}` : ''}
             </p>
             <h1
-              className="text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--studio-ink)]"
+              className="text-3xl sm:text-[34px] font-semibold tracking-tight text-[var(--studio-ink)] leading-[1.12]"
               style={{ textWrap: 'balance' }}
             >
-              Choose a studio to start creating.
+              One clean workstation for every media format.
             </h1>
             <p className="text-sm text-[var(--studio-ink-secondary)] max-w-2xl leading-relaxed">
-              Four focused production workspaces—cleanly organized in menus so every tool stays within reach without visual clutter.
+              Audio mastering, multi-track video editing, photo darkroom retouching, and AI generation—backed by {OMNI_1000_FEATURES.length.toLocaleString()} instant studio presets and customizable themes.
             </p>
           </div>
+          {onSelectSurfaceTheme && (
+            <div
+              aria-label="Studio surface theme selector"
+              className="flex items-center gap-1.5 self-start sm:self-end shrink-0"
+            >
+              {STUDIO_SURFACE_THEMES.map((theme) => {
+                const active = activeSurfaceTheme === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    data-testid={`home-theme-swatch-${theme.id}`}
+                    onClick={() => onSelectSurfaceTheme(theme.id)}
+                    title={`${theme.name} — ${theme.tagline}`}
+                    aria-label={`Switch to ${theme.name} theme`}
+                    aria-pressed={active}
+                    className={`w-6 h-6 rounded-[5px] border flex items-center justify-center transition-all ${
+                      active
+                        ? 'border-[var(--studio-accent-strong)] scale-105 ring-2 ring-[var(--studio-accent)]/35'
+                        : 'border-[var(--studio-border-strong)] opacity-80 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: theme.previewSwatches[0] }}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: theme.previewSwatches[2] }}
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* 4 Clean Dedicated Studio Cards */}
@@ -517,19 +577,41 @@ export function StudioHomeLauncher({
         {/* Focused Studio Utilities Strip */}
         <section
           aria-label="Quick production utilities"
-          className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3"
+          className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
         >
+          {onOpenOmniHub && (
+            <button
+              type="button"
+              data-testid="home-quick-omni-btn"
+              onClick={() => onOpenOmniHub('all')}
+              className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/60 text-left transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Sparkles className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
+                    1,040+ Feature Suite
+                  </div>
+                  <div className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] truncate">
+                    8 Studios · Instant Apply
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] shrink-0" aria-hidden="true" />
+            </button>
+          )}
+
           <button
             type="button"
             data-testid="home-quick-checklist-btn"
             onClick={onOpenProductionNotes}
-            className="flex items-center justify-between gap-3 px-4 py-3 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
+            className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <ClipboardCheck className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
-                  Release Checklist &amp; Notes
+                  Release Checklist
                 </div>
                 <div className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] truncate">
                   {checklistCompletedCount}/{checklistTotalCount} tasks complete
@@ -543,16 +625,16 @@ export function StudioHomeLauncher({
             type="button"
             data-testid="home-quick-metronome-btn"
             onClick={onOpenStudioTools}
-            className="flex items-center justify-between gap-3 px-4 py-3 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
+            className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <Radio className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--studio-ink)] truncate">
-                  Metronome &amp; Calibration
+                  Metronome &amp; Tone
                 </div>
                 <div className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] truncate">
-                  {Math.round(projectBpm)} BPM · A440 · 1 kHz Tone
+                  {Math.round(projectBpm)} BPM · A440 · 1 kHz
                 </div>
               </div>
             </div>
@@ -563,7 +645,7 @@ export function StudioHomeLauncher({
             type="button"
             data-testid="home-quick-account-btn"
             onClick={() => onOpenAuthModal(user ? 'signin' : 'register')}
-            className="flex items-center justify-between gap-3 px-4 py-3 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
+            className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-[7px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-left transition-colors"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               {user ? (
@@ -578,7 +660,7 @@ export function StudioHomeLauncher({
                 <div className="text-[11px] text-[var(--studio-ink-muted)] truncate">
                   {user
                     ? `${cloudProjects.length} cloud projects · ${user.email}`
-                    : 'Any email address or Google'}
+                    : 'Any email or Google'}
                 </div>
               </div>
             </div>
@@ -587,7 +669,7 @@ export function StudioHomeLauncher({
         </section>
 
         {/* Quiet Footer Actions Row */}
-        <div className="mt-5 pt-4 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--studio-ink-muted)]">
+        <div className="mt-4 pt-3 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--studio-ink-muted)]">
           <div className="flex flex-wrap items-center gap-5">
             <button
               type="button"

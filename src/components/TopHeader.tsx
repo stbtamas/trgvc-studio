@@ -61,6 +61,11 @@ import {
 } from '../utils/desktopBridge';
 import { GPU_PERFORMANCE_PROFILES } from '../utils/gpuResourceOptimizer';
 import { dispatchResetAllPanelLayouts } from '../utils/panelLayout';
+import {
+  STUDIO_SURFACE_THEMES,
+  type Omni1000CategoryId,
+  type StudioSurfaceThemeId,
+} from '../utils/studioOmni1000';
 import type { AuthModalMode } from './AuthModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
@@ -121,6 +126,9 @@ interface TopHeaderProps {
   onOpenHardwareOptimizer?: () => void;
   showPerformanceHud?: boolean;
   onTogglePerformanceHud?: () => void;
+  onOpenOmniHub?: (initialCategory?: 'all' | Omni1000CategoryId) => void;
+  activeSurfaceTheme?: StudioSurfaceThemeId;
+  onSelectSurfaceTheme?: (themeId: StudioSurfaceThemeId) => void;
 }
 
 export function TopHeader({
@@ -172,6 +180,9 @@ export function TopHeader({
   onOpenHardwareOptimizer,
   showPerformanceHud = false,
   onTogglePerformanceHud,
+  onOpenOmniHub,
+  activeSurfaceTheme = 'graphite-pro',
+  onSelectSurfaceTheme,
 }: TopHeaderProps) {
   const {
     user,
@@ -857,6 +868,22 @@ export function TopHeader({
                 <div className="my-1 border-t border-[var(--studio-border)]" />
                 <div className={menuSectionHeaderClass}>Production Tools</div>
 
+                {onOpenOmniHub && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menu-studio-omni-hub"
+                    onClick={() => runMenuAction(() => onOpenOmniHub('all'))}
+                    className={menuItemClass}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                      <span>1,040+ Feature Suite...</span>
+                    </span>
+                    <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Ctrl+Shift+F</kbd>
+                  </button>
+                )}
+
                 {onOpenProductionNotes && (
                   <button
                     type="button"
@@ -1021,27 +1048,52 @@ export function TopHeader({
                 </button>
 
                 <div className="my-1 border-t border-[var(--studio-border)]" />
-                <div className={menuSectionHeaderClass}>Appearance</div>
+                <div className={menuSectionHeaderClass}>Studio Surface Themes</div>
 
-                {onToggleStudioTheme && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid="menu-view-theme-toggle"
-                    onClick={() => runMenuAction(onToggleStudioTheme)}
-                    className={menuItemClass}
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      {studioTheme === 'dark' ? (
-                        <Sun className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                      ) : (
-                        <Moon className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                      )}
-                      <span>
-                        {studioTheme === 'dark' ? 'Switch to Daylight Light' : 'Switch to Resolve Dark'}
+                {onSelectSurfaceTheme ? (
+                  STUDIO_SURFACE_THEMES.map((theme) => (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      role="menuitem"
+                      data-testid={`menu-view-theme-${theme.id}`}
+                      onClick={() => runMenuAction(() => onSelectSurfaceTheme(theme.id))}
+                      className={menuItemClass}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span
+                          className="w-3 h-3 rounded-full border border-white/20 shrink-0"
+                          style={{ backgroundColor: theme.previewSwatches[2] }}
+                          aria-hidden="true"
+                        />
+                        <span>{theme.name}</span>
                       </span>
-                    </span>
-                  </button>
+                      {activeSurfaceTheme === theme.id && (
+                        <Check className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                      )}
+                    </button>
+                  ))
+                ) : (
+                  onToggleStudioTheme && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="menu-view-theme-toggle"
+                      onClick={() => runMenuAction(onToggleStudioTheme)}
+                      className={menuItemClass}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {studioTheme === 'dark' ? (
+                          <Sun className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                        ) : (
+                          <Moon className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                        )}
+                        <span>
+                          {studioTheme === 'dark' ? 'Switch to Daylight Light' : 'Switch to Resolve Dark'}
+                        </span>
+                      </span>
+                    </button>
+                  )
                 )}
 
                 {isNativeDesktop && desktopBridge && (
@@ -1412,6 +1464,19 @@ export function TopHeader({
             e.currentTarget.value = '';
           }}
         />
+
+        {onOpenOmniHub && (
+          <button
+            type="button"
+            data-testid="open-omni-hub-btn"
+            onClick={() => onOpenOmniHub('all')}
+            title="Open 1,040+ Multifunction Feature Suite (Ctrl+Shift+F)"
+            className="inline-flex items-center gap-1.5 h-7 px-2.5 text-[11px] font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] rounded-[4px] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+            <span className="hidden lg:inline">1,040+ Tools</span>
+          </button>
+        )}
 
         {onOpenCommandPalette && (
           <button

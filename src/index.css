@@ -102,6 +102,162 @@
     color-scheme: light;
   }
 
+  /* 8 Curated Professional Studio Surface Themes */
+  [data-surface-theme='graphite-pro'] {
+    --studio-frame: #0b0d11;
+    --studio-bg: #12151b;
+    --studio-panel: #191d25;
+    --studio-panel-header: #1f242e;
+    --studio-elevated: #262c38;
+    --studio-hover: #303847;
+    --studio-border: rgba(255, 255, 255, 0.085);
+    --studio-border-strong: rgba(255, 255, 255, 0.16);
+    --studio-ink: #f1f4f9;
+    --studio-ink-secondary: #c5ccd8;
+    --studio-ink-muted: #8a94a6;
+    --studio-accent: #2d8cff;
+    --studio-accent-strong: #53a2ff;
+    --studio-accent-ink: #ffffff;
+    --studio-stage-well: #0d1015;
+    --studio-wave-bar-active: #53a2ff;
+  }
+
+  [data-surface-theme='midnight-slate'] {
+    --studio-frame: #070b14;
+    --studio-bg: #0c1220;
+    --studio-panel: #131c2e;
+    --studio-panel-header: #182338;
+    --studio-elevated: #1e2c45;
+    --studio-hover: #273857;
+    --studio-border: rgba(148, 179, 224, 0.12);
+    --studio-border-strong: rgba(148, 179, 224, 0.22);
+    --studio-ink: #f0f6ff;
+    --studio-ink-secondary: #c2d1e8;
+    --studio-ink-muted: #8296b5;
+    --studio-accent: #0ea5e9;
+    --studio-accent-strong: #38bdf8;
+    --studio-accent-ink: #04131d;
+    --studio-stage-well: #080d17;
+    --studio-wave-bar-active: #38bdf8;
+  }
+
+  [data-surface-theme='obsidian-oled'] {
+    --studio-frame: #030406;
+    --studio-bg: #07080b;
+    --studio-panel: #0f1116;
+    --studio-panel-header: #14171e;
+    --studio-elevated: #1b1f28;
+    --studio-hover: #242936;
+    --studio-border: rgba(255, 255, 255, 0.09);
+    --studio-border-strong: rgba(255, 255, 255, 0.17);
+    --studio-ink: #f5f7fb;
+    --studio-ink-secondary: #c7cdd9;
+    --studio-ink-muted: #858e9e;
+    --studio-accent: #3b82f6;
+    --studio-accent-strong: #60a5fa;
+    --studio-accent-ink: #ffffff;
+    --studio-stage-well: #040507;
+    --studio-wave-bar-active: #60a5fa;
+  }
+
+  [data-surface-theme='nordic-carbon'] {
+    --studio-frame: #101317;
+    --studio-bg: #161a1f;
+    --studio-panel: #1d2229;
+    --studio-panel-header: #232931;
+    --studio-elevated: #2a313b;
+    --studio-hover: #353e4a;
+    --studio-border: rgba(226, 232, 240, 0.1);
+    --studio-border-strong: rgba(226, 232, 240, 0.19);
+    --studio-ink: #eef2f6;
+    --studio-ink-secondary: #c2cbd6;
+    --studio-ink-muted: #8a95a3;
+    --studio-accent: #388bfd;
+    --studio-accent-strong: #58a6ff;
+    --studio-accent-ink: #ffffff;
+    --studio-stage-well: #111519;
+    --studio-wave-bar-active: #58a6ff;
+  }
+
+  [data-surface-theme='warm-broadcast'] {
+    --studio-frame: #0f0d0c;
+    --studio-bg: #161412;
+    --studio-panel: #1f1c19;
+    --studio-panel-header: #26221e;
+    --studio-elevated: #2f2a25;
+    --studio-hover: #3b352f;
+    --studio-border: rgba(255, 244, 230, 0.095);
+    --studio-border-strong: rgba(255, 244, 230, 0.18);
+    --studio-ink: #f5f1ec;
+    --studio-ink-secondary: #cfc6bc;
+    --studio-ink-muted: #988e82;
+    --studio-accent: #d97706;
+    --studio-accent-strong: #f59e0b;
+    --studio-accent-ink: #140f08;
+    --studio-stage-well: #0d0c0b;
+    --studio-wave-bar-active: #f59e0b;
+  }
+
+  [data-surface-theme='cobalt-studio'] {
+    --studio-frame: #090c17;
+    --studio-bg: #0f1323;
+    --studio-panel: #161c32;
+    --studio-panel-header: #1c243f;
+    --studio-elevated: #232d4f;
+    --studio-hover: #2d3963;
+    --studio-border: rgba(165, 180, 252, 0.12);
+    --studio-border-strong: rgba(165, 180, 252, 0.22);
+    --studio-ink: #f2f4ff;
+    --studio-ink-secondary: #c7cee8;
+    --studio-ink-muted: #8b95ba;
+    --studio-accent: #6366f1;
+    --studio-accent-strong: #818cf8;
+    --studio-accent-ink: #ffffff;
+    --studio-stage-well: #090c16;
+    --studio-wave-bar-active: #818cf8;
+  }
+
+  [data-surface-theme='emerald-master'] {
+    --studio-frame: #080e0c;
+    --studio-bg: #0d1513;
+    --studio-panel: #14201d;
+    --studio-panel-header: #1a2925;
+    --studio-elevated: #21342f;
+    --studio-hover: #2a423b;
+    --studio-border: rgba(167, 243, 208, 0.11);
+    --studio-border-strong: rgba(167, 243, 208, 0.2);
+    --studio-ink: #eef7f4;
+    --studio-ink-secondary: #bfd6ce;
+    --studio-ink-muted: #82a096;
+    --studio-accent: #059669;
+    --studio-accent-strong: #10b981;
+    --studio-accent-ink: #ffffff;
+    --studio-stage-well: #080e0c;
+    --studio-wave-bar-active: #10b981;
+  }
+
+  [data-surface-theme='alabaster-daylight'] {
+    --studio-frame: #d8dce3;
+    --studio-bg: #eef0f4;
+    --studio-panel: #f8f9fb;
+    --studio-panel-header: #f1f3f7;
+    --studio-elevated: #ffffff;
+    --studio-hover: #e5e8ef;
+    --studio-border: rgba(15, 23, 42, 0.11);
+    --studio-border-strong: rgba(15, 23, 42, 0.2);
+    --studio-ink: #111827;
+    --studio-ink-secondary: #374151;
+    --studio-ink-muted: #6b7280;
+    --studio-accent: #1473e6;
+    --studio-accent-strong: #0d66d0;
+    --studio-accent-ink: #ffffff;
+    --studio-stage-well: #dde1e8;
+    --studio-wave-bar: rgba(17, 24, 39, 0.3);
+    --studio-wave-bar-dim: rgba(17, 24, 39, 0.1);
+    --studio-wave-bar-active: #1473e6;
+    color-scheme: light;
+  }
+
   html,
   body,
   #root {
@@ -264,7 +420,7 @@
 :root:not(.studio-light) .bg-\[\#080b12\],
 :root:not(.studio-light) .bg-\[\#090b10\],
 :root:not(.studio-light) .bg-\[\#0b0d13\] {
-  background-color: #14161b !important;
+  background-color: var(--studio-bg) !important;
 }
 
 :root:not(.studio-light) .bg-\[\#090c12\],
@@ -279,7 +435,7 @@
 :root:not(.studio-light) .bg-\[\#10131b\],
 :root:not(.studio-light) .bg-\[\#10141e\],
 :root:not(.studio-light) .bg-\[\#101521\]\/70 {
-  background-color: #1b1e24 !important;
+  background-color: var(--studio-panel) !important;
 }
 
 :root:not(.studio-light) .bg-\[\#121722\],
@@ -302,7 +458,7 @@
 :root:not(.studio-light) .bg-\[\#1c2537\],
 :root:not(.studio-light) .bg-\[\#20283a\],
 :root:not(.studio-light) .bg-\[\#222a3d\] {
-  background-color: #282d37 !important;
+  background-color: var(--studio-elevated) !important;
 }
 
 :root:not(.studio-light) .bg-\[\#07141d\],
@@ -310,12 +466,12 @@
 :root:not(.studio-light) .bg-\[\#08121c\],
 :root:not(.studio-light) .bg-\[\#09101a\],
 :root:not(.studio-light) .bg-\[\#0c1420\] {
-  background-color: #1f2b3a !important;
+  background-color: color-mix(in srgb, var(--studio-elevated) 84%, var(--studio-accent) 16%) !important;
 }
 
 :root:not(.studio-light) .bg-\[\#00d8ff\] {
-  background-color: #2680eb !important;
-  color: #ffffff !important;
+  background-color: var(--studio-accent) !important;
+  color: var(--studio-accent-ink) !important;
 }
 
 :root:not(.studio-light) .bg-\[\#00d8ff\]\/8,
@@ -328,7 +484,7 @@
 :root:not(.studio-light) .bg-\[\#00d8ff\]\/20,
 :root:not(.studio-light) .bg-\[\#00d8ff\]\/22,
 :root:not(.studio-light) .bg-\[\#00d8ff\]\/25 {
-  background-color: rgba(38, 128, 235, 0.16) !important;
+  background-color: color-mix(in srgb, var(--studio-accent) 18%, transparent) !important;
 }
 
 :root:not(.studio-light) .bg-\[\#e273ee\]\/12,
@@ -349,7 +505,7 @@
 :root:not(.studio-light) .text-\[\#7dd3fc\],
 :root:not(.studio-light) .text-\[\#38bdf8\],
 :root:not(.studio-light) .text-\[\#5ea8c4\] {
-  color: #4b9cf5 !important;
+  color: var(--studio-accent-strong) !important;
 }
 
 :root:not(.studio-light) .text-\[\#e273ee\],
@@ -361,7 +517,7 @@
 :root:not(.studio-light) .text-\[\#f8fafc\],
 :root:not(.studio-light) .text-\[\#e8ecf4\],
 :root:not(.studio-light) .text-\[\#e6edf7\] {
-  color: #ebebeb !important;
+  color: var(--studio-ink) !important;
 }
 
 :root:not(.studio-light) .text-\[\#a0a5b4\],
@@ -374,7 +530,7 @@
 :root:not(.studio-light) .text-\[\#848e9f\],
 :root:not(.studio-light) .text-\[\#7f899f\],
 :root:not(.studio-light) .text-\[\#7b8394\] {
-  color: #969696 !important;
+  color: var(--studio-ink-muted) !important;
 }
 
 :root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.07\)\],
@@ -388,7 +544,7 @@
 :root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.15\)\],
 :root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.16\)\],
 :root:not(.studio-light) .border-\[rgba\(234\,241\,255\,0\.18\)\] {
-  border-color: rgba(255, 255, 255, 0.1) !important;
+  border-color: var(--studio-border) !important;
 }
 
 :root:not(.studio-light) .border-\[\#00d8ff\],
@@ -401,7 +557,7 @@
 :root:not(.studio-light) .border-\[\#00d8ff\]\/55,
 :root:not(.studio-light) .border-\[\#00d8ff\]\/60,
 :root:not(.studio-light) .border-\[\#00d8ff\]\/70 {
-  border-color: rgba(55, 142, 240, 0.72) !important;
+  border-color: color-mix(in srgb, var(--studio-accent) 72%, transparent) !important;
 }
 
 :root:not(.studio-light) .border-\[\#e273ee\]\/40 {
