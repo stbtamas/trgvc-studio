@@ -5192,9 +5192,27 @@ export default function App() {
         <ExportModal
           isOpen={isExportOpen}
           initialStreamMode={exportInitialMode}
+          activeStudioMode={
+            activeSection === 'picture'
+              ? 'photo'
+              : activeSection === 'video'
+                ? videoSubMode === 'editor'
+                  ? 'video'
+                  : 'visualizer'
+                : activeSection
+          }
           recoveredFromExportCrash={recoveredFromExportCrash}
           videoExportJob={pendingVideoExportJob}
           onClearVideoExportJob={() => setPendingVideoExportJob(null)}
+          onOpenVideoEditor={() => {
+            setIsExportOpen(false);
+            setShowHomeLauncher(false);
+            setActiveSection('video');
+            setVideoSubMode('editor');
+          }}
+          onRequestLoadAudio={() => {
+            globalAudioUploadRef.current?.click();
+          }}
           onClose={() => {
             setPendingVideoExportJob(null);
             setIsExportOpen(false);

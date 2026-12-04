@@ -119,7 +119,7 @@ export function ExportAiUpscaleSection({
             }`}
             aria-hidden="true"
           />
-          <span className="truncate">Automated 4K AI Keyframe Upscaling</span>
+          <span className="truncate">4K AI Keyframe Upscale</span>
         </label>
 
         <div className="flex items-center gap-2 shrink-0">

@@ -742,15 +742,23 @@ export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptio
     args.push('-map', '0:v:0');
   }
 
+  const isMkv = videoFormat === 'mkv-hevc';
+  const isMpegTs = videoFormat === 'ts-mpeg';
+  const isMp4Family = !isMkv && !isMpegTs;
+  // MPEG-TS requires in-band Annex-B parameter sets on keyframes; never strip them for TS.
+  const effectiveStripInBandHeaders = stripInBandHeaders && !isMpegTs;
+
   args.push('-c:v', 'copy');
-  if (stripInBandHeaders) {
+  if (effectiveStripInBandHeaders) {
     args.push('-bsf:v', 'extract_extradata=remove=1');
   }
-  args.push('-video_track_timescale', '90000');
+  if (isMp4Family) {
+    args.push('-video_track_timescale', '90000');
+  }
   args.push(...BT709_COLOR_METADATA_ARGS);
-  if (options.codec === 'hevc') {
+  if (options.codec === 'hevc' && isMp4Family) {
     // ISO/IEC 14496-15: `hvc1` forbids in-band VPS/SPS/PPS; `hev1` permits them if not stripped.
-    args.push('-tag:v', stripInBandHeaders ? HEVC_EXPORT_SPEC.codecTag : 'hev1');
+    args.push('-tag:v', effectiveStripInBandHeaders ? HEVC_EXPORT_SPEC.codecTag : 'hev1');
   }
 
   if (hasAudio) {
@@ -772,7 +780,13 @@ export function buildBitstreamRemuxFfmpegArgs(options: BitstreamRemuxFfmpegOptio
     args.push('-an');
   }
 
-  args.push('-movflags', '+faststart', options.outputPath);
+  if (isMpegTs) {
+    args.push('-f', 'mpegts', options.outputPath);
+  } else if (isMkv) {
+    args.push(options.outputPath);
+  } else {
+    args.push('-movflags', '+faststart', options.outputPath);
+  }
   return args;
 }
 

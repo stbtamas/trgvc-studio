@@ -176,10 +176,18 @@ test('max-gpu utilization mode unlocks higher parallel GPU encoders, multi-threa
   assert.equal(nvencMax[nvencMax.indexOf('-max_muxing_queue_size') + 1], '1024');
 });
 
-test('4K max-gpu live streaming caps concurrent live NVENC pipes to 2 and bounds multi-session NVENC VRAM surfaces/lookahead', () => {
-  // Prevents 4x 4K FFmpeg NVENC processes + 4x browser GPU workers from blowing out VRAM mid-export
+test('4K max-gpu live streaming unlocks up to 4 concurrent live NVENC pipes while balanced caps at 2 and bounds multi-session NVENC VRAM surfaces/lookahead', () => {
+  // Max GPU unlocks up to 4 concurrent 4K NVENC pipes to saturate modern RTX dual-NVENC engines
   assert.equal(
     getMaxConcurrentLiveServerEncoders('nvenc', 4, 'max-gpu', { width: 3840, height: 2160 }),
+    4
+  );
+  assert.equal(
+    getMaxConcurrentLiveServerEncoders('nvenc', 6, 'max-gpu', { width: 3840, height: 2160 }),
+    4
+  );
+  assert.equal(
+    getMaxConcurrentLiveServerEncoders('nvenc', 4, 'balanced', { width: 3840, height: 2160 }),
     2
   );
   assert.equal(

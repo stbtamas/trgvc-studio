@@ -16,7 +16,6 @@ import {
   Film,
   FolderOpen,
   Gauge,
-  Headphones,
   Home,
   ImagePlus,
   KeyRound,
@@ -44,7 +43,6 @@ import {
   Type,
   Undo2,
   User as UserIcon,
-  Video,
   Wand2,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
@@ -503,40 +501,13 @@ export function TopHeader({
                 <button
                   type="button"
                   role="menuitem"
-                  disabled={!hasAudio}
-                  data-testid="menu-export-both"
+                  data-testid="menu-export-studio"
                   onClick={() => runMenuAction(() => onOpenExport('both'))}
-                  className={`${menuItemClass} disabled:opacity-40`}
+                  className={menuItemClass}
                 >
                   <span className="inline-flex items-center gap-2">
                     <Film className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
-                    <span>Export Video + Audio...</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={!hasAudio}
-                  data-testid="menu-export-video-only"
-                  onClick={() => runMenuAction(() => onOpenExport('video-only'))}
-                  className={`${menuItemClass} disabled:opacity-40`}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Video className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                    <span>Export Video Only...</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={!hasAudio}
-                  data-testid="menu-export-audio-only"
-                  onClick={() => runMenuAction(() => onOpenExport('audio-only'))}
-                  className={`${menuItemClass} disabled:opacity-40`}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Headphones className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                    <span>Export Audio Master...</span>
+                    <span>Export Studio...</span>
                   </span>
                 </button>
 
@@ -1614,12 +1585,12 @@ export function TopHeader({
         <button
           type="button"
           onClick={() => onOpenExport('both')}
-          disabled={!hasAudio}
           data-testid="open-export-btn"
-          className="inline-flex items-center gap-1.5 h-7 px-3 text-[11.5px] font-semibold text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none rounded-[4px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
+          title="Open unified Export Studio (Visualizer, Video, Audio Master, Still)"
+          className="inline-flex items-center gap-1.5 h-7 px-3 text-[11.5px] font-semibold text-[var(--studio-accent-ink)] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] rounded-[4px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
         >
           <Film className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Export</span>
+          <span>Export Studio</span>
         </button>
       </div>
     </header>

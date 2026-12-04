@@ -79,6 +79,8 @@ import {
 
 const wrapTextCache = new Map<string, string[]>();
 const MAX_WRAP_TEXT_CACHE = 256;
+const measureTextWidthCache = new Map<string, number>();
+const MAX_MEASURE_TEXT_WIDTH_CACHE = 1024;
 const activeEffectStreamKeys = new Set<Float32Array>();
 const MAX_TRACKED_STREAM_KEYS = 32;
 
@@ -412,8 +414,9 @@ export function releaseAllVisualizerEffectBuffers(): number {
  * Clears the cached lyric text line-wrapping cache.
  */
 export function clearVisualizerWrapTextCache(): number {
-  const count = wrapTextCache.size;
+  const count = wrapTextCache.size + measureTextWidthCache.size;
   wrapTextCache.clear();
+  measureTextWidthCache.clear();
   return count;
 }
 
@@ -973,6 +976,20 @@ function getBackgroundImageDimensions(
 
 function hexToRgba(hex: string, alpha: number): string {
   return hexToRgbaCached(hex, alpha);
+}
+
+function measureTextWidthCached(ctx: Canvas2DContext, text: string): number {
+  const letterSpacing = (ctx as Canvas2DContext & { letterSpacing?: string }).letterSpacing ?? '0px';
+  const cacheKey = `${ctx.font}|${letterSpacing}|${text}`;
+  const cached = measureTextWidthCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const width = ctx.measureText(text).width;
+  if (measureTextWidthCache.size >= MAX_MEASURE_TEXT_WIDTH_CACHE) {
+    const oldest = measureTextWidthCache.keys().next().value;
+    if (oldest !== undefined) measureTextWidthCache.delete(oldest);
+  }
+  measureTextWidthCache.set(cacheKey, width);
+  return width;
 }
 
 function wrapTextLines(
@@ -1928,8 +1945,8 @@ export function renderLyricsOverlay(
       lines.forEach((line, lineIdx) => {
         const y = startY + lineIdx * lineHeight;
         const lineWords = line.split(/\s+/).filter(Boolean);
-        const spaceW = ctx.measureText(' ').width;
-        const lineWidth = ctx.measureText(line).width;
+        const spaceW = measureTextWidthCached(ctx, ' ');
+        const lineWidth = measureTextWidthCached(ctx, line);
         let cursorX = anchorX - lineWidth / 2;
 
         ctx.textAlign = 'left';
@@ -1952,7 +1969,7 @@ export function renderLyricsOverlay(
             ctx.shadowBlur = baseShadow.blur;
           }
           ctx.fillText(word, cursorX, y);
-          const wordW = ctx.measureText(word).width;
+          const wordW = measureTextWidthCached(ctx, word);
           cursorX += wordW + (wIdx < lineWords.length - 1 ? spaceW : 0);
           consumedChars += word.length + 1;
         });
@@ -2009,7 +2026,7 @@ export function renderLyricsOverlay(
       const boxShadow = computeLyricShadowParams(8, 0.45, shadowIntensity, scale);
       lines.forEach((line, idx) => {
         const y = startY + idx * lineHeight;
-        const textW = ctx.measureText(line).width;
+        const textW = measureTextWidthCached(ctx, line);
         const boxW = textW + padX * 2;
         const boxH = baseSize + padY * 1.6;
         ctx.shadowColor =

@@ -271,8 +271,8 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
   // and hardware NVENC/WebCodecs stay continuously saturated (only micro-yield to deliver ACKs).
   const frameYieldEvery = isMaxGpu
     ? framePixels >= 6_000_000
-      ? 32
-      : 48
+      ? 64
+      : 96
     : framePixels >= 6_000_000 || MAX_IN_FLIGHT_CHUNKS === 0
       ? 4
       : 8;
@@ -395,12 +395,12 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
       const pendingWebCodecsChunks: Uint8Array[] = [];
       let pendingWebCodecsBytes = 0;
       let pendingWebCodecsFrames = 0;
-      const WEBCODECS_FLUSH_BYTE_THRESHOLD = isMaxGpu ? 6 * 1024 * 1024 : 3 * 1024 * 1024;
+      const WEBCODECS_FLUSH_BYTE_THRESHOLD = isMaxGpu ? 8 * 1024 * 1024 : 3 * 1024 * 1024;
 
       pipeline = createWebCodecsFramePipeline({
         probe,
         fps,
-        maxQueueDepth: isMaxGpu ? 12 : 3,
+        maxQueueDepth: isMaxGpu ? 16 : 3,
         onChunk: streaming
           ? (chunk) => {
               pendingWebCodecsChunks.push(chunk);

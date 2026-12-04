@@ -192,6 +192,22 @@ test('probeClientWebCodecsEncoder prefers constant bitrate (CBR) at full 50M 4K 
   assert.equal(probed4kCapped.config.bitrateMode, 'constant');
 });
 
+test('probeClientWebCodecsEncoder falls back to driver-default latencyMode when realtime and quality are rejected', async () => {
+  const probedDefaultLatency = await probeClientWebCodecsEncoder({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    preferHevc: true,
+    isHardwareGpu: true,
+    checkSupported: async (cfg) => ({
+      supported: cfg.codec === 'hvc1.1.6.L153.B0' && cfg.latencyMode === undefined,
+    }),
+  });
+  assert.ok(probedDefaultLatency);
+  assert.equal(probedDefaultLatency.codec, 'hevc');
+  assert.equal(probedDefaultLatency.config.latencyMode, undefined);
+});
+
 test('getExportRingBufferSize and getExportMjpegQuality tune 4K VRAM ring and 4:2:0 JPEG quality cleanly', () => {
   assert.equal(getExportRingBufferSize(1080, 1920, 'webcodecs'), 2);
   assert.equal(getExportRingBufferSize(3840, 2160, 'webcodecs'), 1);
@@ -200,9 +216,9 @@ test('getExportRingBufferSize and getExportMjpegQuality tune 4K VRAM ring and 4:
   assert.equal(getExportMjpegQuality(1080, 1920), 0.94);
   assert.equal(getExportMjpegQuality(2560, 1440), 0.91);
   assert.equal(getExportMjpegQuality(3840, 2160), 0.88);
-  assert.equal(getExportMjpegQuality(3840, 2160, 'max-gpu'), 0.83);
-  assert.equal(getExportMjpegQuality(2560, 1440, 'max-gpu'), 0.87);
-  assert.equal(getExportMjpegQuality(1920, 1080, 'max-gpu'), 0.91);
+  assert.equal(getExportMjpegQuality(3840, 2160, 'max-gpu'), 0.8);
+  assert.equal(getExportMjpegQuality(2560, 1440, 'max-gpu'), 0.85);
+  assert.equal(getExportMjpegQuality(1920, 1080, 'max-gpu'), 0.9);
 });
 
 test('stripAnnexBEosNalUnits removes H.264 EOS/EOB (10/11) and HEVC EOS/EOB (36/37) NAL units while keeping video NALs intact', () => {

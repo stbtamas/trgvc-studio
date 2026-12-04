@@ -290,8 +290,8 @@ test('max-gpu unlocks 4K multi-worker + double-buffered ring even under Chromium
   assert.match(aggOverride.maxGpuOverrideReason || '', /Aggressive/i);
 });
 
-test('planGpuWorkerStepDownLadder prevents abrupt collapse from 4x GPU workers straight to main thread', () => {
-  // 4K WebCodecs caps initial concurrent hardware VideoEncoders at 2 (dual NVENC), then steps down to 1
+test('planGpuWorkerStepDownLadder preserves high parallel GPU concurrency and 2-surface rings across step-down tiers', () => {
+  // 4K WebCodecs unlocks up to 4 concurrent hardware VideoEncoders, stepping down 4 -> 2 -> 1
   const webcodecs4k = planGpuWorkerStepDownLadder({
     workerMode: 'webcodecs',
     budgetMaxWorkers: 4,
@@ -302,6 +302,7 @@ test('planGpuWorkerStepDownLadder prevents abrupt collapse from 4x GPU workers s
   assert.deepEqual(
     webcodecs4k.map((s) => [s.maxWorkers, s.ringBufferSize]),
     [
+      [4, 2],
       [2, 2],
       [1, 2],
     ]
@@ -323,7 +324,7 @@ test('planGpuWorkerStepDownLadder prevents abrupt collapse from 4x GPU workers s
     ]
   );
 
-  // 1080p WebCodecs steps down cleanly 4 -> 2 -> 1
+  // 1080p WebCodecs steps down cleanly 6 -> 4 -> 2 -> 1
   const webcodecsHd = planGpuWorkerStepDownLadder({
     workerMode: 'webcodecs',
     budgetMaxWorkers: 6,
@@ -334,13 +335,14 @@ test('planGpuWorkerStepDownLadder prevents abrupt collapse from 4x GPU workers s
   assert.deepEqual(
     webcodecsHd.map((s) => [s.maxWorkers, s.ringBufferSize]),
     [
+      [6, 3],
       [4, 3],
-      [2, 1],
+      [2, 2],
       [1, 1],
     ]
   );
 
-  // High-core 4K MJPEG workstation scales to 6x GPU Canvas workers with 1-surface ring and steps 6 -> 4 -> 2
+  // High-core 4K MJPEG workstation scales to 8x GPU Canvas workers with 2-surface ring and steps 8 -> 6 -> 4 -> 2
   const highCore4kBudget = computeLosslessExportBudget({
     width: 3840,
     height: 2160,
@@ -360,10 +362,10 @@ test('planGpuWorkerStepDownLadder prevents abrupt collapse from 4x GPU workers s
       serverHeapMb: 70,
     },
   });
-  assert.equal(highCore4kBudget.maxWorkers, 6);
-  assert.equal(highCore4kBudget.ringBufferSize, 1);
+  assert.equal(highCore4kBudget.maxWorkers, 8);
+  assert.equal(highCore4kBudget.ringBufferSize, 2);
 
-  const mjpeg6Ladder = planGpuWorkerStepDownLadder({
+  const mjpeg8Ladder = planGpuWorkerStepDownLadder({
     workerMode: 'mjpeg',
     budgetMaxWorkers: highCore4kBudget.maxWorkers,
     budgetRingBufferSize: highCore4kBudget.ringBufferSize,
@@ -371,11 +373,39 @@ test('planGpuWorkerStepDownLadder prevents abrupt collapse from 4x GPU workers s
     height: 2160,
   });
   assert.deepEqual(
-    mjpeg6Ladder.map((s) => [s.maxWorkers, s.ringBufferSize]),
+    mjpeg8Ladder.map((s) => [s.maxWorkers, s.ringBufferSize]),
     [
-      [6, 1],
-      [4, 1],
+      [8, 2],
+      [6, 2],
+      [4, 2],
       [2, 1],
     ]
   );
+});
+
+test('max-gpu soft-throttles gracefully under elevated RAM pressure instead of collapsing to 1 sequential worker', () => {
+  const elevated4k = computeLosslessExportBudget({
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    workerMode: 'mjpeg',
+    sensitivity: 'standard',
+    gpuUtilizationMode: 'max-gpu',
+    deviceMemoryGb: 32,
+    cpuCores: 16,
+    isHardwareGpu: true,
+    serverMemory: {
+      totalMb: 32768,
+      freeMb: 4588,
+      usedMb: 28180,
+      usedRatio: 0.86, // elevated (between 84% standard ceiling and 90% critical)
+      serverRssMb: 220,
+      serverHeapMb: 90,
+    },
+  });
+  assert.equal(elevated4k.systemPressureLevel, 'elevated');
+  assert.equal(elevated4k.maxWorkers, 2);
+  assert.equal(elevated4k.ringBufferSize, 2);
+  assert.ok(elevated4k.maxInFlightChunks >= 1);
+  assert.ok(elevated4k.yieldPauseMs <= 5);
 });

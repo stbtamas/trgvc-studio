@@ -117,14 +117,14 @@ export function getMaxConcurrentLiveServerEncoders(
 
   switch (backend) {
     case 'nvenc':
-      // At 4K, cap live concurrent FFmpeg NVENC pipes to 2 (saturates dual RTX NVENC engines
-      // without 4x 4K FFmpeg processes + 4x browser OffscreenCanvas workers exhausting VRAM;
-      // remaining worker segments spool rapidly to disk and encode on NVENC as soon as a slot frees).
+      // Modern NVIDIA RTX drivers (531+) support up to 8 concurrent NVENC sessions.
+      // At 4K in Max GPU mode, running up to 4 parallel live NVENC pipes (with 16 surfaces &
+      // 8 lookahead per pipe + automatic chunk-1 disk-spool self-healing if a driver caps lower)
+      // feeds dual RTX NVENC engines simultaneously instead of spooling half the workers to disk.
       if (is4k) {
-        return Math.min(safeSegments, 2);
+        return Math.min(safeSegments, turbo ? 4 : 2);
       }
-      // Modern NVIDIA drivers (531+) support up to 8 concurrent NVENC sessions;
-      // saturating up to 8 parallel pipes eliminates GPU encode idle time in Max GPU mode.
+      // At <= 2K, saturating up to 8 parallel pipes eliminates GPU encode idle time in Max GPU mode.
       return Math.min(safeSegments, turbo ? 8 : 4);
     case 'amf':
     case 'qsv':

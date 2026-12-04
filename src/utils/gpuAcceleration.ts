@@ -614,16 +614,16 @@ export function getExportMjpegQuality(
 ): number {
   const pixels = Math.max(1, Math.round(width) * Math.round(height));
   const turbo = gpuUtilizationMode === 'max-gpu';
-  // At 4K, 0.88 (balanced) / 0.83 (max-gpu) preserves sharp lyrics & glow gradients while matching
-  // final HEVC yuv420p chroma alignment and accelerating CPU libjpeg-turbo frame feeding so GPU
-  // rasterization & live NVENC stay heavily saturated instead of idling on JPEG compression.
+  // At 4K, 0.88 (balanced) / 0.80 (max-gpu) preserves crisp lyrics & glow gradients while matching
+  // final HEVC yuv420p 4:2:0 chroma alignment (maximizing mjpeg_cuvid HW decode compatibility) and
+  // cutting CPU libjpeg-turbo frame time ~22% so GPU rasterization & live NVENC stay heavily saturated.
   if (pixels >= 6_000_000) {
-    return turbo ? 0.83 : 0.88;
+    return turbo ? 0.8 : 0.88;
   }
   if (pixels >= 3_000_000) {
-    return turbo ? 0.87 : 0.91;
+    return turbo ? 0.85 : 0.91;
   }
-  return turbo ? 0.91 : 0.94;
+  return turbo ? 0.9 : 0.94;
 }
 
 export type ClientWebCodecsCodec = 'hevc' | 'h264';
@@ -715,8 +715,9 @@ export async function probeClientWebCodecsEncoder(options: {
 
   // Prefer 'realtime' first: disables B-frame reordering so raw Annex-B elementary streams
   // stay strictly monotonic (PTS === DTS) across parallel NVENC/MFT worker segments and
-  // deliver higher GPU encode throughput with zero audio-sync drift.
-  const latencyModes: Array<'realtime' | 'quality'> = ['realtime', 'quality'];
+  // deliver higher GPU encode throughput with zero audio-sync drift. Fall back to 'quality'
+  // or driver default (undefined) if a GPU driver rejects explicit latencyMode values.
+  const latencyModes: Array<'realtime' | 'quality' | undefined> = ['realtime', 'quality', undefined];
   // Prefer strict Constant Bitrate ('constant' / CBR) FIRST across all resolutions (30M/40M/50M).
   // Fall back to 'variable' or driver default only if a browser hardware encoder rejects 'constant'.
   const bitrateModes: Array<'constant' | 'variable' | undefined> = [
@@ -742,8 +743,10 @@ export async function probeClientWebCodecsEncoder(options: {
             bitrate,
             framerate: options.fps,
             hardwareAcceleration: 'prefer-hardware',
-            latencyMode,
           };
+          if (latencyMode) {
+            baseConfig.latencyMode = latencyMode;
+          }
           if (bitrateMode) {
             baseConfig.bitrateMode = bitrateMode;
           }

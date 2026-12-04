@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import express, { type Express, type Request, type Response } from 'express';
 import type multer from 'multer';
 import {
@@ -35,6 +35,15 @@ import {
 } from '../utils/mediaIngestEngine';
 import type { GpuEncoderBackend } from '../utils/hevcExport';
 import { buildFfmpegXfadeFilterGraph } from '../utils/videoTransitionsEngine';
+import {
+  computeVideoExportEtaSec,
+  estimatePreExportVideoRender,
+  parseFfmpegProgressChunk,
+  type FfmpegProgressSample,
+  type VideoExportJobStatus,
+  type VideoExportPhase,
+  type VideoExportSliceStatus,
+} from '../utils/videoExportProgress';
 
 export interface VideoEditorRouteDeps {
   ffmpegBin: string;
@@ -121,6 +130,97 @@ function runSpawnCapture(
         settled = true;
         clearTimeout(timer);
         resolve({ code, stdout, stderr });
+      }
+    });
+  });
+}
+
+function injectFfmpegProgressPipeArgs(args: string[]): string[] {
+  const out = [...args];
+  const insertAt = out[0] === '-y' ? 1 : 0;
+  out.splice(insertAt, 0, '-progress', 'pipe:1', '-nostats');
+  return out;
+}
+
+function runSpawnWithProgress(
+  bin: string,
+  args: string[],
+  options: {
+    timeoutMs?: number;
+    activeProcs?: Set<ChildProcess>;
+    isCancelled?: () => boolean;
+    onProgress?: (sample: FfmpegProgressSample) => void;
+  } = {}
+): Promise<{ code: number | null; stdout: string; stderr: string; error?: Error; cancelled?: boolean }> {
+  const timeoutMs = options.timeoutMs ?? 300_000;
+  if (options.isCancelled?.()) {
+    return Promise.resolve({ code: -2, stdout: '', stderr: 'Cancelled by user.', cancelled: true });
+  }
+  const finalArgs = options.onProgress ? injectFfmpegProgressPipeArgs(args) : args;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const proc = spawn(bin, finalArgs, { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    options.activeProcs?.add(proc);
+    let stdout = '';
+    let stderr = '';
+    let progressCarry = '';
+
+    const cleanupProc = () => {
+      options.activeProcs?.delete(proc);
+    };
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        cleanupProc();
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        resolve({ code: -1, stdout, stderr: `${stderr}\nProcess timed out.` });
+      }
+    }, timeoutMs);
+
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf8');
+      if (options.onProgress) {
+        const parsed = parseFfmpegProgressChunk(text, progressCarry);
+        progressCarry = parsed.carry;
+        for (const sample of parsed.samples) {
+          try {
+            options.onProgress(sample);
+          } catch {
+            // ignore telemetry callback error
+          }
+        }
+      } else if (stdout.length < 250_000) {
+        stdout += text;
+      }
+    });
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString('utf8')).slice(-4000);
+    });
+    proc.on('error', (err) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        cleanupProc();
+        resolve({ code: -1, stdout, stderr, error: err, cancelled: Boolean(options.isCancelled?.()) });
+      }
+    });
+    proc.on('close', (code) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        cleanupProc();
+        resolve({
+          code,
+          stdout,
+          stderr,
+          cancelled: Boolean(options.isCancelled?.()),
+        });
       }
     });
   });
@@ -1151,56 +1251,1419 @@ export function registerVideoEditorRoutes(
     }
   );
 
-  /**
-   * POST /api/video-editor/export
-   * Renders & transcodes single-clip or multi-clip video edits (up to 128 uploaded files or 256
-   * zero-copy/chunked server mediaIds) into any of the 12 supported multi-format containers & codecs.
-   */
-  app.post(
-    '/api/video-editor/export',
-    upload.fields([
-      { name: 'video', maxCount: 128 },
-      { name: 'audio', maxCount: 1 },
-    ]),
-    async (req: Request, res: Response) => {
-      const files = req.files as Record<string, Express.Multer.File[]> | undefined;
-      const uploadedVideoFiles = files?.video ?? [];
-      const audioFile = files?.audio?.[0] ?? null;
-      const manifest = sanitizeManifest(req.body?.manifest);
+  const VIDEO_EXPORT_JOB_TTL_MS = 15 * 60 * 1000;
+  const MAX_VIDEO_EXPORT_JOBS = 24;
 
-      // Resolve each asset slot from either registered server mediaIds (zero re-upload for 70-80GB files!)
-      // or freshly uploaded multipart video files.
-      interface ResolvedSourceFile {
-        path: string;
-        originalname: string;
+  interface VideoExportJobRecord {
+    jobId: string;
+    workDir: string;
+    outputPath: string;
+    mimeType: string;
+    filename: string;
+    formatId: string;
+    clipCount: number;
+    uploadedFiles: Express.Multer.File[];
+    audioFile: Express.Multer.File | null;
+    activeProcs: Set<ChildProcess>;
+    cancelled: boolean;
+    cleaned: boolean;
+    startedAtMs: number;
+    completedAtMs: number | null;
+    lastAccessMs: number;
+    status: VideoExportJobStatus;
+  }
+
+  const activeVideoExportJobs = new Map<string, VideoExportJobRecord>();
+
+  const cleanupVideoExportJobFiles = (job: VideoExportJobRecord) => {
+    if (job.cleaned) return;
+    job.cleaned = true;
+    for (const proc of job.activeProcs) {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
       }
-      const resolvedSources: ResolvedSourceFile[] = [];
-      let uploadCursor = 0;
+    }
+    job.activeProcs.clear();
+    for (const f of job.uploadedFiles) {
+      void fs.promises.unlink(f.path).catch(() => undefined);
+    }
+    if (job.audioFile?.path) {
+      void fs.promises.unlink(job.audioFile.path).catch(() => undefined);
+    }
+    void fs.promises.rm(job.workDir, { recursive: true, force: true }).catch(() => undefined);
+  };
 
-      if (manifest.mediaIds.length > 0) {
-        for (const maybeId of manifest.mediaIds) {
-          if (maybeId) {
-            const sess = mediaSessions.get(maybeId);
-            if (sess?.sourcePath && fs.existsSync(sess.sourcePath)) {
-              sess.lastAccessMs = Date.now();
-              resolvedSources.push({ path: sess.sourcePath, originalname: sess.originalName });
-              continue;
-            }
-          }
-          const nextUpload = uploadedVideoFiles[uploadCursor++];
-          if (nextUpload?.path) {
-            resolvedSources.push({ path: nextUpload.path, originalname: nextUpload.originalname });
-          }
+  const pruneVideoExportJobs = () => {
+    const now = Date.now();
+    for (const [id, job] of activeVideoExportJobs.entries()) {
+      const isTerminal =
+        job.status.phase === 'done' ||
+        job.status.phase === 'error' ||
+        job.status.phase === 'cancelled';
+      if (isTerminal && now - job.lastAccessMs > VIDEO_EXPORT_JOB_TTL_MS) {
+        cleanupVideoExportJobFiles(job);
+        activeVideoExportJobs.delete(id);
+      }
+    }
+    if (activeVideoExportJobs.size > MAX_VIDEO_EXPORT_JOBS) {
+      const oldest = Array.from(activeVideoExportJobs.values())
+        .filter((j) => j.status.phase === 'done' || j.status.phase === 'error' || j.status.phase === 'cancelled')
+        .sort((a, b) => a.lastAccessMs - b.lastAccessMs);
+      while (activeVideoExportJobs.size > MAX_VIDEO_EXPORT_JOBS && oldest.length > 0) {
+        const drop = oldest.shift();
+        if (drop) {
+          cleanupVideoExportJobFiles(drop);
+          activeVideoExportJobs.delete(drop.jobId);
         }
       }
-      while (uploadCursor < uploadedVideoFiles.length) {
+    }
+  };
+
+  const pushJobEvent = (
+    job: VideoExportJobRecord | null,
+    phase: VideoExportPhase,
+    message: string
+  ) => {
+    if (!job) return;
+    const elapsedSec = Number(Math.max(0, (Date.now() - job.startedAtMs) / 1000).toFixed(1));
+    const events = job.status.events;
+    if (events.length > 0 && events[events.length - 1].message === message) return;
+    events.push({ elapsedSec, phase, message });
+    if (events.length > 24) {
+      events.splice(0, events.length - 24);
+    }
+  };
+
+  const updateJobTelemetry = (
+    job: VideoExportJobRecord | null,
+    patch: Partial<VideoExportJobStatus>
+  ) => {
+    if (!job || job.cancelled) return;
+    const elapsedSec = Math.max(0, (Date.now() - job.startedAtMs) / 1000);
+    Object.assign(job.status, patch, { elapsedSec });
+    if (
+      job.status.phase === 'encoding' ||
+      job.status.phase === 'transitions' ||
+      job.status.phase === 'muxing'
+    ) {
+      const ratio = Math.max(0, Math.min(1, job.status.progressPct / 100));
+      const nextEta = computeVideoExportEtaSec({
+        progressRatio: ratio,
+        elapsedSec,
+        totalDurationSec: job.status.totalDurationSec,
+        encodedDurationSec: job.status.encodedDurationSec,
+        speedX: job.status.speedX,
+        previousEtaSec: job.status.etaSec,
+      });
+      if (nextEta !== null) {
+        job.status.etaSec = nextEta;
+      }
+    } else if (job.status.phase === 'done') {
+      job.status.etaSec = 0;
+      job.status.progressPct = 100;
+    }
+  };
+
+  const resolveRequestVideoSources = (
+    req: Request,
+    manifest: ReturnType<typeof sanitizeManifest>
+  ): {
+    uploadedVideoFiles: Express.Multer.File[];
+    audioFile: Express.Multer.File | null;
+    resolvedSources: Array<{ path: string; originalname: string }>;
+  } => {
+    const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+    const uploadedVideoFiles = [...(files?.video ?? []), ...(files?.videos ?? [])];
+    const audioFile = files?.audio?.[0] ?? null;
+    const resolvedSources: Array<{ path: string; originalname: string }> = [];
+    let uploadCursor = 0;
+
+    if (manifest.mediaIds.length > 0) {
+      for (const maybeId of manifest.mediaIds) {
+        if (maybeId) {
+          const sess = mediaSessions.get(maybeId);
+          if (sess?.sourcePath && fs.existsSync(sess.sourcePath)) {
+            sess.lastAccessMs = Date.now();
+            resolvedSources.push({ path: sess.sourcePath, originalname: sess.originalName });
+            continue;
+          }
+        }
         const nextUpload = uploadedVideoFiles[uploadCursor++];
         if (nextUpload?.path) {
           resolvedSources.push({ path: nextUpload.path, originalname: nextUpload.originalname });
         }
       }
+    }
+    while (uploadCursor < uploadedVideoFiles.length) {
+      const nextUpload = uploadedVideoFiles[uploadCursor++];
+      if (nextUpload?.path) {
+        resolvedSources.push({ path: nextUpload.path, originalname: nextUpload.originalname });
+      }
+    }
+
+    return { uploadedVideoFiles, audioFile, resolvedSources };
+  };
+
+  const executeVideoEditorRender = async (params: {
+    manifest: ReturnType<typeof sanitizeManifest>;
+    resolvedSources: Array<{ path: string; originalname: string }>;
+    audioFile: Express.Multer.File | null;
+    workDir: string;
+    job: VideoExportJobRecord | null;
+  }): Promise<{
+    outputPath: string;
+    spec: ReturnType<typeof getVideoEditorFormatSpec>;
+    clipsCount: number;
+    usedBackend: VideoEditorGpuBackend;
+    encoderLabel: string;
+    sizeBytes: number;
+  }> => {
+    const { manifest, resolvedSources, audioFile, workDir, job } = params;
+    const isCancelled = () => Boolean(job?.cancelled);
+    const activeProcs = job?.activeProcs;
+
+    await fs.promises.mkdir(workDir, { recursive: true });
+    const spec = getVideoEditorFormatSpec(manifest.exportOptions.formatId);
+    const outputPath = path.join(workDir, `output.${spec.extension}`);
+
+    updateJobTelemetry(job, {
+      phase: 'preparing',
+      progressPct: 3,
+      statusMessage: 'Inspecting source media & audio streams...',
+    });
+    pushJobEvent(job, 'preparing', `Inspecting ${resolvedSources.length} source file${resolvedSources.length === 1 ? '' : 's'}`);
+
+    const primaryProbe = await probeMediaFile(
+      ffprobeBin,
+      resolvedSources[0].path,
+      resolvedSources[0].originalname
+    );
+    if (isCancelled()) throw new Error('Export cancelled.');
+
+    const clips: VideoClipItem[] =
+      manifest.clips.length > 0
+        ? manifest.clips
+        : [
+            {
+              id: 'clip-0',
+              name: resolvedSources[0].originalname || 'Clip 1',
+              sourceKind: 'upload',
+              fileIndex: 0,
+              sourceDurationSec: primaryProbe.durationSec,
+              trimStartSec: 0,
+              trimEndSec: primaryProbe.durationSec,
+              speed: 1,
+              reversed: false,
+              volumePct: 100,
+              muted: !primaryProbe.hasAudio,
+              fadeInSec: 0,
+              fadeOutSec: 0,
+              transitionInId: 'tr-cut',
+              transitionDurationSec: 0.5,
+              vfxId: 'vfx-none',
+              colorTag: '#31a8ff',
+            },
+          ];
+
+    const totalTimelineSec = Math.max(
+      0.5,
+      clips.reduce((acc, c) => acc + Math.max(0.2, computeClipEffectiveDurationSec(c)), 0)
+    );
+    const targetFps = Math.max(1, manifest.exportOptions.fps || 30);
+    const totalFrames = Math.max(1, Math.round(totalTimelineSec * targetFps));
+
+    const useReplacementAudio = Boolean(
+      spec.supportsAudio && manifest.exportOptions.replaceWithStudioAudio && audioFile?.path
+    );
+
+    const exportTimeoutMs = 30 * 60 * 1000;
+    const detectedBackend = (await resolveActiveGpuBackend()) as VideoEditorGpuBackend;
+    const targetBackend: VideoEditorGpuBackend = manifest.gpuAcceleration
+      ? detectedBackend
+      : 'cpu';
+    const gpuUtilMode = manifest.gpuUtilizationMode;
+    let usedBackend: VideoEditorGpuBackend = targetBackend;
+
+    const initialEncoderLabel = getVideoEditorGpuEncoderLabel(spec.id, targetBackend);
+    const isCpuOnly =
+      spec.id === 'webm-vp9' || spec.id === 'mov-prores' || spec.id === 'gif-hq';
+    const preEst = estimatePreExportVideoRender({
+      durationSec: totalTimelineSec,
+      width: manifest.exportOptions.width,
+      height: manifest.exportOptions.height,
+      fps: targetFps,
+      bitrateMbps: manifest.exportOptions.bitrateMbps,
+      backend: targetBackend,
+      gpuUtilizationMode: gpuUtilMode,
+      clipCount: clips.length,
+      hasTransitions: clips.some(
+        (c) =>
+          (c.transitionInId && c.transitionInId !== 'tr-cut') ||
+          (c.transitionOutId && c.transitionOutId !== 'tr-cut')
+      ),
+      isCpuOnlyFormat: isCpuOnly,
+    });
+
+    updateJobTelemetry(job, {
+      totalDurationSec: totalTimelineSec,
+      totalFrames,
+      estimatedTotalBytes: preEst.estimatedOutputBytes,
+      etaSec: preEst.estimatedRenderSec,
+      encoderName: initialEncoderLabel,
+      backend: targetBackend,
+      totalClips: clips.length,
+      completedClips: 0,
+      progressPct: 6,
+      statusMessage: `Initialized ${initialEncoderLabel} pipeline (${manifest.exportOptions.width}×${manifest.exportOptions.height} @ ${targetFps}fps)`,
+    });
+    pushJobEvent(
+      job,
+      'preparing',
+      `Pipeline ready: ${initialEncoderLabel} · ${manifest.exportOptions.width}×${manifest.exportOptions.height} @ ${targetFps}fps`
+    );
+
+    const hasSingleClipEdgeTransitions =
+      clips.length === 1 &&
+      ((clips[0].transitionInId && clips[0].transitionInId !== 'tr-cut') ||
+        (clips[0].transitionOutId && clips[0].transitionOutId !== 'tr-cut'));
+
+    if (clips.length === 1 && !hasSingleClipEdgeTransitions) {
+      const clip = clips[0];
+      const sourceFile =
+        resolvedSources[Math.min(clip.fileIndex, resolvedSources.length - 1)] ?? resolvedSources[0];
+      const sourceProbe =
+        sourceFile === resolvedSources[0]
+          ? primaryProbe
+          : await probeMediaFile(ffprobeBin, sourceFile.path, sourceFile.originalname);
+
+      const effectiveClip: VideoClipItem = {
+        ...clip,
+        muted: clip.muted || (!sourceProbe.hasAudio && !useReplacementAudio),
+      };
+      const clipEffDur = Math.max(0.2, computeClipEffectiveDurationSec(effectiveClip));
+
+      const parallelSlices = planParallelVideoClipSlices({
+        trimStartSec: effectiveClip.trimStartSec,
+        trimEndSec: effectiveClip.trimEndSec,
+        gpuBackend: targetBackend,
+        gpuUtilizationMode: gpuUtilMode,
+        formatId: spec.id,
+        speed: effectiveClip.speed,
+        reversed: effectiveClip.reversed,
+        deinterlace: manifest.exportOptions.deinterlace,
+      });
+
+      let parallelSucceeded = false;
+      if (parallelSlices.length >= 2) {
+        try {
+          const sliceExt = spec.extension === 'ts' ? 'ts' : 'mkv';
+          const slicePaths: string[] = new Array(parallelSlices.length);
+          const sliceState = parallelSlices.map((s) => ({
+            index: s.index,
+            label: `GPU Slice #${s.index + 1}`,
+            durationSec: Math.max(0.2, (s.trimEndSec - s.trimStartSec) / Math.max(0.1, effectiveClip.speed || 1)),
+            outTimeSec: 0,
+            frame: 0,
+            fps: 0,
+            speedX: 0,
+            bitrateKbps: 0,
+            bytes: 0,
+            done: false,
+          }));
+
+          const syncParallelSliceMetrics = () => {
+            if (!job) return;
+            const totalSliceDur = Math.max(
+              0.2,
+              sliceState.reduce((acc, s) => acc + s.durationSec, 0)
+            );
+            const encodedSec = sliceState.reduce(
+              (acc, s) => acc + Math.min(s.durationSec, s.done ? s.durationSec : s.outTimeSec),
+              0
+            );
+            const framesRendered = Math.min(
+              totalFrames,
+              sliceState.reduce((acc, s) => acc + s.frame, 0)
+            );
+            const activeFps = sliceState.reduce((acc, s) => acc + (s.done ? 0 : s.fps), 0);
+            const fallbackFps =
+              activeFps > 0 ? activeFps : sliceState.reduce((acc, s) => acc + s.fps, 0);
+            const activeSpeed = sliceState.reduce((acc, s) => acc + (s.done ? 0 : s.speedX), 0);
+            const fallbackSpeed =
+              activeSpeed > 0 ? activeSpeed : sliceState.reduce((acc, s) => acc + s.speedX, 0);
+            const outputBytes = sliceState.reduce((acc, s) => acc + s.bytes, 0);
+            const activeBitrates = sliceState.filter((s) => s.bitrateKbps > 0).map((s) => s.bitrateKbps);
+            const avgBitrate =
+              activeBitrates.length > 0
+                ? activeBitrates.reduce((a, b) => a + b, 0) / activeBitrates.length
+                : job.status.bitrateKbps;
+            const doneSlices = sliceState.filter((s) => s.done).length;
+            const ratio = Math.max(0, Math.min(1, encodedSec / totalSliceDur));
+            const pct = Number((6 + ratio * 86).toFixed(1));
+            const slices: VideoExportSliceStatus[] = sliceState.map((s) => ({
+              index: s.index,
+              label: s.label,
+              progressPct: s.done
+                ? 100
+                : Math.min(99, Math.round((s.outTimeSec / Math.max(0.2, s.durationSec)) * 100)),
+              fps: Number(s.fps.toFixed(1)),
+              speedX: Number(s.speedX.toFixed(2)),
+              done: s.done,
+            }));
+
+            updateJobTelemetry(job, {
+              phase: 'encoding',
+              progressPct: pct,
+              encodedDurationSec: encodedSec,
+              framesRendered,
+              currentFps: Number(fallbackFps.toFixed(1)),
+              speedX: Number(fallbackSpeed.toFixed(2)),
+              bitrateKbps: avgBitrate ?? null,
+              outputBytes,
+              parallelWorkers: parallelSlices.length,
+              activeSegmentLabel: `${parallelSlices.length}× Parallel GPU Slices (${doneSlices}/${parallelSlices.length} done)`,
+              statusMessage: `Encoding ${parallelSlices.length} parallel GPU slices with ${initialEncoderLabel}...`,
+              slices,
+            });
+          };
+
+          updateJobTelemetry(job, {
+            phase: 'encoding',
+            parallelWorkers: parallelSlices.length,
+            activeSegmentLabel: `${parallelSlices.length}× Parallel GPU Slices`,
+            statusMessage: `Launching ${parallelSlices.length} parallel GPU slices (${initialEncoderLabel})...`,
+          });
+          pushJobEvent(
+            job,
+            'encoding',
+            `Launched ${parallelSlices.length}× parallel GPU slices (${initialEncoderLabel})`
+          );
+
+          await Promise.all(
+            parallelSlices.map(async (slice) => {
+              const slicePath = path.join(workDir, `pslice-${slice.index}.${sliceExt}`);
+              const sliceClip: VideoClipItem = {
+                ...effectiveClip,
+                trimStartSec: slice.trimStartSec,
+                trimEndSec: slice.trimEndSec,
+                fadeInSec: slice.isFirst ? effectiveClip.fadeInSec : 0,
+                fadeOutSec: slice.isLast ? effectiveClip.fadeOutSec : 0,
+                muted: true,
+              };
+              const sliceArgs = buildVideoEditorFfmpegArgs({
+                inputPath: sourceFile.path,
+                outputPath: slicePath,
+                replacementAudioPath: null,
+                clip: sliceClip,
+                grade: manifest.grade,
+                transform: manifest.transform,
+                exportOptions: {
+                  ...manifest.exportOptions,
+                  replaceWithStudioAudio: false,
+                  audioFadeInSec: 0,
+                  audioFadeOutSec: 0,
+                },
+                gpuBackend: targetBackend,
+                gpuUtilizationMode: gpuUtilMode,
+              });
+              const cleanedSliceArgs: string[] = [];
+              for (let k = 0; k < sliceArgs.length; k++) {
+                if (
+                  sliceExt === 'mkv' &&
+                  (sliceArgs[k] === '-tag:v' || sliceArgs[k] === '-movflags') &&
+                  k + 1 < sliceArgs.length
+                ) {
+                  k += 1;
+                  continue;
+                }
+                cleanedSliceArgs.push(sliceArgs[k]);
+              }
+              const st = sliceState[slice.index];
+              const sliceRun = await runSpawnWithProgress(ffmpegBin, cleanedSliceArgs, {
+                timeoutMs: exportTimeoutMs,
+                activeProcs,
+                isCancelled,
+                onProgress: (sample) => {
+                  if (sample.outTimeSec !== null) st.outTimeSec = sample.outTimeSec;
+                  if (sample.frame !== null) st.frame = sample.frame;
+                  if (sample.fps !== null) st.fps = sample.fps;
+                  if (sample.speedX !== null) st.speedX = sample.speedX;
+                  if (sample.bitrateKbps !== null) st.bitrateKbps = sample.bitrateKbps;
+                  if (sample.totalSizeBytes !== null) st.bytes = sample.totalSizeBytes;
+                  if (sample.isEnd) st.done = true;
+                  syncParallelSliceMetrics();
+                },
+              });
+              if (sliceRun.cancelled || isCancelled()) {
+                throw new Error('Export cancelled.');
+              }
+              if (sliceRun.code !== 0) {
+                throw new Error(sliceRun.stderr.slice(-300) || `Slice ${slice.index} failed`);
+              }
+              st.done = true;
+              st.outTimeSec = st.durationSec;
+              syncParallelSliceMetrics();
+              slicePaths[slice.index] = slicePath;
+            })
+          );
+
+          if (isCancelled()) throw new Error('Export cancelled.');
+
+          updateJobTelemetry(job, {
+            phase: 'muxing',
+            progressPct: 93,
+            completedClips: 1,
+            activeSegmentLabel: 'Lossless Concat & Audio Mux',
+            statusMessage: `Muxing ${parallelSlices.length} GPU slices + mastering audio (${spec.shortLabel})...`,
+          });
+          pushJobEvent(job, 'muxing', `Joining ${parallelSlices.length} GPU slices & muxing audio stream`);
+
+          const concatListPath = path.join(workDir, 'pslice-concat.txt');
+          const concatLines = slicePaths
+            .map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
+            .join('\n');
+          await fs.promises.writeFile(concatListPath, `${concatLines}\n`, 'utf8');
+
+          const trimStart = Math.max(0, effectiveClip.trimStartSec);
+          const trimDur = Math.max(0.2, effectiveClip.trimEndSec - trimStart);
+          const effDur = computeClipEffectiveDurationSec(effectiveClip);
+          const concatArgs: string[] = [
+            '-y',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-f',
+            'concat',
+            '-safe',
+            '0',
+            '-i',
+            concatListPath,
+          ];
+
+          const hasAudioOut =
+            spec.supportsAudio && (useReplacementAudio || (!effectiveClip.muted && sourceProbe.hasAudio));
+          if (useReplacementAudio && audioFile?.path) {
+            concatArgs.push('-i', audioFile.path, '-map', '0:v:0', '-map', '1:a:0');
+          } else if (hasAudioOut) {
+            concatArgs.push(
+              '-ss',
+              trimStart.toFixed(3),
+              '-t',
+              trimDur.toFixed(3),
+              '-i',
+              sourceFile.path,
+              '-map',
+              '0:v:0',
+              '-map',
+              '1:a:0'
+            );
+          } else {
+            concatArgs.push('-map', '0:v:0');
+          }
+
+          concatArgs.push('-c:v', 'copy');
+          if (spec.id === 'mp4-hevc') {
+            concatArgs.push('-tag:v', 'hvc1');
+          }
+
+          if (hasAudioOut) {
+            const af = buildFfmpegAudioFilterChain({
+              speed: useReplacementAudio ? 1 : effectiveClip.speed,
+              reversed: false,
+              volumePct: useReplacementAudio ? 100 : effectiveClip.volumePct,
+              fadeInSec: Math.max(
+                useReplacementAudio ? 0 : effectiveClip.fadeInSec,
+                manifest.exportOptions.audioFadeInSec
+              ),
+              fadeOutSec: Math.max(
+                useReplacementAudio ? 0 : effectiveClip.fadeOutSec,
+                manifest.exportOptions.audioFadeOutSec
+              ),
+              clipEffectiveDurationSec: effDur,
+            });
+            if (af) concatArgs.push('-af', af);
+            if (spec.id === 'mov-studio') {
+              concatArgs.push('-c:a', 'pcm_s24le');
+            } else if (spec.id === 'mkv-hevc') {
+              concatArgs.push('-c:a', 'flac');
+            } else if (spec.id === 'ts-mpeg') {
+              concatArgs.push('-c:a', 'aac', '-b:a', '256k');
+            } else {
+              concatArgs.push('-c:a', 'aac', '-b:a', '320k');
+            }
+            concatArgs.push('-shortest');
+          } else {
+            concatArgs.push('-an');
+          }
+
+          if (spec.id === 'ts-mpeg') {
+            concatArgs.push('-f', 'mpegts');
+          } else if (spec.extension === 'mp4' || spec.extension === 'mov') {
+            concatArgs.push('-movflags', '+faststart');
+          }
+          concatArgs.push(outputPath);
+
+          const concatRun = await runSpawnWithProgress(ffmpegBin, concatArgs, {
+            timeoutMs: exportTimeoutMs,
+            activeProcs,
+            isCancelled,
+            onProgress: (sample) => {
+              if (!job) return;
+              const muxRatio =
+                sample.outTimeSec !== null
+                  ? Math.max(0, Math.min(1, sample.outTimeSec / Math.max(0.2, effDur)))
+                  : 0.5;
+              updateJobTelemetry(job, {
+                phase: 'muxing',
+                progressPct: Number((93 + muxRatio * 6).toFixed(1)),
+                outputBytes: sample.totalSizeBytes ?? job.status.outputBytes,
+              });
+            },
+          });
+          if (concatRun.cancelled || isCancelled()) throw new Error('Export cancelled.');
+          if (concatRun.code === 0) {
+            parallelSucceeded = true;
+          }
+        } catch (parallelErr) {
+          if (isCancelled()) throw parallelErr;
+          console.warn(
+            'Parallel GPU single-clip transcode fell back to single-pass encode:',
+            parallelErr
+          );
+          pushJobEvent(job, 'encoding', 'Stepping down to direct single-pass GPU encode');
+        }
+      }
+
+      if (!parallelSucceeded) {
+        const runSinglePass = async (backend: VideoEditorGpuBackend) => {
+          const encLabel = getVideoEditorGpuEncoderLabel(spec.id, backend);
+          updateJobTelemetry(job, {
+            phase: 'encoding',
+            backend,
+            encoderName: encLabel,
+            parallelWorkers: 1,
+            activeSegmentLabel: `Direct ${backend === 'cpu' ? 'CPU' : 'GPU'} Pass`,
+            slices: [],
+            statusMessage: `Encoding with ${encLabel} (${manifest.exportOptions.width}×${manifest.exportOptions.height} @ ${targetFps}fps)...`,
+          });
+          const args = buildVideoEditorFfmpegArgs({
+            inputPath: sourceFile.path,
+            outputPath,
+            replacementAudioPath: useReplacementAudio ? audioFile?.path ?? null : null,
+            clip: effectiveClip,
+            grade: manifest.grade,
+            transform: manifest.transform,
+            exportOptions: manifest.exportOptions,
+            gpuBackend: backend,
+            gpuUtilizationMode: gpuUtilMode,
+          });
+          return runSpawnWithProgress(ffmpegBin, args, {
+            timeoutMs: exportTimeoutMs,
+            activeProcs,
+            isCancelled,
+            onProgress: (sample) => {
+              if (!job) return;
+              const outSec = sample.outTimeSec ?? job.status.encodedDurationSec;
+              const ratio = Math.max(0, Math.min(1, outSec / clipEffDur));
+              updateJobTelemetry(job, {
+                phase: 'encoding',
+                progressPct: Number((6 + ratio * 92).toFixed(1)),
+                encodedDurationSec: Math.min(clipEffDur, outSec),
+                framesRendered: sample.frame ?? Math.round(outSec * targetFps),
+                currentFps: sample.fps !== null ? Number(sample.fps.toFixed(1)) : job.status.currentFps,
+                speedX: sample.speedX !== null ? Number(sample.speedX.toFixed(2)) : job.status.speedX,
+                bitrateKbps: sample.bitrateKbps ?? job.status.bitrateKbps,
+                outputBytes: sample.totalSizeBytes ?? job.status.outputBytes,
+                completedClips: sample.isEnd ? 1 : 0,
+              });
+            },
+          });
+        };
+
+        let run = await runSinglePass(targetBackend);
+        if (run.cancelled || isCancelled()) throw new Error('Export cancelled.');
+        if (run.code !== 0 && targetBackend !== 'cpu') {
+          usedBackend = 'cpu';
+          pushJobEvent(job, 'encoding', `Hardware encoder unavailable; falling back to CPU (${getVideoEditorGpuEncoderLabel(spec.id, 'cpu')})`);
+          run = await runSinglePass('cpu');
+        }
+        if (run.cancelled || isCancelled()) throw new Error('Export cancelled.');
+        if (run.code !== 0) {
+          throw new Error(
+            `FFmpeg multi-format export failed (${spec.shortLabel}): ${run.stderr.slice(-400) || run.error?.message || 'Unknown error'}`
+          );
+        }
+      }
+    } else {
+      const segPaths: string[] = new Array(clips.length);
+      const hasAnyAudio =
+        spec.supportsAudio && !useReplacementAudio && clips.some((c) => !c.muted);
+
+      const buildIntermediateCodecArgs = (backend: VideoEditorGpuBackend): string[] => {
+        switch (backend) {
+          case 'nvenc':
+            return [
+              '-c:v',
+              'h264_nvenc',
+              '-preset',
+              'p4',
+              '-tune',
+              'hq',
+              '-rc',
+              'vbr',
+              '-cq',
+              '18',
+              '-b:v',
+              '0',
+              '-surfaces',
+              gpuUtilMode === 'max-gpu' ? '32' : '16',
+              '-pix_fmt',
+              'yuv420p',
+            ];
+          case 'amf':
+            return [
+              '-c:v',
+              'h264_amf',
+              '-quality',
+              'balanced',
+              '-rc',
+              'cqp',
+              '-qp_i',
+              '18',
+              '-qp_p',
+              '20',
+              '-pix_fmt',
+              'yuv420p',
+            ];
+          case 'qsv':
+            return [
+              '-c:v',
+              'h264_qsv',
+              '-preset',
+              'fast',
+              '-global_quality',
+              '19',
+              '-pix_fmt',
+              'yuv420p',
+            ];
+          case 'videotoolbox':
+            return ['-c:v', 'h264_videotoolbox', '-q:v', '75', '-pix_fmt', 'yuv420p'];
+          case 'vaapi':
+            return ['-c:v', 'h264_vaapi', '-qp', '19', '-pix_fmt', 'yuv420p'];
+          default:
+            return [
+              '-c:v',
+              'libx264',
+              '-preset',
+              'veryfast',
+              '-crf',
+              '18',
+              '-pix_fmt',
+              'yuv420p',
+            ];
+        }
+      };
+
+      const segConcurrency = getVideoEditorMaxSegmentConcurrency(
+        targetBackend,
+        clips.length,
+        gpuUtilMode
+      );
+
+      const clipStates = clips.map((c, idx) => ({
+        index: idx,
+        label: c.name ? `Clip ${idx + 1}: ${c.name.slice(0, 18)}` : `Clip #${idx + 1}`,
+        durationSec: Math.max(0.2, computeClipEffectiveDurationSec(c)),
+        outTimeSec: 0,
+        frame: 0,
+        fps: 0,
+        speedX: 0,
+        bytes: 0,
+        done: false,
+      }));
+
+      const syncMultiClipStage1 = () => {
+        if (!job) return;
+        const totalDur = Math.max(
+          0.2,
+          clipStates.reduce((acc, s) => acc + s.durationSec, 0)
+        );
+        const encodedSec = clipStates.reduce(
+          (acc, s) => acc + Math.min(s.durationSec, s.done ? s.durationSec : s.outTimeSec),
+          0
+        );
+        const doneCount = clipStates.filter((s) => s.done).length;
+        const activeFps = clipStates.reduce((acc, s) => acc + (s.done ? 0 : s.fps), 0);
+        const activeSpeed = clipStates.reduce((acc, s) => acc + (s.done ? 0 : s.speedX), 0);
+        const frames = Math.min(
+          totalFrames,
+          clipStates.reduce((acc, s) => acc + s.frame, 0)
+        );
+        const ratio = Math.max(0, Math.min(1, encodedSec / totalDur));
+        const slices: VideoExportSliceStatus[] = clipStates.slice(0, 8).map((s) => ({
+          index: s.index,
+          label: s.label,
+          progressPct: s.done
+            ? 100
+            : Math.min(99, Math.round((s.outTimeSec / Math.max(0.2, s.durationSec)) * 100)),
+          fps: Number(s.fps.toFixed(1)),
+          speedX: Number(s.speedX.toFixed(2)),
+          done: s.done,
+        }));
+
+        updateJobTelemetry(job, {
+          phase: 'encoding',
+          progressPct: Number((6 + ratio * 52).toFixed(1)),
+          encodedDurationSec: encodedSec * 0.55,
+          framesRendered: Math.round(frames * 0.55),
+          currentFps: Number(activeFps.toFixed(1)),
+          speedX: Number((activeSpeed > 0 ? activeSpeed * 0.55 : job.status.speedX).toFixed(2)),
+          outputBytes: clipStates.reduce((acc, s) => acc + s.bytes, 0),
+          parallelWorkers: segConcurrency,
+          completedClips: doneCount,
+          activeSegmentLabel: `Pre-rendering Clips (${doneCount}/${clips.length})`,
+          statusMessage: `Rendering clip ${Math.min(clips.length, doneCount + 1)} of ${clips.length} (${segConcurrency}× parallel)...`,
+          slices,
+        });
+      };
+
+      pushJobEvent(
+        job,
+        'encoding',
+        `Rendering ${clips.length} timeline clip${clips.length === 1 ? '' : 's'} (${segConcurrency}× parallel workers)`
+      );
+
+      const renderClipSegment = async (i: number): Promise<void> => {
+        if (isCancelled()) throw new Error('Export cancelled.');
+        const clip = clips[i];
+        const sourceFile =
+          resolvedSources[Math.min(clip.fileIndex, resolvedSources.length - 1)] ?? resolvedSources[0];
+        const sourceProbe =
+          sourceFile === resolvedSources[0]
+            ? primaryProbe
+            : await probeMediaFile(ffprobeBin, sourceFile.path, sourceFile.originalname);
+
+        const segPath = path.join(workDir, `seg-${i}.mkv`);
+        const effDur = computeClipEffectiveDurationSec(clip);
+        const trimStart = Math.max(0, clip.trimStartSec);
+        const trimDur = Math.max(0.2, clip.trimEndSec - trimStart);
+
+        const vf = buildFfmpegVideoFilterChain({
+          grade: manifest.grade,
+          transform: manifest.transform,
+          vfxId: clip.vfxId,
+          vfxIds: clip.vfxIds,
+          speed: clip.speed,
+          reversed: clip.reversed,
+          fadeInSec: clip.fadeInSec,
+          fadeOutSec: clip.fadeOutSec,
+          clipEffectiveDurationSec: effDur,
+          width: manifest.exportOptions.width,
+          height: manifest.exportOptions.height,
+          fps: manifest.exportOptions.fps,
+          deinterlace: manifest.exportOptions.deinterlace,
+          denoise: manifest.exportOptions.denoise,
+          stabilizeGuard: manifest.exportOptions.stabilizeGuard,
+        });
+
+        const buildSegArgs = (backend: VideoEditorGpuBackend): string[] => {
+          const segArgs: string[] = [
+            '-y',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            ...buildHardwareDecodePreInputArgs(backend, gpuUtilMode),
+            '-ss',
+            trimStart.toFixed(3),
+            '-t',
+            trimDur.toFixed(3),
+            '-i',
+            sourceFile.path,
+          ];
+
+          const includeSegAudio = hasAnyAudio && sourceProbe.hasAudio && !clip.muted;
+          if (hasAnyAudio && !includeSegAudio) {
+            segArgs.push(
+              '-f',
+              'lavfi',
+              '-t',
+              effDur.toFixed(3),
+              '-i',
+              'anullsrc=channel_layout=stereo:sample_rate=48000',
+              '-map',
+              '0:v:0',
+              '-map',
+              '1:a:0'
+            );
+          } else {
+            segArgs.push('-map', '0:v:0');
+            if (includeSegAudio) segArgs.push('-map', '0:a:0');
+          }
+
+          segArgs.push('-vf', vf, ...buildIntermediateCodecArgs(backend));
+
+          if (hasAnyAudio) {
+            if (includeSegAudio) {
+              const af = buildFfmpegAudioFilterChain({
+                speed: clip.speed,
+                reversed: clip.reversed,
+                volumePct: clip.volumePct,
+                fadeInSec: clip.fadeInSec,
+                fadeOutSec: clip.fadeOutSec,
+                clipEffectiveDurationSec: effDur,
+              });
+              if (af) segArgs.push('-af', af);
+            }
+            segArgs.push('-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2', '-shortest');
+          } else {
+            segArgs.push('-an');
+          }
+
+          segArgs.push(segPath);
+          return segArgs;
+        };
+
+        const st = clipStates[i];
+        const onSegProgress = (sample: FfmpegProgressSample) => {
+          if (sample.outTimeSec !== null) st.outTimeSec = sample.outTimeSec;
+          if (sample.frame !== null) st.frame = sample.frame;
+          if (sample.fps !== null) st.fps = sample.fps;
+          if (sample.speedX !== null) st.speedX = sample.speedX;
+          if (sample.totalSizeBytes !== null) st.bytes = sample.totalSizeBytes;
+          if (sample.isEnd) st.done = true;
+          syncMultiClipStage1();
+        };
+
+        let segRun = await runSpawnWithProgress(ffmpegBin, buildSegArgs(targetBackend), {
+          timeoutMs: exportTimeoutMs,
+          activeProcs,
+          isCancelled,
+          onProgress: onSegProgress,
+        });
+        if (segRun.cancelled || isCancelled()) throw new Error('Export cancelled.');
+        if (segRun.code !== 0 && targetBackend !== 'cpu') {
+          usedBackend = 'cpu';
+          segRun = await runSpawnWithProgress(ffmpegBin, buildSegArgs('cpu'), {
+            timeoutMs: exportTimeoutMs,
+            activeProcs,
+            isCancelled,
+            onProgress: onSegProgress,
+          });
+        }
+        if (segRun.cancelled || isCancelled()) throw new Error('Export cancelled.');
+        if (segRun.code !== 0) {
+          throw new Error(
+            `Segment ${i + 1} render failed: ${segRun.stderr.slice(-300) || segRun.error?.message}`
+          );
+        }
+        st.done = true;
+        st.outTimeSec = st.durationSec;
+        syncMultiClipStage1();
+        segPaths[i] = segPath;
+      };
+
+      let nextSegIdx = 0;
+      const runSegWorker = async () => {
+        while (nextSegIdx < clips.length) {
+          if (isCancelled()) return;
+          const idx = nextSegIdx;
+          nextSegIdx += 1;
+          await renderClipSegment(idx);
+        }
+      };
+      await Promise.all(Array.from({ length: segConcurrency }, () => runSegWorker()));
+      if (isCancelled()) throw new Error('Export cancelled.');
+
+      const segDurations: number[] = [];
+      for (let i = 0; i < segPaths.length; i++) {
+        const segProbe = await probeMediaFile(ffprobeBin, segPaths[i], `seg-${i}.mkv`);
+        segDurations.push(
+          Math.max(0.2, segProbe.durationSec || computeClipEffectiveDurationSec(clips[i]))
+        );
+      }
+
+      const transitionGraph = buildFfmpegXfadeFilterGraph(
+        clips.map((c, idx) => ({
+          durationSec: segDurations[idx] ?? computeClipEffectiveDurationSec(c),
+          transitionInId: c.transitionInId,
+          transitionDurationSec: c.transitionDurationSec,
+          transitionOutId: c.transitionOutId,
+          transitionOutDurationSec: c.transitionOutDurationSec,
+        })),
+        Boolean(hasAnyAudio && spec.supportsAudio && !useReplacementAudio),
+        {
+          width: manifest.exportOptions.width,
+          height: manifest.exportOptions.height,
+          fps: manifest.exportOptions.fps,
+        }
+      );
+
+      const finalTotalDur = Math.max(
+        0.2,
+        segDurations.reduce((a, b) => a + b, 0)
+      );
+      const finalPhase: VideoExportPhase = transitionGraph.hasTransitions ? 'transitions' : 'muxing';
+      pushJobEvent(
+        job,
+        finalPhase,
+        transitionGraph.hasTransitions
+          ? `Compositing transitions & mastering ${spec.shortLabel} (${getVideoEditorGpuEncoderLabel(spec.id, targetBackend)})`
+          : `Concatenating ${clips.length} clips & mastering ${spec.shortLabel}`
+      );
+
+      const buildFinalPassArgs = async (backend: VideoEditorGpuBackend): Promise<string[]> => {
+        const finalArgs: string[] = [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          ...buildHardwareDecodePreInputArgs(backend, gpuUtilMode),
+        ];
+
+        if (transitionGraph.hasTransitions) {
+          for (const p of segPaths) {
+            finalArgs.push('-i', p);
+          }
+          const audioInputIdx = segPaths.length;
+          if (useReplacementAudio && audioFile?.path) {
+            finalArgs.push('-i', audioFile.path);
+          }
+
+          let filterComplex = transitionGraph.filterComplex;
+          let videoMap = transitionGraph.videoOutLabel;
+          if (spec.id === 'gif-hq') {
+            filterComplex += `;${videoMap}fps=${Math.min(24, manifest.exportOptions.fps)},split[gs0][gs1];[gs0]palettegen=max_colors=256:stats_mode=diff[gp];[gs1][gp]paletteuse=dither=floyd_steinberg[gout]`;
+            videoMap = '[gout]';
+          }
+
+          finalArgs.push('-filter_complex', filterComplex, '-map', videoMap);
+
+          if (useReplacementAudio && audioFile?.path) {
+            finalArgs.push('-map', `${audioInputIdx}:a:0`, '-shortest');
+          } else if (transitionGraph.audioOutLabel && spec.supportsAudio) {
+            finalArgs.push('-map', transitionGraph.audioOutLabel);
+          } else {
+            finalArgs.push('-an');
+          }
+        } else {
+          const concatListPath = path.join(workDir, 'concat.txt');
+          const concatLines = segPaths
+            .map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
+            .join('\n');
+          await fs.promises.writeFile(concatListPath, `${concatLines}\n`, 'utf8');
+
+          finalArgs.push('-f', 'concat', '-safe', '0', '-i', concatListPath);
+
+          if (useReplacementAudio && audioFile?.path) {
+            finalArgs.push('-i', audioFile.path, '-map', '0:v:0', '-map', '1:a:0', '-shortest');
+          } else {
+            finalArgs.push('-map', '0:v:0');
+            if (hasAnyAudio && spec.supportsAudio) {
+              finalArgs.push('-map', '0:a:0?');
+            } else {
+              finalArgs.push('-an');
+            }
+          }
+
+          if (spec.id === 'gif-hq') {
+            finalArgs.push(
+              '-vf',
+              `fps=${Math.min(24, manifest.exportOptions.fps)},split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=floyd_steinberg`
+            );
+          }
+        }
+
+        const codecArgs = buildFormatOutputCodecArgs(
+          spec.id,
+          manifest.exportOptions.bitrateMbps,
+          manifest.exportOptions.fps,
+          backend,
+          gpuUtilMode
+        );
+        const omitAudioCodec = !spec.supportsAudio || (!hasAnyAudio && !useReplacementAudio);
+        if (omitAudioCodec) {
+          for (let i = 0; i < codecArgs.length; i++) {
+            if (codecArgs[i] === '-c:a' || codecArgs[i] === '-b:a') {
+              i += 1;
+              continue;
+            }
+            finalArgs.push(codecArgs[i]);
+          }
+        } else {
+          finalArgs.push(...codecArgs);
+        }
+
+        finalArgs.push(outputPath);
+        return finalArgs;
+      };
+
+      const runFinalPass = async (backend: VideoEditorGpuBackend) => {
+        const encLabel = getVideoEditorGpuEncoderLabel(spec.id, backend);
+        updateJobTelemetry(job, {
+          phase: finalPhase,
+          backend,
+          encoderName: encLabel,
+          activeSegmentLabel: transitionGraph.hasTransitions
+            ? 'Transition Composite & Master Encode'
+            : 'Final Master Encode & Mux',
+          statusMessage: transitionGraph.hasTransitions
+            ? `Compositing transitions & encoding master (${encLabel})...`
+            : `Mastering final ${spec.shortLabel} (${encLabel})...`,
+        });
+        return runSpawnWithProgress(ffmpegBin, await buildFinalPassArgs(backend), {
+          timeoutMs: exportTimeoutMs,
+          activeProcs,
+          isCancelled,
+          onProgress: (sample) => {
+            if (!job) return;
+            const outSec = sample.outTimeSec ?? 0;
+            const ratio = Math.max(0, Math.min(1, outSec / finalTotalDur));
+            updateJobTelemetry(job, {
+              phase: finalPhase,
+              progressPct: Number((58 + ratio * 41).toFixed(1)),
+              encodedDurationSec: Math.min(totalTimelineSec, totalTimelineSec * (0.55 + ratio * 0.45)),
+              framesRendered: Math.min(
+                totalFrames,
+                sample.frame ?? Math.round(totalFrames * (0.55 + ratio * 0.45))
+              ),
+              currentFps: sample.fps !== null ? Number(sample.fps.toFixed(1)) : job.status.currentFps,
+              speedX: sample.speedX !== null ? Number(sample.speedX.toFixed(2)) : job.status.speedX,
+              bitrateKbps: sample.bitrateKbps ?? job.status.bitrateKbps,
+              outputBytes: sample.totalSizeBytes ?? job.status.outputBytes,
+            });
+          },
+        });
+      };
+
+      let finalRun = await runFinalPass(targetBackend);
+      if (finalRun.cancelled || isCancelled()) throw new Error('Export cancelled.');
+      if (finalRun.code !== 0 && targetBackend !== 'cpu') {
+        usedBackend = 'cpu';
+        pushJobEvent(job, finalPhase, `Hardware master encoder fallback → CPU (${getVideoEditorGpuEncoderLabel(spec.id, 'cpu')})`);
+        finalRun = await runFinalPass('cpu');
+      }
+      if (finalRun.cancelled || isCancelled()) throw new Error('Export cancelled.');
+      if (finalRun.code !== 0) {
+        throw new Error(
+          `Final multi-format export failed (${spec.shortLabel}): ${finalRun.stderr.slice(-400) || finalRun.error?.message}`
+        );
+      }
+    }
+
+    const stat = await fs.promises.stat(outputPath);
+    if (!stat || stat.size < 256) {
+      throw new Error('Exported video file was empty.');
+    }
+
+    const encoderLabel = getVideoEditorGpuEncoderLabel(spec.id, usedBackend);
+    return {
+      outputPath,
+      spec,
+      clipsCount: clips.length,
+      usedBackend,
+      encoderLabel,
+      sizeBytes: stat.size,
+    };
+  };
+
+  /**
+   * POST /api/video-editor/export/start
+   * Launches a tracked background FFmpeg video export job with real-time ETA, FPS,
+   * speed factor, live bitrate, output size, parallel slice breakdown, and cancel support.
+   */
+  app.post(
+    '/api/video-editor/export/start',
+    upload.fields([
+      { name: 'video', maxCount: 128 },
+      { name: 'videos', maxCount: 128 },
+      { name: 'audio', maxCount: 1 },
+    ]),
+    async (req: Request, res: Response) => {
+      pruneVideoExportJobs();
+      const manifest = sanitizeManifest(req.body?.manifest);
+      const { uploadedVideoFiles, audioFile, resolvedSources } = resolveRequestVideoSources(
+        req,
+        manifest
+      );
 
       if (resolvedSources.length === 0) {
+        for (const f of uploadedVideoFiles) {
+          void fs.promises.unlink(f.path).catch(() => undefined);
+        }
+        if (audioFile?.path) void fs.promises.unlink(audioFile.path).catch(() => undefined);
+        res.status(400).json({ error: 'No source video provided for Video Editor export.' });
+        return;
+      }
+
+      const jobId = crypto.randomUUID();
+      const workDir = path.join(os.tmpdir(), `trgvc-vedit-job-${jobId}`);
+      const spec = getVideoEditorFormatSpec(manifest.exportOptions.formatId);
+      const outputPath = path.join(workDir, `output.${spec.extension}`);
+      const totalClips = Math.max(1, manifest.clips.length);
+      const initialDurationSec = Math.max(
+        1,
+        manifest.clips.reduce((acc, c) => acc + Math.max(0.2, computeClipEffectiveDurationSec(c)), 0)
+      );
+      const targetFps = Math.max(1, manifest.exportOptions.fps || 30);
+      const initialEst = estimatePreExportVideoRender({
+        durationSec: initialDurationSec,
+        width: manifest.exportOptions.width,
+        height: manifest.exportOptions.height,
+        fps: targetFps,
+        bitrateMbps: manifest.exportOptions.bitrateMbps,
+        backend: manifest.gpuAcceleration ? 'nvenc' : 'cpu',
+        gpuUtilizationMode: manifest.gpuUtilizationMode,
+        clipCount: totalClips,
+        hasTransitions: manifest.clips.some(
+          (c) =>
+            (c.transitionInId && c.transitionInId !== 'tr-cut') ||
+            (c.transitionOutId && c.transitionOutId !== 'tr-cut')
+        ),
+      });
+
+      const jobRecord: VideoExportJobRecord = {
+        jobId,
+        workDir,
+        outputPath,
+        mimeType: spec.mimeType,
+        filename: manifest.filename,
+        formatId: spec.id,
+        clipCount: totalClips,
+        uploadedFiles: uploadedVideoFiles,
+        audioFile,
+        activeProcs: new Set(),
+        cancelled: false,
+        cleaned: false,
+        startedAtMs: Date.now(),
+        completedAtMs: null,
+        lastAccessMs: Date.now(),
+        status: {
+          jobId,
+          phase: 'preparing',
+          statusMessage: 'Starting hardware video export job...',
+          progressPct: 1,
+          elapsedSec: 0,
+          etaSec: initialEst.estimatedRenderSec,
+          totalDurationSec: initialDurationSec,
+          encodedDurationSec: 0,
+          framesRendered: 0,
+          totalFrames: initialEst.estimatedTotalFrames,
+          currentFps: 0,
+          speedX: 0,
+          bitrateKbps: null,
+          outputBytes: 0,
+          estimatedTotalBytes: initialEst.estimatedOutputBytes,
+          encoderName: getVideoEditorGpuEncoderLabel(spec.id, manifest.gpuAcceleration ? 'nvenc' : 'cpu'),
+          backend: manifest.gpuAcceleration ? 'nvenc' : 'cpu',
+          gpuUtilizationMode: manifest.gpuUtilizationMode,
+          parallelWorkers: 1,
+          activeSegmentLabel: 'Preparing sources',
+          completedClips: 0,
+          totalClips,
+          slices: [],
+          resolutionLabel: `${manifest.exportOptions.width}×${manifest.exportOptions.height}`,
+          targetFps,
+          formatLabel: spec.shortLabel,
+          filename: manifest.filename,
+          downloadUrl: null,
+          error: null,
+          events: [{ elapsedSec: 0, phase: 'preparing', message: 'Export job queued' }],
+        },
+      };
+
+      activeVideoExportJobs.set(jobId, jobRecord);
+
+      void executeVideoEditorRender({
+        manifest,
+        resolvedSources,
+        audioFile,
+        workDir,
+        job: jobRecord,
+      })
+        .then((result) => {
+          if (jobRecord.cancelled) {
+            cleanupVideoExportJobFiles(jobRecord);
+            return;
+          }
+          jobRecord.outputPath = result.outputPath;
+          jobRecord.clipCount = result.clipsCount;
+          jobRecord.completedAtMs = Date.now();
+          jobRecord.lastAccessMs = Date.now();
+          const finalElapsed = Math.max(0.1, (jobRecord.completedAtMs - jobRecord.startedAtMs) / 1000);
+          const avgSpeedX = Number((jobRecord.status.totalDurationSec / finalElapsed).toFixed(2));
+          const avgFps = Number((jobRecord.status.totalFrames / finalElapsed).toFixed(1));
+          jobRecord.status = {
+            ...jobRecord.status,
+            phase: 'done',
+            progressPct: 100,
+            elapsedSec: finalElapsed,
+            etaSec: 0,
+            encodedDurationSec: jobRecord.status.totalDurationSec,
+            framesRendered: jobRecord.status.totalFrames,
+            currentFps: jobRecord.status.currentFps > 0 ? jobRecord.status.currentFps : avgFps,
+            speedX: avgSpeedX > 0 ? avgSpeedX : jobRecord.status.speedX,
+            outputBytes: result.sizeBytes,
+            encoderName: result.encoderLabel,
+            backend: result.usedBackend,
+            completedClips: result.clipsCount,
+            activeSegmentLabel: 'Export Complete',
+            statusMessage: `Export complete · ${result.encoderLabel}`,
+            downloadUrl: `/api/video-editor/export/${jobId}/download`,
+            error: null,
+          };
+          pushJobEvent(
+            jobRecord,
+            'done',
+            `Verified ${result.spec.shortLabel} master (${(result.sizeBytes / (1024 * 1024)).toFixed(1)} MB) in ${finalElapsed.toFixed(1)}s`
+          );
+          // Clean up uploaded source temp files early while retaining outputPath for download
+          for (const f of jobRecord.uploadedFiles) {
+            void fs.promises.unlink(f.path).catch(() => undefined);
+          }
+          jobRecord.uploadedFiles = [];
+          if (jobRecord.audioFile?.path) {
+            void fs.promises.unlink(jobRecord.audioFile.path).catch(() => undefined);
+            jobRecord.audioFile = null;
+          }
+        })
+        .catch((err) => {
+          if (jobRecord.cancelled) {
+            jobRecord.status.phase = 'cancelled';
+            jobRecord.status.statusMessage = 'Export cancelled by user.';
+            cleanupVideoExportJobFiles(jobRecord);
+            return;
+          }
+          const message = err instanceof Error ? err.message : 'Video Editor export failed.';
+          jobRecord.completedAtMs = Date.now();
+          jobRecord.lastAccessMs = Date.now();
+          jobRecord.status.phase = 'error';
+          jobRecord.status.error = message;
+          jobRecord.status.statusMessage = message;
+          jobRecord.status.etaSec = null;
+          pushJobEvent(jobRecord, 'error', message);
+          cleanupVideoExportJobFiles(jobRecord);
+        });
+
+      res.status(202).json({
+        jobId,
+        status: jobRecord.status,
+      });
+    }
+  );
+
+  /**
+   * GET /api/video-editor/export/:jobId/status
+   * Returns live FFmpeg export progress, ETA, FPS, speed factor, output bytes, and events.
+   */
+  app.get('/api/video-editor/export/:jobId/status', (req: Request, res: Response) => {
+    const jobId = String(req.params.jobId || '');
+    if (!UUID_REGEX.test(jobId)) {
+      res.status(400).json({ error: 'Invalid export job ID.' });
+      return;
+    }
+    const job = activeVideoExportJobs.get(jobId);
+    if (!job) {
+      res.status(404).json({ error: 'Video export job not found or expired.' });
+      return;
+    }
+    job.lastAccessMs = Date.now();
+    if (
+      job.status.phase !== 'done' &&
+      job.status.phase !== 'error' &&
+      job.status.phase !== 'cancelled'
+    ) {
+      job.status.elapsedSec = Math.max(0, (Date.now() - job.startedAtMs) / 1000);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(job.status);
+  });
+
+  /**
+   * POST /api/video-editor/export/:jobId/cancel
+   * Immediately terminates all active FFmpeg processes for the export job and frees temp files.
+   */
+  app.post('/api/video-editor/export/:jobId/cancel', (req: Request, res: Response) => {
+    const jobId = String(req.params.jobId || '');
+    if (!UUID_REGEX.test(jobId)) {
+      res.status(400).json({ error: 'Invalid export job ID.' });
+      return;
+    }
+    const job = activeVideoExportJobs.get(jobId);
+    if (!job) {
+      res.json({ cancelled: true });
+      return;
+    }
+    job.cancelled = true;
+    job.lastAccessMs = Date.now();
+    job.status.phase = 'cancelled';
+    job.status.statusMessage = 'Export cancelled.';
+    job.status.etaSec = null;
+    pushJobEvent(job, 'cancelled', 'Export cancelled by user');
+    cleanupVideoExportJobFiles(job);
+    res.json({ cancelled: true });
+  });
+
+  /**
+   * GET /api/video-editor/export/:jobId/download
+   * Streams the finalized exported video directly from disk without buffering in browser RAM.
+   */
+  app.get('/api/video-editor/export/:jobId/download', async (req: Request, res: Response) => {
+    const jobId = String(req.params.jobId || '');
+    if (!UUID_REGEX.test(jobId)) {
+      res.status(400).json({ error: 'Invalid export job ID.' });
+      return;
+    }
+    const job = activeVideoExportJobs.get(jobId);
+    if (!job || job.status.phase !== 'done' || !fs.existsSync(job.outputPath)) {
+      res.status(404).json({ error: 'Exported video file is not ready or has expired.' });
+      return;
+    }
+    try {
+      job.lastAccessMs = Date.now();
+      const stat = await fs.promises.stat(job.outputPath);
+      res.setHeader('Content-Type', job.mimeType);
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Content-Disposition', `attachment; filename="${job.filename}"`);
+      res.setHeader('X-Video-Editor-Format', job.formatId);
+      res.setHeader('X-Video-Editor-Clips', String(job.clipCount));
+      res.setHeader('X-Video-Encoder-Backend', job.status.backend);
+      res.setHeader('X-Video-Encoder-Name', job.status.encoderName);
+      const stream = fs.createReadStream(job.outputPath);
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+      });
+      stream.pipe(res);
+    } catch {
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Failed to stream exported video file.' });
+      }
+    }
+  });
+
+  /**
+   * POST /api/video-editor/export
+   * Backwards-compatible synchronous multi-format export endpoint.
+   */
+  app.post(
+    '/api/video-editor/export',
+    upload.fields([
+      { name: 'video', maxCount: 128 },
+      { name: 'videos', maxCount: 128 },
+      { name: 'audio', maxCount: 1 },
+    ]),
+    async (req: Request, res: Response) => {
+      const manifest = sanitizeManifest(req.body?.manifest);
+      const { uploadedVideoFiles, audioFile, resolvedSources } = resolveRequestVideoSources(
+        req,
+        manifest
+      );
+
+      if (resolvedSources.length === 0) {
+        for (const f of uploadedVideoFiles) {
+          void fs.promises.unlink(f.path).catch(() => undefined);
+        }
         if (audioFile?.path) void fs.promises.unlink(audioFile.path).catch(() => undefined);
         res.status(400).json({ error: 'No source video provided for Video Editor export.' });
         return;
@@ -1218,612 +2681,23 @@ export function registerVideoEditorRoutes(
       };
 
       try {
-        await fs.promises.mkdir(workDir, { recursive: true });
-        const spec = getVideoEditorFormatSpec(manifest.exportOptions.formatId);
-        const outputPath = path.join(workDir, `output.${spec.extension}`);
+        const result = await executeVideoEditorRender({
+          manifest,
+          resolvedSources,
+          audioFile,
+          workDir,
+          job: null,
+        });
 
-        const primaryProbe = await probeMediaFile(
-          ffprobeBin,
-          resolvedSources[0].path,
-          resolvedSources[0].originalname
-        );
-
-        const clips: VideoClipItem[] =
-          manifest.clips.length > 0
-            ? manifest.clips
-            : [
-                {
-                  id: 'clip-0',
-                  name: resolvedSources[0].originalname || 'Clip 1',
-                  sourceKind: 'upload',
-                  fileIndex: 0,
-                  sourceDurationSec: primaryProbe.durationSec,
-                  trimStartSec: 0,
-                  trimEndSec: primaryProbe.durationSec,
-                  speed: 1,
-                  reversed: false,
-                  volumePct: 100,
-                  muted: !primaryProbe.hasAudio,
-                  fadeInSec: 0,
-                  fadeOutSec: 0,
-                  transitionInId: 'tr-cut',
-                  transitionDurationSec: 0.5,
-                  vfxId: 'vfx-none',
-                  colorTag: '#31a8ff',
-                },
-              ];
-
-        const useReplacementAudio = Boolean(
-          spec.supportsAudio && manifest.exportOptions.replaceWithStudioAudio && audioFile?.path
-        );
-
-        const exportTimeoutMs = 30 * 60 * 1000; // 30 min timeout for large 2K/4K/RAW renders
-        const detectedBackend = (await resolveActiveGpuBackend()) as VideoEditorGpuBackend;
-        const targetBackend: VideoEditorGpuBackend = manifest.gpuAcceleration
-          ? detectedBackend
-          : 'cpu';
-        const gpuUtilMode = manifest.gpuUtilizationMode;
-        let usedBackend: VideoEditorGpuBackend = targetBackend;
-
-        const hasSingleClipEdgeTransitions =
-          clips.length === 1 &&
-          ((clips[0].transitionInId && clips[0].transitionInId !== 'tr-cut') ||
-            (clips[0].transitionOutId && clips[0].transitionOutId !== 'tr-cut'));
-
-        if (clips.length === 1 && !hasSingleClipEdgeTransitions) {
-          const clip = clips[0];
-          const sourceFile =
-            resolvedSources[Math.min(clip.fileIndex, resolvedSources.length - 1)] ?? resolvedSources[0];
-          const sourceProbe =
-            sourceFile === resolvedSources[0]
-              ? primaryProbe
-              : await probeMediaFile(ffprobeBin, sourceFile.path, sourceFile.originalname);
-
-          const effectiveClip: VideoClipItem = {
-            ...clip,
-            muted: clip.muted || (!sourceProbe.hasAudio && !useReplacementAudio),
-          };
-
-          const parallelSlices = planParallelVideoClipSlices({
-            trimStartSec: effectiveClip.trimStartSec,
-            trimEndSec: effectiveClip.trimEndSec,
-            gpuBackend: targetBackend,
-            gpuUtilizationMode: gpuUtilMode,
-            formatId: spec.id,
-            speed: effectiveClip.speed,
-            reversed: effectiveClip.reversed,
-            deinterlace: manifest.exportOptions.deinterlace,
-          });
-
-          let parallelSucceeded = false;
-          if (parallelSlices.length >= 2) {
-            try {
-              const sliceExt = spec.extension === 'ts' ? 'ts' : 'mkv';
-              const slicePaths: string[] = new Array(parallelSlices.length);
-              await Promise.all(
-                parallelSlices.map(async (slice) => {
-                  const slicePath = path.join(workDir, `pslice-${slice.index}.${sliceExt}`);
-                  const sliceClip: VideoClipItem = {
-                    ...effectiveClip,
-                    trimStartSec: slice.trimStartSec,
-                    trimEndSec: slice.trimEndSec,
-                    fadeInSec: slice.isFirst ? effectiveClip.fadeInSec : 0,
-                    fadeOutSec: slice.isLast ? effectiveClip.fadeOutSec : 0,
-                    // Encode video-only slices in parallel; mux pristine continuous audio once on concat
-                    muted: true,
-                  };
-                  const sliceArgs = buildVideoEditorFfmpegArgs({
-                    inputPath: sourceFile.path,
-                    outputPath: slicePath,
-                    replacementAudioPath: null,
-                    clip: sliceClip,
-                    grade: manifest.grade,
-                    transform: manifest.transform,
-                    exportOptions: {
-                      ...manifest.exportOptions,
-                      replaceWithStudioAudio: false,
-                      audioFadeInSec: 0,
-                      audioFadeOutSec: 0,
-                    },
-                    gpuBackend: targetBackend,
-                    gpuUtilizationMode: gpuUtilMode,
-                  });
-                  // Strip MP4-only -tag:v hvc1 & -movflags +faststart for intermediate Matroska slices
-                  const cleanedSliceArgs: string[] = [];
-                  for (let k = 0; k < sliceArgs.length; k++) {
-                    if (
-                      sliceExt === 'mkv' &&
-                      (sliceArgs[k] === '-tag:v' || sliceArgs[k] === '-movflags') &&
-                      k + 1 < sliceArgs.length
-                    ) {
-                      k += 1;
-                      continue;
-                    }
-                    cleanedSliceArgs.push(sliceArgs[k]);
-                  }
-                  const sliceRun = await runSpawnCapture(ffmpegBin, cleanedSliceArgs, exportTimeoutMs);
-                  if (sliceRun.code !== 0) {
-                    throw new Error(sliceRun.stderr.slice(-300) || `Slice ${slice.index} failed`);
-                  }
-                  slicePaths[slice.index] = slicePath;
-                })
-              );
-
-              const concatListPath = path.join(workDir, 'pslice-concat.txt');
-              const concatLines = slicePaths
-                .map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
-                .join('\n');
-              await fs.promises.writeFile(concatListPath, `${concatLines}\n`, 'utf8');
-
-              const trimStart = Math.max(0, effectiveClip.trimStartSec);
-              const trimDur = Math.max(0.2, effectiveClip.trimEndSec - trimStart);
-              const effDur = computeClipEffectiveDurationSec(effectiveClip);
-              const concatArgs: string[] = [
-                '-y',
-                '-hide_banner',
-                '-loglevel',
-                'error',
-                '-f',
-                'concat',
-                '-safe',
-                '0',
-                '-i',
-                concatListPath,
-              ];
-
-              const hasAudioOut =
-                spec.supportsAudio && (useReplacementAudio || (!effectiveClip.muted && sourceProbe.hasAudio));
-              if (useReplacementAudio && audioFile?.path) {
-                concatArgs.push('-i', audioFile.path, '-map', '0:v:0', '-map', '1:a:0');
-              } else if (hasAudioOut) {
-                concatArgs.push(
-                  '-ss',
-                  trimStart.toFixed(3),
-                  '-t',
-                  trimDur.toFixed(3),
-                  '-i',
-                  sourceFile.path,
-                  '-map',
-                  '0:v:0',
-                  '-map',
-                  '1:a:0'
-                );
-              } else {
-                concatArgs.push('-map', '0:v:0');
-              }
-
-              concatArgs.push('-c:v', 'copy');
-              if (spec.id === 'mp4-hevc') {
-                concatArgs.push('-tag:v', 'hvc1');
-              }
-
-              if (hasAudioOut) {
-                const af = buildFfmpegAudioFilterChain({
-                  speed: useReplacementAudio ? 1 : effectiveClip.speed,
-                  reversed: false,
-                  volumePct: useReplacementAudio ? 100 : effectiveClip.volumePct,
-                  fadeInSec: Math.max(
-                    useReplacementAudio ? 0 : effectiveClip.fadeInSec,
-                    manifest.exportOptions.audioFadeInSec
-                  ),
-                  fadeOutSec: Math.max(
-                    useReplacementAudio ? 0 : effectiveClip.fadeOutSec,
-                    manifest.exportOptions.audioFadeOutSec
-                  ),
-                  clipEffectiveDurationSec: effDur,
-                });
-                if (af) concatArgs.push('-af', af);
-                if (spec.id === 'mov-studio') {
-                  concatArgs.push('-c:a', 'pcm_s24le');
-                } else if (spec.id === 'mkv-hevc') {
-                  concatArgs.push('-c:a', 'flac');
-                } else if (spec.id === 'ts-mpeg') {
-                  concatArgs.push('-c:a', 'aac', '-b:a', '256k');
-                } else {
-                  concatArgs.push('-c:a', 'aac', '-b:a', '320k');
-                }
-                concatArgs.push('-shortest');
-              } else {
-                concatArgs.push('-an');
-              }
-
-              if (spec.id === 'ts-mpeg') {
-                concatArgs.push('-f', 'mpegts');
-              } else if (spec.extension === 'mp4' || spec.extension === 'mov') {
-                concatArgs.push('-movflags', '+faststart');
-              }
-              concatArgs.push(outputPath);
-
-              const concatRun = await runSpawnCapture(ffmpegBin, concatArgs, exportTimeoutMs);
-              if (concatRun.code === 0) {
-                parallelSucceeded = true;
-              }
-            } catch (parallelErr) {
-              console.warn(
-                'Parallel GPU single-clip transcode fell back to single-pass encode:',
-                parallelErr
-              );
-            }
-          }
-
-          if (!parallelSucceeded) {
-            const args = buildVideoEditorFfmpegArgs({
-              inputPath: sourceFile.path,
-              outputPath,
-              replacementAudioPath: useReplacementAudio ? audioFile?.path ?? null : null,
-              clip: effectiveClip,
-              grade: manifest.grade,
-              transform: manifest.transform,
-              exportOptions: manifest.exportOptions,
-              gpuBackend: targetBackend,
-              gpuUtilizationMode: gpuUtilMode,
-            });
-
-            let run = await runSpawnCapture(ffmpegBin, args, exportTimeoutMs);
-            if (run.code !== 0 && targetBackend !== 'cpu') {
-              usedBackend = 'cpu';
-              const cpuFallbackArgs = buildVideoEditorFfmpegArgs({
-                inputPath: sourceFile.path,
-                outputPath,
-                replacementAudioPath: useReplacementAudio ? audioFile?.path ?? null : null,
-                clip: effectiveClip,
-                grade: manifest.grade,
-                transform: manifest.transform,
-                exportOptions: manifest.exportOptions,
-                gpuBackend: 'cpu',
-                gpuUtilizationMode: gpuUtilMode,
-              });
-              run = await runSpawnCapture(ffmpegBin, cpuFallbackArgs, exportTimeoutMs);
-            }
-
-            if (run.code !== 0) {
-              cleanup();
-              res.status(500).json({
-                error: `FFmpeg multi-format export failed (${spec.shortLabel}): ${run.stderr.slice(-400) || run.error?.message || 'Unknown error'}`,
-              });
-              return;
-            }
-          }
-        } else {
-          const segPaths: string[] = new Array(clips.length);
-          const hasAnyAudio =
-            spec.supportsAudio &&
-            !useReplacementAudio &&
-            clips.some((c) => !c.muted);
-
-          const buildIntermediateCodecArgs = (backend: VideoEditorGpuBackend): string[] => {
-            switch (backend) {
-              case 'nvenc':
-                return [
-                  '-c:v',
-                  'h264_nvenc',
-                  '-preset',
-                  'p4',
-                  '-tune',
-                  'hq',
-                  '-rc',
-                  'vbr',
-                  '-cq',
-                  '18',
-                  '-b:v',
-                  '0',
-                  '-surfaces',
-                  gpuUtilMode === 'max-gpu' ? '32' : '16',
-                  '-pix_fmt',
-                  'yuv420p',
-                ];
-              case 'amf':
-                return [
-                  '-c:v',
-                  'h264_amf',
-                  '-quality',
-                  'balanced',
-                  '-rc',
-                  'cqp',
-                  '-qp_i',
-                  '18',
-                  '-qp_p',
-                  '20',
-                  '-pix_fmt',
-                  'yuv420p',
-                ];
-              case 'qsv':
-                return [
-                  '-c:v',
-                  'h264_qsv',
-                  '-preset',
-                  'fast',
-                  '-global_quality',
-                  '19',
-                  '-pix_fmt',
-                  'yuv420p',
-                ];
-              case 'videotoolbox':
-                return ['-c:v', 'h264_videotoolbox', '-q:v', '75', '-pix_fmt', 'yuv420p'];
-              case 'vaapi':
-                return ['-c:v', 'h264_vaapi', '-qp', '19', '-pix_fmt', 'yuv420p'];
-              default:
-                return [
-                  '-c:v',
-                  'libx264',
-                  '-preset',
-                  'veryfast',
-                  '-crf',
-                  '18',
-                  '-pix_fmt',
-                  'yuv420p',
-                ];
-            }
-          };
-
-          const renderClipSegment = async (i: number): Promise<void> => {
-            const clip = clips[i];
-            const sourceFile =
-              resolvedSources[Math.min(clip.fileIndex, resolvedSources.length - 1)] ?? resolvedSources[0];
-            const sourceProbe =
-              sourceFile === resolvedSources[0]
-                ? primaryProbe
-                : await probeMediaFile(ffprobeBin, sourceFile.path, sourceFile.originalname);
-
-            const segPath = path.join(workDir, `seg-${i}.mkv`);
-            const effDur = computeClipEffectiveDurationSec(clip);
-            const trimStart = Math.max(0, clip.trimStartSec);
-            const trimDur = Math.max(0.2, clip.trimEndSec - trimStart);
-
-            const vf = buildFfmpegVideoFilterChain({
-              grade: manifest.grade,
-              transform: manifest.transform,
-              vfxId: clip.vfxId,
-              vfxIds: clip.vfxIds,
-              speed: clip.speed,
-              reversed: clip.reversed,
-              fadeInSec: clip.fadeInSec,
-              fadeOutSec: clip.fadeOutSec,
-              clipEffectiveDurationSec: effDur,
-              width: manifest.exportOptions.width,
-              height: manifest.exportOptions.height,
-              fps: manifest.exportOptions.fps,
-              deinterlace: manifest.exportOptions.deinterlace,
-              denoise: manifest.exportOptions.denoise,
-              stabilizeGuard: manifest.exportOptions.stabilizeGuard,
-            });
-
-            const buildSegArgs = (backend: VideoEditorGpuBackend): string[] => {
-              const segArgs: string[] = [
-                '-y',
-                '-hide_banner',
-                '-loglevel',
-                'error',
-                ...buildHardwareDecodePreInputArgs(backend, gpuUtilMode),
-                '-ss',
-                trimStart.toFixed(3),
-                '-t',
-                trimDur.toFixed(3),
-                '-i',
-                sourceFile.path,
-              ];
-
-              const includeSegAudio = hasAnyAudio && sourceProbe.hasAudio && !clip.muted;
-              if (hasAnyAudio && !includeSegAudio) {
-                segArgs.push(
-                  '-f',
-                  'lavfi',
-                  '-t',
-                  effDur.toFixed(3),
-                  '-i',
-                  'anullsrc=channel_layout=stereo:sample_rate=48000',
-                  '-map',
-                  '0:v:0',
-                  '-map',
-                  '1:a:0'
-                );
-              } else {
-                segArgs.push('-map', '0:v:0');
-                if (includeSegAudio) segArgs.push('-map', '0:a:0');
-              }
-
-              segArgs.push('-vf', vf, ...buildIntermediateCodecArgs(backend));
-
-              if (hasAnyAudio) {
-                if (includeSegAudio) {
-                  const af = buildFfmpegAudioFilterChain({
-                    speed: clip.speed,
-                    reversed: clip.reversed,
-                    volumePct: clip.volumePct,
-                    fadeInSec: clip.fadeInSec,
-                    fadeOutSec: clip.fadeOutSec,
-                    clipEffectiveDurationSec: effDur,
-                  });
-                  if (af) segArgs.push('-af', af);
-                }
-                segArgs.push('-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2', '-shortest');
-              } else {
-                segArgs.push('-an');
-              }
-
-              segArgs.push(segPath);
-              return segArgs;
-            };
-
-            let segRun = await runSpawnCapture(ffmpegBin, buildSegArgs(targetBackend), exportTimeoutMs);
-            if (segRun.code !== 0 && targetBackend !== 'cpu') {
-              usedBackend = 'cpu';
-              segRun = await runSpawnCapture(ffmpegBin, buildSegArgs('cpu'), exportTimeoutMs);
-            }
-            if (segRun.code !== 0) {
-              throw new Error(
-                `Segment ${i + 1} render failed: ${segRun.stderr.slice(-300) || segRun.error?.message}`
-              );
-            }
-            segPaths[i] = segPath;
-          };
-
-          // Saturate hardware NVENC (up to 4) / AMF / QSV (up to 3) sessions in parallel in Max GPU Turbo mode
-          const segConcurrency = getVideoEditorMaxSegmentConcurrency(
-            targetBackend,
-            clips.length,
-            gpuUtilMode
-          );
-          let nextSegIdx = 0;
-          const runSegWorker = async () => {
-            while (nextSegIdx < clips.length) {
-              const idx = nextSegIdx;
-              nextSegIdx += 1;
-              await renderClipSegment(idx);
-            }
-          };
-          await Promise.all(Array.from({ length: segConcurrency }, () => runSegWorker()));
-
-          const segDurations: number[] = [];
-          for (let i = 0; i < segPaths.length; i++) {
-            const segProbe = await probeMediaFile(ffprobeBin, segPaths[i], `seg-${i}.mkv`);
-            segDurations.push(
-              Math.max(0.2, segProbe.durationSec || computeClipEffectiveDurationSec(clips[i]))
-            );
-          }
-
-          const transitionGraph = buildFfmpegXfadeFilterGraph(
-            clips.map((c, idx) => ({
-              durationSec: segDurations[idx] ?? computeClipEffectiveDurationSec(c),
-              transitionInId: c.transitionInId,
-              transitionDurationSec: c.transitionDurationSec,
-              transitionOutId: c.transitionOutId,
-              transitionOutDurationSec: c.transitionOutDurationSec,
-            })),
-            Boolean(hasAnyAudio && spec.supportsAudio && !useReplacementAudio),
-            {
-              width: manifest.exportOptions.width,
-              height: manifest.exportOptions.height,
-              fps: manifest.exportOptions.fps,
-            }
-          );
-
-          const buildFinalPassArgs = async (backend: VideoEditorGpuBackend): Promise<string[]> => {
-            const finalArgs: string[] = [
-              '-y',
-              '-hide_banner',
-              '-loglevel',
-              'error',
-              ...buildHardwareDecodePreInputArgs(backend, gpuUtilMode),
-            ];
-
-            if (transitionGraph.hasTransitions) {
-              for (const p of segPaths) {
-                finalArgs.push('-i', p);
-              }
-              const audioInputIdx = segPaths.length;
-              if (useReplacementAudio && audioFile?.path) {
-                finalArgs.push('-i', audioFile.path);
-              }
-
-              let filterComplex = transitionGraph.filterComplex;
-              let videoMap = transitionGraph.videoOutLabel;
-              if (spec.id === 'gif-hq') {
-                filterComplex += `;${videoMap}fps=${Math.min(24, manifest.exportOptions.fps)},split[gs0][gs1];[gs0]palettegen=max_colors=256:stats_mode=diff[gp];[gs1][gp]paletteuse=dither=floyd_steinberg[gout]`;
-                videoMap = '[gout]';
-              }
-
-              finalArgs.push('-filter_complex', filterComplex, '-map', videoMap);
-
-              if (useReplacementAudio && audioFile?.path) {
-                finalArgs.push('-map', `${audioInputIdx}:a:0`, '-shortest');
-              } else if (transitionGraph.audioOutLabel && spec.supportsAudio) {
-                finalArgs.push('-map', transitionGraph.audioOutLabel);
-              } else {
-                finalArgs.push('-an');
-              }
-            } else {
-              const concatListPath = path.join(workDir, 'concat.txt');
-              const concatLines = segPaths
-                .map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
-                .join('\n');
-              await fs.promises.writeFile(concatListPath, `${concatLines}\n`, 'utf8');
-
-              finalArgs.push('-f', 'concat', '-safe', '0', '-i', concatListPath);
-
-              if (useReplacementAudio && audioFile?.path) {
-                finalArgs.push('-i', audioFile.path, '-map', '0:v:0', '-map', '1:a:0', '-shortest');
-              } else {
-                finalArgs.push('-map', '0:v:0');
-                if (hasAnyAudio && spec.supportsAudio) {
-                  finalArgs.push('-map', '0:a:0?');
-                } else {
-                  finalArgs.push('-an');
-                }
-              }
-
-              if (spec.id === 'gif-hq') {
-                finalArgs.push(
-                  '-vf',
-                  `fps=${Math.min(24, manifest.exportOptions.fps)},split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=floyd_steinberg`
-                );
-              }
-            }
-
-            const codecArgs = buildFormatOutputCodecArgs(
-              spec.id,
-              manifest.exportOptions.bitrateMbps,
-              manifest.exportOptions.fps,
-              backend,
-              gpuUtilMode
-            );
-            const omitAudioCodec = !spec.supportsAudio || (!hasAnyAudio && !useReplacementAudio);
-            if (omitAudioCodec) {
-              for (let i = 0; i < codecArgs.length; i++) {
-                if (codecArgs[i] === '-c:a' || codecArgs[i] === '-b:a') {
-                  i += 1;
-                  continue;
-                }
-                finalArgs.push(codecArgs[i]);
-              }
-            } else {
-              finalArgs.push(...codecArgs);
-            }
-
-            finalArgs.push(outputPath);
-            return finalArgs;
-          };
-
-          let finalRun = await runSpawnCapture(
-            ffmpegBin,
-            await buildFinalPassArgs(targetBackend),
-            exportTimeoutMs
-          );
-          if (finalRun.code !== 0 && targetBackend !== 'cpu') {
-            usedBackend = 'cpu';
-            finalRun = await runSpawnCapture(
-              ffmpegBin,
-              await buildFinalPassArgs('cpu'),
-              exportTimeoutMs
-            );
-          }
-
-          if (finalRun.code !== 0) {
-            cleanup();
-            res.status(500).json({
-              error: `Final multi-format export failed (${spec.shortLabel}): ${finalRun.stderr.slice(-400) || finalRun.error?.message}`,
-            });
-            return;
-          }
-        }
-
-        const stat = await fs.promises.stat(outputPath);
-        if (!stat || stat.size < 256) {
-          cleanup();
-          res.status(500).json({ error: 'Exported video file was empty.' });
-          return;
-        }
-
-        const encoderLabel = getVideoEditorGpuEncoderLabel(spec.id, usedBackend);
-        res.setHeader('Content-Type', spec.mimeType);
-        res.setHeader('Content-Length', String(stat.size));
+        res.setHeader('Content-Type', result.spec.mimeType);
+        res.setHeader('Content-Length', String(result.sizeBytes));
         res.setHeader('Content-Disposition', `attachment; filename="${manifest.filename}"`);
-        res.setHeader('X-Video-Editor-Format', spec.id);
-        res.setHeader('X-Video-Editor-Clips', String(clips.length));
-        res.setHeader('X-Video-Encoder-Backend', usedBackend);
-        res.setHeader('X-Video-Encoder-Name', encoderLabel);
+        res.setHeader('X-Video-Editor-Format', result.spec.id);
+        res.setHeader('X-Video-Editor-Clips', String(result.clipsCount));
+        res.setHeader('X-Video-Encoder-Backend', result.usedBackend);
+        res.setHeader('X-Video-Encoder-Name', result.encoderLabel);
 
-        const stream = fs.createReadStream(outputPath);
+        const stream = fs.createReadStream(result.outputPath);
         stream.on('error', () => {
           cleanup();
           if (!res.headersSent) res.status(500).end();

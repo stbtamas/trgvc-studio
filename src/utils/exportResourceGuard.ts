@@ -495,32 +495,41 @@ export function computeLosslessExportBudget(
             : 'System RAM <= 4 GB — Memory Guard capped export to 1 worker for stability.';
     }
   } else if (isMaxGpu && combinedPressure === 'normal' && isHardwareGpu) {
-    // Max GPU Turbo (85-100% GPU utilization):
-    // - Multi-worker GPU parallel rendering (up to 4 at 4K, 5 at 2K, 6 at FHD/HD)
-    // - Double/triple OffscreenCanvas ring buffers so GPU rasterization overlaps
-    //   asynchronous VideoFrame/JPEG readback instead of stalling on every frame
-    // - Deep in-flight chunk pipelining & 0ms artificial sleep
-    // - Extended worker recycle interval (3x) so GPU stays saturated without constant worker restarts
-    const coreWorkerCap = Math.max(2, Math.min(8, Math.floor(cpuCores / 2) || 2));
-    workerRecycleFrames = Math.round(workerRecycleFrames * 3);
+    // Max GPU Turbo (80-100% GPU utilization):
+    // - Scale parallel GPU workers aggressively (up to 6-8 in MJPEG mode, 4-6 in WebCodecs mode)
+    //   so GPU Canvas rasterization + async readback / zero-copy VideoFrame ingestion continuously
+    //   saturates RTX/AMD/Intel hardware encoders instead of starving NVENC at 20-30%.
+    // - Always keep >= 2 OffscreenCanvas surfaces per worker so GPU draw of Frame N+1 overlaps
+    //   asynchronous VideoFrame/JPEG readback of Frame N with zero pipeline bubble.
+    // - Deep in-flight chunk pipelining (3-4 chunks) & 0ms artificial sleep.
+    // - Extended worker recycle interval (5x MJPEG / 6x WebCodecs) so GPU stays saturated without
+    //   burning 120-frame warm-ups & MFT session teardowns every 15 seconds.
+    const coreWorkerCap =
+      input.workerMode === 'mjpeg'
+        ? Math.max(2, Math.min(8, Math.floor(cpuCores * 0.75) || 2))
+        : Math.max(2, Math.min(6, Math.floor(cpuCores * 0.5) || 2));
+    workerRecycleFrames = Math.round(
+      workerRecycleFrames * (input.workerMode === 'webcodecs' ? 6 : 5)
+    );
     if (is4k) {
       if (input.workerMode === 'mjpeg') {
-        // In MJPEG -> Live NVENC mode, scaling parallel workers to 6 with a 1-surface ring on
-        // high-core/high-RAM workstations uses LESS VRAM than 4×2 surfaces (6 vs 8 4K canvases)
-        // while parallelizing libjpeg-turbo + GPU rasterization to keep NVENC heavily saturated.
+        // Double-buffered (2x ring) across 4-8 parallel workers overlaps GPU 2D rasterization
+        // with CPU libjpeg-turbo encoding across CPU threads so 4x live NVENC stays fully fed.
         const target4k =
           deviceMemoryGb >= 24 && cpuCores >= 12
-            ? 6
+            ? 8
             : deviceMemoryGb >= 12 && cpuCores >= 8
-              ? 4
+              ? 6
               : deviceMemoryGb >= 12 && cpuCores >= 6
-                ? 3
-                : 2;
+                ? 4
+                : 3;
         maxWorkers = Math.min(target4k, coreWorkerCap);
-        ringBufferSize = maxWorkers >= 5 ? 1 : 2;
+        ringBufferSize = 2;
       } else {
+        // Zero-copy WebCodecs VideoFrame -> hardware NVENC supports up to 4 parallel 4K sessions
+        // on modern drivers (with automatic step-down 4 -> 2 -> 1 if a driver enforces fewer).
         const target4k =
-          deviceMemoryGb >= 24 && cpuCores >= 12
+          deviceMemoryGb >= 16 && cpuCores >= 8
             ? 4
             : deviceMemoryGb >= 12 && cpuCores >= 6
               ? 3
@@ -528,33 +537,71 @@ export function computeLosslessExportBudget(
         maxWorkers = Math.min(target4k, coreWorkerCap);
         ringBufferSize = 2;
       }
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 32 : 18;
-      maxInFlightChunks = 2;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 40 : 16;
+      maxInFlightChunks = 4;
       yieldPauseMs = 0;
     } else if (is2k) {
       const target2k =
-        deviceMemoryGb >= 24 && cpuCores >= 12
-          ? 5
-          : deviceMemoryGb >= 12
-            ? 4
-            : 3;
+        input.workerMode === 'mjpeg'
+          ? deviceMemoryGb >= 16 && cpuCores >= 10
+            ? 8
+            : deviceMemoryGb >= 12
+              ? 6
+              : 4
+          : deviceMemoryGb >= 16 && cpuCores >= 10
+            ? 5
+            : deviceMemoryGb >= 12
+              ? 4
+              : 3;
       maxWorkers = Math.min(target2k, coreWorkerCap);
       ringBufferSize = 2;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 48 : 26;
-      maxInFlightChunks = 3;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 54 : 24;
+      maxInFlightChunks = 4;
       yieldPauseMs = 0;
     } else {
       const targetHd =
-        deviceMemoryGb >= 16 && cpuCores >= 12
-          ? 6
-          : deviceMemoryGb >= 12
-            ? 5
-            : 4;
+        input.workerMode === 'mjpeg'
+          ? deviceMemoryGb >= 12 && cpuCores >= 8
+            ? 8
+            : 6
+          : deviceMemoryGb >= 16 && cpuCores >= 12
+            ? 6
+            : deviceMemoryGb >= 12
+              ? 5
+              : 4;
       maxWorkers = Math.min(targetHd, coreWorkerCap);
       ringBufferSize = 3;
-      chunkFrameCount = input.workerMode === 'webcodecs' ? 60 : 36;
-      maxInFlightChunks = 3;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 60 : 32;
+      maxInFlightChunks = 4;
       yieldPauseMs = 0;
+    }
+  } else if (isMaxGpu && combinedPressure === 'elevated' && isHardwareGpu) {
+    // Graceful soft-throttle under elevated (non-critical) RAM pressure:
+    // keep 2-3 parallel double-buffered GPU workers active instead of collapsing off a cliff
+    // to a single sequential worker (~10-20% GPU), while trimming chunk burst & recycle interval.
+    const coreWorkerCap = Math.max(2, Math.min(4, Math.floor(cpuCores / 2) || 2));
+    workerRecycleFrames = Math.round(workerRecycleFrames * 2);
+    maxGpuOverriddenByGuard = true;
+    maxGpuOverrideReason =
+      'Elevated RAM pressure detected — Memory Guard stepped down to eco-parallel GPU mode until RAM frees.';
+    if (is4k) {
+      maxWorkers = Math.min(2, coreWorkerCap);
+      ringBufferSize = 2;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 20 : 10;
+      maxInFlightChunks = 1;
+      yieldPauseMs = 4;
+    } else if (is2k) {
+      maxWorkers = Math.min(3, coreWorkerCap);
+      ringBufferSize = 2;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 28 : 16;
+      maxInFlightChunks = 1;
+      yieldPauseMs = 4;
+    } else {
+      maxWorkers = Math.min(3, coreWorkerCap);
+      ringBufferSize = 2;
+      chunkFrameCount = input.workerMode === 'webcodecs' ? 36 : 20;
+      maxInFlightChunks = 2;
+      yieldPauseMs = 2;
     }
   } else if (sensitivity === 'standard') {
     if (isMaxGpu) {
@@ -826,20 +873,26 @@ export function planGpuWorkerStepDownLadder(input: {
 
   if (input.workerMode === 'webcodecs') {
     if (is4k) {
-      // At 4K, 2 hardware VideoEncoder sessions saturate dual NVENC cleanly without
-      // hitting Windows MFT 3-4 session rejections; step down to 1 before abandoning WebCodecs.
-      const initial4k = Math.min(safeWorkers, 2);
+      // At 4K, modern RTX NVENC handles 3-4 concurrent VideoEncoder sessions cleanly;
+      // step down gracefully 4 -> 2 -> 1 before ever falling back to MJPEG readback.
+      const initial4k = Math.min(safeWorkers, 4);
       pushUnique(initial4k, safeRing, `${initial4k}× WebCodecs 4K`);
+      if (initial4k > 2) {
+        pushUnique(2, safeRing, '2× WebCodecs 4K');
+      }
       if (initial4k > 1) {
         pushUnique(1, safeRing, '1× WebCodecs 4K');
       } else if (safeRing > 1) {
         pushUnique(1, 1, '1× WebCodecs 4K (1-surface)');
       }
     } else {
-      const initialHd = Math.min(safeWorkers, 4);
+      const initialHd = Math.min(safeWorkers, 6);
       pushUnique(initialHd, safeRing, `${initialHd}× WebCodecs`);
+      if (initialHd > 4) {
+        pushUnique(4, safeRing, '4× WebCodecs');
+      }
       if (initialHd > 2) {
-        pushUnique(2, 1, '2× WebCodecs');
+        pushUnique(2, Math.min(safeRing, 2), '2× WebCodecs');
       }
       if (initialHd > 1) {
         pushUnique(1, 1, '1× WebCodecs');
@@ -849,9 +902,13 @@ export function planGpuWorkerStepDownLadder(input: {
   }
 
   // Parallel MJPEG GPU Canvas workers -> server live NVENC
+  // Keep 2-surface double-buffering active across top tiers so GPU draw overlaps JPEG readback.
   pushUnique(safeWorkers, safeRing, `${safeWorkers}× GPU Canvas`);
+  if (safeWorkers >= 7) {
+    pushUnique(6, Math.min(safeRing, 2), '6× GPU Canvas');
+  }
   if (safeWorkers >= 5) {
-    pushUnique(4, 1, '4× GPU Canvas (1-surface)');
+    pushUnique(4, Math.min(safeRing, 2), '4× GPU Canvas');
   }
   if (safeWorkers >= 3) {
     // Step down to 2 parallel GPU workers with 1-surface ring

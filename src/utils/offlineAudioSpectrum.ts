@@ -60,11 +60,16 @@ export function computeSpectrumFrameFromPcm(
   const smooth = Math.min(0.95, Math.max(0, smoothingTimeConstant));
   const invSmooth = 1 - smooth;
   const dbSpan = MAX_DB - MIN_DB;
+  const invNormFactor = 1 / (HALF_FFT * 0.42);
+  const invDbSpan255 = 255 / dbSpan;
+  const logToDb = 20 / Math.LN10;
 
   for (let bin = 0; bin < HALF_FFT; bin++) {
     // One-sided real-signal DFT has half the energy of N samples: normalize by (HALF_FFT * 0.42)
     // so full-scale tones hit 0 dBFS matching live Web Audio AnalyserNode brightness & beat blooms.
-    const rawMag = Math.hypot(re[bin], im[bin]) / (HALF_FFT * 0.42);
+    const rv = re[bin];
+    const iv = im[bin];
+    const rawMag = Math.sqrt(rv * rv + iv * iv) * invNormFactor;
     const prev = prevMagnitudes ? prevMagnitudes[bin] : 0;
     const smoothedMag = prev * smooth + rawMag * invSmooth;
     nextMagnitudes[bin] = smoothedMag;
@@ -72,9 +77,9 @@ export function computeSpectrumFrameFromPcm(
     if (smoothedMag <= 1e-9) {
       frequencyOut[bin] = 0;
     } else {
-      const db = 20 * Math.log10(smoothedMag);
-      const normalized = (db - MIN_DB) / dbSpan;
-      frequencyOut[bin] = Math.max(0, Math.min(255, Math.round(normalized * 255)));
+      const db = Math.log(smoothedMag) * logToDb;
+      const scaled = Math.round((db - MIN_DB) * invDbSpan255);
+      frequencyOut[bin] = scaled <= 0 ? 0 : scaled >= 255 ? 255 : scaled;
     }
   }
 

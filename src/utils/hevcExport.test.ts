@@ -247,6 +247,34 @@ test('buildBitstreamRemuxFfmpegArgs uses cross-version -r +genpts + extract_extr
   assert.ok(muxArgs.includes('aac'));
   assert.ok(muxArgs.includes('48000'));
   assert.ok(muxArgs.includes('+faststart'));
+
+  const mkvArgs = buildBitstreamRemuxFfmpegArgs({
+    bitstreamPath: '/tmp/video.h265',
+    codec: 'hevc',
+    outputPath: '/tmp/out.mkv',
+    fps: 60,
+    videoFormat: 'mkv-hevc',
+    includeAudio: false,
+  });
+  assert.ok(mkvArgs.includes('copy'));
+  assert.ok(mkvArgs.includes('extract_extradata=remove=1'));
+  assert.equal(mkvArgs.includes('-tag:v'), false, 'MKV container must not set MP4 hvc1 tag');
+  assert.equal(mkvArgs.includes('-movflags'), false, 'MKV container must not pass -movflags');
+  assert.equal(mkvArgs.includes('-video_track_timescale'), false);
+
+  const tsArgs = buildBitstreamRemuxFfmpegArgs({
+    bitstreamPath: '/tmp/video.h264',
+    codec: 'h264',
+    outputPath: '/tmp/out.ts',
+    fps: 60,
+    videoFormat: 'ts-mpeg',
+    includeAudio: false,
+  });
+  assert.ok(tsArgs.includes('copy'));
+  assert.equal(tsArgs.includes('extract_extradata=remove=1'), false, 'MPEG-TS requires in-band parameter sets');
+  assert.equal(tsArgs.includes('-movflags'), false);
+  const tsFmtIdx = tsArgs.lastIndexOf('-f');
+  assert.ok(tsFmtIdx >= 0 && tsArgs[tsFmtIdx + 1] === 'mpegts');
 });
 
 test('evaluateExportedMediaHealth catches 2-second frozen vertical videos, stretched timestamps, dropped frames, and audio truncation', () => {

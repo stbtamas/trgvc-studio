@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
   Cpu,
@@ -9,6 +10,7 @@ import {
   Film,
   Flame,
   Headphones,
+  Image as ImageIcon,
   KeyRound,
   Layers,
   Loader2,
@@ -18,6 +20,7 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Square,
   Video,
   Volume2,
   X,
@@ -26,6 +29,12 @@ import { ASPECT_RATIOS, VISUALIZER_TEMPLATES } from '../constants/presets';
 import { ExportFormatPanel } from './export-modal/ExportFormatPanel';
 import { MemoryGuardPanel } from './export-modal/MemoryGuardPanel';
 import { ExportDeliveryOptimizerCard } from './export-modal/ExportDeliveryOptimizerCard';
+import { StillFrameExportView } from './export-modal/StillFrameExportView';
+import {
+  EXPORT_STUDIO_TABS,
+  resolveInitialExportStudioTab,
+  type ExportStudioTabId,
+} from '../utils/unifiedExportStudio';
 import type {
   ExportAudioFormatId,
   ExportAudioQuality,
@@ -191,9 +200,12 @@ import type { VideoEditorExportJob } from '../utils/videoEditorExportBridge';
 interface ExportModalProps {
   isOpen: boolean;
   initialStreamMode?: ExportStreamMode;
+  activeStudioMode?: string;
   recoveredFromExportCrash?: boolean;
   videoExportJob?: VideoEditorExportJob | null;
   onClearVideoExportJob?: () => void;
+  onOpenVideoEditor?: () => void;
+  onRequestLoadAudio?: () => void;
   onClose: () => void;
   duration: number;
   config: VisualizerConfig;
@@ -220,9 +232,12 @@ function revokeBlobUrlIfNeeded(url: string | null): void {
 export function ExportModal({
   isOpen,
   initialStreamMode = 'both',
+  activeStudioMode,
   recoveredFromExportCrash = false,
   videoExportJob = null,
   onClearVideoExportJob,
+  onOpenVideoEditor,
+  onRequestLoadAudio,
   onClose,
   duration,
   config,
@@ -239,6 +254,16 @@ export function ExportModal({
   onOpenApiKeySettings,
   onBeforeExportStart,
 }: ExportModalProps) {
+  const [activeTab, setActiveTab] = useState<ExportStudioTabId>(() =>
+    resolveInitialExportStudioTab({
+      initialStreamMode,
+      hasVideoExportJob: Boolean(videoExportJob),
+      hasAudio: Boolean(audioBlob),
+      activeStudioMode,
+    })
+  );
+  const [directVideoJob, setDirectVideoJob] = useState<VideoEditorExportJob | null>(null);
+  const [videoSequenceBusy, setVideoSequenceBusy] = useState<boolean>(false);
   const [streamMode, setStreamMode] = useState<ExportStreamMode>(initialStreamMode);
   const [videoFormat, setVideoFormat] = useState<ExportVideoFormatId>('mp4-hevc');
   const [audioFormat, setAudioFormat] = useState<ExportAudioFormatId>('wav');
@@ -348,6 +373,8 @@ export function ExportModal({
   const lastFrameTimestampSecRef = useRef<number | null>(null);
   const lastAudioPlayheadSecRef = useRef<number | null>(null);
   const lastDiagSampleMsRef = useRef<number>(0);
+  const lastSyncMetricsUiMsRef = useRef<number>(0);
+  const lastServerMemoryUiMsRef = useRef<number>(0);
   const stallLoggedSeverityRef = useRef<'none' | 'warning' | 'critical'>('none');
   const stallStartedAtMsRef = useRef<number>(0);
   const stallFallbackRejectRef = useRef<((err: Error) => void) | null>(null);
@@ -400,7 +427,20 @@ export function ExportModal({
   useEffect(() => {
     if (isOpen) {
       cancelledRef.current = false;
-      setStreamMode(initialStreamMode);
+      const nextTab = resolveInitialExportStudioTab({
+        initialStreamMode,
+        hasVideoExportJob: Boolean(videoExportJob),
+        hasAudio: Boolean(audioBlob),
+        activeStudioMode,
+      });
+      setActiveTab(nextTab);
+      setStreamMode(
+        nextTab === 'audio-master'
+          ? 'audio-only'
+          : initialStreamMode === 'video-only'
+            ? 'video-only'
+            : 'both'
+      );
       setStartSec(resolvedTrim.startSec);
       setEndSec(resolvedTrim.endSec);
       const initialAnchor = resolveFirstLyricAnchorInRange(
@@ -444,6 +484,8 @@ export function ExportModal({
       lastFrameTimestampSecRef.current = null;
       lastAudioPlayheadSecRef.current = null;
       lastDiagSampleMsRef.current = 0;
+      lastSyncMetricsUiMsRef.current = 0;
+      lastServerMemoryUiMsRef.current = 0;
       stallLoggedSeverityRef.current = 'none';
       stallStartedAtMsRef.current = 0;
       stallFallbackRejectRef.current = null;
@@ -468,7 +510,16 @@ export function ExportModal({
       abortActiveStreamSession();
       keepaliveRef.current?.release();
     };
-  }, [isOpen, initialStreamMode, duration, resolvedTrim.startSec, resolvedTrim.endSec]);
+  }, [
+    isOpen,
+    initialStreamMode,
+    activeStudioMode,
+    videoExportJob,
+    audioBlob,
+    duration,
+    resolvedTrim.startSec,
+    resolvedTrim.endSec,
+  ]);
 
   // Automatically engage Aggressive Memory Guard + Server GPU/FFmpeg pipeline after a graphics/OOM recovery
   useEffect(() => {
@@ -581,7 +632,7 @@ export function ExportModal({
     !isAudioOnly &&
     activeVideoSpec.supportsWebCodecsCopy &&
     Boolean(webCodecsProbe) &&
-    (videoFormat === 'mp4-hevc' || webCodecsProbe?.codec === 'h264');
+    (videoFormat === 'mp4-hevc' || videoFormat === 'mkv-hevc' || webCodecsProbe?.codec === 'h264');
   const resolvedPipelineMode = selectExportGpuPipelineMode({
     gpuAccelerated: exportGpuAcceleration && !isCpuOnlyVideoFormat,
     hasWebCodecs: webCodecsCompatibleWithFormat,
@@ -808,7 +859,7 @@ export function ExportModal({
       width: dimensions.width,
       height: dimensions.height,
       fps: exportFps,
-      preferHevc: videoFormat === 'mp4-hevc',
+      preferHevc: videoFormat === 'mp4-hevc' || videoFormat === 'mkv-hevc',
       isHardwareGpu: effectiveHardwareGpu,
     })
       .then((res) => {
@@ -1129,12 +1180,19 @@ export function ExportModal({
     lastFrameTimestampSecRef.current = sample.frameTimestampSec;
     lastAudioPlayheadSecRef.current = sample.audioPlayheadSec;
 
-    setLiveSyncMetrics({
-      frameTimestampSec: sample.frameTimestampSec,
-      audioPlayheadSec: sample.audioPlayheadSec,
-      driftMs,
-      renderFps,
-    });
+    if (
+      sample.forceLog ||
+      lastSyncMetricsUiMsRef.current === 0 ||
+      now - lastSyncMetricsUiMsRef.current >= 250
+    ) {
+      lastSyncMetricsUiMsRef.current = now;
+      setLiveSyncMetrics({
+        frameTimestampSec: sample.frameTimestampSec,
+        audioPlayheadSec: sample.audioPlayheadSec,
+        driftMs,
+        renderFps,
+      });
+    }
 
     const significantDrift = driftMs !== null && Math.abs(driftMs) >= 80;
     if (
@@ -1881,7 +1939,11 @@ export function ExportModal({
               timestampMs: Date.now(),
             };
             serverMemoryRef.current = snap;
-            setServerMemory(snap);
+            const nowMs = Date.now();
+            if (nowMs - lastServerMemoryUiMsRef.current >= 1000) {
+              lastServerMemoryUiMsRef.current = nowMs;
+              setServerMemory(snap);
+            }
             return snap;
           }
         } catch {
@@ -2133,7 +2195,7 @@ export function ExportModal({
                         workerLabel: `GPU #${idx + 1}`,
                         forceLog: sumDone === totalFrames,
                       });
-                      if (nowMs - lastProgressUiMs >= 100) {
+                      if (nowMs - lastProgressUiMs >= 180 || sumDone === totalFrames) {
                         lastProgressUiMs = nowMs;
                         setFrameProgress({ current: sumDone, total: totalFrames });
                         setElapsedRenderSec(Math.max(0, (nowMs - renderStartMsRef.current) / 1000));
@@ -2158,7 +2220,6 @@ export function ExportModal({
                           lastWorkerActivityMs = Date.now();
                           if (latestMem) {
                             serverMemoryRef.current = latestMem;
-                            setServerMemory(latestMem);
                           }
                           // In Max GPU (100%) mode with 0ms base yield, bypass unnecessary inter-chunk
                           // awaits whenever system RAM and JS heap are both in normal headroom.
@@ -2487,7 +2548,7 @@ export function ExportModal({
               width: dimensions.width,
               height: dimensions.height,
               fps,
-              preferHevc: videoFormat === 'mp4-hevc',
+              preferHevc: videoFormat === 'mp4-hevc' || videoFormat === 'mkv-hevc',
               isHardwareGpu: effectiveHardwareGpu,
             }))
           : null;
@@ -2495,7 +2556,7 @@ export function ExportModal({
       const probeMatchesFormat =
         Boolean(activeProbe) &&
         activeVideoSpec.supportsWebCodecsCopy &&
-        (videoFormat === 'mp4-hevc' || activeProbe?.codec === 'h264');
+        (videoFormat === 'mp4-hevc' || videoFormat === 'mkv-hevc' || activeProbe?.codec === 'h264');
 
       const selectedPipeline = selectExportGpuPipelineMode({
         gpuAccelerated: exportGpuAcceleration && !isCpuOnlyVideoFormat,
@@ -3255,6 +3316,53 @@ export function ExportModal({
   const elapsedVerbose = formatMinutesHoursDuration(totalElapsedSec);
   const projectedTotalSec = Math.max(totalElapsedSec, totalElapsedSec + liveProgress.remainingSec);
 
+  const effectiveVideoJob = videoExportJob ?? directVideoJob;
+  const anyTabBusy = isBusy || videoSequenceBusy;
+
+  const handleSelectStudioTab = (nextTab: ExportStudioTabId) => {
+    if (anyTabBusy) return;
+    setActiveTab(nextTab);
+    if (nextTab === 'audio-master') {
+      setStreamMode('audio-only');
+    } else if (nextTab === 'visualizer' && streamMode === 'audio-only') {
+      setStreamMode('both');
+    }
+  };
+
+  const vizStageIndex =
+    status === 'done'
+      ? 3
+      : status === 'encoding'
+        ? 2
+        : status === 'rendering' || status === 'upscaling'
+          ? 1
+          : isBusy
+            ? 0
+            : -1;
+
+  const vizPipelineStages = isAudioOnly
+    ? ([
+        { id: 'prepare', label: 'Decode' },
+        { id: 'render', label: 'Master' },
+        { id: 'encode', label: 'Encode' },
+        { id: 'ready', label: 'Ready' },
+      ] as const)
+    : ([
+        { id: 'prepare', label: 'Prepare' },
+        { id: 'render', label: 'Render' },
+        { id: 'encode', label: 'Encode' },
+        { id: 'ready', label: 'Ready' },
+      ] as const);
+
+  const tabIconMap = {
+    visualizer: Sparkles,
+    'video-sequence': Film,
+    'audio-master': Headphones,
+    'still-frame': ImageIcon,
+  } as const;
+
+  const ActiveHeaderIcon = tabIconMap[activeTab];
+
   return (
     <div
       role="dialog"
@@ -3265,89 +3373,65 @@ export function ExportModal({
     >
       <div
         data-testid="export-modal-shell"
-        className="w-[96vw] max-w-[1320px] max-h-[94vh] flex flex-col rounded-xl bg-[#0e1118] border border-[rgba(234,241,255,0.14)] shadow-2xl overflow-hidden"
+        className="w-[96vw] max-w-[1320px] max-h-[94vh] flex flex-col rounded-xl bg-[#0a0d13] border border-[rgba(234,241,255,0.14)] shadow-2xl overflow-hidden"
       >
-        {/* TOP HEADER BAR: Title + Integrated Export Content Mode Switch + Close */}
+        {/* UNIFIED EXPORT STUDIO HEADER: Brand + 4-Mode Destination Switcher + Close */}
         <div className="px-4 py-2.5 border-b border-[rgba(234,241,255,0.1)] bg-[#090b10] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {isAudioOnly ? (
-              <Headphones className="w-4 h-4 text-[#00d8ff] shrink-0" aria-hidden="true" />
-            ) : (
-              <Film className="w-4 h-4 text-[#00d8ff] shrink-0" aria-hidden="true" />
-            )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 id="export-modal-title" className="text-[13.5px] font-semibold text-[#f5f5f8] tracking-tight">
-                  Export Media Studio
-                </h2>
-                <span className="hidden xl:inline text-[11px] text-[#7e879c]">
-                  · Wide Render &amp; Delivery Console
-                </span>
-              </div>
-            </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <ActiveHeaderIcon className="w-4 h-4 text-[#00d8ff] shrink-0" aria-hidden="true" />
+            <h2
+              id="export-modal-title"
+              className="text-[13.5px] font-semibold text-[#f5f5f8] tracking-tight whitespace-nowrap"
+            >
+              Export Studio
+            </h2>
           </div>
 
-          {/* Integrated Export Stream Mode Switcher (or Video NLE Sequence Badge) */}
-          {videoExportJob ? (
-            <div
-              data-testid="export-video-nle-header-badge"
-              className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-[#0d1929] border border-[#2d8ceb]/55 text-[11.5px] font-semibold text-[#e6f2ff]"
-            >
-              <Layers className="w-3.5 h-3.5 text-[#2d8ceb] shrink-0" aria-hidden="true" />
-              <span>Video NLE Sequence · {videoExportJob.sequenceName}</span>
-            </div>
-          ) : (
-            <div
-              role="group"
-              aria-label="Export Content"
-              className="grid grid-cols-3 gap-1 bg-[#05070b] p-0.5 rounded-lg border border-[rgba(234,241,255,0.11)]"
-            >
-              {(
-                [
-                  { id: 'both', label: 'Video + Audio', icon: Film },
-                  { id: 'video-only', label: 'Video Only', icon: Video },
-                  { id: 'audio-only', label: 'Audio Only', icon: Headphones },
-                ] as const
-              ).map((mode) => {
-                const Icon = mode.icon;
-                const active = streamMode === mode.id;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    disabled={isBusy}
-                    data-testid={`export-mode-${mode.id}`}
-                    aria-pressed={active}
-                    onClick={() => setStreamMode(mode.id)}
-                    className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-[#172030] text-[#f5f5f8] border border-[#00d8ff]/55'
-                        : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00d8ff]' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span>{mode.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {/* Unified 4-Destination Switcher (Always Available Across All Export Types) */}
+          <div
+            role="tablist"
+            aria-label="Export Destination"
+            data-testid="export-studio-tab-bar"
+            className="grid grid-cols-4 gap-1 bg-[#05070b] p-0.5 rounded-[7px] border border-[rgba(234,241,255,0.11)]"
+          >
+            {EXPORT_STUDIO_TABS.map((tab) => {
+              const Icon = tabIconMap[tab.id];
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  disabled={anyTabBusy}
+                  data-testid={`export-studio-tab-${tab.id}`}
+                  onClick={() => handleSelectStudioTab(tab.id)}
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[5px] text-[11.5px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                    active
+                      ? 'bg-[#162133] text-[#f5f5f8] border border-[#2d8ceb]/75'
+                      : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00d8ff]' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!videoExportJob && hasAudioMastering && (
-              <div
+          <div className="flex items-center gap-2.5 shrink-0">
+            {(activeTab === 'visualizer' || activeTab === 'audio-master') && hasAudioMastering && (
+              <span
                 data-testid="export-mastering-notice"
-                title={`Pro Audio Editor mastering: ${summarizeAudioMaster(config.audioMaster)}`}
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#00d8ff]/8 border border-[#00d8ff]/30 text-[11px] text-[#d6dce8] max-w-[240px]"
+                title={`Audio mastering DSP active: ${summarizeAudioMaster(config.audioMaster)}`}
+                className="hidden xl:inline-flex items-center gap-1.5 text-[11px] text-[#9aa3b5] max-w-[200px]"
               >
                 <Sliders className="w-3 h-3 text-[#00d8ff] shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  Master: <strong className="text-[#f5f5f8] font-medium">{summarizeAudioMaster(config.audioMaster)}</strong>
-                </span>
-              </div>
+                <span className="truncate">Master DSP active</span>
+              </span>
             )}
             <button
               type="button"
@@ -3356,7 +3440,7 @@ export function ExportModal({
                 onClearVideoExportJob?.();
                 onClose();
               }}
-              aria-label="Close export modal"
+              aria-label="Close export studio"
               className="p-1.5 text-[#a0a5b4] hover:text-[#f5f5f8] rounded-md hover:bg-white/8 transition-colors"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -3364,9 +3448,9 @@ export function ExportModal({
           </div>
         </div>
 
-        {videoExportJob ? (
+        {activeTab === 'video-sequence' ? (
           <VideoSequenceExportView
-            job={videoExportJob}
+            job={effectiveVideoJob}
             capabilities={capabilities}
             exportGpuAcceleration={exportGpuAcceleration}
             onChangeGpuAcceleration={onChangeGpuAcceleration}
@@ -3381,25 +3465,51 @@ export function ExportModal({
               saveGuardSensitivity(level);
             }}
             serverMemory={serverMemory}
-            onSwitchToAudioVisualizer={() => onClearVideoExportJob?.()}
+            onLoadDirectVideoJob={(nextJob) => setDirectVideoJob(nextJob)}
+            onOpenVideoEditor={
+              onOpenVideoEditor
+                ? () => {
+                    onClose();
+                    onOpenVideoEditor();
+                  }
+                : undefined
+            }
+            studioAudioBlob={audioBlob}
+            studioTrackTitle={config.trackTitle}
             onClose={() => {
               onClearVideoExportJob?.();
               onClose();
             }}
-            onExportingChange={onExportingChange}
+            onExportingChange={(busy) => {
+              setVideoSequenceBusy(busy);
+              onExportingChange?.(busy);
+            }}
+          />
+        ) : activeTab === 'still-frame' ? (
+          <StillFrameExportView
+            config={config}
+            cues={cues}
+            backgroundImage={backgroundImage}
+            exportResolution={exportResolution}
+            onChangeResolution={onChangeResolution}
+            onClose={onClose}
           />
         ) : (
         <>
-        {/* WIDE 3-COLUMN STUDIO BODY (All essential controls + live telemetry visible simultaneously) */}
+        {/* WIDE 3-COLUMN UNIFIED STUDIO BODY (Visualizer Video & Audio Master) */}
         <div
           data-testid="export-wide-grid"
           className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden studio-scroll grid grid-cols-1 lg:grid-cols-12"
         >
-          {/* COLUMN 1: FORMAT, RESOLUTION, FPS & CLIP RANGE */}
+          {/* COLUMN 1: SOURCE, FORMAT, RESOLUTION, FPS & CLIP RANGE */}
           <ExportFormatPanel
             isAudioOnly={isAudioOnly}
             isVideoOnly={isVideoOnly}
             isBusy={isBusy}
+            hasAudio={Boolean(audioBlob)}
+            audioFileName={audioFileName}
+            onChangeStreamMode={setStreamMode}
+            onRequestLoadAudio={onRequestLoadAudio}
             streamMode={streamMode}
             audioFormat={audioFormat}
             onChangeAudioFormat={setAudioFormat}
@@ -3442,7 +3552,7 @@ export function ExportModal({
           />
 
           {/* COLUMN 2: HARDWARE ENGINE, SAFE MODE, AI UPSCALE & DELIVERY OPTIMIZER */}
-          <div className="lg:col-span-4 p-4 space-y-3 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
+          <div className="lg:col-span-3 p-4 space-y-3 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
             {!isAudioOnly ? (
               <>
                 {/* GPU Acceleration */}
@@ -3743,166 +3853,155 @@ export function ExportModal({
             )}
           </div>
 
-          {/* COLUMN 3: ALWAYS-VISIBLE LIVE EXPORT MONITOR, PREVIEW & DIAGNOSTICS */}
+          {/* COLUMN 3: UNIFIED BROADCAST RENDER MONITOR (Hero ETA + 4-Stage Stepper + 2×3 Matrix) */}
           <div
             data-testid="export-live-monitor"
-            className="lg:col-span-4 p-4 space-y-3 bg-[#090c12] lg:overflow-y-auto studio-scroll flex flex-col"
+            className="lg:col-span-5 p-5 bg-[#07090f] lg:overflow-y-auto studio-scroll flex flex-col gap-4"
           >
-            {/* Output Timing & Spec Readout Strip */}
+            {/* 1. HERO ETA & PROGRESS HEADER */}
             <div
-              data-testid="export-timing-summary"
-              className="grid grid-cols-3 gap-2 p-2.5 rounded-md bg-[#06080d] border border-[rgba(234,241,255,0.12)] shrink-0"
+              data-testid={
+                isBusy
+                  ? status === 'upscaling'
+                    ? 'upscaling-status'
+                    : status === 'rendering'
+                      ? 'rendering-status'
+                      : 'encoding-status'
+                  : undefined
+              }
+              className="space-y-3 shrink-0"
             >
-              <div className="min-w-0">
-                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#8d96aa]">
-                  Length
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[#8d96aa]">
+                  {isBusy
+                    ? 'Estimated Time Remaining'
+                    : status === 'done'
+                      ? 'Render Complete'
+                      : status === 'error'
+                        ? 'Export Interrupted'
+                        : 'Estimated Render Time'}
                 </span>
                 <span
-                  data-testid="export-output-length"
-                  className="block text-[13px] font-mono tabular-nums font-semibold text-[#f5f5f8]"
+                  data-testid="export-progress-percent"
+                  className={`text-sm font-mono tabular-nums font-semibold ${
+                    status === 'done'
+                      ? 'text-emerald-400'
+                      : status === 'error'
+                        ? 'text-red-400'
+                        : isBusy
+                          ? 'text-[#00d8ff]'
+                          : 'text-[#9aa3b5]'
+                  }`}
                 >
-                  {outputRuntimeClock}
-                </span>
-                <span className="block text-[10px] text-[#7e879c] truncate">{outputRuntimeVerbose}</span>
-              </div>
-
-              <div className="border-l border-[rgba(234,241,255,0.09)] pl-2 min-w-0">
-                <span className="inline-flex items-center gap-1 text-[9.5px] font-mono uppercase tracking-wider text-[#00d8ff]">
-                  <Clock className="w-2.5 h-2.5" aria-hidden="true" />
-                  <span>Est. Time</span>
-                </span>
-                <span
-                  data-testid="export-estimated-duration"
-                  className="block text-[13px] font-mono tabular-nums font-semibold text-[#00d8ff]"
-                >
-                  {estimatedRunVerbose}
-                </span>
-                <span className="block text-[10px] text-[#7e879c] truncate" title={exportEstimate.pipelineLabel}>
-                  {exportEstimate.pipelineLabel}
-                </span>
-              </div>
-
-              <div className="border-l border-[rgba(234,241,255,0.09)] pl-2 min-w-0">
-                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#8d96aa]">
-                  Delivery
-                </span>
-                <span className="block text-[13px] font-mono tabular-nums font-semibold text-[#f5f5f8] truncate">
-                  {isAudioOnly ? activeAudioSpec.shortLabel : activeVideoSpec.shortLabel}
-                </span>
-                <span
-                  data-testid="export-max-limit"
-                  className="block text-[10px] font-mono tabular-nums text-[#7e879c] truncate"
-                >
-                  {isAudioOnly
-                    ? `Max ${maxUploadGb}GB · ${activeAudioSpec.qualityLabel}`
-                    : `${targetBitrateLabel} · ${maxUploadGb}GB`}
-                </span>
-              </div>
-            </div>
-
-            {/* LIVE RENDER STATUS / PROGRESS / COMPLETION / ERROR DECK (Always in viewport) */}
-            <div className="rounded-md bg-[#06080d] border border-[rgba(234,241,255,0.12)] p-3 space-y-2.5 shrink-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                  Live Export Monitor
-                </span>
-                <span className="text-[10.5px] font-mono tabular-nums text-[#00d8ff]">
                   {isBusy
                     ? `${liveProgress.progressPct}%`
                     : status === 'done'
-                      ? 'COMPLETE'
+                      ? '100%'
                       : status === 'error'
-                        ? 'ATTENTION'
-                        : 'READY'}
+                        ? 'ERROR'
+                        : !audioBlob
+                          ? 'NO AUDIO'
+                          : 'READY'}
                 </span>
               </div>
 
-              {isBusy ? (
+              <div className="min-w-0">
                 <div
-                  className="space-y-2"
-                  data-testid={
-                    status === 'upscaling'
-                      ? 'upscaling-status'
-                      : status === 'rendering'
-                        ? 'rendering-status'
-                        : 'encoding-status'
-                  }
+                  data-testid={isBusy ? 'export-eta-remaining' : 'export-estimated-duration'}
+                  className={`text-[28px] leading-tight font-mono tabular-nums font-semibold tracking-tight ${
+                    status === 'done'
+                      ? 'text-emerald-300'
+                      : status === 'error'
+                        ? 'text-red-300'
+                        : !audioBlob
+                          ? 'text-[#7e879c]'
+                          : 'text-[#f5f5f8]'
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 text-[#f5f5f8] min-w-0">
+                  {isBusy
+                    ? liveProgress.remainingSec > 0
+                      ? `${formatMinutesHoursDuration(liveProgress.remainingSec)} left`
+                      : liveProgress.etaLabel || 'Finalizing…'
+                    : status === 'done'
+                      ? `${totalElapsedSec.toFixed(1)}s total`
+                      : status === 'error'
+                        ? 'Render failed'
+                        : !audioBlob
+                          ? 'Awaiting Audio'
+                          : `~${estimatedRunVerbose}`}
+                </div>
+
+                <div className="mt-1 flex items-center gap-1.5 text-xs text-[#9aa3b5] min-w-0">
+                  {isBusy ? (
+                    <>
                       <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin shrink-0" aria-hidden="true" />
-                      <span className="truncate">
+                      <span className="truncate text-[#d5deef]">
                         {activeRunMode === 'preview' ? '5s Preview · ' : ''}
                         {isAudioOnly
-                          ? `Encoding ${activeAudioSpec.label}...`
+                          ? `Encoding ${activeAudioSpec.label}…`
                           : status === 'upscaling'
                             ? `AI 4K Keyframes (${upscaleProgress.completed}/${Math.max(1, upscaleProgress.total)})`
                             : status === 'rendering'
                               ? `Rendering ${exportFps}fps${activeWorkerCount > 1 ? ` · ${activeWorkerCount}×GPU` : ''} (${frameProgress.current}/${activeTotalFrames})`
                               : resolvedPipelineMode === 'webcodecs-parallel' && webCodecsProbe && exportGpuAcceleration
-                                ? `Muxing .${activeVideoSpec.extension} (${activeEncodeCodec === 'hevc' ? 'H.265' : 'H.264'})...`
-                                : `Finalizing ${activeVideoSpec.label}...`}
+                                ? `Muxing .${activeVideoSpec.extension} (${activeEncodeCodec === 'hevc' ? 'H.265' : 'H.264'})…`
+                                : `Finalizing ${activeVideoSpec.label}…`}
                       </span>
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
-                      <span data-testid="export-eta-remaining" className="text-[10.5px] text-[#a0a5b4]">
-                        {liveProgress.remainingSec > 0
-                          ? `${formatMinutesHoursDuration(liveProgress.remainingSec)} left`
-                          : liveProgress.etaLabel}
+                    </>
+                  ) : status === 'done' ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                      <span className="truncate text-[#d5deef]" title={downloadFilename}>
+                        {downloadFilename}
                       </span>
-                      <span data-testid="export-progress-percent" className="text-[#00d8ff] font-semibold">
-                        {liveProgress.progressPct}%
+                    </>
+                  ) : status === 'error' && errorMessage ? (
+                    <>
+                      <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
+                      <span className="truncate text-red-200">{errorMessage}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="w-3.5 h-3.5 text-[#74b9ff] shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {isAudioOnly
+                          ? `${activeAudioSpec.label} · ${activeAudioSpec.qualityLabel} · ${outputRuntimeClock}`
+                          : `${dimensions.width}×${dimensions.height} @ ${exportFps} fps · ${activeVideoSpec.shortLabel} · ${outputRuntimeClock}`}
                       </span>
-                    </div>
-                  </div>
-                  <div
-                    role="progressbar"
-                    aria-label="Export progress"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={liveProgress.progressPct}
-                    data-testid="export-progress-bar"
-                    className="h-2.5 rounded-full bg-white/10 overflow-hidden"
-                  >
-                    <div
-                      className="h-full bg-gradient-to-r from-[#00d8ff] to-[#63e6ff] transition-[width] duration-200"
-                      style={{ width: `${liveProgress.progressPct}%` }}
-                    />
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-mono tabular-nums text-[#a0a5b4] bg-[#0b0e16] px-2 py-1.5 rounded border border-[rgba(234,241,255,0.08)]">
-                    <div className="truncate">
-                      <span className="text-[#7b8394]">Run </span>
-                      <span data-testid="export-running-clock" className="text-[#f5f5f8]">
-                        {elapsedClock}
-                      </span>
-                    </div>
-                    <div className="text-center truncate">
-                      <span className="text-[#7b8394]">Left </span>
-                      <span className="text-[#00d8ff]">
-                        {liveProgress.remainingSec > 0
-                          ? formatMinutesHoursDuration(liveProgress.remainingSec)
-                          : 'Finalizing'}
-                      </span>
-                    </div>
-                    <div className="text-right truncate">
-                      <span className="text-[#7b8394]">Tot </span>
-                      <span className="text-[#f5f5f8]">
-                        {formatMinutesHoursDuration(projectedTotalSec)}
-                      </span>
-                    </div>
-                  </div>
+                    </>
+                  )}
                 </div>
-              ) : status === 'error' && errorMessage ? (
+              </div>
+
+              <div
+                role="progressbar"
+                aria-label="Export progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={status === 'done' ? 100 : isBusy ? liveProgress.progressPct : 0}
+                data-testid="export-progress-bar"
+                className="h-2 w-full rounded-full bg-[rgba(234,241,255,0.08)] overflow-hidden"
+              >
+                <div
+                  className={`h-full transition-[width] duration-200 ${
+                    status === 'done'
+                      ? 'bg-emerald-400'
+                      : status === 'error'
+                        ? 'bg-red-500/80'
+                        : 'bg-gradient-to-r from-[#2d8ceb] to-[#00d8ff]'
+                  }`}
+                  style={{ width: `${status === 'done' ? 100 : isBusy ? liveProgress.progressPct : 0}%` }}
+                />
+              </div>
+
+              {status === 'error' && errorMessage && (
                 <div
                   role="alert"
-                  className="p-2.5 rounded bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2"
+                  className="p-2.5 rounded-[5px] bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2"
                 >
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span className="leading-snug">{errorMessage}</span>
-                  </div>
+                  <p className="leading-relaxed">{errorMessage}</p>
                   {aiUpscaleSettings.enabled && !isAudioOnly && (
-                    <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         data-testid="export-error-disable-ai-upscale-btn"
@@ -3911,7 +4010,7 @@ export function ExportModal({
                           setErrorMessage(null);
                           setStatus('idle');
                         }}
-                        className="px-2 py-1 rounded bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 text-[10.5px] font-medium"
+                        className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-100 text-[10.5px] font-medium"
                       >
                         Disable AI 4K &amp; Retry
                       </button>
@@ -3919,7 +4018,7 @@ export function ExportModal({
                         <button
                           type="button"
                           onClick={onOpenApiKeySettings}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.18)] text-[#f5f5f8] text-[10.5px] font-medium"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.18)] text-[#f5f5f8] text-[10.5px] font-medium"
                         >
                           <KeyRound className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
                           <span>API Key</span>
@@ -3928,7 +4027,9 @@ export function ExportModal({
                     </div>
                   )}
                 </div>
-              ) : status === 'done' && downloadUrl && exportedSummary ? (
+              )}
+
+              {status === 'done' && downloadUrl && exportedSummary && (
                 exportedSummary.isPreviewExport ? (
                   <PreviewExportResultCard
                     mediaUrl={previewMediaUrl || downloadUrl}
@@ -3953,67 +4054,211 @@ export function ExportModal({
                     }}
                   />
                 ) : (
-                  <div
-                    data-testid="export-done-banner"
-                    className="p-2.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-[11.5px] text-emerald-200 flex items-start gap-2"
-                  >
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span className="leading-snug">
-                      {exportedSummary.streamMode === 'audio-only' ? (
-                        <>
-                          Exported {exportedSummary.formatLabel}
-                          {exportedSummary.audioMastered ? ' · Mastered' : ''} ·{' '}
-                          {outputRuntimeVerbose} · {formatExportFileSize(exportedBytes)} (in{' '}
-                          {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
-                        </>
-                      ) : (
-                        <>
-                          Exported {exportedSummary.formatLabel} ({exportedSummary.fps ?? exportFps} fps ·{' '}
-                          {exportedSummary.bitrateMbps ? `${exportedSummary.bitrateMbps} Mbps · ` : ''}
-                          {exportedSummary.encoder ?? 'hevc'}
-                          {exportedSummary.gpuUsed ? ' GPU' : ''} · {formatExportFileSize(exportedBytes)} · ran{' '}
-                          {formatMinutesHoursDuration(Math.max(1, totalElapsedSec))}). Ready to download.
-                        </>
-                      )}
-                    </span>
+                  <div data-testid="export-done-banner" className="pt-0.5">
+                    <a
+                      href={downloadUrl}
+                      download={downloadFilename}
+                      data-testid="download-export-link"
+                      className="inline-flex items-center justify-center gap-2 w-full py-2 px-3.5 rounded-[5px] bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-semibold text-emerald-100 transition-colors"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        Download .{exportedSummary.extension.toUpperCase()} ({formatExportFileSize(exportedBytes)})
+                      </span>
+                    </a>
                   </div>
                 )
-              ) : (
-                /* Standby Pre-Flight Summary */
-                <div className="space-y-2">
-                  <div className="h-2 rounded-full bg-white/8 overflow-hidden">
-                    <div className="h-full w-0 bg-[#00d8ff]" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 text-[10.5px] font-mono tabular-nums text-[#9aa3b5]">
-                    <div className="px-2 py-1 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.07)] truncate">
-                      <span className="text-[#737c90]">Output: </span>
-                      <span className="text-[#f5f5f8]">
-                        {isAudioOnly ? activeAudioSpec.shortLabel : `${dimensions.width}×${dimensions.height} @ ${exportFps}fps`}
-                      </span>
-                    </div>
-                    <div className="px-2 py-1 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.07)] truncate">
-                      <span className="text-[#737c90]">Frames: </span>
-                      <span className="text-[#f5f5f8]">
-                        {isAudioOnly ? 'Audio Stem' : plannedTotalFrames.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-[#8d96aa] leading-snug">
-                    Live render progress, frame counters, and sync telemetry stream here during export with zero scrolling.
-                  </p>
-                </div>
               )}
             </div>
 
-            {/* Fast Render Preview Proxy (Video modes) */}
+            {/* 2. 4-STAGE PIPELINE STEPPER */}
+            <div className="grid grid-cols-4 border-y border-[rgba(234,241,255,0.09)] py-2.5 shrink-0">
+              {vizPipelineStages.map((stage, idx) => {
+                const completed = status === 'done' || (vizStageIndex > idx && status !== 'error');
+                const current = isBusy && vizStageIndex === idx;
+                return (
+                  <div key={stage.id} className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono shrink-0 border ${
+                        completed
+                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                          : current
+                            ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#00d8ff]'
+                            : 'bg-transparent border-[rgba(234,241,255,0.16)] text-[#687287]'
+                      }`}
+                    >
+                      {completed ? <Check className="w-2.5 h-2.5" /> : idx + 1}
+                    </span>
+                    <span
+                      className={`text-[11px] truncate ${
+                        completed
+                          ? 'text-emerald-200 font-medium'
+                          : current
+                            ? 'text-[#f5f5f8] font-semibold'
+                            : 'text-[#778196]'
+                      }`}
+                    >
+                      {stage.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 3. 2×3 HAIRLINE TELEMETRY MATRIX */}
+            <div
+              data-testid="export-timing-summary"
+              className="grid grid-cols-3 rounded-[6px] border border-[rgba(234,241,255,0.09)] bg-[#0a0e16] overflow-hidden shrink-0"
+            >
+              <div className="p-2.5 border-r border-b border-[rgba(234,241,255,0.08)]">
+                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#7e879c]">
+                  Elapsed
+                </span>
+                <span
+                  data-testid="export-running-clock"
+                  className="mt-0.5 block text-[13px] font-mono tabular-nums font-semibold text-[#f5f5f8]"
+                >
+                  {totalElapsedSec > 0 && totalElapsedSec < 60
+                    ? `${totalElapsedSec.toFixed(1)}s`
+                    : elapsedClock}
+                </span>
+                <span
+                  data-testid="export-output-length"
+                  className="block text-[10px] font-mono tabular-nums text-[#7e879c]"
+                >
+                  Clip {outputRuntimeClock}
+                </span>
+              </div>
+
+              <div className="p-2.5 border-r border-b border-[rgba(234,241,255,0.08)]">
+                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#7e879c]">
+                  {isAudioOnly ? 'Audio Length' : 'Frames'}
+                </span>
+                <span className="mt-0.5 block text-[13px] font-mono tabular-nums font-semibold text-[#f5f5f8] truncate">
+                  {!audioBlob
+                    ? '—'
+                    : isAudioOnly
+                      ? outputRuntimeClock
+                      : status === 'done'
+                        ? activeTotalFrames.toLocaleString()
+                        : isBusy
+                          ? frameProgress.current.toLocaleString()
+                          : '0'}
+                </span>
+                <span className="block text-[10px] font-mono tabular-nums text-[#7e879c] truncate">
+                  {!audioBlob
+                    ? 'Load audio track'
+                    : isAudioOnly
+                      ? activeAudioSpec.qualityLabel
+                      : `of ${plannedTotalFrames.toLocaleString()}`}
+                </span>
+              </div>
+
+              <div className="p-2.5 border-b border-[rgba(234,241,255,0.08)]">
+                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#7e879c]">
+                  {isBusy ? 'Projected' : 'Throughput'}
+                </span>
+                <span className="mt-0.5 block text-[13px] font-mono tabular-nums font-semibold text-[#00d8ff] truncate">
+                  {isBusy
+                    ? liveSyncMetrics.renderFps
+                      ? `${Math.round(liveSyncMetrics.renderFps)} fps`
+                      : formatMinutesHoursDuration(projectedTotalSec)
+                    : isAudioOnly
+                      ? 'Lossless'
+                      : `${exportFps} fps`}
+                </span>
+                <span className="block text-[10px] font-mono tabular-nums text-[#7e879c] truncate">
+                  {isBusy ? `Tot ~${formatMinutesHoursDuration(projectedTotalSec)}` : outputRuntimeVerbose}
+                </span>
+              </div>
+
+              <div className="p-2.5 border-r border-[rgba(234,241,255,0.08)]">
+                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#7e879c]">
+                  Format
+                </span>
+                <span className="mt-0.5 block text-[13px] font-mono font-semibold text-[#f5f5f8] truncate">
+                  {isAudioOnly ? activeAudioSpec.shortLabel : activeVideoSpec.shortLabel}
+                </span>
+                <span className="block text-[10px] font-mono tabular-nums text-[#7e879c] truncate">
+                  {isAudioOnly ? `.${activeAudioSpec.extension.toUpperCase()}` : targetBitrateLabel}
+                </span>
+              </div>
+
+              <div className="p-2.5 border-r border-[rgba(234,241,255,0.08)]">
+                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#7e879c]">
+                  Output Size
+                </span>
+                <span className="mt-0.5 block text-[13px] font-mono tabular-nums font-semibold text-[#f5f5f8] truncate">
+                  {exportedBytes > 0
+                    ? formatExportFileSize(exportedBytes)
+                    : !audioBlob
+                      ? '—'
+                      : `~${formatExportFileSize(
+                          isAudioOnly
+                            ? Math.max(
+                                65_536,
+                                Math.round(
+                                  clipDuration *
+                                    (audioFormat === 'wav'
+                                      ? 288_000
+                                      : audioFormat === 'flac'
+                                        ? 135_000
+                                        : 40_000)
+                                )
+                              )
+                            : Math.max(
+                                262_144,
+                                Math.round(((dimensions.videoBitsPerSecond + 320_000) / 8) * clipDuration)
+                              )
+                        )}`}
+                </span>
+                <span
+                  data-testid="export-max-limit"
+                  className="block text-[10px] font-mono tabular-nums text-[#7e879c] truncate"
+                >
+                  {exportedBytes > 0
+                    ? 'Finalized'
+                    : !audioBlob
+                      ? `Up to ${maxUploadGb}GB`
+                      : audioModeText}
+                </span>
+              </div>
+
+              <div className="p-2.5">
+                <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#7e879c]">
+                  Pipeline
+                </span>
+                <span
+                  className="mt-0.5 block text-[12.5px] font-mono font-semibold text-[#f5f5f8] truncate"
+                  title={exportEstimate.pipelineLabel}
+                >
+                  {isAudioOnly
+                    ? 'FFmpeg DSP'
+                    : exportGpuAcceleration && !isCpuOnlyVideoFormat
+                      ? `${recommendedWorkers}× GPU`
+                      : 'CPU Pass'}
+                </span>
+                <span className="block text-[10px] font-mono text-[#7e879c] truncate">
+                  {isAudioOnly
+                    ? hasAudioMastering
+                      ? 'Mastered'
+                      : 'Direct'
+                    : gpuUtilizationMode === 'max-gpu'
+                      ? 'Max Turbo'
+                      : 'Balanced'}
+                </span>
+              </div>
+            </div>
+
+            {/* 4. FAST RENDER PREVIEW PROXY (Visualizer tab only, hairline separated) */}
             {!isAudioOnly && (
-              <div className="rounded-md bg-[#06080d] border border-[rgba(234,241,255,0.1)] p-2.5 space-y-2 shrink-0">
+              <div className="pt-3 border-t border-[rgba(234,241,255,0.09)] space-y-2 shrink-0">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="block text-[11.5px] font-medium text-[#f5f5f8]">
+                    <span className="block text-[11px] font-medium text-[#e6ecf8]">
                       Fast Render Preview
                     </span>
-                    <span className="block text-[10px] text-[#8d96aa] truncate">
+                    <span className="block text-[10px] font-mono tabular-nums text-[#8d96aa] truncate">
                       {fastPreviewDims.width}×{fastPreviewDims.height} · {templateMeta.name} ·{' '}
                       {formatTimecode(clipStart)}–{formatTimecode(clipEnd)}
                     </span>
@@ -4030,10 +4275,10 @@ export function ExportModal({
                       setIsPreviewPlaying(true);
                       setShowFastPreview((prev) => !prev);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:pointer-events-none ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:pointer-events-none ${
                       showFastPreview
                         ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#00d8ff]'
-                        : 'bg-[#0e121b] border-[rgba(234,241,255,0.12)] text-[#a0a5b4] hover:text-[#f5f5f8]'
+                        : 'bg-[#0b0f18] border-[rgba(234,241,255,0.12)] text-[#a0a5b4] hover:text-[#f5f5f8]'
                     }`}
                   >
                     <Eye className="w-3 h-3" aria-hidden="true" />
@@ -4090,7 +4335,7 @@ export function ExportModal({
               </div>
             )}
 
-            {/* Export Diagnostic Log (Renders inside monitor column when entries exist) */}
+            {/* 5. EXPORT DIAGNOSTIC LOG (Compact at bottom when active) */}
             <ExportDiagnosticPanel
               entries={diagnosticEntries}
               stallState={stallState}
@@ -4132,9 +4377,10 @@ export function ExportModal({
                   setActiveRunMode('full');
                   setStatus('idle');
                 }}
-                className="px-4 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-red-200 hover:text-white bg-red-500/12 hover:bg-red-500/22 border border-red-400/40 rounded-[5px] transition-colors whitespace-nowrap shrink-0"
               >
-                Cancel Export
+                <Square className="w-3 h-3 fill-current" aria-hidden="true" />
+                <span>Cancel Export</span>
               </button>
             ) : status === 'done' && downloadUrl && exportedSummary?.isPreviewExport ? (
               <>
@@ -4175,22 +4421,25 @@ export function ExportModal({
               <>
                 <button
                   type="button"
-                  onClick={() => void handleStartExport('full')}
+                  onClick={onClose}
                   className="px-3.5 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
                 >
-                  Re-Export
+                  Close
                 </button>
-                <a
-                  href={downloadUrl}
-                  download={downloadFilename}
-                  data-testid="download-export-link"
+                <button
+                  type="button"
+                  onClick={() => void handleStartExport('full')}
                   className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  {isAudioOnly ? (
+                    <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Film className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
                   <span>
-                    Download .{(exportedSummary?.extension ?? (isAudioOnly ? activeAudioSpec.extension : activeVideoSpec.extension)).toUpperCase()}
+                    Re-Export {isAudioOnly ? activeAudioSpec.shortLabel : activeVideoSpec.shortLabel}
                   </span>
-                </a>
+                </button>
               </>
             ) : (
               <>
@@ -4199,9 +4448,9 @@ export function ExportModal({
                   onClick={onClose}
                   className="px-3.5 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
                 >
-                  Cancel
+                  Close
                 </button>
-                {rangeMode !== 'preview' && fullClipDuration > PREVIEW_EXPORT_BUFFER_SEC + 0.5 && (
+                {audioBlob && rangeMode !== 'preview' && fullClipDuration > PREVIEW_EXPORT_BUFFER_SEC + 0.5 && (
                   <button
                     type="button"
                     data-testid="quick-preview-export-btn"
@@ -4214,9 +4463,10 @@ export function ExportModal({
                 )}
                 <button
                   type="button"
+                  disabled={!audioBlob}
                   onClick={() => void handleStartExport()}
                   data-testid="start-export-btn"
-                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0"
                 >
                   {rangeMode === 'preview' ? (
                     <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4226,13 +4476,15 @@ export function ExportModal({
                     <Film className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
                   <span>
-                    {rangeMode === 'preview'
-                      ? `Run 5s Preview (${outputRuntimeClock})`
-                      : isAudioOnly
-                        ? `Export ${activeAudioSpec.shortLabel} (${outputRuntimeClock})`
-                        : isVideoOnly
-                          ? `Export Video Only (${activeVideoSpec.shortLabel})`
-                          : `Export ${activeVideoSpec.shortLabel} (${outputRuntimeClock})`}
+                    {!audioBlob
+                      ? 'Load Audio Track First'
+                      : rangeMode === 'preview'
+                        ? `Run 5s Preview (${outputRuntimeClock})`
+                        : isAudioOnly
+                          ? `Export ${activeAudioSpec.shortLabel} (${outputRuntimeClock})`
+                          : isVideoOnly
+                            ? `Export Video Only (${activeVideoSpec.shortLabel})`
+                            : `Export ${activeVideoSpec.shortLabel} (${outputRuntimeClock})`}
                   </span>
                 </button>
               </>

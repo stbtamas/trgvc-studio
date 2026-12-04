@@ -165,6 +165,12 @@ import {
   PRODUCTION_MAX_MULTI_FILES,
 } from '../utils/mediaIngestEngine';
 import type { VideoEditorExportJob } from '../utils/videoEditorExportBridge';
+import { formatElapsedClock } from '../utils/exportEta';
+import {
+  formatBitrateKbps,
+  formatEtaRemaining,
+  type VideoExportJobStatus,
+} from '../utils/videoExportProgress';
 import {
   VideoEditorHeader,
   type VideoEditorInspectorTabId,
@@ -825,6 +831,9 @@ export function VideoEditorModal({
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportProgressLabel, setExportProgressLabel] = useState<string>('');
+  const [directExportStatus, setDirectExportStatus] = useState<VideoExportJobStatus | null>(null);
+  const directExportJobIdRef = useRef<string | null>(null);
+  const directExportPollRef = useRef<number | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
@@ -3435,10 +3444,49 @@ export function VideoEditorModal({
     return done;
   };
 
-  // Real server-side FFmpeg multi-format export
+  const handleCancelDirectExport = useCallback(async () => {
+    if (directExportPollRef.current !== null) {
+      window.clearInterval(directExportPollRef.current);
+      directExportPollRef.current = null;
+    }
+    const jobId = directExportJobIdRef.current;
+    directExportJobIdRef.current = null;
+    setIsExporting(false);
+    setExportProgressLabel('');
+    setDirectExportStatus(null);
+    if (jobId) {
+      try {
+        await fetch(`/api/video-editor/export/${encodeURIComponent(jobId)}/cancel`, {
+          method: 'POST',
+        });
+      } catch {
+        // Ignore network error on cancel
+      }
+      showNotice('Video export cancelled.');
+    }
+  }, [showNotice]);
+
+  useEffect(() => {
+    return () => {
+      if (directExportPollRef.current !== null) {
+        window.clearInterval(directExportPollRef.current);
+        directExportPollRef.current = null;
+      }
+      const pendingJobId = directExportJobIdRef.current;
+      if (pendingJobId) {
+        directExportJobIdRef.current = null;
+        void fetch(`/api/video-editor/export/${encodeURIComponent(pendingJobId)}/cancel`, {
+          method: 'POST',
+        }).catch(() => {});
+      }
+    };
+  }, []);
+
+  // Real server-side FFmpeg multi-format export with live ETA & progress telemetry
   const handleRealMultiFormatExport = async () => {
     if (isExporting) return;
     setIsExporting(true);
+    setDirectExportStatus(null);
     setExportProgressLabel(`Preparing ${activeFormatSpec.shortLabel} render...`);
     try {
       const fd = new FormData();
@@ -3483,42 +3531,111 @@ export function VideoEditorModal({
       fd.append('manifest', JSON.stringify(manifest));
 
       setExportProgressLabel(
-        `Encoding ${activeFormatSpec.label} (${exportOptions.width}×${exportOptions.height} @ ${exportOptions.fps}fps)...`
+        `Starting ${activeFormatSpec.label} (${exportOptions.width}×${exportOptions.height} @ ${exportOptions.fps}fps)...`
       );
-      const resp = await fetch('/api/video-editor/export', {
+      const startResp = await fetch('/api/video-editor/export/start', {
         method: 'POST',
         body: fd,
       });
 
-      if (!resp.ok) {
-        const errData = (await resp.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errData.error || `Server returned HTTP ${resp.status}`);
+      if (!startResp.ok) {
+        const errData = (await startResp.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || `Server returned HTTP ${startResp.status}`);
       }
 
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      const slug = (studioTrackTitle || 'trgvc-edit')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'trgvc-edit';
-      a.download = `${slug}-${activeFormatSpec.id}.${activeFormatSpec.extension}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      const started = (await startResp.json()) as {
+        jobId: string;
+        status: VideoExportJobStatus;
+      };
+      directExportJobIdRef.current = started.jobId;
+      setDirectExportStatus(started.status);
 
-      showNotice(
-        `Exported ${activeFormatSpec.label} (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`
-      );
+      await new Promise<void>((resolve, reject) => {
+        const pollOnce = async () => {
+          const currentId = directExportJobIdRef.current;
+          if (!currentId) {
+            resolve();
+            return;
+          }
+          try {
+            const resp = await fetch(
+              `/api/video-editor/export/${encodeURIComponent(currentId)}/status`,
+              { cache: 'no-store' }
+            );
+            if (!resp.ok) {
+              if (resp.status === 404) {
+                throw new Error('Export session expired on server.');
+              }
+              return;
+            }
+            const snap = (await resp.json()) as VideoExportJobStatus;
+            if (directExportJobIdRef.current !== currentId) return;
+            setDirectExportStatus(snap);
+            setExportProgressLabel(
+              `${snap.progressPct.toFixed(0)}% · ${formatEtaRemaining(snap.etaSec)}`
+            );
+
+            if (snap.phase === 'done') {
+              if (directExportPollRef.current !== null) {
+                window.clearInterval(directExportPollRef.current);
+                directExportPollRef.current = null;
+              }
+              directExportJobIdRef.current = null;
+              if (snap.downloadUrl) {
+                const a = document.createElement('a');
+                a.href = snap.downloadUrl;
+                a.download = snap.filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+              }
+              showNotice(
+                `Exported ${activeFormatSpec.label} (${(snap.outputBytes / (1024 * 1024)).toFixed(2)} MB in ${snap.elapsedSec.toFixed(1)}s)`
+              );
+              resolve();
+            } else if (snap.phase === 'error') {
+              if (directExportPollRef.current !== null) {
+                window.clearInterval(directExportPollRef.current);
+                directExportPollRef.current = null;
+              }
+              directExportJobIdRef.current = null;
+              reject(new Error(snap.error || 'Multi-format export failed.'));
+            } else if (snap.phase === 'cancelled') {
+              if (directExportPollRef.current !== null) {
+                window.clearInterval(directExportPollRef.current);
+                directExportPollRef.current = null;
+              }
+              directExportJobIdRef.current = null;
+              resolve();
+            }
+          } catch (pollErr) {
+            if (directExportPollRef.current !== null) {
+              window.clearInterval(directExportPollRef.current);
+              directExportPollRef.current = null;
+            }
+            directExportJobIdRef.current = null;
+            reject(pollErr instanceof Error ? pollErr : new Error('Export status polling failed.'));
+          }
+        };
+
+        void pollOnce();
+        directExportPollRef.current = window.setInterval(() => {
+          void pollOnce();
+        }, 300);
+      });
     } catch (err) {
       showNotice(
         err instanceof Error ? `Export failed: ${err.message}` : 'Multi-format export failed.'
       );
     } finally {
+      if (directExportPollRef.current !== null) {
+        window.clearInterval(directExportPollRef.current);
+        directExportPollRef.current = null;
+      }
+      directExportJobIdRef.current = null;
       setIsExporting(false);
       setExportProgressLabel('');
+      setDirectExportStatus(null);
     }
   };
 
@@ -5695,6 +5812,78 @@ export function VideoEditorModal({
                     </label>
                   </section>
 
+                  {/* Live Direct Export ETA & Details Telemetry Strip */}
+                  {isExporting && (
+                    <div
+                      data-testid="video-editor-direct-export-monitor"
+                      className="rounded-[4px] border border-[var(--studio-border)] bg-[#070a10] p-2.5 space-y-2"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[9.5px] font-mono uppercase tracking-wider text-[#8d96aa]">
+                          Est. Remaining
+                        </span>
+                        <span className="text-xs font-mono tabular-nums font-semibold text-[#00d8ff]">
+                          {directExportStatus
+                            ? `${directExportStatus.progressPct.toFixed(1)}%`
+                            : 'Starting…'}
+                        </span>
+                      </div>
+                      <div className="text-lg font-mono tabular-nums font-semibold text-[#f5f5f8] leading-none">
+                        {formatEtaRemaining(directExportStatus?.etaSec ?? null)}
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#2d8ceb] to-[#00d8ff] transition-[width] duration-300"
+                          style={{
+                            width: `${Math.max(4, Math.min(100, directExportStatus?.progressPct ?? 6))}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] font-mono tabular-nums text-[#9aa3b5] pt-0.5 border-t border-[rgba(234,241,255,0.08)]">
+                        <span>
+                          Elapsed:{' '}
+                          <strong className="text-[#e6ecf8]">
+                            {formatElapsedClock(directExportStatus?.elapsedSec ?? 0)}
+                          </strong>
+                        </span>
+                        <span className="text-right">
+                          Speed:{' '}
+                          <strong className="text-[#00d8ff]">
+                            {directExportStatus && directExportStatus.speedX > 0
+                              ? `${directExportStatus.speedX.toFixed(1)}×`
+                              : '—'}
+                          </strong>
+                        </span>
+                        <span>
+                          Frames:{' '}
+                          <strong className="text-[#e6ecf8]">
+                            {directExportStatus
+                              ? `${directExportStatus.framesRendered.toLocaleString()}/${directExportStatus.totalFrames.toLocaleString()}`
+                              : '—'}
+                          </strong>
+                        </span>
+                        <span className="text-right">
+                          Bitrate:{' '}
+                          <strong className="text-[#e6ecf8]">
+                            {formatBitrateKbps(directExportStatus?.bitrateKbps ?? null)}
+                          </strong>
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[10px] text-[#8d96aa] truncate">
+                          {directExportStatus?.statusMessage || exportProgressLabel}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelDirectExport()}
+                          className="text-[10px] font-medium text-red-300 hover:text-red-200 shrink-0"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Primary Render CTA: Open in Export Media Studio (100% GPU Hardware Encoding) */}
                   <button
                     type="button"
@@ -5717,7 +5906,7 @@ export function VideoEditorModal({
                         <Download className="w-4 h-4" />
                         <span>
                           {onSendToExportMediaStudio
-                            ? `Open in Export Media Studio (GPU ${activeFormatSpec.shortLabel})`
+                            ? `Open in Export Studio (GPU ${activeFormatSpec.shortLabel})`
                             : `Render & Download ${activeFormatSpec.shortLabel} (.${activeFormatSpec.extension.toUpperCase()})`}
                         </span>
                       </>

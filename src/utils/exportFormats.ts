@@ -95,7 +95,7 @@ export const EXPORT_VIDEO_FORMATS: readonly VideoFormatSpec[] = [
     mimeType: 'video/x-matroska',
     description: 'Archival open Matroska container pairing H.265 video with lossless FLAC audio.',
     codecLabel: 'MKV H.265 + FLAC',
-    supportsWebCodecsCopy: false,
+    supportsWebCodecsCopy: true,
     encodeSpeedFactor: 1.0,
   },
   {
@@ -106,7 +106,7 @@ export const EXPORT_VIDEO_FORMATS: readonly VideoFormatSpec[] = [
     mimeType: 'video/mp2t',
     description: 'Packetized H.264 transport stream for IPTV, HLS live playout & broadcast decks.',
     codecLabel: 'TS H.264 + AAC',
-    supportsWebCodecsCopy: false,
+    supportsWebCodecsCopy: true,
     encodeSpeedFactor: 1.25,
   },
   {

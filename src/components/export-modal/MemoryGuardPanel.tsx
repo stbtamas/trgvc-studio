@@ -187,7 +187,7 @@ export function MemoryGuardPanel({
           ) : (
             (() => {
               const stats = getOffscreenTextureRegistryStats();
-              return `Pre-flight GPU GC ready (${stats.textureCount} cached · ~${stats.estimatedVramMb.toFixed(1)} MB)`;
+              return `GPU GC ready (${stats.textureCount} cached)`;
             })()
           )}
         </div>
