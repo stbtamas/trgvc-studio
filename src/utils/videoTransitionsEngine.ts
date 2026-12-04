@@ -1,9 +1,10 @@
 /**
  * TRGVC Studio — Video Effect Transitions Engine
  * Pure logic + 2D Canvas live transition renderer + FFmpeg 4.4+ xfade filtergraph builder.
- * Supports Wave (featured favorite), Wave Vertical, Liquid Ripple, Dip to Black,
- * Dip to White, Cross Dissolve, Directional Wipes, Push Slides, Zoom Punch,
- * Iris Open/Close, Radial Clock, Pixelize, Squeeze, and Cinema Blur.
+ * Supports:
+ * - Cinema-grade feathered Fluid Wave, Wave Vertical, and Liquid Ripple transitions
+ * - Independent Intro (start of first clip), Cut (between any two clips), and Outro (end of video) transitions
+ *   so users can place Wave between Intro → Main Video AND Dip to Black at the end of the same video.
  */
 
 import type { TimelineClipSlot } from './videoEditorPro200';
@@ -14,6 +15,8 @@ export type VideoTransitionCategory =
   | 'wipe'
   | 'motion'
   | 'stylized';
+
+export type TransitionEdgeKind = 'intro' | 'cut' | 'outro';
 
 export interface StudioVideoTransition {
   id: string;
@@ -39,11 +42,13 @@ export const STUDIO_VIDEO_TRANSITIONS: readonly StudioVideoTransition[] = [
     shortLabel: 'Wave',
     category: 'wave',
     featured: true,
-    defaultDurationSec: 0.85,
-    description: 'Fluid horizontal sine-wave liquid ripple morph between clips.',
+    defaultDurationSec: 0.9,
+    description:
+      'Silky feathered liquid-glass wave sweeping smoothly between clips with soft optical blending.',
     ffmpegXfade: 'custom',
+    // Smooth dual-harmonic sweeping wave with 18% optical alpha feather (no harsh jagged cut)
     ffmpegCustomExpr:
-      'if(lt(X/W+0.085*sin(Y/H*18+P*10)*sin(P*PI),P*1.18-0.09),B,A)',
+      'A*(1-st(0,clip((P*1.28-0.14-(X/W+0.048*sin(Y/H*7.2-P*8.5)*sin(P*PI)+0.018*sin(Y/H*13.5+P*4.2)*sin(P*PI)))/0.18+0.5,0,1)))+B*ld(0)',
   },
   {
     id: 'tr-dip-black',
@@ -51,8 +56,9 @@ export const STUDIO_VIDEO_TRANSITIONS: readonly StudioVideoTransition[] = [
     shortLabel: 'Dip Black',
     category: 'dissolve',
     featured: true,
-    defaultDurationSec: 0.8,
-    description: 'Classic Premiere cinema fade down through obsidian black into the next shot.',
+    defaultDurationSec: 0.85,
+    description:
+      'Classic Premiere cinema fade down through obsidian black between cuts or at the end of a video.',
     ffmpegXfade: 'fadeblack',
   },
   {
@@ -60,22 +66,24 @@ export const STUDIO_VIDEO_TRANSITIONS: readonly StudioVideoTransition[] = [
     name: 'Wave Vertical',
     shortLabel: 'Wave V',
     category: 'wave',
-    defaultDurationSec: 0.85,
-    description: 'Vertical undulating wave curtain sweeping down across the frame.',
+    defaultDurationSec: 0.9,
+    description:
+      'Silky feathered vertical ocean swell sweeping softly top-to-bottom across the frame.',
     ffmpegXfade: 'custom',
     ffmpegCustomExpr:
-      'if(lt(Y/H+0.085*sin(X/W*16+P*10)*sin(P*PI),P*1.18-0.09),B,A)',
+      'A*(1-st(0,clip((P*1.28-0.14-(Y/H+0.048*sin(X/W*7.2-P*8.5)*sin(P*PI)+0.018*sin(X/W*13.5+P*4.2)*sin(P*PI)))/0.18+0.5,0,1)))+B*ld(0)',
   },
   {
     id: 'tr-wave-ripple',
     name: 'Liquid Ripple',
     shortLabel: 'Ripple',
     category: 'wave',
-    defaultDurationSec: 0.9,
-    description: 'Concentric shockwave rings radiating outward from center to reveal the next clip.',
+    defaultDurationSec: 0.95,
+    description:
+      'Smooth water-drop concentric ripple expanding organically from center with feathered edge.',
     ffmpegXfade: 'custom',
     ffmpegCustomExpr:
-      'if(lt(hypot((X-W/2)/W,(Y-H/2)/H)+0.05*sin(hypot((X-W/2)/W,(Y-H/2)/H)*28-P*12)*sin(P*PI),P*0.85),B,A)',
+      'A*(1-st(0,clip((P*0.92-(hypot((X-W/2)/W,(Y-H/2)/H)+0.032*sin(hypot((X-W/2)/W,(Y-H/2)/H)*18-P*10)*sin(P*PI)))/0.14+0.5,0,1)))+B*ld(0)',
   },
   {
     id: 'tr-dissolve',
@@ -236,14 +244,25 @@ export const VIDEO_TRANSITION_CATEGORIES: ReadonlyArray<{
 ];
 
 export function findStudioTransition(transitionId: string | null | undefined): StudioVideoTransition | null {
-  if (!transitionId || transitionId === 'tr-cut') return null;
-  // Backwards compatibility alias from older batch button ('tr-cross-dissolve' -> 'tr-dissolve')
-  const normalized = transitionId === 'tr-cross-dissolve' ? 'tr-dissolve' : transitionId;
+  if (!transitionId || transitionId === 'tr-cut' || transitionId === 'tr-none') return null;
+  const aliasMap: Record<string, string> = {
+    'tr-cross-dissolve': 'tr-dissolve',
+    'tr-fade': 'tr-dissolve',
+    'tr-fadeblack': 'tr-dip-black',
+    'tr-fadewhite': 'tr-dip-white',
+    'tr-wipeleft': 'tr-wipe-left',
+    'tr-wiperight': 'tr-wipe-right',
+    'tr-slideleft': 'tr-slide-left',
+    'tr-slideright': 'tr-slide-right',
+    'tr-circleopen': 'tr-iris-open',
+    'tr-zoomin': 'tr-zoom-in',
+  };
+  const normalized = aliasMap[transitionId] ?? transitionId;
   return STUDIO_VIDEO_TRANSITIONS.find((t) => t.id === normalized) ?? null;
 }
 
 export function getTransitionShortLabel(transitionId: string | null | undefined): string {
-  if (!transitionId || transitionId === 'tr-cut') return 'Cut';
+  if (!transitionId || transitionId === 'tr-cut' || transitionId === 'tr-none') return 'Cut';
   const found = findStudioTransition(transitionId);
   if (found) return found.shortLabel;
   return transitionId.replace(/^tr-/, '');
@@ -265,12 +284,15 @@ export function parseTransitionDragPayload(raw: string | null | undefined): stri
 }
 
 export interface ActiveTransitionState {
-  outgoingSlot: TimelineClipSlot;
-  incomingSlot: TimelineClipSlot;
+  edge: TransitionEdgeKind;
+  /** Outgoing clip slot (null when edge === 'intro', transitioning from matte into Clip 1) */
+  outgoingSlot: TimelineClipSlot | null;
+  /** Incoming clip slot (null when edge === 'outro', transitioning from Last Clip into matte) */
+  incomingSlot: TimelineClipSlot | null;
   transition: StudioVideoTransition;
   /** Transition window duration in seconds (clamped safely to adjacent clip durations) */
   durationSec: number;
-  /** Timeline timestamp where the cut sits */
+  /** Timeline timestamp where the cut / edge sits */
   cutSec: number;
   /** Normalized progress from 0 (fully outgoing) to 1 (fully incoming) */
   progress: number;
@@ -289,28 +311,31 @@ function resolveSlotSourceTime(slot: TimelineClipSlot, timelineSec: number): num
 }
 
 /**
- * Resolves whether `playheadSec` is currently inside an active cut transition between
- * two consecutive clips on Track V1.
- * Transitions center symmetrically across the cut boundary `[cut - d/2, cut + d/2]`
- * and clamp safely to at most 45% of each adjacent clip's effective duration.
+ * Resolves whether `playheadSec` is currently inside an active transition on Track V1:
+ * 1. Cut transitions between any two consecutive clips (Clip A -> Clip B)
+ * 2. Opening Intro transition at the start of Clip 1 (Black -> Clip 1)
+ * 3. Closing Outro transition at the end of the final clip (Last Clip -> Black)
  */
 export function resolveActiveTransitionAtTime(
   slots: readonly TimelineClipSlot[],
   playheadSec: number
 ): ActiveTransitionState | null {
-  if (slots.length < 2) return null;
+  if (slots.length === 0) return null;
   const t = Math.max(0, playheadSec);
 
+  // 1. Cut transitions between consecutive clips (highest priority at cut junctions)
   for (let i = 1; i < slots.length; i += 1) {
     const outgoing = slots[i - 1];
     const incoming = slots[i];
-    const tr = findStudioTransition(incoming.clip.transitionInId);
+    const incomingTr = findStudioTransition(incoming.clip.transitionInId);
+    const outgoingTr = !incomingTr ? findStudioTransition(outgoing.clip.transitionOutId) : null;
+    const tr = incomingTr ?? outgoingTr;
     if (!tr) continue;
 
-    const requestedDur = Math.max(
-      0.15,
-      Math.min(3.0, incoming.clip.transitionDurationSec || tr.defaultDurationSec)
-    );
+    const rawRequested = incomingTr
+      ? incoming.clip.transitionDurationSec || tr.defaultDurationSec
+      : outgoing.clip.transitionOutDurationSec || tr.defaultDurationSec;
+    const requestedDur = Math.max(0.15, Math.min(3.0, rawRequested));
     const maxSafeDur = Math.min(
       outgoing.effectiveDurationSec * 0.9,
       incoming.effectiveDurationSec * 0.9
@@ -324,6 +349,7 @@ export function resolveActiveTransitionAtTime(
     if (t >= winStart && t <= winEnd) {
       const progress = Math.max(0, Math.min(1, (t - winStart) / Math.max(0.001, effectiveDur)));
       return {
+        edge: 'cut',
         outgoingSlot: outgoing,
         incomingSlot: incoming,
         transition: tr,
@@ -335,6 +361,61 @@ export function resolveActiveTransitionAtTime(
       };
     }
   }
+
+  // 2. Opening Intro transition on Clip 0 (from matte into Clip 0)
+  const firstSlot = slots[0];
+  const introTr = findStudioTransition(firstSlot.clip.transitionInId);
+  if (introTr) {
+    const requestedDur = Math.max(
+      0.15,
+      Math.min(3.0, firstSlot.clip.transitionDurationSec || introTr.defaultDurationSec)
+    );
+    const effectiveDur = Math.min(requestedDur, Math.max(0.1, firstSlot.effectiveDurationSec * 0.45));
+    if (t >= firstSlot.timelineStartSec && t <= firstSlot.timelineStartSec + effectiveDur) {
+      const progress = Math.max(
+        0,
+        Math.min(1, (t - firstSlot.timelineStartSec) / Math.max(0.001, effectiveDur))
+      );
+      return {
+        edge: 'intro',
+        outgoingSlot: null,
+        incomingSlot: firstSlot,
+        transition: introTr,
+        durationSec: Number(effectiveDur.toFixed(3)),
+        cutSec: firstSlot.timelineStartSec,
+        progress: Number(progress.toFixed(4)),
+        outgoingSourceTimeSec: 0,
+        incomingSourceTimeSec: resolveSlotSourceTime(firstSlot, t),
+      };
+    }
+  }
+
+  // 3. Closing Outro transition at the end of the final clip (Last Clip -> matte, e.g. Dip to Black)
+  const lastSlot = slots[slots.length - 1];
+  const outroTr = findStudioTransition(lastSlot.clip.transitionOutId);
+  if (outroTr) {
+    const requestedDur = Math.max(
+      0.15,
+      Math.min(3.0, lastSlot.clip.transitionOutDurationSec || outroTr.defaultDurationSec)
+    );
+    const effectiveDur = Math.min(requestedDur, Math.max(0.1, lastSlot.effectiveDurationSec * 0.48));
+    const winStart = Math.max(lastSlot.timelineStartSec, lastSlot.timelineEndSec - effectiveDur);
+    if (t >= winStart && t <= lastSlot.timelineEndSec + 0.001) {
+      const progress = Math.max(0, Math.min(1, (t - winStart) / Math.max(0.001, effectiveDur)));
+      return {
+        edge: 'outro',
+        outgoingSlot: lastSlot,
+        incomingSlot: null,
+        transition: outroTr,
+        durationSec: Number(effectiveDur.toFixed(3)),
+        cutSec: lastSlot.timelineEndSec,
+        progress: Number(progress.toFixed(4)),
+        outgoingSourceTimeSec: resolveSlotSourceTime(lastSlot, t),
+        incomingSourceTimeSec: 0,
+      };
+    }
+  }
+
   return null;
 }
 
@@ -343,6 +424,94 @@ function smoothstep(x: number): number {
   const c = Math.max(0, Math.min(1, x));
   return c * c * (3 - 2 * c);
 }
+
+/** Quintic smootherstep for extra-silky optical wave easing */
+function smootherstep(x: number): number {
+  const c = Math.max(0, Math.min(1, x));
+  return c * c * c * (c * (c * 6 - 15) + 10);
+}
+
+/** Organic dual-harmonic ocean swell wave returning values in [-1, 1] */
+function organicWaveValue(normCoord: number, progress: number): number {
+  const primary = Math.sin(normCoord * Math.PI * 2.25 - progress * Math.PI * 2.6);
+  const secondary = Math.sin(normCoord * Math.PI * 4.1 + progress * Math.PI * 1.45);
+  return 0.72 * primary + 0.28 * secondary;
+}
+
+/**
+ * Draws a subtle edge-safe overscanned liquid warp of `source` onto `ctx` without EVER
+ * exposing black gaps at the edges or stair-stepped blocks.
+ */
+function drawSmoothLiquidWarpedFrame(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLCanvasElement,
+  w: number,
+  h: number,
+  axis: 'horizontal' | 'vertical',
+  maxDisplacementPx: number,
+  progress: number,
+  directionSign: 1 | -1
+): void {
+  if (Math.abs(maxDisplacementPx) < 0.75) {
+    ctx.drawImage(source, 0, 0, w, h);
+    return;
+  }
+
+  // Overscan source slightly so lateral displacement never exposes black borders
+  const pad = Math.ceil(Math.abs(maxDisplacementPx) * 1.35) + 2;
+
+  if (axis === 'horizontal') {
+    const slices = Math.max(96, Math.min(200, Math.round(h / 4)));
+    const sliceH = h / slices;
+    const drawW = w + pad * 2;
+    for (let i = 0; i < slices; i += 1) {
+      const sy = i * sliceH;
+      const sh = Math.ceil(sliceH) + 1;
+      const yNorm = (i + 0.5) / slices;
+      const dx = organicWaveValue(yNorm, progress) * maxDisplacementPx * directionSign;
+      ctx.drawImage(source, 0, sy, w, sh, -pad + dx, sy, drawW, sh);
+    }
+  } else {
+    const slices = Math.max(96, Math.min(200, Math.round(w / 4)));
+    const sliceW = w / slices;
+    const drawH = h + pad * 2;
+    for (let i = 0; i < slices; i += 1) {
+      const sx = i * sliceW;
+      const sw = Math.ceil(sliceW) + 1;
+      const xNorm = (i + 0.5) / slices;
+      const dy = organicWaveValue(xNorm, progress) * maxDisplacementPx * directionSign;
+      ctx.drawImage(source, sx, 0, sw, h, sx, -pad + dy, sw, drawH);
+    }
+  }
+}
+
+/** Reusable offscreen scratch canvas for feathered liquid wave compositing (avoids GC churn) */
+let waveScratchCanvas: HTMLCanvasElement | null = null;
+function getWaveScratchCanvas(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!waveScratchCanvas) {
+    waveScratchCanvas = document.createElement('canvas');
+  }
+  if (waveScratchCanvas.width !== w || waveScratchCanvas.height !== h) {
+    waveScratchCanvas.width = w;
+    waveScratchCanvas.height = h;
+  }
+  return waveScratchCanvas;
+}
+
+/**
+ * 7-step feathered alpha progression producing a dead-smooth optical S-curve feather:
+ * cumulative visibility across the wave ribbon: 0.00 -> 0.12 -> 0.26 -> 0.42 -> 0.60 -> 0.78 -> 0.93 -> 1.00
+ */
+const FEATHER_WAVE_PASSES: ReadonlyArray<{ offsetFactor: number; alpha: number }> = [
+  { offsetFactor: 1.0, alpha: 0.12 },
+  { offsetFactor: 0.66, alpha: 0.16 },
+  { offsetFactor: 0.33, alpha: 0.22 },
+  { offsetFactor: 0.0, alpha: 0.3 },
+  { offsetFactor: -0.33, alpha: 0.44 },
+  { offsetFactor: -0.66, alpha: 0.68 },
+  { offsetFactor: -1.0, alpha: 1.0 },
+];
 
 /**
  * Live 2D Canvas compositor rendering real visual transitions between outgoing (`fromCanvas`)
@@ -355,10 +524,12 @@ export function renderCanvasTransitionFrame(
   fromCanvas: HTMLCanvasElement,
   toCanvas: HTMLCanvasElement,
   transitionId: string,
-  rawProgress: number
+  rawProgress: number,
+  edge: TransitionEdgeKind = 'cut'
 ): void {
   const p = Math.max(0, Math.min(1, rawProgress));
   const eased = smoothstep(p);
+  const silky = smootherstep(p);
   const tr = findStudioTransition(transitionId);
   const id = tr?.id ?? 'tr-dissolve';
 
@@ -367,137 +538,231 @@ export function renderCanvasTransitionFrame(
 
   switch (id) {
     case 'tr-wave': {
-      // Horizontal liquid wave ripple: sinusoidal strip displacement + animated undulating wave curtain
-      const strips = 48;
-      const stripH = h / strips;
-      const amp = Math.sin(p * Math.PI) * w * 0.085;
-      const wavePhase = p * Math.PI * 4.5;
-      const freq = Math.PI * 5.0;
+      // Cinema Fluid Liquid Wave:
+      // 1) Edge-safe smooth liquid swell warp on outgoing Clip A (zero black tears, zero blocky strips)
+      // 2) Pre-warped incoming Clip B composited across a 7-pass feathered smooth spline wave ribbon
+      // 3) Ultra-clean subtle glass-refraction sheen along the wave crest
+      const env = Math.sin(p * Math.PI);
+      const smoothEnv = env * env; // quadratic bell: buttery entry & exit
+      const featherHalfW = w * 0.11;
+      const waveCurveAmp = w * 0.055 * env;
+      const baseSweepX = silky * (w + featherHalfW * 2.4 + waveCurveAmp * 2) - (featherHalfW * 1.2 + waveCurveAmp);
 
-      // Base background dark fill so edges displaced by wave stay crisp
-      ctx.fillStyle = '#05070b';
-      ctx.fillRect(0, 0, w, h);
+      // Step 1: Outgoing clip with gentle liquid refraction drift (never exposes black edges)
+      drawSmoothLiquidWarpedFrame(
+        ctx,
+        fromCanvas,
+        w,
+        h,
+        'horizontal',
+        w * 0.022 * smoothEnv,
+        p,
+        1
+      );
 
-      for (let i = 0; i < strips; i += 1) {
-        const sy = i * stripH;
-        const sh = Math.ceil(stripH + 1);
-        const yNorm = i / strips;
-        const wave = Math.sin(yNorm * freq + wavePhase);
-        const dxOut = wave * amp;
-        const dxIn = -wave * amp * 0.85;
-        // Waving liquid reveal frontier sweeping smoothly left-to-right
-        const seamX = Math.max(
-          0,
-          Math.min(w, (eased * 1.24 - 0.12 + wave * 0.095 * Math.sin(p * Math.PI)) * w)
-        );
-
-        // Outgoing strip (right of seam) with horizontal wave ripple
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(seamX, sy, Math.max(0, w - seamX), sh);
-        ctx.clip();
-        ctx.drawImage(fromCanvas, 0, sy, w, sh, dxOut, sy, w, sh);
-        ctx.restore();
-
-        // Incoming strip (left of seam) with counter-phase wave settling to 0
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, sy, seamX, sh);
-        ctx.clip();
-        ctx.drawImage(toCanvas, 0, sy, w, sh, dxIn, sy, w, sh);
-        ctx.restore();
-
-        // Subtle specular liquid crest shimmer right along the wave frontier
-        if (p > 0.04 && p < 0.96) {
-          const glowW = Math.max(4, w * 0.018);
-          const grad = ctx.createLinearGradient(seamX - glowW, sy, seamX + glowW, sy);
-          grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
-          grad.addColorStop(0.5, `rgba(186, 230, 253, ${(0.32 * Math.sin(p * Math.PI)).toFixed(3)})`);
-          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-          ctx.fillStyle = grad;
-          ctx.fillRect(seamX - glowW, sy, glowW * 2, sh);
+      // Step 2: Prepare subtly counter-settling incoming clip (or direct if offscreen unavailable)
+      const scratch = getWaveScratchCanvas(w, h);
+      let incomingSource: HTMLCanvasElement = toCanvas;
+      if (scratch) {
+        const sCtx = scratch.getContext('2d');
+        if (sCtx) {
+          sCtx.clearRect(0, 0, w, h);
+          drawSmoothLiquidWarpedFrame(
+            sCtx,
+            toCanvas,
+            w,
+            h,
+            'horizontal',
+            w * 0.018 * smoothEnv,
+            p,
+            -1
+          );
+          incomingSource = scratch;
         }
+      }
+
+      // Build continuous anti-aliased wave curve points (100 vertices => zero stair-stepping)
+      const samples = 100;
+      const crestX = new Float32Array(samples + 1);
+      for (let i = 0; i <= samples; i += 1) {
+        const yNorm = i / samples;
+        crestX[i] = baseSweepX + organicWaveValue(yNorm, p) * waveCurveAmp;
+      }
+
+      // Composite incoming clip across the 7 feathered wave passes
+      for (const pass of FEATHER_WAVE_PASSES) {
+        const shiftX = pass.offsetFactor * featherHalfW;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(-4, -4);
+        ctx.lineTo(crestX[0] + shiftX, -4);
+        for (let i = 0; i <= samples; i += 1) {
+          const y = (i / samples) * h;
+          ctx.lineTo(crestX[i] + shiftX, y);
+        }
+        ctx.lineTo(crestX[samples] + shiftX, h + 4);
+        ctx.lineTo(-4, h + 4);
+        ctx.closePath();
+        ctx.clip();
+        ctx.globalAlpha = pass.alpha;
+        ctx.drawImage(incomingSource, 0, 0, w, h);
+        ctx.restore();
+      }
+
+      // Step 3: Whisper-subtle optical glass caustic highlight right along the sweeping wave crest
+      if (p > 0.04 && p < 0.96) {
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i <= samples; i += 1) {
+          const x = crestX[i];
+          const y = (i / samples) * h;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.14 * env).toFixed(3)})`;
+        ctx.lineWidth = Math.max(4, w * 0.016);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.filter = `blur(${Math.max(4, Math.round(w * 0.012))}px)`;
+        ctx.stroke();
+        ctx.restore();
       }
       break;
     }
 
     case 'tr-wave-vertical': {
-      // Vertical wave curtain: undulating vertical columns sweeping top-to-bottom
-      const cols = 48;
-      const colW = w / cols;
-      const amp = Math.sin(p * Math.PI) * h * 0.085;
-      const wavePhase = p * Math.PI * 4.5;
-      const freq = Math.PI * 5.0;
+      // Cinema Fluid Vertical Wave Curtain (feathered spline + edge-safe overscan)
+      const env = Math.sin(p * Math.PI);
+      const smoothEnv = env * env;
+      const featherHalfH = h * 0.11;
+      const waveCurveAmp = h * 0.055 * env;
+      const baseSweepY = silky * (h + featherHalfH * 2.4 + waveCurveAmp * 2) - (featherHalfH * 1.2 + waveCurveAmp);
 
-      ctx.fillStyle = '#05070b';
-      ctx.fillRect(0, 0, w, h);
+      drawSmoothLiquidWarpedFrame(
+        ctx,
+        fromCanvas,
+        w,
+        h,
+        'vertical',
+        h * 0.022 * smoothEnv,
+        p,
+        1
+      );
 
-      for (let i = 0; i < cols; i += 1) {
-        const sx = i * colW;
-        const sw = Math.ceil(colW + 1);
-        const xNorm = i / cols;
-        const wave = Math.sin(xNorm * freq + wavePhase);
-        const dyOut = wave * amp;
-        const dyIn = -wave * amp * 0.85;
-        const seamY = Math.max(
-          0,
-          Math.min(h, (eased * 1.24 - 0.12 + wave * 0.095 * Math.sin(p * Math.PI)) * h)
-        );
+      const scratch = getWaveScratchCanvas(w, h);
+      let incomingSource: HTMLCanvasElement = toCanvas;
+      if (scratch) {
+        const sCtx = scratch.getContext('2d');
+        if (sCtx) {
+          sCtx.clearRect(0, 0, w, h);
+          drawSmoothLiquidWarpedFrame(
+            sCtx,
+            toCanvas,
+            w,
+            h,
+            'vertical',
+            h * 0.018 * smoothEnv,
+            p,
+            -1
+          );
+          incomingSource = scratch;
+        }
+      }
 
+      const samples = 100;
+      const crestY = new Float32Array(samples + 1);
+      for (let i = 0; i <= samples; i += 1) {
+        const xNorm = i / samples;
+        crestY[i] = baseSweepY + organicWaveValue(xNorm, p) * waveCurveAmp;
+      }
+
+      for (const pass of FEATHER_WAVE_PASSES) {
+        const shiftY = pass.offsetFactor * featherHalfH;
         ctx.save();
         ctx.beginPath();
-        ctx.rect(sx, seamY, sw, Math.max(0, h - seamY));
+        ctx.moveTo(-4, -4);
+        ctx.lineTo(w + 4, -4);
+        ctx.lineTo(w + 4, crestY[samples] + shiftY);
+        for (let i = samples; i >= 0; i -= 1) {
+          const x = (i / samples) * w;
+          ctx.lineTo(x, crestY[i] + shiftY);
+        }
+        ctx.lineTo(-4, crestY[0] + shiftY);
+        ctx.closePath();
         ctx.clip();
-        ctx.drawImage(fromCanvas, sx, 0, sw, h, sx, dyOut, sw, h);
+        ctx.globalAlpha = pass.alpha;
+        ctx.drawImage(incomingSource, 0, 0, w, h);
         ctx.restore();
+      }
 
+      if (p > 0.04 && p < 0.96) {
         ctx.save();
         ctx.beginPath();
-        ctx.rect(sx, 0, sw, seamY);
-        ctx.clip();
-        ctx.drawImage(toCanvas, sx, 0, sw, h, sx, dyIn, sw, h);
+        for (let i = 0; i <= samples; i += 1) {
+          const x = (i / samples) * w;
+          const y = crestY[i];
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.14 * env).toFixed(3)})`;
+        ctx.lineWidth = Math.max(4, h * 0.016);
+        ctx.filter = `blur(${Math.max(4, Math.round(h * 0.012))}px)`;
+        ctx.stroke();
         ctx.restore();
       }
       break;
     }
 
     case 'tr-wave-ripple': {
-      // Concentric ripple wave expanding from center
+      // Smooth Feathered Concentric Water-Drop Ripple
       const cx = w * 0.5;
       const cy = h * 0.5;
-      const maxR = Math.hypot(cx, cy) * 1.08;
-      const radius = eased * maxR;
+      const env = Math.sin(p * Math.PI);
+      const featherHalfR = Math.min(w, h) * 0.095;
+      const maxR = Math.hypot(cx, cy) + featherHalfR * 1.4;
+      const baseRadius = silky * (maxR + featherHalfR) - featherHalfR * 0.5;
+      const rippleAmp = env * Math.min(w, h) * 0.028;
+      const segs = 96;
 
       ctx.drawImage(fromCanvas, 0, 0, w, h);
 
-      // Clip incoming clip to rippled circular wave frontier
-      ctx.save();
-      ctx.beginPath();
-      const segs = 64;
-      const rippleAmp = Math.sin(p * Math.PI) * Math.min(w, h) * 0.045;
-      for (let i = 0; i <= segs; i += 1) {
-        const a = (i / segs) * Math.PI * 2;
-        const r = Math.max(0, radius + Math.sin(a * 10 + p * 12) * rippleAmp);
-        const x = cx + Math.cos(a) * r;
-        const y = cy + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-      ctx.clip();
-      const zoom = 1 + Math.sin(p * Math.PI) * 0.05;
-      ctx.translate(cx, cy);
-      ctx.scale(zoom, zoom);
-      ctx.drawImage(toCanvas, -cx, -cy, w, h);
-      ctx.restore();
-
-      // Subtle concentric shockwave highlight ring
-      if (p > 0.04 && p < 0.96) {
-        ctx.strokeStyle = `rgba(186, 230, 253, ${(0.42 * Math.sin(p * Math.PI)).toFixed(3)})`;
-        ctx.lineWidth = 3;
+      const zoom = 1 + env * 0.032;
+      for (const pass of FEATHER_WAVE_PASSES) {
+        const rOffset = pass.offsetFactor * featherHalfR;
+        const passBaseR = baseRadius + rOffset;
+        if (passBaseR <= 0.5) continue;
+        ctx.save();
         ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(1, radius), 0, Math.PI * 2);
+        for (let i = 0; i <= segs; i += 1) {
+          const a = (i / segs) * Math.PI * 2;
+          const r = Math.max(
+            0,
+            passBaseR +
+              (Math.sin(a * 6 - p * 8) * 0.7 + Math.sin(a * 11 + p * 5) * 0.3) * rippleAmp
+          );
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.clip();
+        ctx.globalAlpha = pass.alpha;
+        ctx.translate(cx, cy);
+        ctx.scale(zoom, zoom);
+        ctx.drawImage(toCanvas, -cx, -cy, w, h);
+        ctx.restore();
+      }
+
+      if (p > 0.05 && p < 0.95 && baseRadius > 4) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.16 * env).toFixed(3)})`;
+        ctx.lineWidth = Math.max(3, Math.min(w, h) * 0.012);
+        ctx.filter = `blur(${Math.max(3, Math.round(Math.min(w, h) * 0.01))}px)`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.restore();
       }
       break;
     }
@@ -505,7 +770,15 @@ export function renderCanvasTransitionFrame(
     case 'tr-dip-black': {
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, w, h);
-      if (p < 0.5) {
+      if (edge === 'outro') {
+        // Full-duration cinema fade down to obsidian black at the end of the video
+        ctx.globalAlpha = Math.max(0, 1 - silky);
+        ctx.drawImage(fromCanvas, 0, 0, w, h);
+      } else if (edge === 'intro') {
+        // Full-duration cinema fade up from obsidian black at the start of the video
+        ctx.globalAlpha = Math.min(1, silky);
+        ctx.drawImage(toCanvas, 0, 0, w, h);
+      } else if (p < 0.5) {
         ctx.globalAlpha = Math.max(0, 1 - smoothstep(p * 2));
         ctx.drawImage(fromCanvas, 0, 0, w, h);
       } else {
@@ -518,7 +791,13 @@ export function renderCanvasTransitionFrame(
     case 'tr-dip-white': {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, w, h);
-      if (p < 0.5) {
+      if (edge === 'outro') {
+        ctx.globalAlpha = Math.max(0, 1 - silky);
+        ctx.drawImage(fromCanvas, 0, 0, w, h);
+      } else if (edge === 'intro') {
+        ctx.globalAlpha = Math.min(1, silky);
+        ctx.drawImage(toCanvas, 0, 0, w, h);
+      } else if (p < 0.5) {
         ctx.globalAlpha = Math.max(0, 1 - smoothstep(p * 2));
         ctx.drawImage(fromCanvas, 0, 0, w, h);
       } else {
@@ -711,6 +990,14 @@ export interface TransitionSegmentSpec {
   durationSec: number;
   transitionInId: string;
   transitionDurationSec: number;
+  transitionOutId?: string;
+  transitionOutDurationSec?: number;
+}
+
+export interface FfmpegTransitionGraphOptions {
+  width?: number;
+  height?: number;
+  fps?: number;
 }
 
 export interface FfmpegTransitionGraphResult {
@@ -720,16 +1007,30 @@ export interface FfmpegTransitionGraphResult {
   audioOutLabel: string | null;
 }
 
+function isSimpleMatteFadeTransition(tr: StudioVideoTransition): 'black' | 'white' | null {
+  if (tr.id === 'tr-dip-black' || tr.id === 'tr-dissolve' || tr.id === 'tr-luma-fade') {
+    return 'black';
+  }
+  if (tr.id === 'tr-dip-white') {
+    return 'white';
+  }
+  return null;
+}
+
 /**
- * Builds a deterministic FFmpeg 4.4+ `xfade` (+ `acrossfade`) filter_complex string
- * chaining multiple pre-normalized video segments with Wave, Dip to Black, Dissolve,
- * Wipe, Slide, Iris, Radial, Pixelize, or Squeeze transitions.
+ * Builds a deterministic FFmpeg 4.4+ `xfade` (+ `acrossfade` + intro/outro fade/xfade)
+ * filter_complex string chaining single or multiple pre-normalized video segments.
+ * Supports:
+ * - Cut transitions between any adjacent clips (including silky feathered Wave)
+ * - Opening Intro transition on Clip 0 (e.g. Fade / Wave in from black)
+ * - Closing Outro transition on the final clip (e.g. Dip to Black at the end of the video)
  */
 export function buildFfmpegXfadeFilterGraph(
   segments: readonly TransitionSegmentSpec[],
-  hasAudio: boolean
+  hasAudio: boolean,
+  options?: FfmpegTransitionGraphOptions
 ): FfmpegTransitionGraphResult {
-  if (segments.length < 2) {
+  if (segments.length === 0) {
     return {
       hasTransitions: false,
       filterComplex: '',
@@ -738,11 +1039,18 @@ export function buildFfmpegXfadeFilterGraph(
     };
   }
 
-  const anyTransition = segments
-    .slice(1)
-    .some((seg) => findStudioTransition(seg.transitionInId) !== null);
+  const introTr = findStudioTransition(segments[0].transitionInId);
+  const outroTr = findStudioTransition(segments[segments.length - 1].transitionOutId);
 
-  if (!anyTransition) {
+  const anyCutTransition = segments.slice(1).some((seg, idx) => {
+    const prev = segments[idx];
+    return (
+      findStudioTransition(seg.transitionInId) !== null ||
+      findStudioTransition(prev.transitionOutId) !== null
+    );
+  });
+
+  if (!anyCutTransition && !introTr && !outroTr) {
     return {
       hasTransitions: false,
       filterComplex: '',
@@ -750,9 +1058,12 @@ export function buildFfmpegXfadeFilterGraph(
       audioOutLabel: hasAudio ? '0:a' : null,
     };
   }
+
+  const outW = Math.max(160, Math.round((options?.width ?? 1920) / 2) * 2);
+  const outH = Math.max(90, Math.round((options?.height ?? 1080) / 2) * 2);
+  const outFps = Math.max(15, Math.min(60, Math.round(options?.fps ?? 30)));
 
   const filterParts: string[] = [];
-  // Normalize timestamps/timebase across all input segments so xfade never fails with mismatched timebases
   for (let i = 0; i < segments.length; i += 1) {
     filterParts.push(`[${i}:v]setpts=PTS-STARTPTS,format=yuv420p[xv${i}]`);
     if (hasAudio) {
@@ -764,18 +1075,24 @@ export function buildFfmpegXfadeFilterGraph(
   let currentAudio = 'xa0';
   let cumulativeDuration = Math.max(0.2, segments[0].durationSec);
 
+  // Chain all cut transitions across segments 1..N-1
   for (let i = 1; i < segments.length; i += 1) {
+    const prev = segments[i - 1];
     const seg = segments[i];
     const segDur = Math.max(0.2, seg.durationSec);
-    const tr = findStudioTransition(seg.transitionInId);
-    const outV = i === segments.length - 1 ? 'vout' : `vm${i}`;
-    const outA = i === segments.length - 1 ? 'aout' : `am${i}`;
+    const incomingTr = findStudioTransition(seg.transitionInId);
+    const outgoingTr = !incomingTr ? findStudioTransition(prev.transitionOutId) : null;
+    const tr = incomingTr ?? outgoingTr;
+    const outV = `vm${i}`;
+    const outA = `am${i}`;
 
-    // Safe overlap duration clamped to <= 45% of shortest adjacent segment
     const maxAllowed = Math.max(0.05, Math.min(cumulativeDuration * 0.45, segDur * 0.45));
-    const requestedDur = tr
-      ? Math.max(0.15, Math.min(2.5, seg.transitionDurationSec || tr.defaultDurationSec))
-      : 0.04;
+    const rawReq = incomingTr
+      ? seg.transitionDurationSec || incomingTr.defaultDurationSec
+      : outgoingTr
+        ? prev.transitionOutDurationSec || outgoingTr.defaultDurationSec
+        : 0.04;
+    const requestedDur = tr ? Math.max(0.15, Math.min(2.5, rawReq)) : 0.04;
     const trDur = Number(Math.min(maxAllowed, requestedDur).toFixed(3));
     const offset = Number(Math.max(0.02, cumulativeDuration - trDur).toFixed(3));
 
@@ -799,6 +1116,94 @@ export function buildFfmpegXfadeFilterGraph(
     currentVideo = outV;
     currentAudio = outA;
     cumulativeDuration = Math.max(0.2, cumulativeDuration + segDur - trDur);
+  }
+
+  // Apply Opening Intro Transition on start of sequence (when set on Clip 0)
+  if (introTr) {
+    const inDur = Number(
+      Math.min(
+        cumulativeDuration * 0.42,
+        Math.max(0.15, Math.min(2.5, segments[0].transitionDurationSec || introTr.defaultDurationSec))
+      ).toFixed(3)
+    );
+    const simpleColor = isSimpleMatteFadeTransition(introTr);
+    const nextV = 'vin';
+    if (simpleColor) {
+      filterParts.push(
+        `[${currentVideo}]fade=t=in:st=0:d=${inDur}:color=${simpleColor}[${nextV}]`
+      );
+    } else {
+      // Stylized intro transition (e.g. Wave / Wipe / Iris from black into Clip 0)
+      const matteDur = Number((inDur + 0.08).toFixed(3));
+      filterParts.push(
+        `color=c=black:s=${outW}x${outH}:r=${outFps}:d=${matteDur},format=yuv420p[intro_blk]`
+      );
+      if (introTr.ffmpegXfade === 'custom' && introTr.ffmpegCustomExpr) {
+        filterParts.push(
+          `[intro_blk][${currentVideo}]xfade=transition=custom:duration=${inDur}:offset=0.04:expr='${introTr.ffmpegCustomExpr}'[${nextV}]`
+        );
+      } else {
+        filterParts.push(
+          `[intro_blk][${currentVideo}]xfade=transition=${introTr.ffmpegXfade}:duration=${inDur}:offset=0.04[${nextV}]`
+        );
+      }
+      cumulativeDuration = Number((cumulativeDuration + 0.04).toFixed(3));
+    }
+    currentVideo = nextV;
+    if (hasAudio) {
+      const nextA = 'ain';
+      filterParts.push(`[${currentAudio}]afade=t=in:st=0:d=${inDur}[${nextA}]`);
+      currentAudio = nextA;
+    }
+  }
+
+  // Apply Closing Outro Transition at the end of the sequence (e.g. Dip to Black at end of video)
+  if (outroTr) {
+    const lastSeg = segments[segments.length - 1];
+    const outDur = Number(
+      Math.min(
+        cumulativeDuration * 0.45,
+        Math.max(0.15, Math.min(2.5, lastSeg.transitionOutDurationSec || outroTr.defaultDurationSec))
+      ).toFixed(3)
+    );
+    const outStart = Number(Math.max(0.05, cumulativeDuration - outDur).toFixed(3));
+    const simpleColor = isSimpleMatteFadeTransition(outroTr);
+    const nextV = 'vout';
+    if (simpleColor) {
+      filterParts.push(
+        `[${currentVideo}]fade=t=out:st=${outStart}:d=${outDur}:color=${simpleColor}[${nextV}]`
+      );
+    } else {
+      const matteDur = Number((outDur + 0.1).toFixed(3));
+      filterParts.push(
+        `color=c=black:s=${outW}x${outH}:r=${outFps}:d=${matteDur},format=yuv420p[outro_blk]`
+      );
+      if (outroTr.ffmpegXfade === 'custom' && outroTr.ffmpegCustomExpr) {
+        filterParts.push(
+          `[${currentVideo}][outro_blk]xfade=transition=custom:duration=${outDur}:offset=${outStart}:expr='${outroTr.ffmpegCustomExpr}'[${nextV}]`
+        );
+      } else {
+        filterParts.push(
+          `[${currentVideo}][outro_blk]xfade=transition=${outroTr.ffmpegXfade}:duration=${outDur}:offset=${outStart}[${nextV}]`
+        );
+      }
+    }
+    currentVideo = nextV;
+    if (hasAudio) {
+      const nextA = 'aout';
+      filterParts.push(`[${currentAudio}]afade=t=out:st=${outStart}:d=${outDur}[${nextA}]`);
+      currentAudio = nextA;
+    }
+  } else {
+    // Normalize final output label names cleanly to [vout] / [aout]
+    if (currentVideo !== 'vout') {
+      filterParts.push(`[${currentVideo}]null[vout]`);
+      currentVideo = 'vout';
+    }
+    if (hasAudio && currentAudio !== 'aout') {
+      filterParts.push(`[${currentAudio}]anull[aout]`);
+      currentAudio = 'aout';
+    }
   }
 
   return {

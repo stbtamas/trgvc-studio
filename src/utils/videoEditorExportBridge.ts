@@ -86,13 +86,26 @@ export function summarizeVideoSequenceForExportModal(
     (tracks.length > 0 ? tracks.length : Math.max(1, videoTrackCount + pictureTrackCount + audioTrackCount));
 
   const computedTransitionNames: string[] = [];
+  const pushTrName = (trId: string | undefined, suffix?: string) => {
+    if (!trId || trId === 'tr-cut' || trId === 'tr-none') return;
+    const studioTr = STUDIO_VIDEO_TRANSITIONS.find((t) => t.id === trId);
+    const preset = VIDEO_TRANSITION_PRESETS.find((p) => p.id === trId);
+    const base = studioTr?.name ?? preset?.name ?? trId;
+    computedTransitionNames.push(suffix ? `${base} (${suffix})` : base);
+  };
+  if (job.clips.length > 0) {
+    pushTrName(job.clips[0].transitionInId, 'Intro');
+  }
   for (let i = 1; i < job.clips.length; i++) {
-    const trId = job.clips[i].transitionInId;
-    if (trId && trId !== 'tr-cut') {
-      const studioTr = STUDIO_VIDEO_TRANSITIONS.find((t) => t.id === trId);
-      const preset = VIDEO_TRANSITION_PRESETS.find((p) => p.id === trId);
-      computedTransitionNames.push(studioTr?.name ?? preset?.name ?? trId);
+    const inId = job.clips[i].transitionInId;
+    if (inId && inId !== 'tr-cut' && inId !== 'tr-none') {
+      pushTrName(inId);
+    } else {
+      pushTrName(job.clips[i - 1].transitionOutId);
     }
+  }
+  if (job.clips.length > 0) {
+    pushTrName(job.clips[job.clips.length - 1].transitionOutId, 'Outro');
   }
   const transitionNames = job.transitionNames ?? computedTransitionNames;
   const transitionCount = job.transitionCount ?? transitionNames.length;

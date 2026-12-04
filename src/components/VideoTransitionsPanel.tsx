@@ -25,18 +25,29 @@ import {
   VIDEO_TRANSITION_CATEGORIES,
   VIDEO_TRANSITION_DRAG_MIME,
   type StudioVideoTransition,
+  type TransitionEdgeKind,
   type VideoTransitionCategory,
 } from '../utils/videoTransitionsEngine';
+
+export interface TransitionTargetRef {
+  clipId: string;
+  edge: TransitionEdgeKind;
+}
 
 export interface VideoTransitionsPanelProps {
   timelineSlots: TimelineClipSlot[];
   selectedClipId: string;
+  activeTarget?: TransitionTargetRef | null;
   fps?: number;
-  onSelectCutClip: (clipId: string) => void;
-  onApplyTransitionToClip: (clipId: string, transitionId: string, durationSec?: number) => void;
-  onUpdateTransitionDuration: (clipId: string, durationSec: number) => void;
+  onSelectTransitionTarget: (target: TransitionTargetRef) => void;
+  onApplyTransitionToTarget: (
+    target: TransitionTargetRef,
+    transitionId: string,
+    durationSec?: number
+  ) => void;
+  onUpdateTargetDuration: (target: TransitionTargetRef, durationSec: number) => void;
   onApplyTransitionToAllCuts: (transitionId: string, durationSec: number) => void;
-  onPreviewCutTransition: (clipId: string) => void;
+  onPreviewTransitionTarget: (target: TransitionTargetRef) => void;
   onLoadMultiClipPack: () => void;
 }
 
@@ -44,17 +55,23 @@ function TransitionGlyph({ transitionId }: { transitionId: string }) {
   if (transitionId === 'tr-wave') {
     return (
       <svg viewBox="0 0 40 24" className="w-8 h-5 shrink-0" aria-hidden="true">
+        <defs>
+          <linearGradient id="wave-soft-grad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#31a8ff" stopOpacity="0.42" />
+            <stop offset="55%" stopColor="#7dd3fc" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#0d1726" stopOpacity="0" />
+          </linearGradient>
+        </defs>
         <rect x="1" y="2" width="38" height="20" rx="3" fill="#0d1726" stroke="#31a8ff" strokeOpacity="0.45" />
         <path
-          d="M19 2 C25 7, 13 11, 21 15 C26 18, 16 20, 20 22 L39 22 L39 2 Z"
-          fill="#31a8ff"
-          fillOpacity="0.32"
+          d="M1 2 L18 2 C25 8, 14 15, 22 22 L1 22 Z"
+          fill="url(#wave-soft-grad)"
         />
         <path
-          d="M19 2 C25 7, 13 11, 21 15 C26 18, 16 20, 20 22"
+          d="M18 2 C25 8, 14 15, 22 22"
           fill="none"
-          stroke="#7dd3fc"
-          strokeWidth="1.8"
+          stroke="#bae6fd"
+          strokeWidth="1.7"
           strokeLinecap="round"
         />
       </svg>
@@ -65,14 +82,14 @@ function TransitionGlyph({ transitionId }: { transitionId: string }) {
       <svg viewBox="0 0 40 24" className="w-8 h-5 shrink-0" aria-hidden="true">
         <rect x="1" y="2" width="38" height="20" rx="3" fill="#0d1726" stroke="#38bdf8" strokeOpacity="0.45" />
         <path
-          d="M1 12 C8 7, 14 17, 21 12 C28 7, 33 16, 39 12 L39 22 L1 22 Z"
+          d="M1 12 C11 7, 24 17, 39 11 L39 22 L1 22 Z"
           fill="#38bdf8"
-          fillOpacity="0.3"
+          fillOpacity="0.28"
         />
         <path
-          d="M1 12 C8 7, 14 17, 21 12 C28 7, 33 16, 39 12"
+          d="M1 12 C11 7, 24 17, 39 11"
           fill="none"
-          stroke="#7dd3fc"
+          stroke="#bae6fd"
           strokeWidth="1.6"
         />
       </svg>
@@ -82,7 +99,7 @@ function TransitionGlyph({ transitionId }: { transitionId: string }) {
     return (
       <svg viewBox="0 0 40 24" className="w-8 h-5 shrink-0" aria-hidden="true">
         <rect x="1" y="2" width="38" height="20" rx="3" fill="#0d1726" stroke="#38bdf8" strokeOpacity="0.45" />
-        <circle cx="20" cy="12" r="3" fill="none" stroke="#7dd3fc" strokeWidth="1.4" />
+        <circle cx="20" cy="12" r="3" fill="none" stroke="#bae6fd" strokeWidth="1.4" />
         <circle cx="20" cy="12" r="6.5" fill="none" stroke="#38bdf8" strokeWidth="1.2" strokeOpacity="0.7" />
         <circle cx="20" cy="12" r="10" fill="none" stroke="#38bdf8" strokeWidth="1" strokeOpacity="0.4" />
       </svg>
@@ -131,64 +148,137 @@ function TransitionGlyph({ transitionId }: { transitionId: string }) {
   );
 }
 
+interface ResolvedPointItem {
+  key: string;
+  target: TransitionTargetRef;
+  shortLabel: string;
+  title: string;
+  transition: StudioVideoTransition | null;
+  durationSec: number;
+  testId: string;
+}
+
 export function VideoTransitionsPanel({
   timelineSlots,
   selectedClipId,
+  activeTarget,
   fps = 30,
-  onSelectCutClip,
-  onApplyTransitionToClip,
-  onUpdateTransitionDuration,
+  onSelectTransitionTarget,
+  onApplyTransitionToTarget,
+  onUpdateTargetDuration,
   onApplyTransitionToAllCuts,
-  onPreviewCutTransition,
+  onPreviewTransitionTarget,
   onLoadMultiClipPack,
 }: VideoTransitionsPanelProps) {
   const [category, setCategory] = useState<'all' | VideoTransitionCategory>('all');
   const [search, setSearch] = useState('');
-  const [preferredDurationSec, setPreferredDurationSec] = useState<number>(0.85);
+  const [preferredDurationSec, setPreferredDurationSec] = useState<number>(0.9);
 
-  // Cuts exist on clips index 1..N-1 (every clip after the first)
-  const cutSlots = useMemo(() => timelineSlots.slice(1), [timelineSlots]);
+  // Build every independent transition slot on the timeline:
+  // 1) Intro Start (Opening of Clip 1)
+  // 2) Every Cut between Clip A -> Clip B
+  // 3) Video End / Outro (Closing of Last Clip — e.g. Dip to Black at end of video!)
+  const transitionPoints = useMemo<ResolvedPointItem[]>(() => {
+    if (timelineSlots.length === 0) return [];
+    const items: ResolvedPointItem[] = [];
 
-  // Resolve active cut clip: if user selected Clip 2+, edit its incoming cut; otherwise default to Cut 1 (Clip 2)
-  const activeCutSlot = useMemo(() => {
-    if (cutSlots.length === 0) return null;
-    const match = cutSlots.find((s) => s.clip.id === selectedClipId);
-    return match ?? cutSlots[0];
-  }, [cutSlots, selectedClipId]);
+    const firstSlot = timelineSlots[0];
+    const introTr = findStudioTransition(firstSlot.clip.transitionInId);
+    items.push({
+      key: `intro:${firstSlot.clip.id}`,
+      target: { clipId: firstSlot.clip.id, edge: 'intro' },
+      shortLabel: 'Start',
+      title: `Video Start · Black → ${firstSlot.clip.name}`,
+      transition: introTr,
+      durationSec: introTr
+        ? clampTransitionDurationSec(firstSlot.clip.transitionDurationSec || introTr.defaultDurationSec)
+        : 0,
+      testId: 'transitions-select-intro',
+    });
 
-  const outgoingSlot = useMemo(() => {
-    if (!activeCutSlot) return null;
-    return timelineSlots[activeCutSlot.index - 1] ?? null;
-  }, [activeCutSlot, timelineSlots]);
-
-  const activeTransition = activeCutSlot
-    ? findStudioTransition(activeCutSlot.clip.transitionInId)
-    : null;
-  const activeDurationSec = activeCutSlot && activeTransition
-    ? clampTransitionDurationSec(
-        activeCutSlot.clip.transitionDurationSec || activeTransition.defaultDurationSec
-      )
-    : preferredDurationSec;
-
-  // Sync slider memory when user selects a different cut that already has an active transition
-  useEffect(() => {
-    if (activeCutSlot && activeTransition && activeCutSlot.clip.transitionDurationSec > 0) {
-      setPreferredDurationSec(
-        clampTransitionDurationSec(activeCutSlot.clip.transitionDurationSec)
-      );
+    for (let i = 1; i < timelineSlots.length; i += 1) {
+      const prev = timelineSlots[i - 1];
+      const curr = timelineSlots[i];
+      const tr = findStudioTransition(curr.clip.transitionInId);
+      items.push({
+        key: `cut:${curr.clip.id}`,
+        target: { clipId: curr.clip.id, edge: 'cut' },
+        shortLabel: `Cut ${i}`,
+        title: `Cut ${i} · ${prev.clip.name} → ${curr.clip.name}`,
+        transition: tr,
+        durationSec: tr
+          ? clampTransitionDurationSec(curr.clip.transitionDurationSec || tr.defaultDurationSec)
+          : 0,
+        testId: `transitions-select-cut-${i}`,
+      });
     }
-  }, [activeCutSlot?.clip.id, activeTransition?.id]);
+
+    const lastSlot = timelineSlots[timelineSlots.length - 1];
+    const outroTr = findStudioTransition(lastSlot.clip.transitionOutId);
+    items.push({
+      key: `outro:${lastSlot.clip.id}`,
+      target: { clipId: lastSlot.clip.id, edge: 'outro' },
+      shortLabel: 'End',
+      title: `Video End · ${lastSlot.clip.name} → Black`,
+      transition: outroTr,
+      durationSec: outroTr
+        ? clampTransitionDurationSec(
+            lastSlot.clip.transitionOutDurationSec || outroTr.defaultDurationSec
+          )
+        : 0,
+      testId: 'transitions-select-outro',
+    });
+
+    return items;
+  }, [timelineSlots]);
+
+  const cutPoints = useMemo(
+    () => transitionPoints.filter((p) => p.target.edge === 'cut'),
+    [transitionPoints]
+  );
+
+  // Resolve the active transition point:
+  // Respect explicit activeTarget if still valid; otherwise prefer Cut for selected clip, then Cut 1, then End
+  const activePoint = useMemo<ResolvedPointItem | null>(() => {
+    if (transitionPoints.length === 0) return null;
+    if (activeTarget) {
+      const exact = transitionPoints.find(
+        (p) => p.target.clipId === activeTarget.clipId && p.target.edge === activeTarget.edge
+      );
+      if (exact) return exact;
+    }
+    const matchingCut = cutPoints.find((p) => p.target.clipId === selectedClipId);
+    if (matchingCut) return matchingCut;
+    if (cutPoints.length > 0) return cutPoints[0];
+    return transitionPoints.find((p) => p.target.edge === 'outro') ?? transitionPoints[0];
+  }, [transitionPoints, activeTarget, cutPoints, selectedClipId]);
+
+  const activeTransition = activePoint?.transition ?? null;
+  const activeDurationSec =
+    activePoint && activeTransition && activePoint.durationSec > 0
+      ? activePoint.durationSec
+      : preferredDurationSec;
+
+  const activeConfiguredCount = useMemo(
+    () => transitionPoints.filter((p) => p.transition !== null).length,
+    [transitionPoints]
+  );
+
+  useEffect(() => {
+    if (activePoint && activeTransition && activePoint.durationSec > 0) {
+      setPreferredDurationSec(clampTransitionDurationSec(activePoint.durationSec));
+    }
+  }, [activePoint?.key, activeTransition?.id]);
 
   const handleDurationSliderChange = (rawSec: number) => {
     const nextSec = clampTransitionDurationSec(rawSec);
     setPreferredDurationSec(nextSec);
-    if (activeCutSlot) {
-      if (activeTransition) {
-        onUpdateTransitionDuration(activeCutSlot.clip.id, nextSec);
-      } else {
-        // If cut was Hard Cut, auto-apply Wave at the chosen duration so sliding immediately previews!
-        onApplyTransitionToClip(activeCutSlot.clip.id, 'tr-wave', nextSec);
-      }
+    if (!activePoint) return;
+    if (activeTransition) {
+      onUpdateTargetDuration(activePoint.target, nextSec);
+    } else {
+      const autoId = activePoint.target.edge === 'cut' ? 'tr-wave' : 'tr-dip-black';
+      onApplyTransitionToTarget(activePoint.target, autoId, nextSec);
     }
   };
 
@@ -219,15 +309,15 @@ export function VideoTransitionsPanel({
 
   return (
     <div data-testid="video-transitions-panel" className="space-y-3">
-      {/* Active Cut Context & Empty Multi-Clip Guidance */}
-      {cutSlots.length === 0 ? (
+      {/* Multi-Point Transition Placement Selector (Start, Cuts between Clips, Video End) */}
+      {timelineSlots.length === 0 ? (
         <section className="p-3 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
           <div className="flex items-center gap-2 text-[11.5px] font-semibold text-[var(--studio-ink)]">
             <Waves className="w-3.5 h-3.5 text-[#31a8ff] shrink-0" />
-            <span>Add 2 or More Clips to Apply Transitions</span>
+            <span>Load Clips to Add Video Transitions</span>
           </div>
           <p className="text-[11px] text-[var(--studio-ink-muted)] leading-snug">
-            Import a second video from the Media Bin, split your clip with the Razor tool, or load the 3-clip multi-video pack to drop Wave, Dip to Black, and other effects between cuts.
+            Import videos from the Media Bin or load the 3-clip multi-video pack to stack Wave between cuts and Dip to Black at the end.
           </p>
           <button
             type="button"
@@ -246,83 +336,114 @@ export function VideoTransitionsPanel({
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-[10px] font-mono text-[var(--studio-ink-muted)]">
-                Active Cut Junction ({cutSlots.length} {cutSlots.length === 1 ? 'cut' : 'cuts'} on V1)
+              <div className="flex items-center gap-1.5 text-[10px] font-mono text-[var(--studio-ink-muted)]">
+                <span>Transition Placement</span>
+                <span className="text-[#31a8ff]">
+                  · {activeConfiguredCount} active
+                </span>
               </div>
               <div className="text-[11.5px] font-semibold text-[var(--studio-ink)] truncate">
-                {outgoingSlot?.clip.name ?? 'Clip A'} → {activeCutSlot?.clip.name ?? 'Clip B'}
+                {activePoint?.title ?? 'Select a point'}
               </div>
             </div>
-            {activeCutSlot && (
+            {activePoint && (
               <button
                 type="button"
                 data-testid="transitions-preview-cut-btn"
-                onClick={() => onPreviewCutTransition(activeCutSlot.clip.id)}
-                title="Jump playhead just before this cut and play live transition preview"
+                onClick={() => onPreviewTransitionTarget(activePoint.target)}
+                title="Jump playhead just before this transition and play live preview"
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[10.5px] font-semibold shrink-0 whitespace-nowrap"
               >
                 <Play className="w-3 h-3" />
-                <span>Preview Cut</span>
+                <span>Preview</span>
               </button>
             )}
           </div>
 
-          {/* Cut Selector Pills when 2+ cuts exist */}
-          {cutSlots.length > 1 && (
+          {/* Independent Transition Point Selector: Start | Cut 1..N | End */}
+          <div className="space-y-1">
+            <div className="text-[9.5px] text-[var(--studio-ink-muted)]">
+              Pick where to apply (stack Start, Cuts &amp; End independently):
+            </div>
             <div className="flex items-center gap-1 flex-wrap">
-              {cutSlots.map((slot, idx) => {
-                const isSel = slot.clip.id === activeCutSlot?.clip.id;
-                const tr = findStudioTransition(slot.clip.transitionInId);
+              {transitionPoints.map((pt) => {
+                const isSel = pt.key === activePoint?.key;
+                const isOutroDip = pt.target.edge === 'outro' && pt.transition?.id === 'tr-dip-black';
                 return (
                   <button
-                    key={slot.clip.id}
+                    key={pt.key}
                     type="button"
-                    data-testid={`transitions-select-cut-${idx + 1}`}
-                    onClick={() => onSelectCutClip(slot.clip.id)}
-                    className={`px-2 py-0.5 rounded-[3px] text-[10px] font-mono border transition-colors whitespace-nowrap ${
+                    data-testid={pt.testId}
+                    onClick={() => onSelectTransitionTarget(pt.target)}
+                    className={`px-2 py-1 rounded-[3px] text-[10px] font-mono border transition-colors whitespace-nowrap ${
                       isSel
-                        ? 'bg-[#17304d] border-[#31a8ff] text-white'
-                        : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                        ? isOutroDip
+                          ? 'bg-[#2b2108] border-amber-400 text-amber-100 font-semibold'
+                          : 'bg-[#17304d] border-[#31a8ff] text-white font-semibold'
+                        : pt.transition
+                          ? 'bg-[var(--studio-elevated)] border-[#31a8ff]/45 text-[var(--studio-ink)] hover:border-[#31a8ff]'
+                          : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
-                    Cut {idx + 1}: {tr ? `${tr.shortLabel} ${(slot.clip.transitionDurationSec || tr.defaultDurationSec).toFixed(1)}s` : 'Hard Cut'}
+                    {pt.shortLabel}:{' '}
+                    {pt.transition
+                      ? `${pt.transition.shortLabel} ${pt.durationSec.toFixed(1)}s`
+                      : 'None'}
                   </button>
                 );
               })}
             </div>
+          </div>
+
+          {/* Quick Guidance when only 1 clip exists so user can still add End Dip-to-Black or load 2+ clips */}
+          {cutPoints.length === 0 && (
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--studio-border)]/70">
+              <span className="text-[10px] text-[var(--studio-ink-muted)] leading-snug">
+                Import a 2nd clip or split to unlock Cut transitions between videos.
+              </span>
+              <button
+                type="button"
+                data-testid="transitions-load-multiclip-btn"
+                onClick={onLoadMultiClipPack}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-semibold text-[var(--studio-ink)] whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                <span>3-Clip Demo</span>
+              </button>
+            </div>
           )}
 
-          {/* Quick Cut Actions */}
-          {activeCutSlot && (
+          {/* Quick Actions for Active Transition Point */}
+          {activePoint && (
             <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-[var(--studio-border)]/70">
               <button
                 type="button"
                 data-testid="transitions-apply-all-btn"
-                disabled={!activeTransition}
+                disabled={!activeTransition || cutPoints.length === 0}
                 onClick={() => {
                   if (!activeTransition) return;
                   onApplyTransitionToAllCuts(activeTransition.id, activeDurationSec);
                 }}
                 className="py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink)] disabled:opacity-35 whitespace-nowrap"
               >
-                Apply to All Cuts ({cutSlots.length})
+                Apply to All Cuts ({cutPoints.length})
               </button>
               <button
                 type="button"
                 data-testid="transitions-reset-cut-btn"
                 disabled={!activeTransition}
-                onClick={() => onApplyTransitionToClip(activeCutSlot.clip.id, 'tr-cut', 0)}
+                onClick={() => onApplyTransitionToTarget(activePoint.target, 'tr-cut', 0)}
                 className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-red-500/15 border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink-muted)] hover:text-red-300 disabled:opacity-35 whitespace-nowrap"
               >
                 <Trash2 className="w-3 h-3" />
-                <span>Hard Cut</span>
+                <span>Clear {activePoint.shortLabel}</span>
               </button>
             </div>
           )}
         </section>
       )}
 
-      {/* Always-Visible Transition Duration Slider (Controls Wave, Dip to Black & All Effects) */}
+      {/* Always-Visible Transition Duration Slider (Controls Start, Cut, or End independently) */}
       <section
         data-testid="transitions-duration-control-card"
         className="p-2.5 rounded-[4px] bg-[#161a22] border border-[#2d8ceb]/40 space-y-2"
@@ -330,7 +451,7 @@ export function VideoTransitionsPanel({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[11px] font-semibold text-[#e4e4e4] whitespace-nowrap">
-              Transition Duration
+              {activePoint ? `${activePoint.shortLabel} Duration` : 'Transition Duration'}
             </span>
             <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1d2d42] text-[#7dd3fc] truncate">
               {activeTransition ? activeTransition.name : 'Default'}
@@ -385,7 +506,9 @@ export function VideoTransitionsPanel({
             <Sparkles className="w-3 h-3 text-amber-400" />
             <span>Featured Favorites</span>
           </span>
-          <span className="text-[10px] text-[var(--studio-ink-muted)]">Click or drag onto a cut</span>
+          <span className="text-[10px] text-[var(--studio-ink-muted)]">
+            Click for {activePoint?.shortLabel ?? 'Slot'} or drag to timeline
+          </span>
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">
@@ -399,8 +522,12 @@ export function VideoTransitionsPanel({
                 data-testid={`transition-featured-${tr.id}`}
                 onDragStart={(e) => handleDragStart(e, tr)}
                 onClick={() => {
-                  if (activeCutSlot) {
-                    onApplyTransitionToClip(activeCutSlot.clip.id, tr.id, preferredDurationSec);
+                  if (activePoint) {
+                    onApplyTransitionToTarget(
+                      activePoint.target,
+                      tr.id,
+                      preferredDurationSec || tr.defaultDurationSec
+                    );
                   } else {
                     onLoadMultiClipPack();
                   }
@@ -491,13 +618,17 @@ export function VideoTransitionsPanel({
                 data-testid={`transition-card-${tr.id}`}
                 onDragStart={(e) => handleDragStart(e, tr)}
                 onClick={() => {
-                  if (activeCutSlot) {
-                    onApplyTransitionToClip(activeCutSlot.clip.id, tr.id, preferredDurationSec);
+                  if (activePoint) {
+                    onApplyTransitionToTarget(
+                      activePoint.target,
+                      tr.id,
+                      preferredDurationSec || tr.defaultDurationSec
+                    );
                   } else {
                     onLoadMultiClipPack();
                   }
                 }}
-                title={`${tr.name} — Click to apply or drag onto any cut between clips`}
+                title={`${tr.name} — Click to apply to ${activePoint?.shortLabel ?? 'slot'} or drag onto timeline Start / Cut / End`}
                 className={`w-full p-1.5 rounded-[4px] border text-left flex items-center gap-2 transition-colors ${
                   isSelected
                     ? 'bg-[#162d47] border-[#31a8ff] text-white'

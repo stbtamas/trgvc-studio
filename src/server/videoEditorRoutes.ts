@@ -552,7 +552,15 @@ function sanitizeManifest(raw: unknown): {
         fadeOutSec: Math.max(0, Math.min(5, Number(c.fadeOutSec) || 0)),
         transitionInId: typeof c.transitionInId === 'string' ? c.transitionInId : 'tr-cut',
         transitionDurationSec: Math.max(0.1, Math.min(3, Number(c.transitionDurationSec) || 0.5)),
+        transitionOutId: typeof c.transitionOutId === 'string' ? c.transitionOutId : 'tr-cut',
+        transitionOutDurationSec: Math.max(
+          0,
+          Math.min(3, Number(c.transitionOutDurationSec) || 0)
+        ),
         vfxId: typeof c.vfxId === 'string' ? c.vfxId : 'vfx-none',
+        vfxIds: Array.isArray(c.vfxIds)
+          ? c.vfxIds.filter((id): id is string => typeof id === 'string' && id.length > 0).slice(0, 16)
+          : undefined,
         colorTag: typeof c.colorTag === 'string' ? c.colorTag : '#31a8ff',
       };
     });
@@ -1257,7 +1265,12 @@ export function registerVideoEditorRoutes(
         const gpuUtilMode = manifest.gpuUtilizationMode;
         let usedBackend: VideoEditorGpuBackend = targetBackend;
 
-        if (clips.length === 1) {
+        const hasSingleClipEdgeTransitions =
+          clips.length === 1 &&
+          ((clips[0].transitionInId && clips[0].transitionInId !== 'tr-cut') ||
+            (clips[0].transitionOutId && clips[0].transitionOutId !== 'tr-cut'));
+
+        if (clips.length === 1 && !hasSingleClipEdgeTransitions) {
           const clip = clips[0];
           const sourceFile =
             resolvedSources[Math.min(clip.fileIndex, resolvedSources.length - 1)] ?? resolvedSources[0];
@@ -1561,6 +1574,7 @@ export function registerVideoEditorRoutes(
               grade: manifest.grade,
               transform: manifest.transform,
               vfxId: clip.vfxId,
+              vfxIds: clip.vfxIds,
               speed: clip.speed,
               reversed: clip.reversed,
               fadeInSec: clip.fadeInSec,
@@ -1673,8 +1687,15 @@ export function registerVideoEditorRoutes(
               durationSec: segDurations[idx] ?? computeClipEffectiveDurationSec(c),
               transitionInId: c.transitionInId,
               transitionDurationSec: c.transitionDurationSec,
+              transitionOutId: c.transitionOutId,
+              transitionOutDurationSec: c.transitionOutDurationSec,
             })),
-            Boolean(hasAnyAudio && spec.supportsAudio && !useReplacementAudio)
+            Boolean(hasAnyAudio && spec.supportsAudio && !useReplacementAudio),
+            {
+              width: manifest.exportOptions.width,
+              height: manifest.exportOptions.height,
+              fps: manifest.exportOptions.fps,
+            }
           );
 
           const buildFinalPassArgs = async (backend: VideoEditorGpuBackend): Promise<string[]> => {

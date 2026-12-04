@@ -62,11 +62,13 @@ import {
   estimateTranscodeOutputSizeMb,
   exportVideoTimelineAsEdl,
   exportVideoTimelineAsFcpxml,
+  getClipActiveVfxIds,
   getVideoEditorFormatSpec,
   PRO_VIDEO_200_FEATURES,
   reorderVideoClip,
   resolveActiveClipAtTimelineTime,
   splitVideoClipAtTimelineTime,
+  toggleClipVfxId,
   VIDEO_COLOR_GRADE_PRESETS,
   VIDEO_CROP_PRESETS,
   VIDEO_EDITOR_FORMATS,
@@ -139,9 +141,13 @@ import {
   findStudioTransition,
   renderCanvasTransitionFrame,
   resolveActiveTransitionAtTime,
+  type TransitionEdgeKind,
 } from '../utils/videoTransitionsEngine';
 import { VideoTimelinePro } from './VideoTimelinePro';
-import { VideoTransitionsPanel } from './VideoTransitionsPanel';
+import {
+  VideoTransitionsPanel,
+  type TransitionTargetRef,
+} from './VideoTransitionsPanel';
 import {
   VideoMediaBin,
   type MediaBinAssetItem,
@@ -462,16 +468,26 @@ function drawVfxOverlay(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  vfxId: string,
+  vfxInput: string | readonly string[],
   vignetteSlider: number,
   t: number
 ): void {
-  const vfxSpec = VIDEO_VFX_PRESETS.find((v) => v.id === vfxId);
-  const kind = vfxSpec?.canvasOverlayKind ?? 'none';
+  const ids = Array.isArray(vfxInput)
+    ? vfxInput
+    : typeof vfxInput === 'string' && vfxInput !== 'vfx-none'
+      ? [vfxInput]
+      : [];
+  const kinds = new Set<string>();
+  for (const id of ids) {
+    const spec = VIDEO_VFX_PRESETS.find((v) => v.id === id);
+    if (spec?.canvasOverlayKind && spec.canvasOverlayKind !== 'none') {
+      kinds.add(spec.canvasOverlayKind);
+    }
+  }
 
   const effectiveVignette = Math.max(
     vignetteSlider,
-    kind === 'vignette-heavy' ? 0.72 : 0
+    kinds.has('vignette-heavy') ? 0.72 : 0
   );
   if (effectiveVignette > 0.02) {
     const grad = ctx.createRadialGradient(
@@ -488,12 +504,13 @@ function drawVfxOverlay(
     ctx.fillRect(0, 0, w, h);
   }
 
-  if (kind === 'letterbox') {
+  if (kinds.has('letterbox')) {
     const barH = Math.round(h * 0.12);
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, w, barH);
     ctx.fillRect(0, h - barH, w, barH);
-  } else if (kind === 'scanlines') {
+  }
+  if (kinds.has('scanlines')) {
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     for (let y = 0; y < h; y += 3) {
       ctx.fillRect(0, y, w, 1);
@@ -501,14 +518,16 @@ function drawVfxOverlay(
     const bandY = ((t * 95) % h) | 0;
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
     ctx.fillRect(0, bandY, w, 8);
-  } else if (kind === 'grain') {
+  }
+  if (kinds.has('grain')) {
     ctx.fillStyle = 'rgba(255,255,255,0.09)';
     for (let i = 0; i < 220; i++) {
       const gx = ((Math.sin(i * 78.233 + t * 50) * 43758.5453) % 1 + 1) % 1;
       const gy = ((Math.sin(i * 12.989 + t * 37) * 24634.6345) % 1 + 1) % 1;
       ctx.fillRect(gx * w, gy * h, 1.5, 1.5);
     }
-  } else if (kind === 'chromatic') {
+  }
+  if (kinds.has('chromatic')) {
     ctx.save();
     ctx.strokeStyle = 'rgba(0, 230, 255, 0.35)';
     ctx.lineWidth = 4;
@@ -516,19 +535,22 @@ function drawVfxOverlay(
     ctx.strokeStyle = 'rgba(255, 50, 100, 0.35)';
     ctx.strokeRect(7, 5, w - 14, h - 10);
     ctx.restore();
-  } else if (kind === 'duotone-cyan') {
+  }
+  if (kinds.has('duotone-cyan')) {
     ctx.save();
     ctx.globalCompositeOperation = 'color';
     ctx.fillStyle = 'rgba(0, 212, 255, 0.45)';
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
-  } else if (kind === 'duotone-amber') {
+  }
+  if (kinds.has('duotone-amber')) {
     ctx.save();
     ctx.globalCompositeOperation = 'color';
     ctx.fillStyle = 'rgba(245, 158, 11, 0.42)';
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
-  } else if (kind === 'rec-hud') {
+  }
+  if (kinds.has('rec-hud')) {
     ctx.save();
     ctx.strokeStyle = 'rgba(255,255,255,0.7)';
     ctx.lineWidth = 2;
@@ -548,7 +570,8 @@ function drawVfxOverlay(
     ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillText('REC', pad + 30, pad + 22);
     ctx.restore();
-  } else if (kind === 'frame-border') {
+  }
+  if (kinds.has('frame-border')) {
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 14;
     ctx.strokeRect(7, 7, w - 14, h - 14);
@@ -763,6 +786,8 @@ export function VideoEditorModal({
   }, []);
   const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([]);
+  const [activeTransitionTarget, setActiveTransitionTarget] =
+    useState<TransitionTargetRef | null>(null);
   const [selectedOverlayIds, setSelectedOverlayIds] = useState<string[]>([]);
   const [selectedAudioIds, setSelectedAudioIds] = useState<string[]>([]);
   const [brollClips, setBrollClips] = useState<BrollOverlayClip[]>([]);
@@ -1519,10 +1544,12 @@ export function VideoEditorModal({
     };
 
     const primaryClipForSync = activeTransition
-      ? activeTransition.incomingSlot.clip
+      ? activeTransition.incomingSlot?.clip ?? activeTransition.outgoingSlot?.clip ?? activeClip
       : activeClip;
     const primaryTimeForSync = activeTransition
-      ? activeTransition.incomingSourceTimeSec
+      ? activeTransition.incomingSlot
+        ? activeTransition.incomingSourceTimeSec
+        : activeTransition.outgoingSourceTimeSec
       : sourceTime;
     const primaryAsset = syncVideoElement(
       videoElRef.current,
@@ -1532,15 +1559,16 @@ export function VideoEditorModal({
       false
     );
 
-    const outgoingAsset = activeTransition
-      ? syncVideoElement(
-          outgoingVideoElRef.current,
-          lastOutgoingUrlRef,
-          activeTransition.outgoingSlot.clip,
-          activeTransition.outgoingSourceTimeSec,
-          true
-        )
-      : null;
+    const outgoingAsset =
+      activeTransition && activeTransition.outgoingSlot && activeTransition.incomingSlot
+        ? syncVideoElement(
+            outgoingVideoElRef.current,
+            lastOutgoingUrlRef,
+            activeTransition.outgoingSlot.clip,
+            activeTransition.outgoingSourceTimeSec,
+            true
+          )
+        : null;
 
     const clipProgress01 = active
       ? Math.max(0, Math.min(1, active.localOffsetSec / Math.max(0.1, active.slot.effectiveDurationSec)))
@@ -1565,7 +1593,7 @@ export function VideoEditorModal({
           ? 'none'
           : buildLiveCanvasFilterString(
               grade,
-              perfConfig.bypassVfxPreview ? 'vfx-none' : clipObj?.vfxId
+              perfConfig.bypassVfxPreview ? [] : getClipActiveVfxIds(clipObj)
             );
 
       if (!bypassLook) {
@@ -1675,32 +1703,46 @@ export function VideoEditorModal({
           const fromCtx = fromCv.getContext('2d');
           const toCtx = toCv.getContext('2d');
           if (fromCtx && toCtx) {
+            const matteFill =
+              activeTransition.transition.id === 'tr-dip-white' ? '#ffffff' : '#000000';
+
             fromCtx.save();
             fromCtx.setTransform(backingW / w, 0, 0, backingH / h, 0, 0);
             fromCtx.imageSmoothingEnabled = true;
             fromCtx.imageSmoothingQuality = 'high';
-            renderSingleClipOnCtx(
-              fromCtx,
-              activeTransition.outgoingSlot.clip,
-              activeTransition.outgoingSlot.index,
-              activeTransition.outgoingSourceTimeSec,
-              outgoingAsset,
-              outgoingVideoElRef.current
-            );
+            if (activeTransition.outgoingSlot) {
+              const usePrimaryForOutro = !activeTransition.incomingSlot;
+              renderSingleClipOnCtx(
+                fromCtx,
+                activeTransition.outgoingSlot.clip,
+                activeTransition.outgoingSlot.index,
+                activeTransition.outgoingSourceTimeSec,
+                usePrimaryForOutro ? primaryAsset : outgoingAsset,
+                usePrimaryForOutro ? videoElRef.current : outgoingVideoElRef.current
+              );
+            } else {
+              fromCtx.fillStyle = matteFill;
+              fromCtx.fillRect(0, 0, w, h);
+            }
             fromCtx.restore();
 
             toCtx.save();
             toCtx.setTransform(backingW / w, 0, 0, backingH / h, 0, 0);
             toCtx.imageSmoothingEnabled = true;
             toCtx.imageSmoothingQuality = 'high';
-            renderSingleClipOnCtx(
-              toCtx,
-              activeTransition.incomingSlot.clip,
-              activeTransition.incomingSlot.index,
-              activeTransition.incomingSourceTimeSec,
-              primaryAsset,
-              videoElRef.current
-            );
+            if (activeTransition.incomingSlot) {
+              renderSingleClipOnCtx(
+                toCtx,
+                activeTransition.incomingSlot.clip,
+                activeTransition.incomingSlot.index,
+                activeTransition.incomingSourceTimeSec,
+                primaryAsset,
+                videoElRef.current
+              );
+            } else {
+              toCtx.fillStyle = matteFill;
+              toCtx.fillRect(0, 0, w, h);
+            }
             toCtx.restore();
 
             ctx.save();
@@ -1714,7 +1756,8 @@ export function VideoEditorModal({
               fromCv,
               toCv,
               activeTransition.transition.id,
-              activeTransition.progress
+              activeTransition.progress,
+              activeTransition.edge
             );
             ctx.restore();
           }
@@ -1847,13 +1890,13 @@ export function VideoEditorModal({
         }
       }
 
-      // VFX & Vignette overlay (unfiltered, optional bypass for performance)
+      // VFX & Vignette overlay (unfiltered, supports stacked multi-VFX on the same clip)
       if (!perfConfig.bypassVfxPreview) {
         drawVfxOverlay(
           ctx,
           w,
           h,
-          activeClip?.vfxId ?? 'vfx-none',
+          getClipActiveVfxIds(activeClip),
           grade.vignette,
           playheadSec
         );
@@ -2897,7 +2940,7 @@ export function VideoEditorModal({
       colorIndex: 1,
     });
     c2.transitionInId = 'tr-wave';
-    c2.transitionDurationSec = 0.85;
+    c2.transitionDurationSec = 0.9;
 
     const c3 = createVideoClip({
       id: `clip-pack-${clipCounterRef.current++}`,
@@ -2907,23 +2950,41 @@ export function VideoEditorModal({
       durationSec: 6,
       colorIndex: 2,
     });
-    c3.transitionInId = 'tr-dip-black';
-    c3.transitionDurationSec = 0.8;
+    c3.transitionInId = 'tr-wave';
+    c3.transitionDurationSec = 0.9;
+    c3.transitionOutId = 'tr-dip-black';
+    c3.transitionOutDurationSec = 0.9;
 
     setClips([c1, c2, c3]);
     setSelectedClipId(c2.id);
     setSelectedClipIds([c2.id]);
+    setActiveTransitionTarget({ clipId: c2.id, edge: 'cut' });
     setPlayheadSec(5.75);
-    showNotice('Loaded 3-Clip Multi-Video Pack with Wave (Cut 1) & Dip to Black (Cut 2)');
+    showNotice('Loaded 3-Clip Pack: Wave between scenes + Dip to Black at video end');
   }, [pushTimelineHistory, showNotice]);
 
-  const handleApplyTransitionToClip = useCallback(
-    (clipId: string, transitionId: string, durationSec?: number) => {
+  const handleApplyTransitionToTarget = useCallback(
+    (target: TransitionTargetRef, transitionId: string, durationSec?: number) => {
       pushTimelineHistory();
       const spec = findStudioTransition(transitionId);
       setClips((prev) =>
         prev.map((c) => {
-          if (c.id !== clipId) return c;
+          if (c.id !== target.clipId) return c;
+          if (target.edge === 'outro') {
+            if (transitionId === 'tr-cut') {
+              return { ...c, transitionOutId: 'tr-cut', transitionOutDurationSec: 0 };
+            }
+            return {
+              ...c,
+              transitionOutId: transitionId,
+              transitionOutDurationSec:
+                typeof durationSec === 'number'
+                  ? durationSec
+                  : (c.transitionOutDurationSec ?? 0) > 0.1
+                    ? c.transitionOutDurationSec
+                    : spec?.defaultDurationSec ?? 0.85,
+            };
+          }
           if (transitionId === 'tr-cut') {
             return { ...c, transitionInId: 'tr-cut', transitionDurationSec: 0 };
           }
@@ -2935,28 +2996,38 @@ export function VideoEditorModal({
                 ? durationSec
                 : c.transitionDurationSec > 0.1
                   ? c.transitionDurationSec
-                  : spec?.defaultDurationSec ?? 0.8,
+                  : spec?.defaultDurationSec ?? 0.9,
           };
         })
       );
-      setSelectedClipId(clipId);
-      setSelectedClipIds([clipId]);
+      setSelectedClipId(target.clipId);
+      setSelectedClipIds([target.clipId]);
+      setActiveTransitionTarget(target);
+      const edgeLabel =
+        target.edge === 'outro'
+          ? 'Video End'
+          : target.edge === 'intro'
+            ? 'Video Start'
+            : 'Cut';
       showNotice(
         spec
-          ? `Applied ${spec.name} transition (${(durationSec ?? spec.defaultDurationSec).toFixed(2)}s)`
-          : 'Reset cut to Hard Cut'
+          ? `Applied ${spec.name} to ${edgeLabel} (${(durationSec ?? spec.defaultDurationSec).toFixed(2)}s)`
+          : `Cleared ${edgeLabel} transition`
       );
     },
     [pushTimelineHistory, showNotice]
   );
 
-  const handleUpdateTransitionDuration = useCallback(
-    (clipId: string, durationSec: number) => {
+  const handleUpdateTargetDuration = useCallback(
+    (target: TransitionTargetRef, durationSec: number) => {
       const clamped = clampTransitionDurationSec(durationSec);
       setClips((prev) =>
-        prev.map((c) =>
-          c.id === clipId ? { ...c, transitionDurationSec: clamped } : c
-        )
+        prev.map((c) => {
+          if (c.id !== target.clipId) return c;
+          return target.edge === 'outro'
+            ? { ...c, transitionOutDurationSec: clamped }
+            : { ...c, transitionDurationSec: clamped };
+        })
       );
     },
     []
@@ -2987,13 +3058,29 @@ export function VideoEditorModal({
     [clips.length, pushTimelineHistory, showNotice]
   );
 
-  const handlePreviewCutTransition = useCallback(
-    (clipId: string) => {
-      const slot = timelineSlots.find((s) => s.clip.id === clipId);
-      if (!slot || slot.index === 0) return;
-      const dur = Math.max(0.4, slot.clip.transitionDurationSec || 0.8);
+  const handlePreviewTransitionTarget = useCallback(
+    (target: TransitionTargetRef) => {
+      const slot = timelineSlots.find((s) => s.clip.id === target.clipId);
+      if (!slot) return;
+      setSelectedClipId(target.clipId);
+      setActiveTransitionTarget(target);
+      if (target.edge === 'intro') {
+        setPlayheadSec(0);
+        setIsPlaying(true);
+        return;
+      }
+      if (target.edge === 'outro') {
+        const dur = Math.max(0.4, slot.clip.transitionOutDurationSec || 0.85);
+        const startSec = Math.max(
+          slot.timelineStartSec,
+          Number((slot.timelineEndSec - dur - 0.35).toFixed(2))
+        );
+        setPlayheadSec(startSec);
+        setIsPlaying(true);
+        return;
+      }
+      const dur = Math.max(0.4, slot.clip.transitionDurationSec || 0.9);
       const startSec = Math.max(0, Number((slot.timelineStartSec - dur * 0.7).toFixed(2)));
-      setSelectedClipId(clipId);
       setPlayheadSec(startSec);
       setIsPlaying(true);
     },
@@ -3475,8 +3562,13 @@ export function VideoEditorModal({
 
   const activeColorName =
     VIDEO_COLOR_GRADE_PRESETS.find((p) => p.id === grade.presetId)?.name ?? 'Custom Grade';
+  const activeVfxIds = getClipActiveVfxIds(selectedClip);
   const activeVfxName =
-    VIDEO_VFX_PRESETS.find((v) => v.id === (selectedClip?.vfxId ?? 'vfx-none'))?.name ?? 'Clean';
+    activeVfxIds.length === 0
+      ? 'Clean'
+      : activeVfxIds.length === 1
+        ? VIDEO_VFX_PRESETS.find((v) => v.id === activeVfxIds[0])?.name ?? '1 FX'
+        : `${activeVfxIds.length} Stacked FX`;
 
   return (
     <div
@@ -3758,7 +3850,7 @@ export function VideoEditorModal({
                     ? 'none'
                     : buildLiveCanvasFilterString(
                         grade,
-                        perfConfig.bypassVfxPreview ? 'vfx-none' : activeRenderClip?.vfxId
+                        perfConfig.bypassVfxPreview ? [] : getClipActiveVfxIds(activeRenderClip)
                       );
                   const zoomScale = Math.max(1, transform.zoomPct / 100);
                   const nativeCssTransform = [
@@ -4236,25 +4328,48 @@ export function VideoEditorModal({
               }}
               onAddTrack={handleAddTimelineTrack}
               onRemoveTrack={handleRemoveTimelineTrack}
-              onSelectTransitionCut={(clipId) => {
+              onSelectTransitionCut={(clipId, edge = 'cut') => {
                 setSelectedClipId(clipId);
                 setSelectedClipIds([clipId]);
+                setActiveTransitionTarget({ clipId, edge });
                 setActiveTab('effects');
                 setEffectsSubMenu('transitions');
                 const slot = timelineSlots.find((s) => s.clip.id === clipId);
-                if (slot) setPlayheadSec(slot.timelineStartSec);
+                if (slot) {
+                  if (edge === 'outro') {
+                    const dur = Math.max(0.4, slot.clip.transitionOutDurationSec || 0.85);
+                    setPlayheadSec(
+                      Math.max(slot.timelineStartSec, Number((slot.timelineEndSec - dur * 0.5).toFixed(2)))
+                    );
+                  } else if (edge === 'intro') {
+                    setPlayheadSec(0.15);
+                  } else {
+                    setPlayheadSec(slot.timelineStartSec);
+                  }
+                }
               }}
-              onDropTransitionOnCut={(clipId, transitionId) => {
+              onDropTransitionOnCut={(clipId, transitionId, edge = 'cut') => {
                 const spec = findStudioTransition(transitionId);
-                handleApplyTransitionToClip(
-                  clipId,
+                handleApplyTransitionToTarget(
+                  { clipId, edge },
                   transitionId,
-                  spec?.defaultDurationSec ?? 0.85
+                  spec?.defaultDurationSec ?? 0.9
                 );
                 setActiveTab('effects');
                 setEffectsSubMenu('transitions');
                 const slot = timelineSlots.find((s) => s.clip.id === clipId);
-                if (slot) setPlayheadSec(slot.timelineStartSec);
+                if (slot) {
+                  if (edge === 'outro') {
+                    const dur = spec?.defaultDurationSec ?? 0.85;
+                    setPlayheadSec(
+                      Math.max(slot.timelineStartSec, Number((slot.timelineEndSec - dur * 0.5).toFixed(2)))
+                    );
+                  } else if (edge === 'intro') {
+                    setPlayheadSec(0.15);
+                  } else {
+                    setPlayheadSec(slot.timelineStartSec);
+                  }
+                }
               }}
               onAddQuickBroll={(targetTrackId) => {
                 pushTimelineHistory();
@@ -4542,9 +4657,14 @@ export function VideoEditorModal({
                   className="space-y-2.5 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-[11px] font-semibold text-[var(--studio-ink)]">
-                      Lens &amp; Stylize Filters
-                    </h4>
+                    <div>
+                      <h4 className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                        Lens &amp; Stylize Filters
+                      </h4>
+                      <div className="text-[9.5px] text-[var(--studio-ink-muted)]">
+                        Click effects to stack multiple filters on this clip
+                      </div>
+                    </div>
                     <select
                       aria-label="Filter video VFX category"
                       value={vfxCatFilter}
@@ -4559,18 +4679,70 @@ export function VideoEditorModal({
                       ))}
                     </select>
                   </div>
+
+                  {/* Active Stacked Effects Strip */}
+                  {activeVfxIds.length > 0 && (
+                    <div
+                      data-testid="video-fx-active-stack"
+                      className="flex items-center flex-wrap gap-1 p-1.5 rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+                    >
+                      <span className="text-[9.5px] font-mono text-[var(--studio-ink-muted)] mr-0.5">
+                        Stacked ({activeVfxIds.length}):
+                      </span>
+                      {activeVfxIds.map((id) => {
+                        const spec = VIDEO_VFX_PRESETS.find((v) => v.id === id);
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => {
+                              updateSelectedClip((c) => toggleClipVfxId(c, id));
+                              showNotice(`Removed FX: ${spec?.name ?? id}`);
+                            }}
+                            title="Click to remove this effect from the stack"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[var(--studio-accent)]/20 border border-[var(--studio-accent)]/60 text-[9.5px] font-medium text-[var(--studio-ink)] hover:bg-red-500/20 hover:border-red-400/60"
+                          >
+                            <span>{spec?.name ?? id}</span>
+                            <span aria-hidden="true">×</span>
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSelectedClip((c) => ({ ...c, vfxId: 'vfx-none', vfxIds: [] }));
+                          showNotice('Cleared all stacked Lens FX on clip');
+                        }}
+                        className="ml-auto px-1.5 py-0.5 rounded-[3px] text-[9.5px] font-mono text-[var(--studio-ink-muted)] hover:text-red-300"
+                      >
+                        Clear All
+                      </button>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 gap-1.5">
                     {VIDEO_VFX_PRESETS.filter(
                       (v) => vfxCatFilter === 'all' || v.category === vfxCatFilter
                     ).map((vfx) => {
-                      const active = selectedClip?.vfxId === vfx.id;
+                      const active =
+                        vfx.id === 'vfx-none'
+                          ? activeVfxIds.length === 0
+                          : activeVfxIds.includes(vfx.id);
                       return (
                         <button
                           key={vfx.id}
                           type="button"
+                          data-testid={`video-vfx-btn-${vfx.id}`}
                           onClick={() => {
-                            updateSelectedClip((c) => ({ ...c, vfxId: vfx.id }));
-                            showNotice(`Applied Lens FX: ${vfx.name}`);
+                            const wasActive = activeVfxIds.includes(vfx.id);
+                            updateSelectedClip((c) => toggleClipVfxId(c, vfx.id));
+                            showNotice(
+                              vfx.id === 'vfx-none'
+                                ? 'Reset clip VFX to Clean'
+                                : wasActive
+                                  ? `Removed Lens FX: ${vfx.name}`
+                                  : `Stacked Lens FX: ${vfx.name}`
+                            );
                           }}
                           className={`px-2 py-1.5 rounded-[4px] border text-left transition-colors ${
                             active
@@ -4578,7 +4750,14 @@ export function VideoEditorModal({
                               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
                           }`}
                         >
-                          <div className="text-[10.5px] font-semibold truncate">{vfx.name}</div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10.5px] font-semibold truncate">{vfx.name}</span>
+                            {active && vfx.id !== 'vfx-none' && (
+                              <span className="text-[9px] font-mono text-[var(--studio-accent-strong)] shrink-0">
+                                ON
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[9.5px] text-[var(--studio-ink-muted)] truncate">
                             {vfx.category}
                           </div>
@@ -4593,17 +4772,33 @@ export function VideoEditorModal({
                 <VideoTransitionsPanel
                   timelineSlots={timelineSlots}
                   selectedClipId={selectedClip?.id ?? selectedClipId}
+                  activeTarget={activeTransitionTarget}
                   fps={exportOptions.fps}
-                  onSelectCutClip={(clipId) => {
-                    setSelectedClipId(clipId);
-                    setSelectedClipIds([clipId]);
-                    const slot = timelineSlots.find((s) => s.clip.id === clipId);
-                    if (slot) setPlayheadSec(slot.timelineStartSec);
+                  onSelectTransitionTarget={(target) => {
+                    setSelectedClipId(target.clipId);
+                    setSelectedClipIds([target.clipId]);
+                    setActiveTransitionTarget(target);
+                    const slot = timelineSlots.find((s) => s.clip.id === target.clipId);
+                    if (slot) {
+                      if (target.edge === 'outro') {
+                        const dur = Math.max(0.4, slot.clip.transitionOutDurationSec || 0.85);
+                        setPlayheadSec(
+                          Math.max(
+                            slot.timelineStartSec,
+                            Number((slot.timelineEndSec - dur * 0.5).toFixed(2))
+                          )
+                        );
+                      } else if (target.edge === 'intro') {
+                        setPlayheadSec(0.15);
+                      } else {
+                        setPlayheadSec(slot.timelineStartSec);
+                      }
+                    }
                   }}
-                  onApplyTransitionToClip={handleApplyTransitionToClip}
-                  onUpdateTransitionDuration={handleUpdateTransitionDuration}
+                  onApplyTransitionToTarget={handleApplyTransitionToTarget}
+                  onUpdateTargetDuration={handleUpdateTargetDuration}
                   onApplyTransitionToAllCuts={handleApplyTransitionToAllCuts}
-                  onPreviewCutTransition={handlePreviewCutTransition}
+                  onPreviewTransitionTarget={handlePreviewTransitionTarget}
                   onLoadMultiClipPack={handleLoadMultiClipStarterPack}
                 />
               )}

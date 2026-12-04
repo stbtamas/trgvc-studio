@@ -337,7 +337,12 @@ export interface VideoClipItem {
   fadeOutSec: number;
   transitionInId: string;
   transitionDurationSec: number;
+  /** Independent outgoing/ending transition (e.g. Dip to Black at the end of a clip or sequence) */
+  transitionOutId?: string;
+  transitionOutDurationSec?: number;
   vfxId: string;
+  /** Multi-effect VFX stack allowing multiple visual filters on the same clip simultaneously */
+  vfxIds?: string[];
   colorTag: string;
 }
 
@@ -887,8 +892,49 @@ export function createVideoClip(input: {
     fadeOutSec: 0,
     transitionInId: 'tr-cut',
     transitionDurationSec: 0.5,
+    transitionOutId: 'tr-cut',
+    transitionOutDurationSec: 0,
     vfxId: 'vfx-none',
+    vfxIds: [],
     colorTag: CLIP_COLORS[(input.colorIndex ?? 0) % CLIP_COLORS.length],
+  };
+}
+
+/** Resolves all active stacked VFX IDs on a clip (backwards-compatible with single vfxId). */
+export function getClipActiveVfxIds(
+  clip: Pick<VideoClipItem, 'vfxId' | 'vfxIds'> | null | undefined
+): string[] {
+  if (!clip) return [];
+  const raw =
+    Array.isArray(clip.vfxIds) && clip.vfxIds.length > 0
+      ? clip.vfxIds
+      : clip.vfxId && clip.vfxId !== 'vfx-none'
+        ? [clip.vfxId]
+        : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of raw) {
+    if (!id || id === 'vfx-none' || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/** Toggles a VFX preset on/off in a clip's multi-effect stack while keeping vfxId synced. */
+export function toggleClipVfxId(clip: VideoClipItem, targetVfxId: string): VideoClipItem {
+  if (!targetVfxId || targetVfxId === 'vfx-none') {
+    return { ...clip, vfxId: 'vfx-none', vfxIds: [] };
+  }
+  const current = getClipActiveVfxIds(clip);
+  const exists = current.includes(targetVfxId);
+  const nextIds = exists
+    ? current.filter((id) => id !== targetVfxId)
+    : [...current, targetVfxId];
+  return {
+    ...clip,
+    vfxId: nextIds[0] ?? 'vfx-none',
+    vfxIds: nextIds,
   };
 }
 
@@ -1048,7 +1094,7 @@ export function deleteVideoClip(
 
 export function buildLiveCanvasFilterString(
   grade: VideoColorGradeSettings,
-  vfxId?: string
+  vfxInput?: string | readonly string[]
 ): string {
   const parts: string[] = [];
   const effBrightness = Math.max(0.2, Math.min(2.2, 1 + grade.brightness + grade.exposure * 0.35));
@@ -1082,9 +1128,16 @@ export function buildLiveCanvasFilterString(
     parts.push(`blur(${Math.min(12, grade.blurPx).toFixed(1)}px)`);
   }
 
-  const vfx = vfxId ? VIDEO_VFX_PRESETS.find((v) => v.id === vfxId) : undefined;
-  if (vfx?.canvasFilterExtra) {
-    parts.push(vfx.canvasFilterExtra);
+  const ids = Array.isArray(vfxInput)
+    ? vfxInput
+    : typeof vfxInput === 'string' && vfxInput !== 'vfx-none'
+      ? [vfxInput]
+      : [];
+  for (const id of ids) {
+    const vfx = VIDEO_VFX_PRESETS.find((v) => v.id === id);
+    if (vfx?.canvasFilterExtra) {
+      parts.push(vfx.canvasFilterExtra);
+    }
   }
 
   return parts.length > 0 ? parts.join(' ') : 'none';
@@ -1113,6 +1166,7 @@ export function buildFfmpegVideoFilterChain(input: {
   grade: VideoColorGradeSettings;
   transform: VideoTransformSettings;
   vfxId?: string;
+  vfxIds?: readonly string[];
   speed?: number;
   reversed?: boolean;
   fadeInSec?: number;
@@ -1213,10 +1267,21 @@ export function buildFfmpegVideoFilterChain(input: {
     filters.push(`vignette=${angle.toFixed(3)}`);
   }
 
-  // VFX preset filter
-  const vfx = input.vfxId ? VIDEO_VFX_PRESETS.find((v) => v.id === input.vfxId) : undefined;
-  if (vfx?.ffmpegFilter && !vfx.ffmpegFilter.includes('split[')) {
-    filters.push(vfx.ffmpegFilter);
+  // Stacked VFX preset filters (supports multiple effects on the same clip)
+  const activeVfxIds =
+    Array.isArray(input.vfxIds) && input.vfxIds.length > 0
+      ? input.vfxIds
+      : input.vfxId && input.vfxId !== 'vfx-none'
+        ? [input.vfxId]
+        : [];
+  const appliedVfx = new Set<string>();
+  for (const id of activeVfxIds) {
+    if (!id || id === 'vfx-none' || appliedVfx.has(id)) continue;
+    appliedVfx.add(id);
+    const vfx = VIDEO_VFX_PRESETS.find((v) => v.id === id);
+    if (vfx?.ffmpegFilter && !vfx.ffmpegFilter.includes('split[')) {
+      filters.push(vfx.ffmpegFilter);
+    }
   }
 
   // Speed & Reverse
@@ -1674,6 +1739,7 @@ export function buildVideoEditorFfmpegArgs(input: {
     grade,
     transform,
     vfxId: clip.vfxId,
+    vfxIds: clip.vfxIds,
     speed: clip.speed,
     reversed: clip.reversed,
     fadeInSec: clip.fadeInSec,

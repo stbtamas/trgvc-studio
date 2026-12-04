@@ -61,6 +61,7 @@ import {
   getTransitionShortLabel,
   parseTransitionDragPayload,
   VIDEO_TRANSITION_DRAG_MIME,
+  type TransitionEdgeKind,
 } from '../utils/videoTransitionsEngine';
 import {
   computeMarqueeRect,
@@ -120,8 +121,8 @@ export interface VideoTimelineProProps {
   onTrackVolumeChange?: (trackId: TimelineTrackId, volumePct: number) => void;
   onAddTrack?: (kind: 'video' | 'picture' | 'audio') => void;
   onRemoveTrack?: (trackId: TimelineTrackId) => void;
-  onSelectTransitionCut?: (clipId: string) => void;
-  onDropTransitionOnCut?: (clipId: string, transitionId: string) => void;
+  onSelectTransitionCut?: (clipId: string, edge?: TransitionEdgeKind) => void;
+  onDropTransitionOnCut?: (clipId: string, transitionId: string, edge?: TransitionEdgeKind) => void;
   onAddQuickBroll: (targetTrackId?: TimelineTrackId) => void;
   onAddPictureToTrack?: (targetTrackId: TimelineTrackId) => void;
   onMoveOverlayClip?: (
@@ -1513,11 +1514,39 @@ export function VideoTimelinePro({
                         const isDropTarget =
                           dropTargetClipId === slot.clip.id &&
                           draggingClipId !== slot.clip.id;
-                        const isTrDropTarget = dropTransitionClipId === slot.clip.id;
+                        const isLastSlot = slotIdx === timelineSlots.length - 1;
+                        const isTrDropTarget =
+                          dropTransitionClipId === `cut:${slot.clip.id}` ||
+                          dropTransitionClipId === slot.clip.id;
+                        const isIntroDropTarget = dropTransitionClipId === `intro:${slot.clip.id}`;
+                        const isOutroDropTarget = dropTransitionClipId === `outro:${slot.clip.id}`;
                         const activeTr =
                           slotIdx > 0
                             ? findStudioTransition(slot.clip.transitionInId)
                             : null;
+                        const activeIntroTr =
+                          slotIdx === 0
+                            ? findStudioTransition(slot.clip.transitionInId)
+                            : null;
+                        const activeOutroTr = isLastSlot
+                          ? findStudioTransition(slot.clip.transitionOutId)
+                          : null;
+                        const clipVfxCount =
+                          Array.isArray(slot.clip.vfxIds) && slot.clip.vfxIds.length > 0
+                            ? slot.clip.vfxIds.length
+                            : slot.clip.vfxId !== 'vfx-none'
+                              ? 1
+                              : 0;
+
+                        const resolveDropEdgeForClipBody = (
+                          e: React.DragEvent<HTMLDivElement>
+                        ): TransitionEdgeKind => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+                          if (isLastSlot && relX >= 0.62) return 'outro';
+                          if (slotIdx > 0) return 'cut';
+                          return isLastSlot && relX >= 0.5 ? 'outro' : 'intro';
+                        };
 
                         return (
                           <React.Fragment key={slot.clip.id}>
@@ -1540,23 +1569,28 @@ export function VideoTimelinePro({
                                 if (draggingClipId && draggingClipId !== slot.clip.id) {
                                   e.preventDefault();
                                   setDropTargetClipId(slot.clip.id);
-                                } else if (slotIdx > 0 && isTransitionDragEvent(e)) {
+                                } else if (isTransitionDragEvent(e)) {
                                   e.preventDefault();
-                                  setDropTransitionClipId(slot.clip.id);
+                                  const edge = resolveDropEdgeForClipBody(e);
+                                  setDropTransitionClipId(`${edge}:${slot.clip.id}`);
                                 }
                               }}
                               onDragLeave={() => {
                                 if (dropTargetClipId === slot.clip.id)
                                   setDropTargetClipId(null);
-                                if (dropTransitionClipId === slot.clip.id)
+                                if (
+                                  dropTransitionClipId &&
+                                  dropTransitionClipId.endsWith(`:${slot.clip.id}`)
+                                )
                                   setDropTransitionClipId(null);
                               }}
                               onDrop={(e) => {
                                 const droppedTrId = extractDroppedTransitionId(e);
-                                if (droppedTrId && slotIdx > 0 && onDropTransitionOnCut) {
+                                if (droppedTrId && onDropTransitionOnCut) {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  onDropTransitionOnCut(slot.clip.id, droppedTrId);
+                                  const edge = resolveDropEdgeForClipBody(e);
+                                  onDropTransitionOnCut(slot.clip.id, droppedTrId, edge);
                                 } else if (draggingClipId && draggingClipId !== slot.clip.id) {
                                   e.preventDefault();
                                   e.stopPropagation();
@@ -1701,10 +1735,12 @@ export function VideoTimelinePro({
                               {/* Bottom metadata */}
                               <div className="flex items-center gap-1.5 text-[9.5px] font-mono text-[var(--studio-ink-muted)] truncate">
                                 <span>{slot.clip.speed}×</span>
-                                {slot.clip.vfxId !== 'vfx-none' && (
+                                {clipVfxCount > 0 && (
                                   <>
                                     <span aria-hidden="true">·</span>
-                                    <span className="text-sky-300">VFX</span>
+                                    <span className="text-sky-300">
+                                      {clipVfxCount > 1 ? `${clipVfxCount} FX` : 'VFX'}
+                                    </span>
                                   </>
                                 )}
                                 {slot.clip.reversed && (
@@ -1721,6 +1757,68 @@ export function VideoTimelinePro({
                                 )}
                               </div>
                             </div>
+
+                            {/* Opening Intro Transition Slot at Start of Clip 1 */}
+                            {slotIdx === 0 && (
+                              <button
+                                type="button"
+                                data-testid={`timeline-transition-intro-${slot.clip.id}`}
+                                aria-label={`Intro start transition: ${
+                                  activeIntroTr ? activeIntroTr.name : 'None'
+                                }`}
+                                title={
+                                  activeIntroTr
+                                    ? `Intro Start: ${activeIntroTr.name} (${(
+                                        slot.clip.transitionDurationSec ||
+                                        activeIntroTr.defaultDurationSec
+                                      ).toFixed(2)}s) — Click to edit or drop a transition here`
+                                    : 'Video Start — Click or drop a transition (e.g. Dip to Black / Wave) for opening fade-in'
+                                }
+                                style={{ left: `${leftPct}%` }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectTransitionCut?.(slot.clip.id, 'intro');
+                                }}
+                                onDragOver={(e) => {
+                                  if (!isTransitionDragEvent(e)) return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setDropTransitionClipId(`intro:${slot.clip.id}`);
+                                }}
+                                onDragLeave={(e) => {
+                                  e.stopPropagation();
+                                  if (dropTransitionClipId === `intro:${slot.clip.id}`) {
+                                    setDropTransitionClipId(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  const trId = extractDroppedTransitionId(e);
+                                  if (trId && onDropTransitionOnCut) {
+                                    onDropTransitionOnCut(slot.clip.id, trId, 'intro');
+                                  }
+                                  setDropTransitionClipId(null);
+                                }}
+                                className={`absolute bottom-1 translate-x-1 z-20 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[9px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
+                                  isIntroDropTarget
+                                    ? 'bg-[#17395f] border-[#31a8ff] text-white scale-105 ring-2 ring-[#31a8ff]/70'
+                                    : activeIntroTr
+                                      ? 'bg-[#0e243d]/95 border-[#31a8ff]/85 text-[#9ad4ff] hover:brightness-125'
+                                      : 'bg-[#0b1019]/85 border-[var(--studio-border-strong)] text-[var(--studio-ink-muted)] hover:border-[#31a8ff] hover:text-white'
+                                }`}
+                              >
+                                <Waves className="w-2.5 h-2.5 shrink-0" />
+                                <span>
+                                  {activeIntroTr
+                                    ? `In: ${activeIntroTr.shortLabel} ${(
+                                        slot.clip.transitionDurationSec ||
+                                        activeIntroTr.defaultDurationSec
+                                      ).toFixed(1)}s`
+                                    : '+ In'}
+                                </span>
+                              </button>
+                            )}
 
                             {/* Clickable & Drag-and-Drop Transition Junction between Clip A and Clip B */}
                             {slotIdx > 0 && (
@@ -1741,17 +1839,17 @@ export function VideoTimelinePro({
                                 style={{ left: `${leftPct}%` }}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onSelectTransitionCut?.(slot.clip.id);
+                                  onSelectTransitionCut?.(slot.clip.id, 'cut');
                                 }}
                                 onDragOver={(e) => {
                                   if (!isTransitionDragEvent(e)) return;
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  setDropTransitionClipId(slot.clip.id);
+                                  setDropTransitionClipId(`cut:${slot.clip.id}`);
                                 }}
                                 onDragLeave={(e) => {
                                   e.stopPropagation();
-                                  if (dropTransitionClipId === slot.clip.id) {
+                                  if (dropTransitionClipId === `cut:${slot.clip.id}`) {
                                     setDropTransitionClipId(null);
                                   }
                                 }}
@@ -1760,7 +1858,7 @@ export function VideoTimelinePro({
                                   e.stopPropagation();
                                   const trId = extractDroppedTransitionId(e);
                                   if (trId && onDropTransitionOnCut) {
-                                    onDropTransitionOnCut(slot.clip.id, trId);
+                                    onDropTransitionOnCut(slot.clip.id, trId, 'cut');
                                   }
                                   setDropTransitionClipId(null);
                                 }}
@@ -1782,6 +1880,70 @@ export function VideoTimelinePro({
                                         activeTr.defaultDurationSec
                                       ).toFixed(1)}s`
                                     : '+ Fx'}
+                                </span>
+                              </button>
+                            )}
+
+                            {/* Closing Outro Transition Slot at the End of the Final Video Clip */}
+                            {isLastSlot && (
+                              <button
+                                type="button"
+                                data-testid={`timeline-transition-outro-${slot.clip.id}`}
+                                aria-label={`Video end transition after ${slot.clip.name}: ${
+                                  activeOutroTr ? activeOutroTr.name : 'None'
+                                }`}
+                                title={
+                                  activeOutroTr
+                                    ? `Video End: ${activeOutroTr.name} (${(
+                                        slot.clip.transitionOutDurationSec ||
+                                        activeOutroTr.defaultDurationSec
+                                      ).toFixed(2)}s) — Click to edit or drop a transition here`
+                                    : 'Video End — Click or drop Dip to Black / Wave here for ending outro transition'
+                                }
+                                style={{ left: `${Math.min(100, leftPct + widthPct)}%` }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectTransitionCut?.(slot.clip.id, 'outro');
+                                }}
+                                onDragOver={(e) => {
+                                  if (!isTransitionDragEvent(e)) return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setDropTransitionClipId(`outro:${slot.clip.id}`);
+                                }}
+                                onDragLeave={(e) => {
+                                  e.stopPropagation();
+                                  if (dropTransitionClipId === `outro:${slot.clip.id}`) {
+                                    setDropTransitionClipId(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  const trId = extractDroppedTransitionId(e);
+                                  if (trId && onDropTransitionOnCut) {
+                                    onDropTransitionOnCut(slot.clip.id, trId, 'outro');
+                                  }
+                                  setDropTransitionClipId(null);
+                                }}
+                                className={`absolute bottom-1 -translate-x-[calc(100%+4px)] z-20 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[9px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
+                                  isOutroDropTarget
+                                    ? 'bg-[#2b2108] border-amber-400 text-amber-100 scale-105 ring-2 ring-amber-400/70'
+                                    : activeOutroTr
+                                      ? activeOutroTr.id === 'tr-dip-black'
+                                        ? 'bg-[#1c1608]/95 border-amber-400/85 text-amber-200 hover:brightness-125'
+                                        : 'bg-[#0e243d]/95 border-[#31a8ff]/85 text-[#9ad4ff] hover:brightness-125'
+                                      : 'bg-[#0b1019]/90 border-[var(--studio-border-strong)] text-[var(--studio-ink-muted)] hover:border-amber-400 hover:text-amber-100'
+                                }`}
+                              >
+                                <Waves className="w-2.5 h-2.5 shrink-0" />
+                                <span>
+                                  {activeOutroTr
+                                    ? `End: ${activeOutroTr.shortLabel} ${(
+                                        slot.clip.transitionOutDurationSec ||
+                                        activeOutroTr.defaultDurationSec
+                                      ).toFixed(1)}s`
+                                    : '+ End'}
                                 </span>
                               </button>
                             )}
