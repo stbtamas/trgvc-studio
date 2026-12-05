@@ -168,6 +168,18 @@ export interface PhotoDevelopSettings {
   halation: number; // 0 .. 100
   chromaticShift: number; // 0 .. 100
 
+  // Photoshop Filter Gallery (Stylize, Blur, Analog Leaks)
+  pixelateSize?: number; // 0 = off, 2..32 px mosaic blocks
+  embossStrength?: number; // 0 .. 100 bas-relief emboss
+  solarizeAmount?: number; // 0 .. 100 solarize inversion fold
+  sepiaWarmth?: number; // 0 .. 100 archival sepia tone
+  crossProcess?: number; // 0 .. 100 E-6 / C-41 film cross-process
+  radialBlur?: number; // 0 .. 100 radial zoom blur
+  motionBlur?: number; // 0 .. 100 directional motion blur
+  motionBlurAngle?: number; // 0 .. 360 degrees
+  lightLeakMode?: 'none' | 'warm' | 'prism' | 'vintage';
+  lightLeakStrength?: number; // 0 .. 100
+
   // Geometry & Crop
   rotateQuarterTurns: 0 | 1 | 2 | 3;
   straightenDeg: number; // -15 .. +15
@@ -258,6 +270,16 @@ export const DEFAULT_PHOTO_DEVELOP_SETTINGS: PhotoDevelopSettings = {
   grain: 0,
   halation: 0,
   chromaticShift: 0,
+  pixelateSize: 0,
+  embossStrength: 0,
+  solarizeAmount: 0,
+  sepiaWarmth: 0,
+  crossProcess: 0,
+  radialBlur: 0,
+  motionBlur: 0,
+  motionBlurAngle: 0,
+  lightLeakMode: 'none',
+  lightLeakStrength: 0,
   rotateQuarterTurns: 0,
   straightenDeg: 0,
   flipX: false,
@@ -289,6 +311,73 @@ export const PHOTO_PRESET_CATEGORIES: Array<{ id: PhotoPresetCategory | 'all'; l
   { id: 'analog-film', label: 'Analog 35mm' },
   { id: 'monochrome', label: 'B&W Fine Art' },
   { id: 'social-crisp', label: 'Social & HDR' },
+];
+
+export interface PhotoshopFilterGalleryPreset {
+  id: string;
+  name: string;
+  group: 'Blur' | 'Stylize' | 'Analog' | 'Pixelate';
+  description: string;
+  patch: Partial<PhotoDevelopSettings>;
+}
+
+export const PHOTOSHOP_FILTER_GALLERY_PRESETS: readonly PhotoshopFilterGalleryPreset[] = [
+  {
+    id: 'ps-fg-anamorphic-burn',
+    name: '35mm Film Burn',
+    group: 'Analog',
+    description: 'Warm amber reel light leak + subtle halation & grain.',
+    patch: { lightLeakMode: 'warm', lightLeakStrength: 62, halation: 34, grain: 22, sepiaWarmth: 12 },
+  },
+  {
+    id: 'ps-fg-prism-flare',
+    name: 'Cyber Prism Leak',
+    group: 'Analog',
+    description: 'Spectral cyan/magenta prism wash + optical chromatic shift.',
+    patch: { lightLeakMode: 'prism', lightLeakStrength: 58, chromaticShift: 36, contrast: 14 },
+  },
+  {
+    id: 'ps-fg-cross-process',
+    name: 'Cross-Process 90s',
+    group: 'Analog',
+    description: 'Classic E-6 slide film developed in C-41 chemistry.',
+    patch: { crossProcess: 72, contrast: 16, grain: 18, vignette: -22 },
+  },
+  {
+    id: 'ps-fg-radial-zoom',
+    name: 'Radial Zoom Focus',
+    group: 'Blur',
+    description: 'Center-locked radial action blur pulling focus inward.',
+    patch: { radialBlur: 48, vignette: -28, clarity: 18 },
+  },
+  {
+    id: 'ps-fg-motion-pan',
+    name: 'Motion Pan Streak',
+    group: 'Blur',
+    description: 'Horizontal high-speed camera panning shutter blur.',
+    patch: { motionBlur: 44, motionBlurAngle: 0, contrast: 10 },
+  },
+  {
+    id: 'ps-fg-emboss-relief',
+    name: 'Bas-Relief Emboss',
+    group: 'Stylize',
+    description: 'Sculpted Photoshop metallic bas-relief surface depth.',
+    patch: { embossStrength: 78, contrast: 18, saturation: -45 },
+  },
+  {
+    id: 'ps-fg-solarize',
+    name: 'Electric Solarize',
+    group: 'Stylize',
+    description: 'Darkroom Sabattier tonal inversion for bold album covers.',
+    patch: { solarizeAmount: 75, contrast: 22, saturation: 20 },
+  },
+  {
+    id: 'ps-fg-mosaic-pop',
+    name: '8-Bit Mosaic Grid',
+    group: 'Pixelate',
+    description: 'Crisp Photoshop Filter > Pixelate > Mosaic graphic blocks.',
+    patch: { pixelateSize: 10, contrast: 14, saturation: 18 },
+  },
 ];
 
 export const PHOTO_LUT_PRESETS: PhotoLutPreset[] = [
@@ -957,6 +1046,24 @@ export function normalizePhotoDevelopSettings(
     grain: clampRange(base.grain, 0, 100),
     halation: clampRange(base.halation, 0, 100),
     chromaticShift: clampRange(base.chromaticShift, 0, 100),
+    pixelateSize:
+      base.pixelateSize && base.pixelateSize >= 2
+        ? Math.round(clampRange(base.pixelateSize, 2, 32))
+        : 0,
+    embossStrength: clampRange(base.embossStrength ?? 0, 0, 100),
+    solarizeAmount: clampRange(base.solarizeAmount ?? 0, 0, 100),
+    sepiaWarmth: clampRange(base.sepiaWarmth ?? 0, 0, 100),
+    crossProcess: clampRange(base.crossProcess ?? 0, 0, 100),
+    radialBlur: clampRange(base.radialBlur ?? 0, 0, 100),
+    motionBlur: clampRange(base.motionBlur ?? 0, 0, 100),
+    motionBlurAngle: ((Math.round(base.motionBlurAngle ?? 0) % 360) + 360) % 360,
+    lightLeakMode:
+      base.lightLeakMode === 'warm' ||
+      base.lightLeakMode === 'prism' ||
+      base.lightLeakMode === 'vintage'
+        ? base.lightLeakMode
+        : 'none',
+    lightLeakStrength: clampRange(base.lightLeakStrength ?? 0, 0, 100),
     rotateQuarterTurns: qTurns,
     straightenDeg: clampRange(base.straightenDeg, -15, 15),
     zoomCrop: clampRange(base.zoomCrop, 1, 2.5),
@@ -1009,6 +1116,14 @@ export function isDefaultPhotoDevelopSettings(settings: PhotoDevelopSettings): b
     s.grain === d.grain &&
     s.halation === d.halation &&
     s.chromaticShift === d.chromaticShift &&
+    (s.pixelateSize ?? 0) === 0 &&
+    (s.embossStrength ?? 0) === 0 &&
+    (s.solarizeAmount ?? 0) === 0 &&
+    (s.sepiaWarmth ?? 0) === 0 &&
+    (s.crossProcess ?? 0) === 0 &&
+    (s.radialBlur ?? 0) === 0 &&
+    (s.motionBlur ?? 0) === 0 &&
+    ((s.lightLeakMode ?? 'none') === 'none' || (s.lightLeakStrength ?? 0) === 0) &&
     s.rotateQuarterTurns === d.rotateQuarterTurns &&
     s.straightenDeg === d.straightenDeg &&
     s.flipX === d.flipX &&
@@ -1215,6 +1330,12 @@ export function processPhotoRgbaBuffer(
   const grainNorm = (s.grain / 100) * 0.14;
   const chromaPx = Math.round((s.chromaticShift / 100) * Math.max(1, Math.round(width * 0.006)));
 
+  const sepiaAmt = (s.sepiaWarmth ?? 0) / 100;
+  const crossAmt = (s.crossProcess ?? 0) / 100;
+  const solarAmt = (s.solarizeAmount ?? 0) / 100;
+  const leakMode = s.lightLeakMode ?? 'none';
+  const leakAmt = leakMode !== 'none' ? (s.lightLeakStrength ?? 0) / 100 : 0;
+
   const halfW = Math.max(1, width * 0.5);
   const halfH = Math.max(1, height * 0.5);
 
@@ -1352,6 +1473,62 @@ export function processPhotoRgbaBuffer(
         b += delta;
       }
 
+      // Photoshop Filter Gallery Per-Pixel Passes: Sepia, Cross-Process, Solarize, Analog Light Leak
+      if (sepiaAmt > 0.005) {
+        const sr = clampRange(r * 0.393 + g * 0.769 + b * 0.189, 0, 1);
+        const sg = clampRange(r * 0.349 + g * 0.686 + b * 0.168, 0, 1);
+        const sb = clampRange(r * 0.272 + g * 0.534 + b * 0.131, 0, 1);
+        r = r * (1 - sepiaAmt) + sr * sepiaAmt;
+        g = g * (1 - sepiaAmt) + sg * sepiaAmt;
+        b = b * (1 - sepiaAmt) + sb * sepiaAmt;
+      }
+      if (crossAmt > 0.005) {
+        // E-6 / C-41 cross-process: cool cyan shadows, golden-green midtones, magenta highlights
+        const cr = clampRange(r < 0.5 ? r * (1 - 0.28 * crossAmt) : r + (1 - r) * 0.24 * crossAmt, 0, 1);
+        const cg = clampRange(g + Math.sin(g * Math.PI) * 0.14 * crossAmt, 0, 1);
+        const cb = clampRange(b < 0.5 ? b + (0.5 - b) * 0.32 * crossAmt : b * (1 - 0.22 * crossAmt), 0, 1);
+        r = cr;
+        g = cg;
+        b = cb;
+      }
+      if (solarAmt > 0.005) {
+        // Sabattier solarize curve folds highlights above 0.5 back down
+        const solR = r > 0.5 ? 1 - r : r;
+        const solG = g > 0.5 ? 1 - g : g;
+        const solB = b > 0.5 ? 1 - b : b;
+        r = r * (1 - solarAmt) + clampRange(solR * 2, 0, 1) * solarAmt;
+        g = g * (1 - solarAmt) + clampRange(solG * 2, 0, 1) * solarAmt;
+        b = b * (1 - solarAmt) + clampRange(solB * 2, 0, 1) * solarAmt;
+      }
+      if (leakAmt > 0.005) {
+        const nx = x / Math.max(1, width - 1);
+        const ny = y / Math.max(1, height - 1);
+        if (leakMode === 'warm') {
+          const d1 = Math.max(0, 1 - Math.hypot((nx - 0.12) * 1.4, (ny - 0.3) * 1.1));
+          const d2 = Math.max(0, 1 - Math.hypot((nx - 0.88) * 1.5, (ny - 0.72) * 1.2));
+          const w1 = d1 * d1 * leakAmt * 0.78;
+          const w2 = d2 * d2 * leakAmt * 0.55;
+          r = 1 - (1 - r) * (1 - Math.min(0.95, w1 * 1.0 + w2 * 0.92));
+          g = 1 - (1 - g) * (1 - Math.min(0.95, w1 * 0.48 + w2 * 0.26));
+          b = 1 - (1 - b) * (1 - Math.min(0.95, w1 * 0.12 + w2 * 0.32));
+        } else if (leakMode === 'prism') {
+          const dC = Math.max(0, 1 - Math.hypot((nx - 0.15) * 1.35, (ny - 0.22) * 1.2));
+          const dM = Math.max(0, 1 - Math.hypot((nx - 0.85) * 1.35, (ny - 0.78) * 1.2));
+          const wC = dC * dC * leakAmt * 0.72;
+          const wM = dM * dM * leakAmt * 0.72;
+          r = 1 - (1 - r) * (1 - Math.min(0.95, wM * 0.95 + wC * 0.12));
+          g = 1 - (1 - g) * (1 - Math.min(0.95, wC * 0.78 + wM * 0.18));
+          b = 1 - (1 - b) * (1 - Math.min(0.95, wC * 0.95 + wM * 0.82));
+        } else {
+          // vintage golden corner burn
+          const dV = Math.max(0, 1 - Math.hypot((nx - 0.08) * 1.25, (ny - 0.85) * 1.25));
+          const wV = dV * dV * leakAmt * 0.72;
+          r = 1 - (1 - r) * (1 - Math.min(0.95, wV * 0.95));
+          g = 1 - (1 - g) * (1 - Math.min(0.95, wV * 0.65));
+          b = 1 - (1 - b) * (1 - Math.min(0.95, wV * 0.2));
+        }
+      }
+
       // Photoshop Creative Filters: Posterize, Threshold, Invert
       if (posterizeSteps > 0) {
         r = Math.round(clampRange(r, 0, 1) * posterizeSteps) / posterizeSteps;
@@ -1377,50 +1554,157 @@ export function processPhotoRgbaBuffer(
     }
   }
 
-  // Optional spatial passes: Denoise / Sharpen & Clarity / Halation
-  const needsSpatial = s.denoise > 2 || s.sharpen > 2 || s.clarity > 2 || s.halation > 2;
-  if (!needsSpatial || width < 4 || height < 4) {
-    return out;
+  // Optional spatial passes: Denoise / Sharpen & Clarity / Halation / Emboss
+  const embossAmt = (s.embossStrength ?? 0) / 100;
+  const needsSpatial =
+    s.denoise > 2 || s.sharpen > 2 || s.clarity > 2 || s.halation > 2 || embossAmt > 0.02;
+  if (needsSpatial && width >= 4 && height >= 4) {
+    const spatialSource = new Uint8ClampedArray(out);
+    const sharpenAmt = (s.sharpen / 100) * 0.85 + (s.clarity / 100) * 0.45;
+    const denoiseAmt = (s.denoise / 100) * 0.65;
+    const halationAmt = (s.halation / 100) * 0.45;
+
+    for (let y = 1; y < height - 1; y += 1) {
+      const row = y * width * 4;
+      const rowUp = (y - 1) * width * 4;
+      const rowDn = (y + 1) * width * 4;
+      for (let x = 1; x < width - 1; x += 1) {
+        const i = row + x * 4;
+        const iL = row + (x - 1) * 4;
+        const iR = row + (x + 1) * 4;
+        const iU = rowUp + x * 4;
+        const iD = rowDn + x * 4;
+        const iTL = rowUp + (x - 1) * 4;
+        const iBR = rowDn + (x + 1) * 4;
+
+        for (let c = 0; c < 3; c += 1) {
+          const center = spatialSource[i + c];
+          const avg4 =
+            (spatialSource[iL + c] +
+              spatialSource[iR + c] +
+              spatialSource[iU + c] +
+              spatialSource[iD + c]) *
+            0.25;
+          let val = center;
+          if (denoiseAmt > 0) {
+            val = val * (1 - denoiseAmt) + avg4 * denoiseAmt;
+          }
+          if (sharpenAmt > 0) {
+            val = val + (center - avg4) * sharpenAmt;
+          }
+          if (halationAmt > 0 && c === 0 && avg4 > 185) {
+            val += (avg4 - 185) * halationAmt * 0.85;
+          } else if (halationAmt > 0 && c === 1 && avg4 > 200) {
+            val += (avg4 - 200) * halationAmt * 0.35;
+          }
+          if (embossAmt > 0.02) {
+            const relief =
+              128 +
+              (spatialSource[iBR + c] * 2 + spatialSource[iR + c] + spatialSource[iD + c]) -
+              (spatialSource[iTL + c] * 2 + spatialSource[iL + c] + spatialSource[iU + c]);
+            val = val * (1 - embossAmt) + relief * embossAmt;
+          }
+          out[i + c] = Math.round(clampRange(val, 0, 255));
+        }
+      }
+    }
   }
 
-  const spatialSource = new Uint8ClampedArray(out);
-  const sharpenAmt = (s.sharpen / 100) * 0.85 + (s.clarity / 100) * 0.45;
-  const denoiseAmt = (s.denoise / 100) * 0.65;
-  const halationAmt = (s.halation / 100) * 0.45;
+  // Photoshop Filter > Blur > Radial Zoom Blur
+  const radialAmt = (s.radialBlur ?? 0) / 100;
+  if (radialAmt > 0.02 && width >= 4 && height >= 4) {
+    const srcCopy = new Uint8ClampedArray(out);
+    const samples = 7;
+    const maxScale = radialAmt * 0.14;
+    for (let y = 0; y < height; y += 1) {
+      const dy = y - halfH;
+      for (let x = 0; x < width; x += 1) {
+        const dx = x - halfW;
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        for (let k = 0; k < samples; k += 1) {
+          const frac = (k / (samples - 1)) * maxScale;
+          const sx = Math.max(0, Math.min(width - 1, Math.round(halfW + dx * (1 - frac))));
+          const sy = Math.max(0, Math.min(height - 1, Math.round(halfH + dy * (1 - frac))));
+          const si = (sy * width + sx) * 4;
+          rSum += srcCopy[si];
+          gSum += srcCopy[si + 1];
+          bSum += srcCopy[si + 2];
+        }
+        const di = (y * width + x) * 4;
+        out[di] = Math.round(rSum / samples);
+        out[di + 1] = Math.round(gSum / samples);
+        out[di + 2] = Math.round(bSum / samples);
+      }
+    }
+  }
 
-  for (let y = 1; y < height - 1; y += 1) {
-    const row = y * width * 4;
-    const rowUp = (y - 1) * width * 4;
-    const rowDn = (y + 1) * width * 4;
-    for (let x = 1; x < width - 1; x += 1) {
-      const i = row + x * 4;
-      const iL = row + (x - 1) * 4;
-      const iR = row + (x + 1) * 4;
-      const iU = rowUp + x * 4;
-      const iD = rowDn + x * 4;
+  // Photoshop Filter > Blur > Motion Blur
+  const motionAmt = (s.motionBlur ?? 0) / 100;
+  if (motionAmt > 0.02 && width >= 4 && height >= 4) {
+    const srcCopy = new Uint8ClampedArray(out);
+    const radius = Math.max(1, Math.round(motionAmt * Math.min(24, Math.max(width, height) * 0.045)));
+    const angleRad = ((s.motionBlurAngle ?? 0) * Math.PI) / 180;
+    const dirX = Math.cos(angleRad);
+    const dirY = Math.sin(angleRad);
+    const taps = 7;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        for (let t = 0; t < taps; t += 1) {
+          const off = ((t / (taps - 1)) * 2 - 1) * radius;
+          const sx = Math.max(0, Math.min(width - 1, Math.round(x + dirX * off)));
+          const sy = Math.max(0, Math.min(height - 1, Math.round(y + dirY * off)));
+          const si = (sy * width + sx) * 4;
+          rSum += srcCopy[si];
+          gSum += srcCopy[si + 1];
+          bSum += srcCopy[si + 2];
+        }
+        const di = (y * width + x) * 4;
+        out[di] = Math.round(rSum / taps);
+        out[di + 1] = Math.round(gSum / taps);
+        out[di + 2] = Math.round(bSum / taps);
+      }
+    }
+  }
 
-      for (let c = 0; c < 3; c += 1) {
-        const center = spatialSource[i + c];
-        const avg4 =
-          (spatialSource[iL + c] +
-            spatialSource[iR + c] +
-            spatialSource[iU + c] +
-            spatialSource[iD + c]) *
-          0.25;
-        let val = center;
-        if (denoiseAmt > 0) {
-          val = val * (1 - denoiseAmt) + avg4 * denoiseAmt;
+  // Photoshop Filter > Pixelate > Mosaic
+  const block = s.pixelateSize ?? 0;
+  if (block >= 2 && width >= 2 && height >= 2) {
+    for (let by = 0; by < height; by += block) {
+      const yEnd = Math.min(height, by + block);
+      for (let bx = 0; bx < width; bx += block) {
+        const xEnd = Math.min(width, bx + block);
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        let count = 0;
+        for (let y = by; y < yEnd; y += 1) {
+          const rowOff = y * width * 4;
+          for (let x = bx; x < xEnd; x += 1) {
+            const i = rowOff + x * 4;
+            rSum += out[i];
+            gSum += out[i + 1];
+            bSum += out[i + 2];
+            count += 1;
+          }
         }
-        if (sharpenAmt > 0) {
-          val = val + (center - avg4) * sharpenAmt;
+        if (count === 0) continue;
+        const rAvg = Math.round(rSum / count);
+        const gAvg = Math.round(gSum / count);
+        const bAvg = Math.round(bSum / count);
+        for (let y = by; y < yEnd; y += 1) {
+          const rowOff = y * width * 4;
+          for (let x = bx; x < xEnd; x += 1) {
+            const i = rowOff + x * 4;
+            out[i] = rAvg;
+            out[i + 1] = gAvg;
+            out[i + 2] = bAvg;
+          }
         }
-        if (halationAmt > 0 && c === 0 && avg4 > 185) {
-          // Warm red-orange halation bloom around bright highlights
-          val += (avg4 - 185) * halationAmt * 0.85;
-        } else if (halationAmt > 0 && c === 1 && avg4 > 200) {
-          val += (avg4 - 200) * halationAmt * 0.35;
-        }
-        out[i + c] = Math.round(clampRange(val, 0, 255));
       }
     }
   }

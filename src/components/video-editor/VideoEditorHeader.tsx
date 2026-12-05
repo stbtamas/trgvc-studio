@@ -36,12 +36,11 @@ const WORKSPACE_SECTIONS: ReadonlyArray<{
   label: string;
   testId: string;
 }> = [
-  { id: 'edit', label: 'Edit', testId: 'video-editor-edit-tab' },
-  { id: 'effects', label: 'Effects', testId: 'video-editor-effects-tab' },
-  { id: 'color', label: 'Color', testId: 'video-editor-color-tab' },
+  { id: 'edit', label: 'Editing', testId: 'video-editor-edit-tab' },
+  { id: 'effects', label: 'Effects & AE FX', testId: 'video-editor-effects-tab' },
+  { id: 'color', label: 'Lumetri Color', testId: 'video-editor-color-tab' },
   { id: 'audio', label: 'Audio Mix', testId: 'video-editor-audio-tab' },
-  { id: 'titles', label: 'Titles', testId: 'video-editor-titles-tab' },
-  { id: 'export', label: 'Export Queue', testId: 'video-editor-export-tab' },
+  { id: 'titles', label: 'Essential Graphics', testId: 'video-editor-titles-tab' },
 ];
 
 export function VideoEditorHeader({
@@ -62,10 +61,11 @@ export function VideoEditorHeader({
   onClose,
 }: VideoEditorHeaderProps) {
   return (
-    <header className="h-10 px-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
-      {/* Left: TRGVC Video Sequence Title */}
+    <header className="h-10 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
+      {/* Left: Premiere Pro Sequence Title */}
       <div className="flex items-center gap-2 min-w-0">
-        <span className="inline-flex items-center justify-center w-6 h-6 rounded-[5px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] text-[var(--studio-accent-strong)] shrink-0">
+        <span className="adobe-badge adobe-badge-pr" aria-hidden="true">Pr</span>
+        <span className="sr-only">
           <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
         </span>
         <h2
@@ -76,11 +76,11 @@ export function VideoEditorHeader({
         </h2>
       </div>
 
-      {/* Center: Single Authoritative Video Menu Sections (No Duplicate Tabs) */}
+      {/* Center: Adobe Premiere Pro / After Effects Workspace Sub-Tabs */}
       <nav
         aria-label="Video editor menu sections"
         data-testid="video-editor-section-menu"
-        className="flex items-center gap-0.5 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-x-auto"
+        className="flex items-center gap-0.5 p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-x-auto"
       >
         {WORKSPACE_SECTIONS.map((ws) => {
           const isActive = activeTab === ws.id;
@@ -91,10 +91,10 @@ export function VideoEditorHeader({
               data-testid={ws.testId}
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelectTab(ws.id)}
-              className={`px-3 py-1 rounded-[4px] text-[11.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-1 rounded-[2px] text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                 isActive
-                  ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
-                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  ? 'bg-[var(--studio-accent)] text-white font-semibold'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60'
               }`}
             >
               {ws.label}

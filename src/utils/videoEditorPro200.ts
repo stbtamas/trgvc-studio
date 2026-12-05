@@ -255,6 +255,8 @@ export interface VideoColorGradeSettings {
   vignette: number; // 0 .. 1
   sharpen: number; // 0 .. 1
   blurPx: number; // 0 .. 12
+  grainAmount?: number; // 0 .. 1 (After Effects film grain)
+  vfxMixPct?: number; // 0 .. 100 (VFX overlay blend opacity)
   grayscale: boolean;
   invert: boolean;
 }
@@ -271,6 +273,8 @@ export const DEFAULT_VIDEO_COLOR_GRADE: VideoColorGradeSettings = {
   vignette: 0,
   sharpen: 0,
   blurPx: 0,
+  grainAmount: 0,
+  vfxMixPct: 100,
   grayscale: false,
   invert: false,
 };
@@ -561,7 +565,7 @@ export const VIDEO_CROP_PRESETS: readonly VideoCropPreset[] = [
 export interface VideoVfxPreset {
   id: string;
   name: string;
-  category: 'lens' | 'analog' | 'stylize' | 'cleanup';
+  category: 'ae-optical' | 'lens' | 'analog' | 'stylize' | 'cleanup';
   ffmpegFilter: string;
   canvasOverlayKind:
     | 'none'
@@ -573,7 +577,15 @@ export interface VideoVfxPreset {
     | 'rec-hud'
     | 'duotone-cyan'
     | 'duotone-amber'
-    | 'frame-border';
+    | 'frame-border'
+    | 'ae-glow'
+    | 'lens-flare'
+    | 'film-burn'
+    | 'glitch-tear'
+    | 'halftone'
+    | 'motion-streak'
+    | 'radial-blur'
+    | '8mm-gate';
   canvasFilterExtra: string;
   description: string;
 }
@@ -603,6 +615,19 @@ export const VIDEO_VFX_PRESETS: readonly VideoVfxPreset[] = [
   { id: 'vfx-posterize', name: 'Graphic Comic Pop', category: 'stylize', ffmpegFilter: 'eq=contrast=1.55:saturation=1.8', canvasOverlayKind: 'none', canvasFilterExtra: 'contrast(1.65) saturate(1.9)', description: 'Bold graphic novel tonal compression.' },
   { id: 'vfx-mirror-kaleido', name: 'Split Mirror Reflection', category: 'stylize', ffmpegFilter: 'crop=iw/2:ih:0:0,split[left][tmp];[tmp]hflip[right];[left][right]hstack', canvasOverlayKind: 'none', canvasFilterExtra: '', description: 'Symmetrical horizontal mirror kaleidoscope.' },
   { id: 'vfx-broadcast-legal', name: 'Broadcast Legal Limiter', category: 'cleanup', ffmpegFilter: 'limiter=min=16:max=235', canvasOverlayKind: 'none', canvasFilterExtra: '', description: 'Clamps luma to legal 16–235 TV broadcast spec.' },
+  // After Effects & Premiere Pro Expanded Optical / Motion / Film FX Pack (12 new)
+  { id: 'vfx-ae-optical-glow', name: 'AE Optical Deep Glow', category: 'ae-optical', ffmpegFilter: 'gblur=sigma=1.1,eq=brightness=0.06:contrast=1.12:saturation=1.18', canvasOverlayKind: 'ae-glow', canvasFilterExtra: 'brightness(1.06) contrast(1.1) saturate(1.16)', description: 'After Effects inverse-square optical highlight bloom.' },
+  { id: 'vfx-ae-anamorphic-flare', name: 'Anamorphic Blue Flare', category: 'ae-optical', ffmpegFilter: 'colorbalance=bh=0.18:bm=0.08,eq=contrast=1.08', canvasOverlayKind: 'lens-flare', canvasFilterExtra: 'contrast(1.08) saturate(1.12)', description: 'Horizontal cinema anamorphic streak flare across highlights.' },
+  { id: 'vfx-ae-halation-bloom', name: '35mm Red Halation', category: 'ae-optical', ffmpegFilter: 'colorbalance=rh=0.22:gh=0.04,eq=contrast=1.06', canvasOverlayKind: 'film-burn', canvasFilterExtra: 'contrast(1.07) saturate(1.14)', description: 'Authentic Kodak Vision3 warm-crimson edge halation glow.' },
+  { id: 'vfx-ae-directional-blur', name: 'Directional Motion Streak', category: 'ae-optical', ffmpegFilter: 'avgblur=sizeX=7:sizeY=1', canvasOverlayKind: 'motion-streak', canvasFilterExtra: 'contrast(1.05)', description: 'After Effects directional shutter streak for high-speed motion.' },
+  { id: 'vfx-ae-radial-zoom', name: 'CC Radial Fast Blur', category: 'ae-optical', ffmpegFilter: 'vignette=PI/4,unsharp=3:3:0.5:3:3:0.0', canvasOverlayKind: 'radial-blur', canvasFilterExtra: 'contrast(1.1)', description: 'Center-locked radial speed zoom focus ring.' },
+  { id: 'vfx-ae-glitch-tear', name: 'VHS RGB Glitch Tear', category: 'stylize', ffmpegFilter: 'rgbashift=rh=-5:bh=5,noise=alls=12:allf=t', canvasOverlayKind: 'glitch-tear', canvasFilterExtra: 'contrast(1.14) saturate(1.25)', description: 'Animated digital signal tear with chromatic displacement.' },
+  { id: 'vfx-ae-film-burn', name: 'Analog Light Leak Burn', category: 'analog', ffmpegFilter: 'colorbalance=rm=0.18:gm=0.07:bm=-0.08,eq=brightness=0.04', canvasOverlayKind: 'film-burn', canvasFilterExtra: 'saturate(1.2) contrast(1.06)', description: 'Organic warm amber & magenta 35mm reel light leak.' },
+  { id: 'vfx-ae-teal-orange', name: 'Blockbuster Teal & Orange', category: 'ae-optical', ffmpegFilter: 'colorbalance=rs=-0.16:bs=0.22:rh=0.22:gh=0.06:bh=-0.16,eq=contrast=1.14:saturation=1.18', canvasOverlayKind: 'none', canvasFilterExtra: 'contrast(1.14) saturate(1.2) hue-rotate(-6deg)', description: 'Premiere Lumetri Hollywood teal-shadow / amber-skin split.' },
+  { id: 'vfx-ae-halftone-print', name: 'Halftone Print Matrix', category: 'stylize', ffmpegFilter: 'eq=contrast=1.35:saturation=1.25', canvasOverlayKind: 'halftone', canvasFilterExtra: 'contrast(1.3) saturate(1.25)', description: 'Editorial halftone dot-screen print texture overlay.' },
+  { id: 'vfx-ae-8mm-projector', name: 'Super 8mm Projector Gate', category: 'analog', ffmpegFilter: 'noise=alls=16:allf=t+u,eq=contrast=1.15:saturation=0.82', canvasOverlayKind: '8mm-gate', canvasFilterExtra: 'sepia(0.28) contrast(1.14) saturate(0.85)', description: 'Rounded Super 8 film gate with sprocket jitter & dust.' },
+  { id: 'vfx-ae-solarize-psyche', name: 'AE Solarize Neon', category: 'stylize', ffmpegFilter: 'hue=h=95:s=2.1,eq=contrast=1.45', canvasOverlayKind: 'chromatic', canvasFilterExtra: 'invert(0.22) hue-rotate(95deg) saturate(2.1) contrast(1.35)', description: 'High-energy music video solarized tonal inversion.' },
+  { id: 'vfx-ae-cyber-prism', name: 'Prism Split Dispersion', category: 'ae-optical', ffmpegFilter: 'rgbashift=rh=-4:gh=2:bh=4,eq=contrast=1.12:saturation=1.24', canvasOverlayKind: 'lens-flare', canvasFilterExtra: 'contrast(1.12) saturate(1.28)', description: 'Optical glass prism edge dispersion with luminous flare.' },
 ];
 
 // ============================================================================
@@ -1265,6 +1290,10 @@ export function buildFfmpegVideoFilterChain(input: {
   if (grade.vignette > 0.05) {
     const angle = (Math.PI / 5) * (0.6 + grade.vignette * 1.4);
     filters.push(`vignette=${angle.toFixed(3)}`);
+  }
+  if ((grade.grainAmount ?? 0) > 0.03) {
+    const strength = Math.max(2, Math.min(28, Math.round((grade.grainAmount ?? 0) * 24)));
+    filters.push(`noise=alls=${strength}:allf=t+u`);
   }
 
   // Stacked VFX preset filters (supports multiple effects on the same clip)

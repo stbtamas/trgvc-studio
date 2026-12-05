@@ -36,6 +36,7 @@ import {
   type ExportStudioTabId,
 } from '../utils/unifiedExportStudio';
 import type {
+  AspectRatioId,
   ExportAudioFormatId,
   ExportAudioQuality,
   ExportFps,
@@ -199,10 +200,19 @@ import type { VideoEditorExportJob } from '../utils/videoEditorExportBridge';
 
 interface ExportModalProps {
   isOpen: boolean;
+  /** When true, renders full-bleed inside the main Adobe workspace shell as the dedicated Export page */
+  inlineMode?: boolean;
   initialStreamMode?: ExportStreamMode;
   activeStudioMode?: string;
   recoveredFromExportCrash?: boolean;
   videoExportJob?: VideoEditorExportJob | null;
+  photoStudioStill?: {
+    id: string;
+    imageDataUrl: string;
+    filename: string;
+    width: number;
+    height: number;
+  } | null;
   onClearVideoExportJob?: () => void;
   onOpenVideoEditor?: () => void;
   onRequestLoadAudio?: () => void;
@@ -213,6 +223,7 @@ interface ExportModalProps {
   audioBlob: Blob | null;
   audioFileName: string;
   backgroundImage: HTMLImageElement | null;
+  onChangeAspectRatio?: (ratio: AspectRatioId) => void;
   onChangeResolution: (resolution: ExportResolutionId) => void;
   onChangeFps: (fps: ExportFps) => void;
   onChangeAudioQuality: (quality: ExportAudioQuality) => void;
@@ -231,10 +242,12 @@ function revokeBlobUrlIfNeeded(url: string | null): void {
 
 export function ExportModal({
   isOpen,
+  inlineMode = false,
   initialStreamMode = 'both',
   activeStudioMode,
   recoveredFromExportCrash = false,
   videoExportJob = null,
+  photoStudioStill = null,
   onClearVideoExportJob,
   onOpenVideoEditor,
   onRequestLoadAudio,
@@ -245,6 +258,7 @@ export function ExportModal({
   audioBlob,
   audioFileName,
   backgroundImage,
+  onChangeAspectRatio,
   onChangeResolution,
   onChangeFps,
   onChangeAudioQuality,
@@ -255,12 +269,14 @@ export function ExportModal({
   onBeforeExportStart,
 }: ExportModalProps) {
   const [activeTab, setActiveTab] = useState<ExportStudioTabId>(() =>
-    resolveInitialExportStudioTab({
-      initialStreamMode,
-      hasVideoExportJob: Boolean(videoExportJob),
-      hasAudio: Boolean(audioBlob),
-      activeStudioMode,
-    })
+    photoStudioStill && !videoExportJob
+      ? 'still-frame'
+      : resolveInitialExportStudioTab({
+          initialStreamMode,
+          hasVideoExportJob: Boolean(videoExportJob),
+          hasAudio: Boolean(audioBlob),
+          activeStudioMode,
+        })
   );
   const [directVideoJob, setDirectVideoJob] = useState<VideoEditorExportJob | null>(null);
   const [videoSequenceBusy, setVideoSequenceBusy] = useState<boolean>(false);
@@ -427,12 +443,15 @@ export function ExportModal({
   useEffect(() => {
     if (isOpen) {
       cancelledRef.current = false;
-      const nextTab = resolveInitialExportStudioTab({
-        initialStreamMode,
-        hasVideoExportJob: Boolean(videoExportJob),
-        hasAudio: Boolean(audioBlob),
-        activeStudioMode,
-      });
+      const nextTab =
+        photoStudioStill && !videoExportJob
+          ? 'still-frame'
+          : resolveInitialExportStudioTab({
+              initialStreamMode,
+              hasVideoExportJob: Boolean(videoExportJob),
+              hasAudio: Boolean(audioBlob),
+              activeStudioMode,
+            });
       setActiveTab(nextTab);
       setStreamMode(
         nextTab === 'audio-master'
@@ -3361,30 +3380,38 @@ export function ExportModal({
     'still-frame': ImageIcon,
   } as const;
 
-  const ActiveHeaderIcon = tabIconMap[activeTab];
+  const outerClasses = inlineMode
+    ? 'flex-1 min-w-0 min-h-0 flex flex-col bg-[var(--studio-bg)] overflow-hidden'
+    : 'fixed inset-0 z-50 bg-[#020408]/88 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4';
+  const shellClasses = inlineMode
+    ? 'flex-1 min-h-0 flex flex-col bg-[var(--studio-bg)] overflow-hidden'
+    : 'w-[96vw] max-w-[1320px] max-h-[94vh] flex flex-col rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden';
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role={inlineMode ? 'region' : 'dialog'}
+      aria-modal={inlineMode ? undefined : 'true'}
       aria-labelledby="export-modal-title"
       data-testid="export-modal"
-      className="fixed inset-0 z-50 bg-[#020408]/88 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4"
+      className={outerClasses}
     >
       <div
         data-testid="export-modal-shell"
-        className="w-[96vw] max-w-[1320px] max-h-[94vh] flex flex-col rounded-xl bg-[#0a0d13] border border-[rgba(234,241,255,0.14)] shadow-2xl overflow-hidden"
+        className={shellClasses}
       >
-        {/* UNIFIED EXPORT STUDIO HEADER: Brand + 4-Mode Destination Switcher + Close */}
-        <div className="px-4 py-2.5 border-b border-[rgba(234,241,255,0.1)] bg-[#090b10] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        {/* UNIFIED ADOBE EXPORT STUDIO HEADER: Ex Badge + 4-Destination Switcher */}
+        <div className="px-4 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <ActiveHeaderIcon className="w-4 h-4 text-[#00d8ff] shrink-0" aria-hidden="true" />
+            <span className="adobe-badge adobe-badge-ex w-5 h-5 text-[10px]" aria-hidden="true">Ex</span>
             <h2
               id="export-modal-title"
-              className="text-[13.5px] font-semibold text-[#f5f5f8] tracking-tight whitespace-nowrap"
+              className="text-[13px] font-semibold text-[var(--studio-ink)] whitespace-nowrap"
             >
               Export Studio
             </h2>
+            <span className="hidden lg:inline text-[10.5px] text-[var(--studio-ink-muted)] font-mono whitespace-nowrap">
+              · Media Encoder
+            </span>
           </div>
 
           {/* Unified 4-Destination Switcher (Always Available Across All Export Types) */}
@@ -3392,7 +3419,7 @@ export function ExportModal({
             role="tablist"
             aria-label="Export Destination"
             data-testid="export-studio-tab-bar"
-            className="grid grid-cols-4 gap-1 bg-[#05070b] p-0.5 rounded-[7px] border border-[rgba(234,241,255,0.11)]"
+            className="grid grid-cols-4 gap-1 bg-[var(--studio-bg)] p-0.5 rounded-[4px] border border-[var(--studio-border)]"
           >
             {EXPORT_STUDIO_TABS.map((tab) => {
               const Icon = tabIconMap[tab.id];
@@ -3406,14 +3433,14 @@ export function ExportModal({
                   disabled={anyTabBusy}
                   data-testid={`export-studio-tab-${tab.id}`}
                   onClick={() => handleSelectStudioTab(tab.id)}
-                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[5px] text-[11.5px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-1 px-3 rounded-[3px] text-[11.5px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
                     active
-                      ? 'bg-[#162133] text-[#f5f5f8] border border-[#2d8ceb]/75'
-                      : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
+                      ? 'bg-[var(--studio-accent)] text-white'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60'
                   }`}
                 >
                   <Icon
-                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00d8ff]' : ''}`}
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : ''}`}
                     aria-hidden="true"
                   />
                   <span>{tab.label}</span>
@@ -3427,9 +3454,9 @@ export function ExportModal({
               <span
                 data-testid="export-mastering-notice"
                 title={`Audio mastering DSP active: ${summarizeAudioMaster(config.audioMaster)}`}
-                className="hidden xl:inline-flex items-center gap-1.5 text-[11px] text-[#9aa3b5] max-w-[200px]"
+                className="hidden xl:inline-flex items-center gap-1.5 text-[11px] text-[var(--studio-ink-muted)] max-w-[200px]"
               >
-                <Sliders className="w-3 h-3 text-[#00d8ff] shrink-0" aria-hidden="true" />
+                <Sliders className="w-3 h-3 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
                 <span className="truncate">Master DSP active</span>
               </span>
             )}
@@ -3440,10 +3467,11 @@ export function ExportModal({
                 onClearVideoExportJob?.();
                 onClose();
               }}
-              aria-label="Close export studio"
-              className="p-1.5 text-[#a0a5b4] hover:text-[#f5f5f8] rounded-md hover:bg-white/8 transition-colors"
+              aria-label={inlineMode ? 'Return to editor' : 'Close export studio'}
+              className="px-2 py-1 text-[11px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] rounded-[3px] border border-[var(--studio-border)] hover:bg-[var(--studio-hover)] inline-flex items-center gap-1 transition-colors"
             >
-              <X className="w-4 h-4" aria-hidden="true" />
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              {inlineMode && <span>Back</span>}
             </button>
           </div>
         </div>
@@ -3492,6 +3520,8 @@ export function ExportModal({
             backgroundImage={backgroundImage}
             exportResolution={exportResolution}
             onChangeResolution={onChangeResolution}
+            onChangeAspectRatio={onChangeAspectRatio}
+            photoStudioStill={photoStudioStill}
             onClose={onClose}
           />
         ) : (
@@ -3501,7 +3531,7 @@ export function ExportModal({
           data-testid="export-wide-grid"
           className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden studio-scroll grid grid-cols-1 lg:grid-cols-12"
         >
-          {/* COLUMN 1: SOURCE, FORMAT, RESOLUTION, FPS & CLIP RANGE */}
+          {/* COLUMN 1: SOURCE, FORMAT, ORIENTATION, RESOLUTION, FPS & CLIP RANGE */}
           <ExportFormatPanel
             isAudioOnly={isAudioOnly}
             isVideoOnly={isVideoOnly}
@@ -3516,6 +3546,7 @@ export function ExportModal({
             videoFormat={videoFormat}
             onChangeVideoFormat={setVideoFormat}
             aspectRatio={config.aspectRatio}
+            onChangeAspectRatio={onChangeAspectRatio}
             ratioLabel={ratioMeta.label}
             exportResolution={exportResolution}
             onChangeResolution={onChangeResolution}

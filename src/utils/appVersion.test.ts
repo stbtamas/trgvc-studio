@@ -31,7 +31,7 @@ test('parseSemver and compareSemver handle v-prefixed and bare semantic versions
   assert.equal(compareSemver('v1.4.0', '1.4.0'), 0);
   assert.ok(compareSemver('1.3.9', '1.4.0') < 0);
 
-  assert.equal(isNewerVersion('2.1.1', APP_VERSION), true);
+  assert.equal(isNewerVersion('2.2.1', APP_VERSION), true);
   assert.equal(isNewerVersion(APP_VERSION, APP_VERSION), false);
   assert.ok(parseGithubRepoInput(DEFAULT_GITHUB_REPO));
 });
@@ -322,7 +322,7 @@ test('formatReleaseNotesLines and parseChangelogMarkdown produce clean structure
 
 ## [2.2.0] - 2026-12-03
 ### Added
-- **Built-in repo**: No typing needed.
+- **Built-in repo**: No typing needed, plus *AE Optical Deep Glow* preset.
 ### Fixed
 - Sustained 4K GPU throughput.
 
@@ -335,7 +335,10 @@ test('formatReleaseNotesLines and parseChangelogMarkdown produce clean structure
   assert.equal(parsed[0].date, '2026-12-03');
   assert.equal(parsed[0].sections.length, 2);
   assert.equal(parsed[0].sections[0].heading, 'Added');
-  assert.equal(parsed[0].sections[0].items[0], 'Built-in repo: No typing needed.');
+  assert.equal(
+    parsed[0].sections[0].items[0],
+    'Built-in repo: No typing needed, plus AE Optical Deep Glow preset.'
+  );
   assert.equal(parsed[1].version, '2.1.0');
   assert.equal(parsed[1].sections[0].items[0], 'Initial zero-config release.');
 

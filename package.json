@@ -3,7 +3,7 @@
   "description": "TRGVC Studio — Native Windows Audio Visualizer, Mastering, Video NLE & Lyric Video Studio",
   "author": "TRGVC",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/TRGVC/trgvc-studio.git"

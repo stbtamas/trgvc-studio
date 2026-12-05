@@ -37,22 +37,34 @@ import {
   VIDEO_VFX_PRESETS,
 } from './videoEditorPro200';
 
-test('PRO_VIDEO_200_FEATURES contains exactly 200 distinct, numbered, categorized features', () => {
-  assert.equal(PRO_VIDEO_200_FEATURES.length, 200);
+test('PRO_VIDEO_200_FEATURES contains 212 distinct, numbered, categorized features including 36 Premiere/AE VFX presets', () => {
+  assert.equal(PRO_VIDEO_200_FEATURES.length, 212);
   const uniqueIds = new Set(PRO_VIDEO_200_FEATURES.map((f) => f.id));
-  assert.equal(uniqueIds.size, 200);
+  assert.equal(uniqueIds.size, 212);
   assert.equal(PRO_VIDEO_200_FEATURES[0].number, 1);
-  assert.equal(PRO_VIDEO_200_FEATURES[199].number, 200);
+  assert.equal(PRO_VIDEO_200_FEATURES[211].number, 212);
 
   assert.equal(VIDEO_COLOR_GRADE_PRESETS.length, 40);
   assert.equal(VIDEO_TRANSITION_PRESETS.length, 24);
   assert.equal(VIDEO_SPEED_PRESETS.length, 24);
   assert.equal(VIDEO_CROP_PRESETS.length, 24);
-  assert.equal(VIDEO_VFX_PRESETS.length, 24);
+  assert.equal(VIDEO_VFX_PRESETS.length, 36);
   assert.equal(VIDEO_TITLE_TEMPLATES.length, 24);
   assert.equal(VIDEO_TRANSCODE_RECIPES.length, 20);
   assert.equal(VIDEO_NLE_TOOLS.length, 20);
   assert.equal(VIDEO_EDITOR_FORMATS.length, 12);
+
+  // Verify After Effects Optical VFX + Film Grain slider flow cleanly into FFmpeg filter chain
+  const aeChain = buildFfmpegVideoFilterChain({
+    grade: { ...DEFAULT_VIDEO_COLOR_GRADE, grainAmount: 0.5 },
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    vfxIds: ['vfx-ae-optical-glow', 'vfx-ae-teal-orange'],
+    width: 1920,
+    height: 1080,
+    fps: 30,
+  });
+  assert.match(aeChain, /noise=alls=12:allf=t\+u/);
+  assert.match(aeChain, /colorbalance=/);
 });
 
 test('NLE clip split, duplicate, reorder, delete, and timeline playhead resolution work deterministically', () => {

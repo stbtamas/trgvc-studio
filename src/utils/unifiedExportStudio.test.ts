@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import {
   createDirectVideoFileExportJob,
   estimateStillFrameExportBytes,
+  EXPORT_ORIENTATION_OPTIONS,
   EXPORT_STUDIO_TABS,
   getStillExportFormatSpec,
+  inferOrientationFromDimensions,
   resolveInitialExportStudioTab,
+  resolveOrientedDimensions,
 } from './unifiedExportStudio';
 
 test('resolveInitialExportStudioTab routes every studio entry point deterministically', () => {
@@ -118,3 +121,22 @@ test('estimateStillFrameExportBytes orders PNG > JPEG > WebP and scales with res
   assert.equal(getStillExportFormatSpec('webp').extension, 'webp');
   assert.equal(EXPORT_STUDIO_TABS.length, 4);
 });
+
+test('resolveOrientedDimensions and inferOrientationFromDimensions handle Horizontal 16:9, Vertical 9:16, Square 1:1, and Portrait 4:5 cleanly', () => {
+  assert.equal(EXPORT_ORIENTATION_OPTIONS.length, 4);
+
+  assert.deepEqual(resolveOrientedDimensions('16:9', 'fhd'), { width: 1920, height: 1080 });
+  assert.deepEqual(resolveOrientedDimensions('9:16', 'fhd'), { width: 1080, height: 1920 });
+  assert.deepEqual(resolveOrientedDimensions('1:1', 'fhd'), { width: 1080, height: 1080 });
+  assert.deepEqual(resolveOrientedDimensions('4:5', 'fhd'), { width: 1080, height: 1350 });
+
+  assert.deepEqual(resolveOrientedDimensions('16:9', '4k'), { width: 3840, height: 2160 });
+  assert.deepEqual(resolveOrientedDimensions('9:16', '4k'), { width: 2160, height: 3840 });
+
+  assert.equal(inferOrientationFromDimensions(1920, 1080), '16:9');
+  assert.equal(inferOrientationFromDimensions(1080, 1920), '9:16');
+  assert.equal(inferOrientationFromDimensions(1080, 1080), '1:1');
+  assert.equal(inferOrientationFromDimensions(1080, 1350), '4:5');
+  assert.equal(inferOrientationFromDimensions(1920, 1080, '9:16'), '9:16');
+});
+

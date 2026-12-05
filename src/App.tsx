@@ -1750,6 +1750,12 @@ export default function App() {
           setActiveSection('ai');
           return;
         }
+        if (e.key === '5') {
+          e.preventDefault();
+          setShowHomeLauncher(false);
+          setActiveSection('export');
+          return;
+        }
       }
 
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
@@ -3377,7 +3383,8 @@ export default function App() {
         keywords: 'render 4k mp4 hevc video download',
         onSelect: () => {
           setExportInitialMode('both');
-          setIsExportOpen(true);
+          setShowHomeLauncher(false);
+          setActiveSection('export');
         },
       },
       {
@@ -3387,7 +3394,8 @@ export default function App() {
         keywords: 'master audio wav mp3 flac download',
         onSelect: () => {
           setExportInitialMode('audio-only');
-          setIsExportOpen(true);
+          setShowHomeLauncher(false);
+          setActiveSection('export');
         },
       },
       {
@@ -4184,24 +4192,44 @@ export default function App() {
     onNotify: (msg) => showTemporaryProjectFeedback('ok', msg),
   });
 
+  const [photoStudioStill, setPhotoStudioStill] = useState<{
+    id: string;
+    imageDataUrl: string;
+    filename: string;
+    width: number;
+    height: number;
+  } | null>(null);
+  const lastEditingSectionRef = useRef<'audio' | 'video' | 'picture' | 'ai'>('video');
+
   const handleSelectStudioSection = useCallback((section: StudioPrimarySection) => {
+    if (section !== 'export') {
+      lastEditingSectionRef.current = section;
+    }
     setShowHomeLauncher(false);
     setActiveSection(section);
     setIsVideoEditorOpen(false);
     setIsAiStudioOpen(false);
-  }, [setActiveSection, setIsAiStudioOpen, setIsVideoEditorOpen, setShowHomeLauncher]);
+    setIsExportOpen(false);
+  }, [setActiveSection, setIsAiStudioOpen, setIsExportOpen, setIsVideoEditorOpen, setShowHomeLauncher]);
 
   const handleLaunchFromHome = useCallback(
     (target: StudioLaunchTarget) => {
+      if (target.section !== 'export') {
+        lastEditingSectionRef.current = target.section;
+      }
       setShowHomeLauncher(false);
       setActiveSection(target.section);
       if (target.section === 'video') {
         setVideoSubMode(target.videoSubMode);
+        if (target.aspectRatio) {
+          setConfig((prev) => ({ ...prev, aspectRatio: target.aspectRatio! }));
+        }
       }
       setIsVideoEditorOpen(false);
       setIsAiStudioOpen(false);
+      setIsExportOpen(false);
     },
-    [setActiveSection, setIsAiStudioOpen, setIsVideoEditorOpen, setShowHomeLauncher, setVideoSubMode]
+    [setActiveSection, setConfig, setIsAiStudioOpen, setIsExportOpen, setIsVideoEditorOpen, setShowHomeLauncher, setVideoSubMode]
   );
 
   const handleSendVideoFrameToPhotoStudio = useCallback(
@@ -4423,11 +4451,15 @@ export default function App() {
           onSelectMobilePane={handleSelectMobilePane}
           onJumpToSection={handleJumpToSection}
           onOpenExport={(initialMode = 'both') => {
+            if (activeSection !== 'export') {
+              lastEditingSectionRef.current = activeSection;
+            }
             setIsShortcutsOpen(false);
             setIsWindowsInstallerOpen(false);
             setIsProjectManagerOpen(false);
             setExportInitialMode(initialMode);
-            setIsExportOpen(true);
+            setShowHomeLauncher(false);
+            setActiveSection('export');
           }}
           onOpenProjectManager={() => {
             setIsShortcutsOpen(false);
@@ -4759,8 +4791,11 @@ export default function App() {
                 onToggleLoop={handleToggleLoop}
                 onChangePlaybackRate={setPlaybackRate}
                 onOpenAudioExport={() => {
+                  lastEditingSectionRef.current = 'audio';
                   setExportInitialMode('audio-only');
-                  setIsExportOpen(true);
+                  setPendingVideoExportJob(null);
+                  setPhotoStudioStill(null);
+                  setActiveSection('export');
                 }}
                 onOpenAlbumBatch={() => setIsAlbumBatchOpen(true)}
                 onSendToVideoVisualizer={() => {
@@ -4846,8 +4881,10 @@ export default function App() {
                     studioAudioBlob={audioBlob}
                     studioTrackTitle={config.trackTitle}
                     onSendToExportMediaStudio={(job) => {
+                      lastEditingSectionRef.current = 'video';
+                      setPhotoStudioStill(null);
                       setPendingVideoExportJob(job);
-                      setIsExportOpen(true);
+                      setActiveSection('export');
                     }}
                     onSendFrameToPhotoStudio={handleSendVideoFrameToPhotoStudio}
                     onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
@@ -5086,6 +5123,12 @@ export default function App() {
                     setAiStudioTab('image');
                     setActiveSection('ai');
                   }}
+                  onSendToExportStudio={(payload) => {
+                    lastEditingSectionRef.current = 'picture';
+                    setPendingVideoExportJob(null);
+                    setPhotoStudioStill({ id: `photo-${Date.now()}`, ...payload });
+                    setActiveSection('export');
+                  }}
                   onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
                 />
               </Suspense>
@@ -5153,6 +5196,72 @@ export default function App() {
               </Suspense>
             </div>
           )}
+          {/* 5. ONE UNIFIED FULL-PAGE ADOBE EXPORT SECTION (Video · Visualizer · Audio · Photo Still) */}
+          {!showHomeLauncher && activeSection === 'export' && (
+            <ExportModal
+              isOpen
+              inlineMode
+              initialStreamMode={exportInitialMode}
+              activeStudioMode={
+                lastEditingSectionRef.current === 'picture'
+                  ? 'photo'
+                  : lastEditingSectionRef.current === 'video'
+                    ? videoSubMode === 'editor'
+                      ? 'video'
+                      : 'visualizer'
+                    : lastEditingSectionRef.current
+              }
+              recoveredFromExportCrash={recoveredFromExportCrash}
+              videoExportJob={pendingVideoExportJob}
+              photoStudioStill={photoStudioStill}
+              onClearVideoExportJob={() => setPendingVideoExportJob(null)}
+              onOpenVideoEditor={() => {
+                setShowHomeLauncher(false);
+                setActiveSection('video');
+                setVideoSubMode('editor');
+              }}
+              onRequestLoadAudio={() => {
+                globalAudioUploadRef.current?.click();
+              }}
+              onClose={() => {
+                setPendingVideoExportJob(null);
+                setActiveSection(lastEditingSectionRef.current || 'video');
+              }}
+              duration={duration}
+              config={config}
+              cues={cues}
+              audioBlob={audioBlob}
+              audioFileName={fileName}
+              backgroundImage={bgImageEl}
+              onChangeAspectRatio={(aspectRatio) =>
+                setConfig((prev) => ({ ...prev, aspectRatio }))
+              }
+              onChangeResolution={(exportResolution) =>
+                setConfig((prev) => ({ ...prev, exportResolution }))
+              }
+              onChangeFps={(exportFps) =>
+                setConfig((prev) => ({ ...prev, exportFps }))
+              }
+              onChangeAudioQuality={(exportAudioQuality) =>
+                setConfig((prev) => ({ ...prev, exportAudioQuality }))
+              }
+              onChangeGpuAcceleration={(exportGpuAcceleration) =>
+                setConfig((prev) => ({ ...prev, exportGpuAcceleration }))
+              }
+              onPausePlayback={handlePause}
+              onExportingChange={handleExportingChange}
+              onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
+              onBeforeExportStart={async () => {
+                await flushProjectRecoveryCheckpoint('pre-export');
+                await prepareSafeExportGpuMemory({
+                  yieldTicks: 1,
+                  onReleaseLiveStage: () => {
+                    stageControllerRef.current?.setSuspendedForExport(true);
+                  },
+                });
+              }}
+            />
+          )}
         </main>
 
         {!showHomeLauncher && (
@@ -5188,66 +5297,6 @@ export default function App() {
           }}
         />
         )}
-
-        <ExportModal
-          isOpen={isExportOpen}
-          initialStreamMode={exportInitialMode}
-          activeStudioMode={
-            activeSection === 'picture'
-              ? 'photo'
-              : activeSection === 'video'
-                ? videoSubMode === 'editor'
-                  ? 'video'
-                  : 'visualizer'
-                : activeSection
-          }
-          recoveredFromExportCrash={recoveredFromExportCrash}
-          videoExportJob={pendingVideoExportJob}
-          onClearVideoExportJob={() => setPendingVideoExportJob(null)}
-          onOpenVideoEditor={() => {
-            setIsExportOpen(false);
-            setShowHomeLauncher(false);
-            setActiveSection('video');
-            setVideoSubMode('editor');
-          }}
-          onRequestLoadAudio={() => {
-            globalAudioUploadRef.current?.click();
-          }}
-          onClose={() => {
-            setPendingVideoExportJob(null);
-            setIsExportOpen(false);
-          }}
-          duration={duration}
-          config={config}
-          cues={cues}
-          audioBlob={audioBlob}
-          audioFileName={fileName}
-          backgroundImage={bgImageEl}
-          onChangeResolution={(exportResolution) =>
-            setConfig((prev) => ({ ...prev, exportResolution }))
-          }
-          onChangeFps={(exportFps) =>
-            setConfig((prev) => ({ ...prev, exportFps }))
-          }
-          onChangeAudioQuality={(exportAudioQuality) =>
-            setConfig((prev) => ({ ...prev, exportAudioQuality }))
-          }
-          onChangeGpuAcceleration={(exportGpuAcceleration) =>
-            setConfig((prev) => ({ ...prev, exportGpuAcceleration }))
-          }
-          onPausePlayback={handlePause}
-          onExportingChange={handleExportingChange}
-          onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
-          onBeforeExportStart={async () => {
-            await flushProjectRecoveryCheckpoint('pre-export');
-            await prepareSafeExportGpuMemory({
-              yieldTicks: 1,
-              onReleaseLiveStage: () => {
-                stageControllerRef.current?.setSuspendedForExport(true);
-              },
-            });
-          }}
-        />
 
         <ProjectManagerModal
           isOpen={isProjectManagerOpen}
@@ -5475,7 +5524,8 @@ export default function App() {
                   setIsOmniHubOpen(false);
                   if (res.openModal === 'export') {
                     setExportInitialMode('both');
-                    setIsExportOpen(true);
+                    setShowHomeLauncher(false);
+                    setActiveSection('export');
                   } else if (res.openModal === 'projects') {
                     setSavedProjects(readSavedProjects());
                     setIsProjectManagerOpen(true);
@@ -5550,8 +5600,11 @@ export default function App() {
               studioAudioBlob={audioBlob}
               studioTrackTitle={config.trackTitle}
               onSendToExportMediaStudio={(job) => {
+                lastEditingSectionRef.current = 'video';
+                setPhotoStudioStill(null);
                 setPendingVideoExportJob(job);
-                setIsExportOpen(true);
+                setIsVideoEditorOpen(false);
+                setActiveSection('export');
               }}
               onNotify={(msg) => showTemporaryProjectFeedback('ok', msg)}
             />

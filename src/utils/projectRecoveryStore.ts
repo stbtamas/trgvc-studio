@@ -2,7 +2,7 @@ import type { LyricCue, TimelineMarker, VisualizerConfig } from '../types';
 import type { StorageLike } from './presetStorage';
 import { sanitizeProjectConfig } from './projectBackup';
 
-export type StudioPrimarySection = 'audio' | 'video' | 'picture' | 'ai';
+export type StudioPrimarySection = 'audio' | 'video' | 'picture' | 'ai' | 'export';
 
 export const EXPORT_IN_PROGRESS_KEY = 'trgvc:export-in-progress:v1';
 export const RECOVERY_META_KEY = 'trgvc:project-recovery-meta:v1';
@@ -65,7 +65,7 @@ function getBrowserLocalStorage(): StorageLike | null {
 }
 
 export function sanitizeStudioSection(raw: unknown): StudioPrimarySection {
-  if (raw === 'audio' || raw === 'video' || raw === 'picture' || raw === 'ai') {
+  if (raw === 'audio' || raw === 'video' || raw === 'picture' || raw === 'ai' || raw === 'export') {
     return raw;
   }
   return 'audio';

@@ -69,7 +69,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
 
 export type MobilePaneId = 'stage' | 'customize' | 'lyrics';
-export type StudioPrimarySection = 'audio' | 'video' | 'picture' | 'ai';
+export type StudioPrimarySection = 'audio' | 'video' | 'picture' | 'ai' | 'export';
 type MenuId = 'file' | 'edit' | 'studio' | 'view' | 'performance' | 'help' | 'account';
 
 interface TopHeaderProps {
@@ -306,13 +306,16 @@ export function TopHeader({
   const primarySections: Array<{
     id: StudioPrimarySection;
     label: string;
+    code: string;
+    badgeClass: string;
     shortcut: string;
     icon: typeof Music2;
   }> = [
-    { id: 'audio', label: 'Audio', shortcut: 'Alt+1', icon: Music2 },
-    { id: 'video', label: 'Video', shortcut: 'Alt+2', icon: Clapperboard },
-    { id: 'picture', label: 'Photo', shortcut: 'Alt+3', icon: Aperture },
-    { id: 'ai', label: 'AI Lab', shortcut: 'Alt+4', icon: Wand2 },
+    { id: 'audio', label: 'Audio', code: 'Au', badgeClass: 'adobe-badge-au', shortcut: 'Alt+1', icon: Music2 },
+    { id: 'video', label: 'Video', code: 'Pr', badgeClass: 'adobe-badge-pr', shortcut: 'Alt+2', icon: Clapperboard },
+    { id: 'picture', label: 'Photo', code: 'Ps', badgeClass: 'adobe-badge-ps', shortcut: 'Alt+3', icon: Aperture },
+    { id: 'ai', label: 'AI Lab', code: 'Ai', badgeClass: 'adobe-badge-ai', shortcut: 'Alt+4', icon: Wand2 },
+    { id: 'export', label: 'Export', code: 'Ex', badgeClass: 'adobe-badge-ex', shortcut: 'Alt+5', icon: Film },
   ];
 
   return (
@@ -1349,15 +1352,14 @@ export function TopHeader({
         )}
       </div>
 
-      {/* Zone 2: Clean Centered 4-Pillar Workstation Switcher */}
+      {/* Zone 2: Authentic Adobe Premiere Pro / CC Top Workspace Bar */}
       <div className="trgvc-no-drag flex items-center justify-center gap-2 min-w-0">
         <nav
           aria-label="TRGVC Studio sections"
           data-testid="adobe-workspace-tabs"
-          className="inline-flex items-center rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5 shrink-0"
+          className="inline-flex items-center rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5 shrink-0"
         >
           {primarySections.map((sec) => {
-            const Icon = sec.icon;
             const active = activeSection === sec.id;
             return (
               <button
@@ -1365,25 +1367,31 @@ export function TopHeader({
                 type="button"
                 data-testid={`workspace-tab-${sec.id}`}
                 aria-current={active ? 'page' : undefined}
-                onClick={() => onSelectSection(sec.id)}
-                title={`${sec.label} Studio (${sec.shortcut})`}
-                className={`relative px-2.5 sm:px-3.5 py-1 rounded-[4px] inline-flex items-center gap-1.5 text-[11.5px] font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                onClick={() => {
+                  if (sec.id === 'export') {
+                    onOpenExport('both');
+                  } else {
+                    onSelectSection(sec.id);
+                  }
+                }}
+                title={`${sec.label} Workspace (${sec.shortcut})`}
+                className={`relative px-2.5 sm:px-3 py-1 rounded-[2px] inline-flex items-center gap-1.5 text-[11.5px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   active
-                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] shadow-sm'
-                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/50'
                 }`}
               >
-                <Icon
-                  className={`w-3.5 h-3.5 ${
-                    active ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-muted)]'
-                  }`}
+                <span
                   aria-hidden="true"
-                />
+                  className={`adobe-badge ${sec.badgeClass} w-[17px] h-[17px] text-[9px]`}
+                >
+                  {sec.code}
+                </span>
                 <span>{sec.label}</span>
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-[var(--studio-accent)]"
+                    className="absolute top-0 left-1 right-1 h-[2px] bg-[var(--studio-accent)]"
                   />
                 )}
               </button>

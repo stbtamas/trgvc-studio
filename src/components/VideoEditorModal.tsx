@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   Check,
   CheckSquare,
   Clapperboard,
   Clock,
   Copy,
   Download,
+  FastForward,
   Film,
   Flag,
   FlipHorizontal2,
@@ -46,6 +48,15 @@ import {
   applyPaneDelta,
   applySplitRatioDelta,
 } from '../utils/panelLayout';
+import {
+  MONITOR_ZOOM_PRESETS,
+  formatShuttleBadge,
+  resolvePlaybackBufferDimensions,
+  stepFrameTime,
+  stepShuttleRate,
+  type MonitorZoomPreset,
+  type ShuttleRate,
+} from '../utils/proEditEngine';
 import {
   ACCEPTED_VIDEO_INPUT_EXTENSIONS,
   buildLiveCanvasFilterString,
@@ -476,8 +487,11 @@ function drawVfxOverlay(
   h: number,
   vfxInput: string | readonly string[],
   vignetteSlider: number,
-  t: number
+  t: number,
+  vfxMixPct = 100,
+  grainAmount = 0
 ): void {
+  const mix = Math.max(0, Math.min(1, vfxMixPct / 100));
   const ids = Array.isArray(vfxInput)
     ? vfxInput
     : typeof vfxInput === 'string' && vfxInput !== 'vfx-none'
@@ -493,7 +507,7 @@ function drawVfxOverlay(
 
   const effectiveVignette = Math.max(
     vignetteSlider,
-    kinds.has('vignette-heavy') ? 0.72 : 0
+    kinds.has('vignette-heavy') ? 0.72 * mix : 0
   );
   if (effectiveVignette > 0.02) {
     const grad = ctx.createRadialGradient(
@@ -510,6 +524,11 @@ function drawVfxOverlay(
     ctx.fillRect(0, 0, w, h);
   }
 
+  if (mix <= 0.01 && grainAmount <= 0.01) return;
+
+  ctx.save();
+  ctx.globalAlpha = mix;
+
   if (kinds.has('letterbox')) {
     const barH = Math.round(h * 0.12);
     ctx.fillStyle = '#000000';
@@ -525,9 +544,11 @@ function drawVfxOverlay(
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
     ctx.fillRect(0, bandY, w, 8);
   }
-  if (kinds.has('grain')) {
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
-    for (let i = 0; i < 220; i++) {
+  if (kinds.has('grain') || grainAmount > 0.02) {
+    const density = Math.round((kinds.has('grain') ? 220 : 0) + grainAmount * 360);
+    const alpha = Math.min(0.24, (kinds.has('grain') ? 0.09 : 0) + grainAmount * 0.16);
+    ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+    for (let i = 0; i < density; i++) {
       const gx = ((Math.sin(i * 78.233 + t * 50) * 43758.5453) % 1 + 1) % 1;
       const gy = ((Math.sin(i * 12.989 + t * 37) * 24634.6345) % 1 + 1) % 1;
       ctx.fillRect(gx * w, gy * h, 1.5, 1.5);
@@ -540,6 +561,106 @@ function drawVfxOverlay(
     ctx.strokeRect(3, 3, w - 6, h - 6);
     ctx.strokeStyle = 'rgba(255, 50, 100, 0.35)';
     ctx.strokeRect(7, 5, w - 14, h - 10);
+    ctx.restore();
+  }
+  if (kinds.has('ae-glow')) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const glow = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.08, w * 0.5, h * 0.5, Math.max(w, h) * 0.62);
+    glow.addColorStop(0, 'rgba(120, 200, 255, 0.24)');
+    glow.addColorStop(0.55, 'rgba(77, 166, 255, 0.1)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+  if (kinds.has('lens-flare')) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const flareY = h * (0.38 + Math.sin(t * 0.7) * 0.06);
+    const streak = ctx.createLinearGradient(0, flareY, w, flareY);
+    streak.addColorStop(0, 'rgba(38, 128, 235, 0)');
+    streak.addColorStop(0.32, 'rgba(77, 196, 255, 0.28)');
+    streak.addColorStop(0.5, 'rgba(235, 248, 255, 0.55)');
+    streak.addColorStop(0.68, 'rgba(77, 196, 255, 0.28)');
+    streak.addColorStop(1, 'rgba(38, 128, 235, 0)');
+    ctx.fillStyle = streak;
+    ctx.fillRect(0, flareY - Math.max(3, h * 0.012), w, Math.max(6, h * 0.024));
+    const halo = ctx.createRadialGradient(w * 0.5, flareY, 2, w * 0.5, flareY, w * 0.24);
+    halo.addColorStop(0, 'rgba(255, 255, 255, 0.35)');
+    halo.addColorStop(0.45, 'rgba(90, 180, 255, 0.16)');
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+  if (kinds.has('film-burn')) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const shiftX = w * (0.14 + Math.sin(t * 0.9) * 0.08);
+    const burn = ctx.createRadialGradient(shiftX, h * 0.25, 10, shiftX, h * 0.3, Math.max(w, h) * 0.55);
+    burn.addColorStop(0, 'rgba(255, 140, 45, 0.42)');
+    burn.addColorStop(0.45, 'rgba(235, 65, 95, 0.22)');
+    burn.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = burn;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+  if (kinds.has('glitch-tear')) {
+    ctx.save();
+    const bandCount = 5;
+    for (let i = 0; i < bandCount; i++) {
+      const seed = Math.sin(i * 41.3 + Math.floor(t * 14) * 19.7);
+      const y = (((seed * 43758.5) % 1 + 1) % 1) * h;
+      const bandH = 4 + (i % 3) * 5;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(0, 235, 255, 0.22)' : 'rgba(255, 45, 120, 0.22)';
+      ctx.fillRect(0, y, w, bandH);
+    }
+    ctx.restore();
+  }
+  if (kinds.has('halftone')) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
+    const step = Math.max(8, Math.round(Math.min(w, h) / 68));
+    for (let y = step / 2; y < h; y += step) {
+      for (let x = step / 2; x < w; x += step) {
+        ctx.fillRect(x, y, 1.8, 1.8);
+      }
+    }
+    ctx.restore();
+  }
+  if (kinds.has('motion-streak')) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const streak = ctx.createLinearGradient(0, 0, w, 0);
+    streak.addColorStop(0, 'rgba(255,255,255,0.08)');
+    streak.addColorStop(0.5, 'rgba(255,255,255,0)');
+    streak.addColorStop(1, 'rgba(255,255,255,0.08)');
+    ctx.fillStyle = streak;
+    for (let y = 10; y < h; y += 18) {
+      ctx.fillRect(0, y, w, 1.5);
+    }
+    ctx.restore();
+  }
+  if (kinds.has('radial-blur')) {
+    ctx.save();
+    const radial = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.2, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
+    radial.addColorStop(0, 'rgba(0,0,0,0)');
+    radial.addColorStop(0.75, 'rgba(255,255,255,0.07)');
+    radial.addColorStop(1, 'rgba(0,0,0,0.42)');
+    ctx.fillStyle = radial;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+  if (kinds.has('8mm-gate')) {
+    ctx.save();
+    ctx.strokeStyle = '#070707';
+    ctx.lineWidth = Math.max(16, Math.round(Math.min(w, h) * 0.045));
+    ctx.strokeRect(0, 0, w, h);
+    // Film sprocket cutout on left border
+    const jitterY = Math.sin(t * 28) * 1.5;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fillRect(4, h * 0.44 + jitterY, 7, h * 0.12);
     ctx.restore();
   }
   if (kinds.has('duotone-cyan')) {
@@ -582,6 +703,7 @@ function drawVfxOverlay(
     ctx.lineWidth = 14;
     ctx.strokeRect(7, 7, w - 14, h - 14);
   }
+  ctx.restore();
 }
 
 function drawTitleOverlay(
@@ -691,6 +813,9 @@ export function VideoEditorModal({
   >('motion');
   const [colorSubMenu, setColorSubMenu] = useState<'grade' | 'luts'>('grade');
   const [vfxCatFilter, setVfxCatFilter] = useState<string>('all');
+  const [sequenceVfxIds, setSequenceVfxIds] = useState<string[]>([]);
+  const [shuttleRate, setShuttleRate] = useState<ShuttleRate>(0);
+  const [monitorZoom, setMonitorZoom] = useState<MonitorZoomPreset>('fit');
   const [assets, setAssets] = useState<UploadedVideoAsset[]>([]);
   const assetsRef = useRef<UploadedVideoAsset[]>([]);
   assetsRef.current = assets;
@@ -1273,7 +1398,56 @@ export function VideoEditorModal({
       }
       if (e.code === 'Space') {
         e.preventDefault();
-        setIsPlaying((p) => !p);
+        setIsPlaying((p) => {
+          const next = !p;
+          setShuttleRate(next ? 1 : 0);
+          return next;
+        });
+      } else if (e.key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setShuttleRate((prev) => {
+          const next = stepShuttleRate(prev, 'l');
+          setIsPlaying(next !== 0);
+          showNotice(`Shuttle Transport: ${formatShuttleBadge(next)}`);
+          return next;
+        });
+      } else if (e.key.toLowerCase() === 'j' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setShuttleRate((prev) => {
+          const next = stepShuttleRate(prev, 'j');
+          setIsPlaying(next !== 0);
+          showNotice(`Shuttle Transport: ${formatShuttleBadge(next)}`);
+          return next;
+        });
+      } else if (e.key.toLowerCase() === 'k' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setShuttleRate(0);
+        setIsPlaying(false);
+      } else if (e.key === ',' || (e.key === 'ArrowLeft' && !e.altKey)) {
+        e.preventDefault();
+        const delta = e.shiftKey ? -10 : -1;
+        setIsPlaying(false);
+        setShuttleRate(0);
+        setPlayheadSec((p) => stepFrameTime(p, delta, exportOptions.fps, totalDurationSec));
+      } else if (e.key === '.' || (e.key === 'ArrowRight' && !e.altKey)) {
+        e.preventDefault();
+        const delta = e.shiftKey ? 10 : 1;
+        setIsPlaying(false);
+        setShuttleRate(0);
+        setPlayheadSec((p) => stepFrameTime(p, delta, exportOptions.fps, totalDurationSec));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setPlayheadSec(inOut.inSec ?? 0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setPlayheadSec(inOut.outSec ?? totalDurationSec);
+      } else if (e.shiftKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        setPerfConfig((prev) => {
+          const nextBypass = !(prev.bypassColorPreview || prev.bypassVfxPreview);
+          showNotice(nextBypass ? 'Global FX Bypass: ON (Raw Source)' : 'Global FX Bypass: OFF (Graded + AE FX)');
+          return { ...prev, bypassColorPreview: nextBypass, bypassVfxPreview: nextBypass };
+        });
       } else if (e.key.toLowerCase() === 'v') {
         setToolMode('select');
         setMultiSelectMode(false);
@@ -1302,9 +1476,12 @@ export function VideoEditorModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     clips.length,
+    exportOptions.fps,
     handleDeleteCurrentSelection,
     handleRedoTimeline,
     handleUndoTimeline,
+    inOut.inSec,
+    inOut.outSec,
     isOpen,
     multiSelectMode,
     pushTimelineHistory,
@@ -1313,6 +1490,7 @@ export function VideoEditorModal({
     selectedClipIds.length,
     selectedOverlayIds.length,
     showNotice,
+    totalDurationSec,
   ]);
 
   const estimatedSizeMb = useMemo(
@@ -1363,13 +1541,23 @@ export function VideoEditorModal({
             inOut.outSec !== null && inOut.outSec > loopStart + 0.1
               ? Math.min(totalDurationSec, inOut.outSec)
               : totalDurationSec;
-          const next = prev + dt;
-          if (next >= loopEnd) {
+          const rate = shuttleRate !== 0 ? shuttleRate : 1;
+          const next = prev + dt * rate;
+          if (rate > 0 && next >= loopEnd) {
             if (!perfConfig.autoLoopPreview) {
               setIsPlaying(false);
+              setShuttleRate(0);
               return loopEnd;
             }
             return loopStart;
+          }
+          if (rate < 0 && next <= loopStart) {
+            if (!perfConfig.autoLoopPreview) {
+              setIsPlaying(false);
+              setShuttleRate(0);
+              return loopStart;
+            }
+            return loopEnd;
           }
           return Number(next.toFixed(3));
         });
@@ -1381,6 +1569,7 @@ export function VideoEditorModal({
   }, [
     isOpen,
     isPlaying,
+    shuttleRate,
     totalDurationSec,
     inOut.inSec,
     inOut.outSec,
@@ -1476,7 +1665,7 @@ export function VideoEditorModal({
       canvas.height = backingH;
     }
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = perfConfig.previewScale < 1 ? 'medium' : 'high';
 
     // Helper to sync a hidden <video> element to a specific clip & source timestamp
     const syncVideoElement = (
@@ -1907,7 +2096,9 @@ export function VideoEditorModal({
           h,
           getClipActiveVfxIds(activeClip),
           grade.vignette,
-          playheadSec
+          playheadSec,
+          grade.vfxMixPct ?? 100,
+          grade.grainAmount ?? 0
         );
       }
 
@@ -2291,7 +2482,7 @@ export function VideoEditorModal({
     setAssets(assetsRef.current);
 
     const newClipId = `clip-up-${clipCounterRef.current++}`;
-    const newClip = createVideoClip({
+    const baseClip = createVideoClip({
       id: newClipId,
       name: picked.name,
       sourceKind: 'upload',
@@ -2299,6 +2490,10 @@ export function VideoEditorModal({
       durationSec,
       colorIndex: nextAssetIndex + 1,
     });
+    const newClip =
+      sequenceVfxIds.length > 0
+        ? { ...baseClip, vfxId: sequenceVfxIds[0], vfxIds: [...sequenceVfxIds] }
+        : baseClip;
 
     setClips((prev) => {
       if (prev.length === 1 && prev[0].sourceKind === 'demo') {
@@ -2520,7 +2715,7 @@ export function VideoEditorModal({
       setAssets(assetsRef.current);
 
       const newClipId = `clip-up-${clipCounterRef.current++}`;
-      const newClip = createVideoClip({
+      const baseClip = createVideoClip({
         id: newClipId,
         name: file.name,
         sourceKind: 'upload',
@@ -2528,6 +2723,10 @@ export function VideoEditorModal({
         durationSec,
         colorIndex: nextAssetIndex + 1,
       });
+      const newClip =
+        sequenceVfxIds.length > 0
+          ? { ...baseClip, vfxId: sequenceVfxIds[0], vfxIds: [...sequenceVfxIds] }
+          : baseClip;
 
       setClips((prev) => {
         if (prev.length === 1 && prev[0].sourceKind === 'demo') {
@@ -3679,13 +3878,33 @@ export function VideoEditorModal({
 
   const activeColorName =
     VIDEO_COLOR_GRADE_PRESETS.find((p) => p.id === grade.presetId)?.name ?? 'Custom Grade';
-  const activeVfxIds = getClipActiveVfxIds(selectedClip);
+  const activeVfxIds = selectedClip ? getClipActiveVfxIds(selectedClip) : sequenceVfxIds;
   const activeVfxName =
     activeVfxIds.length === 0
       ? 'Clean'
       : activeVfxIds.length === 1
         ? VIDEO_VFX_PRESETS.find((v) => v.id === activeVfxIds[0])?.name ?? '1 FX'
         : `${activeVfxIds.length} Stacked FX`;
+
+  const toggleActiveVfxId = (vfxId: string) => {
+    if (selectedClip) {
+      updateSelectedClip((c) => toggleClipVfxId(c, vfxId));
+      return;
+    }
+    setSequenceVfxIds((prev) => {
+      if (vfxId === 'vfx-none') return [];
+      if (prev.includes(vfxId)) return prev.filter((id) => id !== vfxId);
+      return [...prev, vfxId];
+    });
+  };
+
+  const clearAllActiveVfx = () => {
+    if (selectedClip) {
+      updateSelectedClip((c) => ({ ...c, vfxId: 'vfx-none', vfxIds: [] }));
+      return;
+    }
+    setSequenceVfxIds([]);
+  };
 
   return (
     <div
@@ -3919,7 +4138,49 @@ export function VideoEditorModal({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 text-[10px] font-mono text-[#8e8e8e] shrink-0">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#8e8e8e] shrink-0">
+                <button
+                  type="button"
+                  data-testid="video-fx-bypass-btn"
+                  aria-pressed={perfConfig.bypassColorPreview || perfConfig.bypassVfxPreview}
+                  onClick={() => {
+                    const nextBypass = !(perfConfig.bypassColorPreview || perfConfig.bypassVfxPreview);
+                    setPerfConfig((p) => ({
+                      ...p,
+                      bypassColorPreview: nextBypass,
+                      bypassVfxPreview: nextBypass,
+                    }));
+                    showNotice(
+                      nextBypass
+                        ? 'Global FX Bypass: ON (Raw Source Preview)'
+                        : 'Global FX Bypass: OFF (Color + AE FX Active)'
+                    );
+                  }}
+                  title="Global FX Mute — Bypass Color & AE VFX (Shift+E)"
+                  className={`px-1.5 py-0.5 rounded-[2px] border font-semibold italic ${
+                    perfConfig.bypassColorPreview || perfConfig.bypassVfxPreview
+                      ? 'bg-amber-500/20 border-amber-400/70 text-amber-300'
+                      : 'bg-[#161616] border-[#383838] hover:border-[#2680eb] text-[#4da6ff]'
+                  }`}
+                >
+                  fx
+                </button>
+                <select
+                  aria-label="Program Monitor Zoom"
+                  data-testid="video-monitor-zoom-select"
+                  value={String(monitorZoom)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMonitorZoom(val === 'fit' ? 'fit' : (Number(val) as MonitorZoomPreset));
+                  }}
+                  className="px-1.5 py-0.5 rounded-[2px] bg-[#161616] border border-[#383838] hover:border-[#2680eb] text-[#cccccc] text-[10px] font-mono"
+                >
+                  {MONITOR_ZOOM_PRESETS.map((z) => (
+                    <option key={String(z.id)} value={String(z.id)}>
+                      {z.label}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   data-testid="video-perf-proxy-btn"
@@ -3930,18 +4191,23 @@ export function VideoEditorModal({
                         : perfConfig.previewScale === 0.5
                           ? 0.25
                           : 1;
+                    const spec = resolvePlaybackBufferDimensions(1920, 1080, nextScale);
                     setPerfConfig((p) => ({ ...p, previewScale: nextScale }));
                     showNotice(
-                      `Playback Quality: ${nextScale === 1 ? 'Native HQ' : nextScale === 0.5 ? '1/2 Proxy' : '1/4 Proxy'}`
+                      `Playback Resolution: ${spec.label}${spec.pixelSavingsPct > 0 ? ` (−${spec.pixelSavingsPct}% pixel fill)` : ' (Native HQ)'}`
                     );
                   }}
-                  title="Playback Resolution (Native HQ / 1/2 / 1/4)"
-                  className="px-1.5 py-0.5 rounded-[2px] bg-[#161616] border border-[#383838] hover:border-[#2d8ceb] text-[#cccccc]"
+                  title="Playback Resolution (Full / 1/2 / 1/4 Proxy Buffer Optimization)"
+                  className={`px-1.5 py-0.5 rounded-[2px] border ${
+                    perfConfig.previewScale < 1
+                      ? 'bg-[#2680eb]/20 border-[#2680eb] text-[#4da6ff]'
+                      : 'bg-[#161616] border-[#383838] hover:border-[#2680eb] text-[#cccccc]'
+                  }`}
                 >
-                  {perfConfig.previewScale === 1 ? 'Native HQ' : perfConfig.previewScale === 0.5 ? '1/2' : '1/4'}
+                  {perfConfig.previewScale === 1 ? 'Full' : perfConfig.previewScale === 0.5 ? '1/2' : '1/4'}
                 </button>
                 <span className="hidden xl:inline">{activeColorName}</span>
-                <span className="text-[#2d8ceb]">{activeFormatSpec.shortLabel}</span>
+                <span className="text-[#4da6ff]">{activeFormatSpec.shortLabel}</span>
               </div>
             </div>
 
@@ -3989,10 +4255,14 @@ export function VideoEditorModal({
                       <div
                         data-testid="video-editor-monitor-stage"
                         data-native-gpu-preview={showNativeVideoLayer ? 'true' : 'false'}
+                        data-fx-bypass={perfConfig.bypassColorPreview || perfConfig.bypassVfxPreview ? 'true' : 'false'}
+                        data-playback-scale={String(perfConfig.previewScale)}
+                        data-monitor-zoom={String(monitorZoom)}
                         style={{
                           aspectRatio: `${monitorSize.w} / ${monitorSize.h}`,
                           width: `min(100cqw, 100cqh * ${monitorSize.w} / ${monitorSize.h})`,
                           height: 'auto',
+                          transform: monitorZoom === 'fit' ? undefined : `scale(${monitorZoom / 100})`,
                         }}
                         className="relative max-w-full max-h-full border border-[#2a2a2a] bg-black overflow-hidden"
                       >
@@ -4144,9 +4414,29 @@ export function VideoEditorModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPlayheadSec(inOut.inSec ?? 0)}
-                  aria-label="Jump to start"
-                  title="Go to In / Start"
+                  data-testid="video-shuttle-rev-btn"
+                  onClick={() => {
+                    setShuttleRate((prev) => {
+                      const next = stepShuttleRate(prev, 'j');
+                      setIsPlaying(next !== 0);
+                      return next;
+                    });
+                  }}
+                  aria-label="Shuttle reverse (J)"
+                  title="Shuttle Reverse (J: -1x / -2x / -4x / -8x)"
+                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
+                >
+                  <Rewind className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setShuttleRate(0);
+                    setPlayheadSec((p) => stepFrameTime(p, -1, exportOptions.fps, totalDurationSec));
+                  }}
+                  aria-label="Step back one frame"
+                  title="Step Back 1 Frame (,)"
                   className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
                 >
                   <SkipBack className="w-3.5 h-3.5" />
@@ -4154,26 +4444,59 @@ export function VideoEditorModal({
                 <button
                   type="button"
                   data-testid="video-editor-play-btn"
-                  onClick={() => setIsPlaying((p) => !p)}
+                  onClick={() =>
+                    setIsPlaying((p) => {
+                      const next = !p;
+                      setShuttleRate(next ? 1 : 0);
+                      return next;
+                    })
+                  }
                   aria-label={isPlaying ? 'Pause video preview' : 'Play video preview'}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[#2d8ceb] hover:bg-[#419bf5] text-white text-[11px] font-semibold whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[#2680eb] hover:bg-[#3b91f5] text-white text-[11px] font-semibold whitespace-nowrap"
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{isPlaying ? 'Pause' : 'Play'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setPlayheadSec((p) =>
-                      Math.min(totalDurationSec, Number((p + 1 / exportOptions.fps).toFixed(3)))
-                    )
-                  }
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setShuttleRate(0);
+                    setPlayheadSec((p) => stepFrameTime(p, 1, exportOptions.fps, totalDurationSec));
+                  }}
                   aria-label="Step forward one frame"
-                  title="Step Forward 1 Frame"
+                  title="Step Forward 1 Frame (.)"
                   className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
                 >
                   <SkipForward className="w-3.5 h-3.5" />
                 </button>
+                <button
+                  type="button"
+                  data-testid="video-shuttle-fwd-btn"
+                  onClick={() => {
+                    setShuttleRate((prev) => {
+                      const next = stepShuttleRate(prev, 'l');
+                      setIsPlaying(next !== 0);
+                      return next;
+                    });
+                  }}
+                  aria-label="Shuttle forward (L)"
+                  title="Shuttle Forward (L: +1x / +2x / +4x / +8x)"
+                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
+                >
+                  <FastForward className="w-3.5 h-3.5" />
+                </button>
+                <span
+                  data-testid="video-shuttle-badge"
+                  title="Broadcast J-K-L Shuttle Speed"
+                  className={`px-1.5 py-0.5 rounded-[2px] font-mono tabular-nums text-[10px] border ${
+                    shuttleRate !== 0
+                      ? 'bg-[#2680eb]/20 border-[#2680eb] text-[#4da6ff] font-semibold'
+                      : 'bg-[#181818] border-[#333333] text-[#888888]'
+                  }`}
+                >
+                  {shuttleRate === 0 ? 'J·K·L' : formatShuttleBadge(shuttleRate)}
+                </span>
                 <button
                   type="button"
                   aria-pressed={perfConfig.autoLoopPreview}
@@ -4181,9 +4504,9 @@ export function VideoEditorModal({
                     setPerfConfig((p) => ({ ...p, autoLoopPreview: !p.autoLoopPreview }))
                   }
                   title="Loop Playback"
-                  className={`p-1.5 rounded-[2px] transition-colors ${
+                  className={`p-1.5 rounded-[2px] ${
                     perfConfig.autoLoopPreview
-                      ? 'bg-[#233245] text-[#2d8ceb]'
+                      ? 'bg-[#233245] text-[#4da6ff]'
                       : 'text-[#8e8e8e] hover:text-white hover:bg-[#323232]'
                   }`}
                 >
@@ -4191,24 +4514,10 @@ export function VideoEditorModal({
                 </button>
                 <button
                   type="button"
-                  aria-pressed={Boolean(selectedClip?.reversed)}
-                  onClick={() => runNleAction('nle-reverse-clip')}
-                  title="Reverse Selected Clip"
-                  aria-label="Reverse Selected Clip"
-                  className={`p-1.5 rounded-[2px] transition-colors ${
-                    selectedClip?.reversed
-                      ? 'bg-[#233245] text-[#2d8ceb]'
-                      : 'text-[#8e8e8e] hover:text-white hover:bg-[#323232]'
-                  }`}
-                >
-                  <Rewind className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
                   onClick={() => runNleAction('nle-mute-toggle')}
                   title={selectedClip?.muted ? 'Unmute Clip Audio' : 'Mute Clip Audio'}
                   aria-label={selectedClip?.muted ? 'Unmute Clip Audio' : 'Mute Clip Audio'}
-                  className={`p-1.5 rounded-[2px] transition-colors ${
+                  className={`p-1.5 rounded-[2px] ${
                     selectedClip?.muted
                       ? 'bg-amber-500/20 text-amber-300'
                       : 'text-[#8e8e8e] hover:text-white hover:bg-[#323232]'
@@ -4219,6 +4528,40 @@ export function VideoEditorModal({
                   ) : (
                     <Volume2 className="w-3.5 h-3.5" />
                   )}
+                </button>
+                <button
+                  type="button"
+                  data-testid="video-export-frame-btn"
+                  onClick={() => {
+                    const canvas = canvasRef.current;
+                    if (!canvas || canvas.width === 0 || canvas.height === 0) {
+                      showNotice('Load media to export a still frame.');
+                      return;
+                    }
+                    try {
+                      const dataUrl = canvas.toDataURL('image/png');
+                      if (onSendFrameToPhotoStudio) {
+                        onSendFrameToPhotoStudio(
+                          dataUrl,
+                          `${(selectedClip?.name || 'frame').replace(/\.[^.]+$/, '')}-${computeSmpteFromSec(playheadSec, exportOptions.fps).replace(/:/g, '-')}.png`
+                        );
+                        showNotice('Grabbed frame and sent to Photo Studio');
+                      } else {
+                        const a = document.createElement('a');
+                        a.href = dataUrl;
+                        a.download = `trgvc-frame-${Date.now()}.png`;
+                        a.click();
+                        showNotice('Exported still frame PNG');
+                      }
+                    } catch {
+                      showNotice('Frame grab ready once media is loaded.');
+                    }
+                  }}
+                  title="Export Frame to Photo Studio (Premiere Camera Grab)"
+                  aria-label="Export Frame"
+                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-[#4da6ff] hover:bg-[#323232]"
+                >
+                  <Camera className="w-3.5 h-3.5" />
                 </button>
               </div>
 
@@ -4694,10 +5037,10 @@ export function VideoEditorModal({
                         data-testid={sub.testId}
                         aria-current={active ? 'page' : undefined}
                         onClick={() => setEffectsSubMenu(sub.id)}
-                        className={`py-1 px-1 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap truncate ${
+                        className={`py-1 px-1 rounded-[3px] text-[10.5px] font-medium whitespace-nowrap truncate ${
                           active
                             ? 'bg-[var(--studio-accent)] text-white font-semibold'
-                            : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                            : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/40'
                         }`}
                       >
                         {sub.label}
@@ -4774,27 +5117,150 @@ export function VideoEditorModal({
                   className="space-y-2.5 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-[11px] font-semibold text-[var(--studio-ink)]">
-                        Lens &amp; Stylize Filters
-                      </h4>
-                      <div className="text-[9.5px] text-[var(--studio-ink-muted)]">
-                        Click effects to stack multiple filters on this clip
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="adobe-badge adobe-badge-ae" aria-hidden="true">Ae</span>
+                      <div className="min-w-0">
+                        <h4 className="text-[11px] font-semibold text-[var(--studio-ink)] truncate">
+                          After Effects Optical &amp; Lens FX ({VIDEO_VFX_PRESETS.length})
+                        </h4>
+                        <div className="text-[9.5px] text-[var(--studio-ink-muted)] truncate">
+                          Stack multiple VFX presets + live optical controls
+                        </div>
                       </div>
                     </div>
                     <select
                       aria-label="Filter video VFX category"
                       value={vfxCatFilter}
                       onChange={(e) => setVfxCatFilter(e.target.value)}
-                      className="px-1.5 py-0.5 text-[10.5px] rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                      className="px-1.5 py-0.5 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] shrink-0"
                     >
                       <option value="all">All ({VIDEO_VFX_PRESETS.length})</option>
                       {Array.from(new Set(VIDEO_VFX_PRESETS.map((v) => v.category))).map((cat) => (
                         <option key={cat} value={cat}>
-                          {cat}
+                          {cat === 'ae-optical' ? 'AE Optical' : cat}
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  {/* After Effects Live Parameter Controls */}
+                  <div
+                    data-testid="video-ae-fx-controls"
+                    className="p-2 rounded-[3px] bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
+                        Effect Controls
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGrade((prev) => ({
+                            ...prev,
+                            vfxMixPct: 100,
+                            blurPx: 0,
+                            sharpen: 0,
+                            vignette: 0,
+                            grainAmount: 0,
+                          }))
+                        }
+                        className="text-[10px] text-[var(--studio-accent-strong)] hover:underline"
+                      >
+                        Reset FX Params
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5">
+                      <label className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-[var(--studio-ink-muted)]">FX Mix Opacity</span>
+                          <span className="adobe-param-num">{Math.round(grade.vfxMixPct ?? 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          data-testid="video-ae-mix-slider"
+                          value={grade.vfxMixPct ?? 100}
+                          onChange={(e) =>
+                            setGrade((prev) => ({ ...prev, vfxMixPct: Number(e.target.value) }))
+                          }
+                          className="w-full"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-[var(--studio-ink-muted)]">Gaussian Blur</span>
+                          <span className="adobe-param-num">{grade.blurPx.toFixed(1)} px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={12}
+                          step={0.2}
+                          data-testid="video-ae-blur-slider"
+                          value={grade.blurPx}
+                          onChange={(e) =>
+                            setGrade((prev) => ({ ...prev, blurPx: Number(e.target.value) }))
+                          }
+                          className="w-full"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-[var(--studio-ink-muted)]">Unsharp Detail</span>
+                          <span className="adobe-param-num">{Math.round(grade.sharpen * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.02}
+                          data-testid="video-ae-sharpen-slider"
+                          value={grade.sharpen}
+                          onChange={(e) =>
+                            setGrade((prev) => ({ ...prev, sharpen: Number(e.target.value) }))
+                          }
+                          className="w-full"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-[var(--studio-ink-muted)]">35mm Film Grain</span>
+                          <span className="adobe-param-num">{Math.round((grade.grainAmount ?? 0) * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.02}
+                          data-testid="video-ae-grain-slider"
+                          value={grade.grainAmount ?? 0}
+                          onChange={(e) =>
+                            setGrade((prev) => ({ ...prev, grainAmount: Number(e.target.value) }))
+                          }
+                          className="w-full"
+                        />
+                      </label>
+                      <label className="col-span-2 space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-[var(--studio-ink-muted)]">Anamorphic Vignette</span>
+                          <span className="adobe-param-num">{Math.round(grade.vignette * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.02}
+                          data-testid="video-ae-vignette-slider"
+                          value={grade.vignette}
+                          onChange={(e) =>
+                            setGrade((prev) => ({ ...prev, vignette: Number(e.target.value) }))
+                          }
+                          className="w-full"
+                        />
+                      </label>
+                    </div>
                   </div>
 
                   {/* Active Stacked Effects Strip */}
@@ -4804,7 +5270,7 @@ export function VideoEditorModal({
                       className="flex items-center flex-wrap gap-1 p-1.5 rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
                     >
                       <span className="text-[9.5px] font-mono text-[var(--studio-ink-muted)] mr-0.5">
-                        Stacked ({activeVfxIds.length}):
+                        Stacked ({activeVfxIds.length}){!selectedClip ? ' · Sequence Default' : ''}:
                       </span>
                       {activeVfxIds.map((id) => {
                         const spec = VIDEO_VFX_PRESETS.find((v) => v.id === id);
@@ -4813,7 +5279,7 @@ export function VideoEditorModal({
                             key={id}
                             type="button"
                             onClick={() => {
-                              updateSelectedClip((c) => toggleClipVfxId(c, id));
+                              toggleActiveVfxId(id);
                               showNotice(`Removed FX: ${spec?.name ?? id}`);
                             }}
                             title="Click to remove this effect from the stack"
@@ -4827,8 +5293,8 @@ export function VideoEditorModal({
                       <button
                         type="button"
                         onClick={() => {
-                          updateSelectedClip((c) => ({ ...c, vfxId: 'vfx-none', vfxIds: [] }));
-                          showNotice('Cleared all stacked Lens FX on clip');
+                          clearAllActiveVfx();
+                          showNotice('Cleared all stacked Lens FX');
                         }}
                         className="ml-auto px-1.5 py-0.5 rounded-[3px] text-[9.5px] font-mono text-[var(--studio-ink-muted)] hover:text-red-300"
                       >
@@ -4852,16 +5318,16 @@ export function VideoEditorModal({
                           data-testid={`video-vfx-btn-${vfx.id}`}
                           onClick={() => {
                             const wasActive = activeVfxIds.includes(vfx.id);
-                            updateSelectedClip((c) => toggleClipVfxId(c, vfx.id));
+                            toggleActiveVfxId(vfx.id);
                             showNotice(
                               vfx.id === 'vfx-none'
-                                ? 'Reset clip VFX to Clean'
+                                ? 'Reset VFX stack to Clean'
                                 : wasActive
                                   ? `Removed Lens FX: ${vfx.name}`
                                   : `Stacked Lens FX: ${vfx.name}`
                             );
                           }}
-                          className={`px-2 py-1.5 rounded-[4px] border text-left transition-colors ${
+                          className={`px-2 py-1.5 rounded-[3px] border text-left ${
                             active
                               ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'

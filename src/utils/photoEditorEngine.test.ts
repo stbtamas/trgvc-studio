@@ -20,6 +20,7 @@ import {
   PHOTO_EXPORT_FORMATS,
   PHOTO_LUT_PRESETS,
   PHOTO_OUTPUT_SIZE_PRESETS,
+  PHOTOSHOP_FILTER_GALLERY_PRESETS,
   processPhotoRgbaBuffer,
   pushPhotoHistory,
   redoPhotoHistory,
@@ -296,4 +297,80 @@ test('PhotoHistoryStack supports push, undo, redo, branch truncation, and layer 
   assert.equal(shp.shape, 'arrow');
   assert.equal(shp.locked, false);
 });
+
+test('Photoshop Filter Gallery presets and pixel filters (Mosaic, Emboss, Solarize, Sepia, Cross-Process, Light Leak, Radial & Motion Blur) transform RGBA buffers deterministically', () => {
+  assert.equal(PHOTOSHOP_FILTER_GALLERY_PRESETS.length, 8);
+  const src = createSyntheticImage(16, 16);
+  const neutral = processPhotoRgbaBuffer(src, 16, 16, DEFAULT_PHOTO_DEVELOP_SETTINGS);
+
+  const mosaic = processPhotoRgbaBuffer(
+    src,
+    16,
+    16,
+    normalizePhotoDevelopSettings({ pixelateSize: 4 })
+  );
+  // Pixels inside the same 4x4 block must be identical after mosaic averaging
+  assert.equal(mosaic[0], mosaic[4]);
+  assert.equal(mosaic[1], mosaic[5]);
+
+  const emboss = processPhotoRgbaBuffer(
+    src,
+    16,
+    16,
+    normalizePhotoDevelopSettings({ embossStrength: 80 })
+  );
+  const solar = processPhotoRgbaBuffer(
+    src,
+    16,
+    16,
+    normalizePhotoDevelopSettings({ solarizeAmount: 85 })
+  );
+  const sepia = processPhotoRgbaBuffer(
+    src,
+    16,
+    16,
+    normalizePhotoDevelopSettings({ sepiaWarmth: 85 })
+  );
+  const cross = processPhotoRgbaBuffer(
+    src,
+    16,
+    16,
+    normalizePhotoDevelopSettings({ crossProcess: 80 })
+  );
+  const leak = processPhotoRgbaBuffer(
+    src,
+    16,
+    16,
+    normalizePhotoDevelopSettings({ lightLeakMode: 'warm', lightLeakStrength: 75 })
+  );
+  const radial = processPhotoRgbaBuffer(
+    src,
+    16,
+    16,
+    normalizePhotoDevelopSettings({ radialBlur: 65 })
+  );
+  const motion = processPhotoRgbaBuffer(
+    src,
+    16,
+    16,
+    normalizePhotoDevelopSettings({ motionBlur: 65, motionBlurAngle: 25 })
+  );
+
+  const differs = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+    for (let i = 0; i < a.length; i += 4) {
+      if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) return true;
+    }
+    return false;
+  };
+
+  assert.equal(differs(neutral, emboss), true);
+  assert.equal(differs(neutral, solar), true);
+  assert.equal(differs(neutral, sepia), true);
+  assert.equal(differs(neutral, cross), true);
+  assert.equal(differs(neutral, leak), true);
+  assert.equal(differs(neutral, radial), true);
+  assert.equal(differs(neutral, motion), true);
+  assert.equal(isDefaultPhotoDevelopSettings(normalizePhotoDevelopSettings({ sepiaWarmth: 25 })), false);
+});
+
 

@@ -235,3 +235,97 @@ export function estimateStillFrameExportBytes(
 export function getStillExportFormatSpec(id: StillExportFormatId): StillExportFormatSpec {
   return STILL_EXPORT_FORMATS.find((f) => f.id === id) ?? STILL_EXPORT_FORMATS[0];
 }
+
+export type ExportOrientationId = '16:9' | '9:16' | '1:1' | '4:5';
+
+export interface ExportOrientationSpec {
+  id: ExportOrientationId;
+  label: string;
+  shortLabel: string;
+  ratioLabel: string;
+  platformHint: string;
+  kind: 'horizontal' | 'vertical' | 'square';
+}
+
+export const EXPORT_ORIENTATION_OPTIONS: readonly ExportOrientationSpec[] = [
+  {
+    id: '16:9',
+    label: 'Horizontal',
+    shortLabel: 'Horizontal 16:9',
+    ratioLabel: '16:9',
+    platformHint: 'YouTube · Cinema · Desktop',
+    kind: 'horizontal',
+  },
+  {
+    id: '9:16',
+    label: 'Vertical',
+    shortLabel: 'Vertical 9:16',
+    ratioLabel: '9:16',
+    platformHint: 'Reels · TikTok · Shorts',
+    kind: 'vertical',
+  },
+  {
+    id: '1:1',
+    label: 'Square',
+    shortLabel: 'Square 1:1',
+    ratioLabel: '1:1',
+    platformHint: 'Feed · Cover Art',
+    kind: 'square',
+  },
+  {
+    id: '4:5',
+    label: 'Portrait',
+    shortLabel: 'Portrait 4:5',
+    ratioLabel: '4:5',
+    platformHint: 'Instagram Portrait',
+    kind: 'vertical',
+  },
+] as const;
+
+export function resolveOrientedDimensions(
+  orientation: ExportOrientationId,
+  resolution: 'hd' | 'fhd' | '2k' | '4k'
+): { width: number; height: number } {
+  const shortEdgeByTier: Record<'hd' | 'fhd' | '2k' | '4k', number> = {
+    hd: 720,
+    fhd: 1080,
+    '2k': 1440,
+    '4k': 2160,
+  };
+  const shortEdge = shortEdgeByTier[resolution] ?? 1080;
+  const roundEven = (n: number) => Math.max(256, Math.round(n / 2) * 2);
+
+  if (orientation === '16:9') {
+    return { width: roundEven((shortEdge * 16) / 9), height: shortEdge };
+  }
+  if (orientation === '9:16') {
+    return { width: shortEdge, height: roundEven((shortEdge * 16) / 9) };
+  }
+  if (orientation === '4:5') {
+    return { width: shortEdge, height: roundEven((shortEdge * 5) / 4) };
+  }
+  return { width: shortEdge, height: shortEdge };
+}
+
+export function inferOrientationFromDimensions(
+  width: number,
+  height: number,
+  targetAspect?: string
+): ExportOrientationId {
+  if (
+    targetAspect === '16:9' ||
+    targetAspect === '9:16' ||
+    targetAspect === '1:1' ||
+    targetAspect === '4:5'
+  ) {
+    return targetAspect;
+  }
+  const safeW = Math.max(1, width || 1920);
+  const safeH = Math.max(1, height || 1080);
+  const ratio = safeW / safeH;
+  if (ratio > 1.25) return '16:9';
+  if (ratio < 0.7) return '9:16';
+  if (ratio < 0.92) return '4:5';
+  return '1:1';
+}
+

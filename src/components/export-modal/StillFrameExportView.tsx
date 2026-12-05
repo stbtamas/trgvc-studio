@@ -9,7 +9,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { ASPECT_RATIOS, VISUALIZER_TEMPLATES } from '../../constants/presets';
-import type { ExportResolutionId, LyricCue, VisualizerConfig } from '../../types';
+import type { AspectRatioId, ExportResolutionId, LyricCue, VisualizerConfig } from '../../types';
 import { EXPORT_RESOLUTIONS, getResolutionDimensions } from '../../utils/exportResolution';
 import { formatExportFileSize } from '../../utils/hevcExport';
 import { resolveActivePalette } from '../../utils/albumArtPalette';
@@ -27,6 +27,14 @@ export interface StillFrameExportViewProps {
   backgroundImage: HTMLImageElement | null;
   exportResolution: ExportResolutionId;
   onChangeResolution: (res: ExportResolutionId) => void;
+  onChangeAspectRatio?: (ratio: AspectRatioId) => void;
+  photoStudioStill?: {
+    id: string;
+    imageDataUrl: string;
+    filename: string;
+    width: number;
+    height: number;
+  } | null;
   onClose: () => void;
 }
 
@@ -43,13 +51,19 @@ export function StillFrameExportView({
   backgroundImage,
   exportResolution,
   onChangeResolution,
+  onChangeAspectRatio,
+  photoStudioStill = null,
   onClose,
 }: StillFrameExportViewProps) {
   const [formatId, setFormatId] = useState<StillExportFormatId>('png');
   const [qualityPct, setQualityPct] = useState<number>(92);
-  const [sourceKind, setSourceKind] = useState<'visualizer' | 'artwork' | 'upload'>('visualizer');
+  const [sourceKind, setSourceKind] = useState<'visualizer' | 'artwork' | 'upload'>(
+    photoStudioStill ? 'upload' : 'visualizer'
+  );
   const [uploadedImage, setUploadedImage] = useState<HTMLImageElement | null>(null);
-  const [uploadedFileName, setUploadedFileName] = useState<string>('');
+  const [uploadedFileName, setUploadedFileName] = useState<string>(
+    photoStudioStill?.filename ?? ''
+  );
   const [status, setStatus] = useState<'idle' | 'done'>('idle');
   const [exportedResult, setExportedResult] = useState<{
     url: string;
@@ -61,6 +75,24 @@ export function StillFrameExportView({
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastUrlRef = useRef<string | null>(null);
+
+  // Sync incoming edited photo from Photoshop Studio
+  useEffect(() => {
+    if (!photoStudioStill?.imageDataUrl) return;
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      setUploadedImage(img);
+      setUploadedFileName(photoStudioStill.filename || 'Photo_Studio_Master.png');
+      setSourceKind('upload');
+      setStatus('idle');
+    };
+    img.src = photoStudioStill.imageDataUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [photoStudioStill?.id, photoStudioStill?.imageDataUrl, photoStudioStill?.filename]);
 
   useEffect(() => {
     return () => {
@@ -347,13 +379,75 @@ export function StillFrameExportView({
             </div>
           </div>
 
-          {/* Resolution & Quality */}
+          {/* Orientation (Horizontal / Vertical / Square) + Resolution & Quality */}
           <div className="space-y-2.5 pt-3 border-t border-[rgba(234,241,255,0.09)]">
-            <div className="flex items-center justify-between gap-2">
+            {onChangeAspectRatio && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                    Orientation &amp; Aspect
+                  </span>
+                  <span className="text-[10.5px] font-mono text-[#4da6ff]">
+                    {config.aspectRatio === '9:16'
+                      ? 'Vertical'
+                      : config.aspectRatio === '1:1'
+                        ? 'Square'
+                        : 'Horizontal'}{' '}
+                    · {config.aspectRatio}
+                  </span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Still image orientation"
+                  data-testid="still-orientation-group"
+                  className="grid grid-cols-3 gap-1 bg-[#141414] p-1 rounded-[4px] border border-[rgba(255,255,255,0.09)]"
+                >
+                  {(
+                    [
+                      { id: '16:9', label: 'Horizontal', box: 'w-4 h-2.5' },
+                      { id: '9:16', label: 'Vertical', box: 'w-2.5 h-4' },
+                      { id: '1:1', label: 'Square', box: 'w-3 h-3' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = config.aspectRatio === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`still-orient-${opt.id.replace(':', '-')}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          onChangeAspectRatio(opt.id);
+                          setStatus('idle');
+                        }}
+                        className={`flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-[3px] text-[11px] font-medium whitespace-nowrap ${
+                          active
+                            ? 'bg-[#2680eb] text-white font-semibold'
+                            : 'bg-transparent text-[#a3a3a3] hover:text-white hover:bg-white/5'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`inline-block rounded-[1px] border ${opt.box} ${
+                            active ? 'border-white bg-white/20' : 'border-current opacity-70'
+                          }`}
+                        />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-1">
               <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
                 Output Resolution
               </span>
-              <span className="text-[11px] font-mono tabular-nums text-[#e6ecf8]">
+              <span
+                data-testid="still-resolution-readout"
+                className="text-[11px] font-mono tabular-nums text-[#e6ecf8]"
+              >
                 {dims.width}×{dims.height} ({ratioMeta.label})
               </span>
             </div>

@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.2.0';
 export const DEFAULT_GITHUB_REPO = 'TRGVC/trgvc-studio';
 
 export interface ChangelogSection {
@@ -651,6 +651,7 @@ export function formatReleaseNotesLines(notes?: string | null, maxLines = 18): s
       .replace(/^[-*•]\s+/, '')
       .replace(/^\d+\.\s+/, '')
       .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\*([^*]+)\*/g, '$1')
       .replace(/`([^`]+)`/g, '$1')
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1')
       .trim();
@@ -722,6 +723,7 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
     if (bulletMatch) {
       const text = bulletMatch[1]
         .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/\*([^*]+)\*/g, '$1')
         .replace(/`([^`]+)`/g, '$1')
         .trim();
       if (text) {
@@ -748,6 +750,42 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.2.0',
+    date: '2026-12-05',
+    title: 'TRGVC Studio v2.2.0 — Pro Workstation & Unified Export',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'Adobe Premiere Pro, After Effects, and Photoshop workstation redesign with neutral dark charcoal panels, Adobe Spectrum Blue accents, 2-letter workspace badges (Pr, Ae, Ps, Au, Ex, Ai), and Quick Aspect Presets (Horizontal 16:9, Vertical 9:16, Square 1:1).',
+          'Broadcast J / K / L shuttle transport (-8x to +8x), single/10-frame stepping, Global FX Bypass (fx / Shift+E), Program Monitor Zoom (Fit / 50% / 100% / 150% / 200%), and 1-click Export Frame camera grab into Photo Studio.',
+          '12 new stackable After Effects & Premiere Video VFX presets (36 total) plus live Effect Controls sliders (FX Mix Opacity, Gaussian Blur, Unsharp Detail, 35mm Film Grain, Anamorphic Vignette).',
+          'Photoshop Filter Gallery with 8 pixel-rendered presets (Mosaic, Emboss, Solarize, Cross-Process, Light Leaks, Radial Zoom Blur, Motion Blur), non-destructive History Snapshots for A/B recall, and Rule of Thirds / Golden Ratio / Center Crosshair composition guides.',
+          'One full-page Unified Export Studio (Ex / Alt+5) combining Video, Visualizer, Audio Master, and Still / Cover exports with one-click Horizontal (16:9), Vertical (9:16), Square (1:1), and Portrait (4:5) orientation switches.',
+          'Dedicated searchable Changelog & Software Updates Center with category filters (Added, Optimized, Changed, Fixed) and one-click Markdown copy.',
+        ],
+      },
+      {
+        heading: 'Optimized',
+        items: [
+          'Program Monitor playback resolution scaling (Full / 1/2 / 1/4) cutting compositor pixel fill by up to 75%-94% during heavy VFX scrubbing while keeping native full-resolution export.',
+          'Photo Darkroom HQ / Fast preview proxy mode to keep heavy spatial filters responsive on high-resolution images.',
+          'Instant segmented tab and orientation active-state response across Video Editor and Export Studio.',
+        ],
+      },
+      {
+        heading: 'Fixed',
+        items: [
+          'Video VFX presets now stack cleanly as Sequence Defaults even before importing clips and automatically carry over onto newly imported media.',
+          'Orientation switcher active states now synchronize instantaneously with target resolution readouts across all export tabs.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Adobe Premiere/After Effects/Photoshop workstation redesign, J-K-L broadcast shuttle, playback resolution optimization, 36 stackable Video VFX, Photoshop Filter Gallery & History Snapshots, one unified Export Studio with Horizontal & Vertical options, and searchable Changelog Center.',
+  },
   {
     version: '2.1.0',
     date: '2026-12-02',
@@ -783,12 +821,59 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
         heading: 'Changed',
         items: [
           'Full rebrand to TRGVC Studio with native Windows desktop Electron shell, NSIS setup.exe installer, and unified creative studios.',
-          'Video NLE transition duration slider, multi-select marquee batch deletion, and smarter lyric cue merging.',
+          'Video NLE transition duration slider (0.15s-4.00s), multi-select marquee batch deletion, and smarter adjacent lyric cue merging.',
         ],
       },
     ],
     rawNotes:
       'Full rebrand to TRGVC Studio with native Windows desktop Electron shell, NSIS setup.exe installer, and video/lyrics upgrades.',
+  },
+  {
+    version: '1.4.0',
+    date: '2026-11-18',
+    title: 'TRGVC Studio v1.4.0',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'Portable Project JSON export & import preserving full studio configuration, timed lyric cues, saved presets, and track metadata.',
+          'PWA offline support with Workbox precaching and Windows desktop update endpoints.',
+        ],
+      },
+    ],
+    rawNotes: 'Portable Project JSON import/export and automatic desktop & PWA updates.',
+  },
+  {
+    version: '1.3.0',
+    date: '2026-11-18',
+    title: 'TRGVC Studio v1.3.0',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'GPU-aware export progress bar and adaptive estimated time remaining (ETA) countdown across rendering and MP4 muxing.',
+        ],
+      },
+    ],
+    rawNotes: 'GPU-aware export progress bar and real-time ETA countdown.',
+  },
+  {
+    version: '1.1.0',
+    date: '2026-11-17',
+    title: 'TRGVC Studio v1.1.0',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'Hardware GPU video export pipeline using WebCodecs + server NVENC/AMF/QSV/VideoToolbox encoders up to 4K 60fps.',
+          'Snap-to-Beat visual guide overlay, free stage drag repositioning, and standalone Windows installer kit.',
+        ],
+      },
+    ],
+    rawNotes: 'Hardware GPU export pipeline, Snap-to-Beat guide, and Windows installer.',
   },
 ];
 

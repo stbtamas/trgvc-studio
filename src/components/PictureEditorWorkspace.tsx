@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Aperture,
+  Bookmark,
   Columns2,
   Copy,
   Crop,
@@ -31,8 +32,18 @@ import {
   Undo2,
   Upload,
   Wand2,
+  Zap,
   ZoomIn,
 } from 'lucide-react';
+import {
+  PHOTO_COMPOSITION_GUIDES,
+  createPhotoSnapshot,
+  nextCompositionGuide,
+  removePhotoSnapshot,
+  resolvePhotoPreviewMaxDim,
+  type PhotoCompositionGuide,
+  type PhotoEditSnapshot,
+} from '../utils/proEditEngine';
 import {
   applyLocalSuperResSharpenRgba,
   applyPhotoPresetWithStrength,
@@ -52,6 +63,7 @@ import {
   PHOTO_LUT_PRESETS,
   PHOTO_PRESET_CATEGORIES,
   processPhotoRgbaBuffer,
+  PHOTOSHOP_FILTER_GALLERY_PRESETS,
   pushPhotoHistory,
   redoPhotoHistory,
   resolveCanvasResizePlacement,
@@ -138,6 +150,12 @@ import { PanelResizeHandle } from './PanelResizeHandle';
 export interface PictureEditorWorkspaceProps {
   onApplyToAudioStage?: (file: File) => void;
   onSendToAiImageLab?: (dataUrl: string, name: string) => void;
+  onSendToExportStudio?: (payload: {
+    imageDataUrl: string;
+    filename: string;
+    width: number;
+    height: number;
+  }) => void;
   externalImportedPhoto?: { id: string; dataUrl: string; name: string } | null;
   onNotify?: (message: string) => void;
 }
@@ -977,6 +995,7 @@ function SliderRow({
 export function PictureEditorWorkspace({
   onApplyToAudioStage,
   onSendToAiImageLab,
+  onSendToExportStudio,
   externalImportedPhoto,
   onNotify,
 }: PictureEditorWorkspaceProps) {
@@ -1044,7 +1063,10 @@ export function PictureEditorWorkspace({
   const [splitPosNorm, setSplitPosNorm] = useState<number>(0.5);
   const [isDraggingSplit, setIsDraggingSplit] = useState<boolean>(false);
   const [holdOriginal, setHoldOriginal] = useState<boolean>(false);
-  const [showGridOverlay, setShowGridOverlay] = useState<boolean>(false);
+  const [compositionGuide, setCompositionGuide] = useState<PhotoCompositionGuide>('none');
+  const [previewPerfMode, setPreviewPerfMode] = useState<'quality' | 'fast'>('quality');
+  const [editSnapshots, setEditSnapshots] = useState<PhotoEditSnapshot<PhotoDevelopSettings>[]>([]);
+  const [activeSnapshotId, setActiveSnapshotId] = useState<string | null>(null);
   const [zoomPct, setZoomPct] = useState<ZoomLevelValue>('fit');
 
   // Tool options state
@@ -1580,7 +1602,20 @@ export function PictureEditorWorkspace({
     const canvas = displayCanvasRef.current;
     if (!canvas || !activePhoto) return;
 
-    const previewMaxEdge = 1120;
+    const curSettings = activePhoto.settings;
+    const hasHeavySpatialFilter = Boolean(
+      (curSettings.radialBlur ?? 0) > 0 ||
+        (curSettings.motionBlur ?? 0) > 0 ||
+        (curSettings.embossStrength ?? 0) > 0 ||
+        curSettings.sharpen > 0 ||
+        curSettings.denoise > 0 ||
+        (curSettings.gaussianBlur ?? 0) > 0
+    );
+    const previewMaxEdge = resolvePhotoPreviewMaxDim({
+      isInteractiveScrubbing: false,
+      hasHeavySpatialFilter,
+      performanceMode: previewPerfMode,
+    });
     const afterCanvas = buildRenderedPhotoCanvas(
       activePhoto,
       'after',
@@ -1623,18 +1658,45 @@ export function PictureEditorWorkspace({
       ctx.drawImage(afterCanvas, 0, 0);
     }
 
-    if (showGridOverlay) {
+    if (compositionGuide !== 'none') {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.34)';
       ctx.lineWidth = 1;
-      for (let i = 1; i <= 2; i += 1) {
-        const gx = Math.round((canvas.width * i) / 3);
-        const gy = Math.round((canvas.height * i) / 3);
+      if (compositionGuide === 'thirds') {
+        for (let i = 1; i <= 2; i += 1) {
+          const gx = Math.round((canvas.width * i) / 3);
+          const gy = Math.round((canvas.height * i) / 3);
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, canvas.height);
+          ctx.moveTo(0, gy);
+          ctx.lineTo(canvas.width, gy);
+          ctx.stroke();
+        }
+      } else if (compositionGuide === 'golden') {
+        const phiA = 0.382;
+        const phiB = 0.618;
+        for (const ratio of [phiA, phiB]) {
+          const gx = Math.round(canvas.width * ratio);
+          const gy = Math.round(canvas.height * ratio);
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, canvas.height);
+          ctx.moveTo(0, gy);
+          ctx.lineTo(canvas.width, gy);
+          ctx.stroke();
+        }
+      } else if (compositionGuide === 'crosshair') {
+        const cx = Math.round(canvas.width / 2);
+        const cy = Math.round(canvas.height / 2);
         ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, canvas.height);
-        ctx.moveTo(0, gy);
-        ctx.lineTo(canvas.width, gy);
+        ctx.moveTo(cx, 0);
+        ctx.lineTo(cx, canvas.height);
+        ctx.moveTo(0, cy);
+        ctx.lineTo(canvas.width, cy);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.min(canvas.width, canvas.height) * 0.08, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.restore();
@@ -1676,7 +1738,8 @@ export function PictureEditorWorkspace({
     splitCompare,
     splitPosNorm,
     holdOriginal,
-    showGridOverlay,
+    compositionGuide,
+    previewPerfMode,
   ]);
 
   const handleImportFiles = useCallback(
@@ -2476,6 +2539,16 @@ export function PictureEditorWorkspace({
 
   const openExportAsModal = () => {
     if (!activePhoto) return;
+    if (onSendToExportStudio) {
+      const fullCanvas = buildRenderedPhotoCanvas(activePhoto, 'after', 3840);
+      onSendToExportStudio({
+        imageDataUrl: fullCanvas.toDataURL('image/png'),
+        filename: activePhoto.name || 'TRGVC_Photo_Master.png',
+        width: fullCanvas.width,
+        height: fullCanvas.height,
+      });
+      return;
+    }
     const previewCanvas = buildRenderedPhotoCanvas(activePhoto, 'after', 720);
     setExportModalPreviewUrl(previewCanvas.toDataURL('image/png'));
     setExportModalOpen(true);
@@ -3182,16 +3255,57 @@ export function PictureEditorWorkspace({
 
             <button
               type="button"
-              title="Toggle Rule-of-Thirds Grid"
-              aria-label="Toggle Rule-of-Thirds Grid"
-              onClick={() => setShowGridOverlay((v) => !v)}
-              className={`p-1.5 rounded-[3px] ${
-                showGridOverlay
-                  ? 'bg-[var(--studio-accent)] text-white'
-                  : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
+              data-testid="picture-composition-guide-btn"
+              data-guide={compositionGuide}
+              title={`Composition Guide: ${PHOTO_COMPOSITION_GUIDES.find((g) => g.id === compositionGuide)?.label ?? 'Off'} (click to cycle)`}
+              aria-label="Cycle composition guide overlay"
+              onClick={() => {
+                const next = nextCompositionGuide(compositionGuide);
+                setCompositionGuide(next);
+                onNotify?.(
+                  `Composition Guide: ${PHOTO_COMPOSITION_GUIDES.find((g) => g.id === next)?.label ?? 'Off'}`
+                );
+              }}
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border whitespace-nowrap ${
+                compositionGuide !== 'none'
+                  ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
+                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
               }`}
             >
-              <Grid3X3 className="w-3.5 h-3.5" />
+              <Grid3X3 className="w-3 h-3" aria-hidden="true" />
+              <span>
+                {compositionGuide === 'none'
+                  ? 'Guide'
+                  : compositionGuide === 'thirds'
+                    ? '3×3'
+                    : compositionGuide === 'golden'
+                      ? 'Golden'
+                      : 'Center'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="picture-preview-perf-btn"
+              aria-pressed={previewPerfMode === 'fast'}
+              onClick={() => {
+                const next = previewPerfMode === 'quality' ? 'fast' : 'quality';
+                setPreviewPerfMode(next);
+                onNotify?.(
+                  next === 'fast'
+                    ? 'Fast Preview Proxy enabled (accelerated spatial filter rendering)'
+                    : 'Full HQ Preview enabled (1600px crisp darkroom render)'
+                );
+              }}
+              title="Toggle Fast Proxy Preview vs Full HQ Preview"
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border whitespace-nowrap ${
+                previewPerfMode === 'fast'
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              <Zap className="w-3 h-3" aria-hidden="true" />
+              <span>{previewPerfMode === 'fast' ? 'Fast' : 'HQ'}</span>
             </button>
 
             <button
@@ -3695,6 +3809,79 @@ export function PictureEditorWorkspace({
         <div className="flex-1 overflow-y-auto studio-scroll p-3.5 space-y-4">
           {inspectorTab === 'develop' && (
             <>
+              {/* Photoshop History Snapshots (Instant A/B Look Recall) */}
+              <div
+                data-testid="photo-history-snapshots"
+                className="p-2.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Bookmark className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                    <h3 className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                      History Snapshots ({editSnapshots.length})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="photo-save-snapshot-btn"
+                    onClick={() => {
+                      const nextList = createPhotoSnapshot(editSnapshots, settings);
+                      setEditSnapshots(nextList);
+                      setActiveSnapshotId(nextList[0]?.id ?? null);
+                      onNotify?.(`Saved ${nextList[0]?.name ?? 'Snapshot'} for instant A/B recall`);
+                    }}
+                    className="px-2 py-0.5 rounded-[2px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[10px] font-semibold whitespace-nowrap"
+                  >
+                    + Snapshot
+                  </button>
+                </div>
+                {editSnapshots.length === 0 ? (
+                  <p className="text-[10px] text-[var(--studio-ink-muted)] leading-relaxed">
+                    Save non-destructive grading states to compare alternate looks in one click.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1">
+                    {editSnapshots.map((snap) => {
+                      const isCurrent = activeSnapshotId === snap.id;
+                      return (
+                        <div
+                          key={snap.id}
+                          className={`inline-flex items-center rounded-[2px] border text-[10px] overflow-hidden ${
+                            isCurrent
+                              ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                              : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            data-testid={`photo-snapshot-apply-${snap.id}`}
+                            onClick={() => {
+                              updateActiveSettings({ ...snap.settings }, `Restore ${snap.name}`);
+                              setActiveSnapshotId(snap.id);
+                              onNotify?.(`Restored ${snap.name}`);
+                            }}
+                            className="px-2 py-0.5 font-medium hover:text-[var(--studio-ink)]"
+                          >
+                            {snap.name}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${snap.name}`}
+                            onClick={() => {
+                              setEditSnapshots((prev) => removePhotoSnapshot(prev, snap.id));
+                              if (activeSnapshotId === snap.id) setActiveSnapshotId(null);
+                            }}
+                            className="px-1.5 py-0.5 border-l border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-red-300"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
@@ -4094,39 +4281,213 @@ export function PictureEditorWorkspace({
                 />
               </div>
 
-              {/* Photoshop Creative Filters */}
-              <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                    Photoshop Creative Filters
-                  </h3>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--studio-ink-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(settings.invertColors)}
-                      onChange={(e) =>
-                        updateActiveSettings({ invertColors: e.target.checked }, 'Invert Colors')
-                      }
-                    />
-                    <span>Invert</span>
-                  </label>
+              {/* Adobe Photoshop Filter Gallery — Smart Presets & Real Pixel Effects */}
+              <div
+                data-testid="photoshop-filter-gallery-panel"
+                className="pt-3 border-t border-[var(--studio-border)] space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="adobe-badge adobe-badge-ps" aria-hidden="true">Ps</span>
+                    <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
+                      Photoshop Filter Gallery
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="ps-filter-gallery-reset-btn"
+                    onClick={() =>
+                      updateActiveSettings(
+                        {
+                          pixelateSize: 0,
+                          embossStrength: 0,
+                          solarizeAmount: 0,
+                          sepiaWarmth: 0,
+                          crossProcess: 0,
+                          radialBlur: 0,
+                          motionBlur: 0,
+                          motionBlurAngle: 0,
+                          lightLeakMode: 'none',
+                          lightLeakStrength: 0,
+                          invertColors: false,
+                          posterizeLevels: 0,
+                          thresholdLevel: 0,
+                        },
+                        'Reset Filter Gallery'
+                      )
+                    }
+                    className="text-[10px] text-[var(--studio-accent-strong)] hover:underline"
+                  >
+                    Reset Filters
+                  </button>
                 </div>
-                <SliderRow
-                  label="Posterize (0 = Off)"
-                  value={settings.posterizeLevels ?? 0}
-                  min={0}
-                  max={16}
-                  onChange={(posterizeLevels) =>
-                    updateActiveSettings({ posterizeLevels: posterizeLevels < 2 ? 0 : posterizeLevels })
-                  }
-                />
-                <SliderRow
-                  label="B&W Threshold (0 = Off)"
-                  value={settings.thresholdLevel ?? 0}
-                  min={0}
-                  max={255}
-                  onChange={(thresholdLevel) => updateActiveSettings({ thresholdLevel })}
-                />
+
+                {/* One-Click Smart Filter Recipes */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PHOTOSHOP_FILTER_GALLERY_PRESETS.map((recipe) => (
+                    <button
+                      key={recipe.id}
+                      type="button"
+                      data-testid={`ps-fg-preset-${recipe.id}`}
+                      onClick={() => updateActiveSettings(recipe.patch, `Filter: ${recipe.name}`)}
+                      title={recipe.description}
+                      className="px-2 py-1.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[var(--studio-accent)] text-left transition-colors"
+                    >
+                      <div className="text-[10.5px] font-semibold text-[var(--studio-ink)] truncate">
+                        {recipe.name}
+                      </div>
+                      <div className="text-[9.5px] text-[var(--studio-ink-muted)] truncate">
+                        {recipe.group}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Blur & Motion Gallery */}
+                <div className="space-y-2 pt-1">
+                  <SliderRow
+                    label="Radial Zoom Blur"
+                    value={settings.radialBlur ?? 0}
+                    min={0}
+                    max={100}
+                    onChange={(radialBlur) => updateActiveSettings({ radialBlur })}
+                  />
+                  <SliderRow
+                    label="Motion Blur"
+                    value={settings.motionBlur ?? 0}
+                    min={0}
+                    max={100}
+                    onChange={(motionBlur) => updateActiveSettings({ motionBlur })}
+                  />
+                  {(settings.motionBlur ?? 0) > 0 && (
+                    <SliderRow
+                      label="Motion Angle"
+                      value={settings.motionBlurAngle ?? 0}
+                      min={0}
+                      max={360}
+                      unit="°"
+                      onChange={(motionBlurAngle) => updateActiveSettings({ motionBlurAngle })}
+                    />
+                  )}
+                </div>
+
+                {/* Stylize & Pixelate Gallery */}
+                <div className="space-y-2 pt-1 border-t border-[var(--studio-border)]/70">
+                  <SliderRow
+                    label="Pixelate / Mosaic"
+                    value={settings.pixelateSize ?? 0}
+                    min={0}
+                    max={32}
+                    unit=" px"
+                    onChange={(pixelateSize) =>
+                      updateActiveSettings({ pixelateSize: pixelateSize < 2 ? 0 : pixelateSize })
+                    }
+                  />
+                  <SliderRow
+                    label="Bas-Relief Emboss"
+                    value={settings.embossStrength ?? 0}
+                    min={0}
+                    max={100}
+                    onChange={(embossStrength) => updateActiveSettings({ embossStrength })}
+                  />
+                  <SliderRow
+                    label="Sabattier Solarize"
+                    value={settings.solarizeAmount ?? 0}
+                    min={0}
+                    max={100}
+                    onChange={(solarizeAmount) => updateActiveSettings({ solarizeAmount })}
+                  />
+                  <SliderRow
+                    label="Archival Sepia Tone"
+                    value={settings.sepiaWarmth ?? 0}
+                    min={0}
+                    max={100}
+                    onChange={(sepiaWarmth) => updateActiveSettings({ sepiaWarmth })}
+                  />
+                  <SliderRow
+                    label="Cross-Process Film"
+                    value={settings.crossProcess ?? 0}
+                    min={0}
+                    max={100}
+                    onChange={(crossProcess) => updateActiveSettings({ crossProcess })}
+                  />
+                </div>
+
+                {/* Analog Film Light Leaks */}
+                <div className="space-y-2 pt-1 border-t border-[var(--studio-border)]/70">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[var(--studio-ink-secondary)]">Analog Light Leak</span>
+                    <div className="inline-flex items-center gap-0.5 p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                      {(['none', 'warm', 'prism', 'vintage'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-testid={`ps-light-leak-${mode}`}
+                          onClick={() =>
+                            updateActiveSettings({
+                              lightLeakMode: mode,
+                              lightLeakStrength:
+                                mode === 'none'
+                                  ? 0
+                                  : Math.max(45, settings.lightLeakStrength ?? 0),
+                            })
+                          }
+                          className={`px-1.5 py-0.5 text-[10px] rounded-[2px] capitalize transition-colors ${
+                            (settings.lightLeakMode ?? 'none') === mode
+                              ? 'bg-[var(--studio-accent)] text-white font-semibold'
+                              : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                          }`}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {(settings.lightLeakMode ?? 'none') !== 'none' && (
+                    <SliderRow
+                      label="Light Leak Intensity"
+                      value={settings.lightLeakStrength ?? 0}
+                      min={0}
+                      max={100}
+                      onChange={(lightLeakStrength) => updateActiveSettings({ lightLeakStrength })}
+                    />
+                  )}
+                </div>
+
+                {/* Classic Photoshop Tone Filters */}
+                <div className="space-y-2 pt-1 border-t border-[var(--studio-border)]/70">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-[var(--studio-ink-secondary)]">
+                      Graphic Tone Overrides
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--studio-ink-secondary)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(settings.invertColors)}
+                        onChange={(e) =>
+                          updateActiveSettings({ invertColors: e.target.checked }, 'Invert Colors')
+                        }
+                      />
+                      <span>Invert</span>
+                    </label>
+                  </div>
+                  <SliderRow
+                    label="Posterize (0 = Off)"
+                    value={settings.posterizeLevels ?? 0}
+                    min={0}
+                    max={16}
+                    onChange={(posterizeLevels) =>
+                      updateActiveSettings({ posterizeLevels: posterizeLevels < 2 ? 0 : posterizeLevels })
+                    }
+                  />
+                  <SliderRow
+                    label="B&W Threshold (0 = Off)"
+                    value={settings.thresholdLevel ?? 0}
+                    min={0}
+                    max={255}
+                    onChange={(thresholdLevel) => updateActiveSettings({ thresholdLevel })}
+                  />
+                </div>
               </div>
 
               {/* Magic Chroma Background Cutout */}

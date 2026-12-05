@@ -37,34 +37,34 @@
     --font-sans: 'DM Sans', 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* DaVinci Resolve 19 x Adobe Premiere Pro Neutral Graphite Workstation */
-    --studio-palette-bg: #15171c;
-    --studio-palette-surface: #1b1e24;
-    --studio-palette-well: #0e1014;
-    --studio-palette-primary: #2d8cff;
-    --studio-palette-secondary: #6ea8fe;
+    /* Authentic Adobe Premiere Pro / Photoshop / After Effects Dark Charcoal */
+    --studio-palette-bg: #181818;
+    --studio-palette-surface: #232323;
+    --studio-palette-well: #111111;
+    --studio-palette-primary: #2680eb;
+    --studio-palette-secondary: #4da6ff;
 
-    --studio-frame: #0c0d10;
-    --studio-bg: #14161b;
-    --studio-panel: #1b1e24;
-    --studio-panel-header: #21252d;
-    --studio-elevated: #282d37;
-    --studio-hover: #323846;
+    --studio-frame: #0f0f0f;
+    --studio-bg: #181818;
+    --studio-panel: #232323;
+    --studio-panel-header: #2b2b2b;
+    --studio-elevated: #303030;
+    --studio-hover: #3b3b3b;
     --studio-border: rgba(255, 255, 255, 0.085);
     --studio-border-strong: rgba(255, 255, 255, 0.16);
-    --studio-ink: #f0f2f5;
-    --studio-ink-secondary: #c4cad4;
-    --studio-ink-muted: #8891a0;
+    --studio-ink: #e8e8e8;
+    --studio-ink-secondary: #bdbdbd;
+    --studio-ink-muted: #8a8a8a;
     --studio-accent: #2680eb;
-    --studio-accent-strong: #4397ff;
+    --studio-accent-strong: #4da6ff;
     --studio-accent-ink: #ffffff;
     --studio-ok: #34d399;
-    --studio-warn: #fbbf24;
-    --studio-danger: #f87171;
-    --studio-stage-well: #0f1115;
-    --studio-wave-bar: rgba(240, 242, 245, 0.32);
-    --studio-wave-bar-dim: rgba(240, 242, 245, 0.11);
-    --studio-wave-bar-active: #4397ff;
+    --studio-warn: #f59e0b;
+    --studio-danger: #ef4444;
+    --studio-stage-well: #111111;
+    --studio-wave-bar: rgba(232, 232, 232, 0.34);
+    --studio-wave-bar-dim: rgba(232, 232, 232, 0.12);
+    --studio-wave-bar-active: #4da6ff;
 
     color-scheme: dark;
     transition:
@@ -104,22 +104,22 @@
 
   /* 8 Curated Professional Studio Surface Themes */
   [data-surface-theme='graphite-pro'] {
-    --studio-frame: #0b0d11;
-    --studio-bg: #12151b;
-    --studio-panel: #191d25;
-    --studio-panel-header: #1f242e;
-    --studio-elevated: #262c38;
-    --studio-hover: #303847;
+    --studio-frame: #0f0f0f;
+    --studio-bg: #181818;
+    --studio-panel: #232323;
+    --studio-panel-header: #2b2b2b;
+    --studio-elevated: #303030;
+    --studio-hover: #3b3b3b;
     --studio-border: rgba(255, 255, 255, 0.085);
     --studio-border-strong: rgba(255, 255, 255, 0.16);
-    --studio-ink: #f1f4f9;
-    --studio-ink-secondary: #c5ccd8;
-    --studio-ink-muted: #8a94a6;
-    --studio-accent: #2d8cff;
-    --studio-accent-strong: #53a2ff;
+    --studio-ink: #e8e8e8;
+    --studio-ink-secondary: #bdbdbd;
+    --studio-ink-muted: #8a8a8a;
+    --studio-accent: #2680eb;
+    --studio-accent-strong: #4da6ff;
     --studio-accent-ink: #ffffff;
-    --studio-stage-well: #0d1015;
-    --studio-wave-bar-active: #53a2ff;
+    --studio-stage-well: #111111;
+    --studio-wave-bar-active: #4da6ff;
   }
 
   [data-surface-theme='midnight-slate'] {
@@ -793,6 +793,62 @@ canvas[data-testid='visualizer-canvas'] {
   right: 0;
   height: 2px;
   background-color: var(--studio-accent);
+}
+
+/* Authentic Adobe CC 2-letter studio badges (Pr, Ae, Ps, Au, Ex, Ai) */
+.adobe-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  border-radius: 3px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.adobe-badge-pr {
+  background-color: #00005b;
+  color: #9999ff;
+  border: 1px solid rgba(153, 153, 255, 0.45);
+}
+
+.adobe-badge-ae {
+  background-color: #0d004d;
+  color: #b5a3ff;
+  border: 1px solid rgba(181, 163, 255, 0.45);
+}
+
+.adobe-badge-ps {
+  background-color: #001e36;
+  color: #31a8ff;
+  border: 1px solid rgba(49, 168, 255, 0.48);
+}
+
+.adobe-badge-au {
+  background-color: #002629;
+  color: #00e4bb;
+  border: 1px solid rgba(0, 228, 187, 0.45);
+}
+
+.adobe-badge-ex {
+  background-color: #091d38;
+  color: #4da6ff;
+  border: 1px solid rgba(77, 166, 255, 0.5);
+}
+
+.adobe-badge-ai {
+  background-color: #331400;
+  color: #ff9a00;
+  border: 1px solid rgba(255, 154, 0, 0.48);
+}
+
+.adobe-param-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--studio-accent-strong);
 }
 
 button:focus-visible,

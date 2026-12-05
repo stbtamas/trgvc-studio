@@ -45,7 +45,13 @@ import {
   type VideoExportJobStatus,
   type VideoExportPhase,
 } from '../utils/videoExportProgress';
-import { createDirectVideoFileExportJob } from '../utils/unifiedExportStudio';
+import {
+  createDirectVideoFileExportJob,
+  EXPORT_ORIENTATION_OPTIONS,
+  inferOrientationFromDimensions,
+  resolveOrientedDimensions,
+  type ExportOrientationId,
+} from '../utils/unifiedExportStudio';
 
 async function probeLocalVideoFile(file: File): Promise<{
   durationSec: number;
@@ -142,6 +148,15 @@ export function VideoSequenceExportView({
   const [formatId, setFormatId] = useState<VideoEditorFormatId>(
     job?.exportOptions.formatId ?? 'mp4-h264'
   );
+  const [orientation, setOrientation] = useState<ExportOrientationId>(() =>
+    job
+      ? inferOrientationFromDimensions(
+          job.exportOptions.width,
+          job.exportOptions.height,
+          job.transform.targetAspect
+        )
+      : '16:9'
+  );
   const [resolutionId, setResolutionId] = useState<ExportResolutionId>(() =>
     job
       ? mapVideoEditorDimensionsToResolutionId(job.exportOptions.width, job.exportOptions.height)
@@ -178,6 +193,13 @@ export function VideoSequenceExportView({
   useEffect(() => {
     if (!job) return;
     setFormatId(job.exportOptions.formatId);
+    setOrientation(
+      inferOrientationFromDimensions(
+        job.exportOptions.width,
+        job.exportOptions.height,
+        job.transform.targetAspect
+      )
+    );
     setResolutionId(
       mapVideoEditorDimensionsToResolutionId(job.exportOptions.width, job.exportOptions.height)
     );
@@ -267,8 +289,8 @@ export function VideoSequenceExportView({
   );
   const formatSpec = getVideoEditorFormatSpec(formatId);
   const targetDims = useMemo(
-    () => resolveVideoEditorDimensionsForTier(resolutionId, job?.transform.targetAspect ?? '16:9'),
-    [resolutionId, job?.transform.targetAspect]
+    () => resolveOrientedDimensions(orientation, resolutionId),
+    [orientation, resolutionId]
   );
 
   const isCpuOnlyFormat =
@@ -390,7 +412,10 @@ export function VideoSequenceExportView({
         clips: exportClips,
         mediaIds,
         grade: job.grade,
-        transform: job.transform,
+        transform: {
+          ...job.transform,
+          targetAspect: orientation,
+        },
         exportOptions: {
           ...job.exportOptions,
           formatId,
@@ -696,14 +721,70 @@ export function VideoSequenceExportView({
             </div>
           </div>
 
-          {/* Resolution + FPS + Bitrate */}
+          {/* Orientation (Horizontal / Vertical / Square / Portrait) + Resolution + FPS + Bitrate */}
           <div className="space-y-2.5 pt-3 border-t border-[rgba(234,241,255,0.09)]">
-            <div className="flex items-center justify-between gap-2">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                  Orientation &amp; Aspect
+                </span>
+                <span className="text-[10.5px] font-mono text-[#4da6ff]">
+                  {EXPORT_ORIENTATION_OPTIONS.find((o) => o.id === orientation)?.shortLabel}
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Video export orientation"
+                data-testid="video-export-orientation-group"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-[#141414] p-1 rounded-[4px] border border-[rgba(255,255,255,0.09)]"
+              >
+                {EXPORT_ORIENTATION_OPTIONS.map((opt) => {
+                  const active = orientation === opt.id;
+                  const boxClass =
+                    opt.id === '16:9'
+                      ? 'w-3.5 h-2'
+                      : opt.id === '9:16'
+                        ? 'w-2 h-3.5'
+                        : opt.id === '4:5'
+                          ? 'w-2.5 h-3'
+                          : 'w-2.5 h-2.5';
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isBusy}
+                      data-testid={`video-export-orient-${opt.id.replace(':', '-')}`}
+                      aria-pressed={active}
+                      title={`${opt.shortLabel} (${opt.platformHint})`}
+                      onClick={() => setOrientation(opt.id)}
+                      className={`flex items-center justify-center gap-1 py-1 px-1 rounded-[3px] text-[10.5px] font-medium whitespace-nowrap ${
+                        active
+                          ? 'bg-[#2680eb] text-white font-semibold'
+                          : 'bg-transparent text-[#a3a3a3] hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`inline-block rounded-[1px] border shrink-0 ${boxClass} ${
+                          active ? 'border-white bg-white/20' : 'border-current opacity-70'
+                        }`}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
               <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
                 Resolution
               </span>
-              <span className="text-[11px] font-mono tabular-nums text-[#e6ecf8]">
-                {targetDims.width}×{targetDims.height}
+              <span
+                data-testid="video-export-resolution-readout"
+                className="text-[11px] font-mono tabular-nums text-[#e6ecf8]"
+              >
+                {targetDims.width}×{targetDims.height} ({orientation})
               </span>
             </div>
             <div className="grid grid-cols-4 gap-1 bg-[#070a10] p-1 rounded-[5px] border border-[rgba(234,241,255,0.09)]">

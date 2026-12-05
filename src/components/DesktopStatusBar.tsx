@@ -60,6 +60,7 @@ export function DesktopStatusBar({
     { id: 'video', label: 'Video', shortcut: 'Alt+2', icon: Clapperboard },
     { id: 'picture', label: 'Photo', shortcut: 'Alt+3', icon: Aperture },
     { id: 'ai', label: 'AI Lab', shortcut: 'Alt+4', icon: Wand2 },
+    { id: 'export', label: 'Export', shortcut: 'Alt+5', icon: Download },
   ];
 
   return (

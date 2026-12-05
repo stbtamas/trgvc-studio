@@ -38,6 +38,7 @@ export interface ExportFormatPanelProps {
   videoFormat: ExportVideoFormatId;
   onChangeVideoFormat: (fmt: ExportVideoFormatId) => void;
   aspectRatio: AspectRatioId;
+  onChangeAspectRatio?: (ratio: AspectRatioId) => void;
   ratioLabel: string;
   exportResolution: ExportResolutionId;
   onChangeResolution: (res: ExportResolutionId) => void;
@@ -99,6 +100,7 @@ export function ExportFormatPanel({
   videoFormat,
   onChangeVideoFormat,
   aspectRatio,
+  onChangeAspectRatio,
   ratioLabel,
   exportResolution,
   onChangeResolution,
@@ -336,9 +338,66 @@ export function ExportFormatPanel({
         </div>
       )}
 
-      {/* Resolution + Frame Rate + Embedded Audio (Video Modes) */}
+      {/* Orientation (Horizontal / Vertical / Square) + Resolution + Frame Rate */}
       {!isAudioOnly && (
         <>
+          {onChangeAspectRatio && (
+            <div className="space-y-1.5 pt-2.5 border-t border-[rgba(234,241,255,0.08)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                  Orientation &amp; Aspect
+                </span>
+                <span className="text-[10.5px] font-mono text-[#4da6ff]">
+                  {aspectRatio === '9:16'
+                    ? 'Vertical'
+                    : aspectRatio === '1:1'
+                      ? 'Square'
+                      : 'Horizontal'}{' '}
+                  · {aspectRatio}
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Export orientation"
+                data-testid="export-orientation-group"
+                className="grid grid-cols-3 gap-1 bg-[#141414] p-1 rounded-[4px] border border-[rgba(255,255,255,0.09)]"
+              >
+                {(
+                  [
+                    { id: '16:9', label: 'Horizontal', ratio: '16:9', box: 'w-4 h-2.5' },
+                    { id: '9:16', label: 'Vertical', ratio: '9:16', box: 'w-2.5 h-4' },
+                    { id: '1:1', label: 'Square', ratio: '1:1', box: 'w-3 h-3' },
+                  ] as const
+                ).map((opt) => {
+                  const active = aspectRatio === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isBusy}
+                      data-testid={`export-orientation-${opt.id.replace(':', '-')}`}
+                      aria-pressed={active}
+                      onClick={() => onChangeAspectRatio(opt.id)}
+                      className={`flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-[3px] text-[11px] font-medium whitespace-nowrap ${
+                        active
+                          ? 'bg-[#2680eb] text-white font-semibold'
+                          : 'bg-transparent text-[#a3a3a3] hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`inline-block rounded-[1px] border ${opt.box} ${
+                          active ? 'border-white bg-white/20' : 'border-current opacity-70'
+                        }`}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1.5 pt-2.5 border-t border-[rgba(234,241,255,0.08)]">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">

@@ -4,6 +4,7 @@ import {
   Clapperboard,
   Crosshair,
   Disc3,
+  Download,
   Frame,
   Home,
   Keyboard,
@@ -152,6 +153,17 @@ export function AdobeToolRail({
           className={toolBtn(activeSection === 'ai')}
         >
           <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="tool-rail-export-btn"
+          onClick={() => onSelectSection('export')}
+          title="Unified Export Studio — Video · Visualizer · Photo Still (Alt+5)"
+          aria-label="Switch to Export Studio"
+          className={toolBtn(activeSection === 'export')}
+        >
+          <Download className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
         {activeSection === 'video' && videoSubMode === 'visualizer' && (

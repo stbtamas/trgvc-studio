@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -11,8 +13,8 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldCheck,
-  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -21,6 +23,12 @@ import {
   formatReleaseNotesLines,
   type ChangelogEntry,
 } from '../utils/appVersion';
+import {
+  CHANGELOG_CATEGORY_FILTERS,
+  filterChangelogEntries,
+  formatChangelogAsMarkdown,
+  type ChangelogCategoryFilter,
+} from '../utils/proEditEngine';
 import type { ServerUpdateStatus, UpdateInstallProgress } from '../utils/usePWAInstall';
 
 interface UpdateCenterModalProps {
@@ -56,6 +64,14 @@ function formatReleaseDate(dateStr?: string): string {
   return new Date(parsed).toISOString().slice(0, 10);
 }
 
+function sectionAccentClass(heading: string): string {
+  const h = heading.trim().toLowerCase();
+  if (h.includes('add')) return 'text-[#4da6ff]';
+  if (h.includes('optim') || h.includes('perf')) return 'text-emerald-400';
+  if (h.includes('fix')) return 'text-amber-400';
+  return 'text-[#b8b8b8]';
+}
+
 export function UpdateCenterModal({
   isOpen,
   onClose,
@@ -76,6 +92,11 @@ export function UpdateCenterModal({
   const usingBuiltInRepo =
     serverUpdate.usingBuiltInRepo ?? activeRepo.toLowerCase() === builtInRepo.toLowerCase();
 
+  const [activeTab, setActiveTab] = useState<'changelog' | 'updates'>('changelog');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<ChangelogCategoryFilter>('all');
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
+
   const [repoInput, setRepoInput] = useState(activeRepo);
   const [autoCheckInput, setAutoCheckInput] = useState(serverUpdate.autoUpdateEnabled !== false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -87,8 +108,18 @@ export function UpdateCenterModal({
     setRepoInput(serverUpdate.githubRepo || serverUpdate.builtInRepo || DEFAULT_GITHUB_REPO);
     setAutoCheckInput(serverUpdate.autoUpdateEnabled !== false);
     setSavedNotice(null);
+    setCopiedMarkdown(false);
     setShowAdvancedSource(Boolean(configError));
-  }, [isOpen, serverUpdate.githubRepo, serverUpdate.builtInRepo, serverUpdate.autoUpdateEnabled, configError]);
+    setActiveTab(serverUpdate.updateAvailable || swUpdateReady ? 'updates' : 'changelog');
+  }, [
+    isOpen,
+    serverUpdate.githubRepo,
+    serverUpdate.builtInRepo,
+    serverUpdate.autoUpdateEnabled,
+    serverUpdate.updateAvailable,
+    swUpdateReady,
+    configError,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -101,6 +132,24 @@ export function UpdateCenterModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
 
+  const allChangelogEntries: ChangelogEntry[] = useMemo(() => {
+    if (Array.isArray(serverUpdate.changelogEntries) && serverUpdate.changelogEntries.length > 0) {
+      const serverVersions = new Set(serverUpdate.changelogEntries.map((e) => e.version));
+      const extras = BUNDLED_CHANGELOG.filter((e) => !serverVersions.has(e.version));
+      return [...serverUpdate.changelogEntries, ...extras];
+    }
+    return BUNDLED_CHANGELOG;
+  }, [serverUpdate.changelogEntries]);
+
+  const filteredChangelogEntries = useMemo(
+    () =>
+      filterChangelogEntries(allChangelogEntries, {
+        query: searchQuery,
+        category: categoryFilter,
+      }),
+    [allChangelogEntries, searchQuery, categoryFilter]
+  );
+
   if (!isOpen) return null;
 
   const isInstalling =
@@ -110,14 +159,20 @@ export function UpdateCenterModal({
   const sizeLabel = formatAssetSize(serverUpdate.assetSizeBytes);
   const highlightLines = formatReleaseNotesLines(serverUpdate.notes, 10);
 
-  const changelogEntries: ChangelogEntry[] =
-    Array.isArray(serverUpdate.changelogEntries) && serverUpdate.changelogEntries.length > 0
-      ? serverUpdate.changelogEntries
-      : BUNDLED_CHANGELOG;
-
   const hasDownloadableRelease = Boolean(
     serverUpdate.installerUrl || serverUpdate.downloadUrl || serverUpdate.zipDownloadUrl
   );
+
+  const handleCopyMarkdown = async () => {
+    const md = formatChangelogAsMarkdown(filteredChangelogEntries);
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopiedMarkdown(true);
+      window.setTimeout(() => setCopiedMarkdown(false), 2000);
+    } catch {
+      setCopiedMarkdown(false);
+    }
+  };
 
   const handleToggleAutoCheck = async (nextChecked: boolean) => {
     setAutoCheckInput(nextChecked);
@@ -170,468 +225,546 @@ export function UpdateCenterModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl rounded-xl bg-[#10131b] border border-[rgba(234,241,255,0.14)] shadow-2xl overflow-hidden text-[#f5f5f8]">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 bg-[#141824] border-b border-[rgba(234,241,255,0.09)]">
+      <div className="w-full max-w-3xl rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden text-[var(--studio-ink)] flex flex-col max-h-[86vh]">
+        {/* Adobe Workstation Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#00d8ff]/15 border border-[#00d8ff]/35 flex items-center justify-center shrink-0">
-              <Sparkles className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
-            </div>
+            <span className="adobe-badge adobe-badge-pr w-6 h-6 text-[10.5px]" aria-hidden="true">
+              TR
+            </span>
             <div className="min-w-0">
-              <h2 id="update-center-title" className="text-sm font-semibold text-[#f5f5f8] truncate">
-                Software Updates &amp; Changelog
+              <h2 id="update-center-title" className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
+                Changelog &amp; Software Updates
               </h2>
-              <p className="text-[11px] text-[#98a1b5] truncate">
-                Installed <span className="font-mono text-[#cbd3e3]">v{appVersion}</span>
-                {' · '}
-                {usingBuiltInRepo ? (
-                  <span>Built-in repository ({activeRepo})</span>
-                ) : (
-                  <span>Custom source ({activeRepo})</span>
-                )}
+              <p className="text-[11px] text-[var(--studio-ink-muted)] font-mono tabular-nums truncate">
+                TRGVC Studio v{appVersion} · {allChangelogEntries.length} releases documented
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="update-center-close-btn"
-            onClick={onClose}
-            aria-label="Close Software Updates & Changelog"
-            className="p-1.5 rounded-md text-[#98a1b5] hover:text-[#f5f5f8] hover:bg-white/5 transition-colors"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto studio-scroll">
-          {/* Primary Release Status Card (Zero-Config) */}
-          <div
-            data-testid="update-center-status-card"
-            className={`p-4 rounded-lg border space-y-3 ${
-              hasAnyUpdate
-                ? 'bg-[#00d8ff]/[0.08] border-[#00d8ff]/40'
-                : 'bg-[#090c13] border-[rgba(234,241,255,0.1)]'
-            }`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  {hasAnyUpdate ? (
-                    <Download className="w-4 h-4 text-[#00d8ff] shrink-0" aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-                  )}
-                  <h3 className="text-xs font-semibold text-[#f5f5f8]">
-                    {hasGithubUpdate
-                      ? `New Update Available — TRGVC Studio v${serverUpdate.latestVersion}`
-                      : swUpdateReady
-                        ? 'Updated Studio Bundle Ready'
-                        : `TRGVC Studio v${appVersion} is up to date`}
-                  </h3>
-                </div>
-                <p className="text-[11px] text-[#b7bfd1] leading-relaxed">
-                  {serverUpdate.message ||
-                    (hasGithubUpdate
-                      ? 'Ready to download and install directly without re-configuring anything.'
-                      : 'Automatically checks the built-in release channel for new versions.')}
-                </p>
-              </div>
-
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Changelog and updates views"
+              className="grid grid-cols-2 gap-0.5 p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+            >
               <button
                 type="button"
-                data-testid="update-center-check-btn"
-                disabled={isChecking || isInstalling || isSavingConfig}
-                onClick={onCheckForUpdates}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-[#e4e9f5] disabled:opacity-50 transition-colors shrink-0"
+                role="tab"
+                aria-selected={activeTab === 'changelog'}
+                data-testid="update-center-tab-changelog"
+                onClick={() => setActiveTab('changelog')}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-[2px] text-[11px] font-semibold whitespace-nowrap ${
+                  activeTab === 'changelog'
+                    ? 'bg-[#2680eb] text-white'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
               >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${isChecking || isSavingConfig ? 'animate-spin text-[#00d8ff]' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>{isChecking || isSavingConfig ? 'Checking...' : 'Check for Updates'}</span>
+                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Changelog</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'updates'}
+                data-testid="update-center-tab-updates"
+                onClick={() => setActiveTab('updates')}
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-[2px] text-[11px] font-semibold whitespace-nowrap ${
+                  activeTab === 'updates'
+                    ? 'bg-[#2680eb] text-white'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                }`}
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{hasAnyUpdate ? 'Updates (New)' : 'Software Updates'}</span>
               </button>
             </div>
 
-            {hasGithubUpdate && (
-              <div className="space-y-3 pt-2.5 border-t border-white/10">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-[#98a1b5]">
-                  <span>
-                    Version: <strong className="text-[#e4e9f5]">v{appVersion}</strong>
-                    {' → '}
-                    <strong className="text-[#00d8ff]">v{serverUpdate.latestVersion}</strong>
-                  </span>
-                  {serverUpdate.assetName && (
-                    <span>
-                      Installer: <strong className="text-[#e4e9f5]">{serverUpdate.assetName}</strong>
-                      {sizeLabel ? ` (${sizeLabel})` : ''}
-                    </span>
-                  )}
+            <button
+              type="button"
+              data-testid="update-center-close-btn"
+              onClick={onClose}
+              aria-label="Close Changelog and Software Updates"
+              className="p-1.5 rounded-[3px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="p-4 space-y-4 flex-1 overflow-y-auto studio-scroll">
+          {activeTab === 'changelog' && (
+            <section data-testid="update-center-changelog-list" className="space-y-3">
+              {/* Search + Category Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--studio-border)]">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search
+                    className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    data-testid="changelog-search-input"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search release notes (e.g. shuttle, GPU, Filter Gallery, vertical)..."
+                    className="w-full h-7 pl-8 pr-2.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[#2680eb]"
+                  />
                 </div>
 
-                {highlightLines.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <div
-                    data-testid="update-center-whats-new"
-                    className="p-3 rounded-md bg-[#090c13] border border-white/10 space-y-1.5"
+                    role="group"
+                    aria-label="Filter changelog by category"
+                    className="inline-flex items-center gap-0.5 p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                   >
-                    <div className="text-[11px] font-semibold text-[#e4e9f5]">
-                      What&apos;s New in v{serverUpdate.latestVersion}
+                    {CHANGELOG_CATEGORY_FILTERS.map((cat) => {
+                      const active = categoryFilter === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          data-testid={`changelog-filter-${cat.id}`}
+                          aria-pressed={active}
+                          onClick={() => setCategoryFilter(cat.id)}
+                          className={`px-2 py-0.5 rounded-[2px] text-[10.5px] font-medium whitespace-nowrap ${
+                            active
+                              ? 'bg-[#2680eb] text-white font-semibold'
+                              : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="changelog-copy-md-btn"
+                    onClick={() => void handleCopyMarkdown()}
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] whitespace-nowrap"
+                  >
+                    {copiedMarkdown ? (
+                      <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3 h-3 text-[var(--studio-ink-muted)]" aria-hidden="true" />
+                    )}
+                    <span>{copiedMarkdown ? 'Copied Markdown' : 'Copy MD'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Release Entries */}
+              {filteredChangelogEntries.length === 0 ? (
+                <div className="py-10 text-center space-y-2 border border-[var(--studio-border)] rounded-[3px] bg-[var(--studio-bg)]">
+                  <p className="text-xs font-medium text-[var(--studio-ink)]">
+                    No changelog entries match your filter.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setCategoryFilter('all');
+                    }}
+                    className="text-[11px] text-[#4da6ff] hover:underline"
+                  >
+                    Clear search &amp; filters
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-[3px] bg-[var(--studio-bg)]">
+                  {filteredChangelogEntries.map((entry, idx) => {
+                    const hasFilterActive = searchQuery.trim().length > 0 || categoryFilter !== 'all';
+                    const isExpanded = hasFilterActive || (expandedVersions[entry.version] ?? idx < 2);
+                    const isInstalled = entry.version === appVersion;
+                    const isLatestAvailable =
+                      hasGithubUpdate && entry.version === serverUpdate.latestVersion;
+                    const dateLabel = formatReleaseDate(entry.date);
+
+                    return (
+                      <article key={`${entry.version}-${idx}`} className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleChangelogVersion(entry.version, isExpanded)}
+                          className="w-full flex items-center justify-between gap-3 text-left group"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {isExpanded ? (
+                              <ChevronDown className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] shrink-0" aria-hidden="true" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] shrink-0" aria-hidden="true" />
+                            )}
+                            <span className="font-mono tabular-nums text-[12.5px] font-semibold text-[var(--studio-ink)] group-hover:text-[#4da6ff]">
+                              v{entry.version}
+                            </span>
+                            {entry.title && entry.title !== `TRGVC Studio v${entry.version}` && (
+                              <span className="text-[11.5px] text-[var(--studio-ink-secondary)] truncate hidden sm:inline">
+                                · {entry.title.replace(/^TRGVC Studio v[\d.]+\s*[—–-]\s*/i, '')}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 text-[10.5px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
+                            {isLatestAvailable && (
+                              <span className="text-[#4da6ff] font-semibold">New Update</span>
+                            )}
+                            {isInstalled && (
+                              <span className="text-emerald-400 font-semibold">Current</span>
+                            )}
+                            {(isLatestAvailable || isInstalled) && <span aria-hidden="true">·</span>}
+                            <span>{dateLabel || (entry.source === 'github' ? 'GitHub' : 'Bundled')}</span>
+                          </div>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="mt-3 pl-5 space-y-3">
+                            {entry.sections.length > 0 ? (
+                              entry.sections.map((section, sIdx) => (
+                                <div key={sIdx} className="space-y-1.5">
+                                  <h3 className={`text-[11px] font-semibold ${sectionAccentClass(section.heading)}`}>
+                                    {section.heading}
+                                  </h3>
+                                  <ul className="space-y-1.5 text-[11.5px] text-[var(--studio-ink-secondary)] leading-relaxed list-disc pl-4">
+                                    {section.items.map((item, iIdx) => (
+                                      <li key={iIdx}>{item}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ))
+                            ) : (
+                              <p className="text-[11.5px] text-[var(--studio-ink-secondary)] leading-relaxed">
+                                {entry.rawNotes || 'Maintenance update and stability improvements.'}
+                              </p>
+                            )}
+
+                            {entry.changelogUrl && (
+                              <a
+                                href={entry.changelogUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] text-[#4da6ff] hover:underline"
+                              >
+                                <span>View full release on GitHub</span>
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeTab === 'updates' && (
+            <div className="space-y-4">
+              {/* Primary Release Status Card */}
+              <div
+                data-testid="update-center-status-card"
+                className={`p-4 rounded-[3px] border space-y-3 ${
+                  hasAnyUpdate
+                    ? 'bg-[#2680eb]/10 border-[#2680eb]/55'
+                    : 'bg-[var(--studio-bg)] border-[var(--studio-border)]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      {hasAnyUpdate ? (
+                        <Download className="w-4 h-4 text-[#4da6ff] shrink-0" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                      )}
+                      <h3 className="text-xs font-semibold text-[var(--studio-ink)]">
+                        {hasGithubUpdate
+                          ? `New Update Available — TRGVC Studio v${serverUpdate.latestVersion}`
+                          : swUpdateReady
+                            ? 'Updated Studio Bundle Ready'
+                            : `TRGVC Studio v${appVersion} is up to date`}
+                      </h3>
                     </div>
-                    <ul className="space-y-1 text-[11px] text-[#cbd3e3] leading-relaxed list-disc pl-4">
-                      {highlightLines.map((line, idx) => (
-                        <li key={idx}>{line}</li>
-                      ))}
-                    </ul>
+                    <p className="text-[11px] text-[var(--studio-ink-secondary)] leading-relaxed">
+                      {serverUpdate.message ||
+                        (hasGithubUpdate
+                          ? 'Ready to download and install directly without re-configuring anything.'
+                          : `Connected to ${usingBuiltInRepo ? 'built-in' : 'custom'} release channel (${activeRepo}).`)}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="update-center-check-btn"
+                    disabled={isChecking || isInstalling || isSavingConfig}
+                    onClick={onCheckForUpdates}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50 shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isChecking || isSavingConfig ? 'animate-spin text-[#4da6ff]' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>{isChecking || isSavingConfig ? 'Checking...' : 'Check for Updates'}</span>
+                  </button>
+                </div>
+
+                {hasGithubUpdate && (
+                  <div className="space-y-3 pt-2.5 border-t border-[var(--studio-border)]">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
+                      <span>
+                        Version: <strong className="text-[var(--studio-ink)]">v{appVersion}</strong>
+                        {' → '}
+                        <strong className="text-[#4da6ff]">v{serverUpdate.latestVersion}</strong>
+                      </span>
+                      {serverUpdate.assetName && (
+                        <span>
+                          Installer: <strong className="text-[var(--studio-ink)]">{serverUpdate.assetName}</strong>
+                          {sizeLabel ? ` (${sizeLabel})` : ''}
+                        </span>
+                      )}
+                    </div>
+
+                    {highlightLines.length > 0 && (
+                      <div
+                        data-testid="update-center-whats-new"
+                        className="p-3 rounded-[3px] bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-1.5"
+                      >
+                        <div className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                          What&apos;s New in v{serverUpdate.latestVersion}
+                        </div>
+                        <ul className="space-y-1 text-[11px] text-[var(--studio-ink-secondary)] leading-relaxed list-disc pl-4">
+                          {highlightLines.map((line, idx) => (
+                            <li key={idx}>{line}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        data-testid="update-center-install-btn"
+                        disabled={isInstalling}
+                        onClick={() => void onInstallUpdate()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[3px] bg-[#2680eb] hover:bg-[#3b91f5] disabled:opacity-60 text-xs font-semibold text-white"
+                      >
+                        {isInstalling ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isInstalling
+                            ? `Updating (${installProgress.percent}%)...`
+                            : `Update Now to v${serverUpdate.latestVersion}`}
+                        </span>
+                      </button>
+
+                      {serverUpdate.changelogUrl && (
+                        <a
+                          href={serverUpdate.changelogUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)]"
+                        >
+                          <span>View Release on GitHub</span>
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    data-testid="update-center-install-btn"
-                    disabled={isInstalling}
-                    onClick={() => void onInstallUpdate()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#00d8ff] hover:bg-[#66e7ff] disabled:opacity-60 text-xs font-bold text-[#07141d] transition-colors"
-                  >
-                    {isInstalling ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    )}
-                    <span>
-                      {isInstalling
-                        ? `Updating (${installProgress.percent}%)...`
-                        : `Update Now to v${serverUpdate.latestVersion}`}
-                    </span>
-                  </button>
-
-                  {serverUpdate.changelogUrl && (
-                    <a
-                      href={serverUpdate.changelogUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-[#cbd3e3] transition-colors"
-                    >
-                      <span>View Release on GitHub</span>
-                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {!hasGithubUpdate && swUpdateReady && (
-              <div className="pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  data-testid="update-center-reload-sw-btn"
-                  onClick={onApplySwUpdate}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[#00d8ff] hover:bg-[#66e7ff] text-xs font-bold text-[#07141d] transition-colors"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Reload Into New Version</span>
-                </button>
-              </div>
-            )}
-
-            {!hasGithubUpdate && !swUpdateReady && hasDownloadableRelease && (
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  data-testid="update-center-reinstall-btn"
-                  disabled={isInstalling}
-                  onClick={() => void onInstallUpdate()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-[#e4e9f5] disabled:opacity-50 transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                  <span>Reinstall v{serverUpdate.latestVersion}</span>
-                </button>
-                {serverUpdate.changelogUrl && (
-                  <a
-                    href={serverUpdate.changelogUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-[#cbd3e3] transition-colors"
-                  >
-                    <span>GitHub Releases</span>
-                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                  </a>
-                )}
-              </div>
-            )}
-
-            {/* Live Install Progress */}
-            {installProgress.status !== 'idle' && (
-              <div
-                data-testid="update-center-progress"
-                className={`p-3 rounded-md border space-y-2 ${
-                  installProgress.status === 'error'
-                    ? 'bg-red-500/10 border-red-400/35 text-red-200'
-                    : installProgress.status === 'ready'
-                      ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
-                      : 'bg-[#090c13] border-[#00d8ff]/35 text-[#d9e4f5]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    {installProgress.status === 'error' ? (
-                      <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
-                    ) : installProgress.status === 'ready' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#00d8ff] shrink-0" aria-hidden="true" />
-                    )}
-                    <span>{installProgress.message}</span>
-                  </span>
-                  {installProgress.status !== 'error' && (
-                    <span className="font-mono tabular-nums text-[10.5px]">
-                      {installProgress.percent}%
-                    </span>
-                  )}
-                </div>
-                {installProgress.status === 'error' && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                {!hasGithubUpdate && swUpdateReady && (
+                  <div className="pt-2 border-t border-[var(--studio-border)]">
                     <button
                       type="button"
-                      onClick={() => void onInstallUpdate()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white transition-colors"
+                      data-testid="update-center-reload-sw-btn"
+                      onClick={onApplySwUpdate}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[3px] bg-[#2680eb] hover:bg-[#3b91f5] text-xs font-semibold text-white"
                     >
-                      <RefreshCw className="w-3 h-3" aria-hidden="true" />
-                      <span>Retry Update</span>
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Reload Into New Version</span>
+                    </button>
+                  </div>
+                )}
+
+                {!hasGithubUpdate && !swUpdateReady && hasDownloadableRelease && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--studio-border)]">
+                    <button
+                      type="button"
+                      data-testid="update-center-reinstall-btn"
+                      disabled={isInstalling}
+                      onClick={() => void onInstallUpdate()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#4da6ff]" aria-hidden="true" />
+                      <span>Reinstall v{serverUpdate.latestVersion}</span>
                     </button>
                     {serverUpdate.changelogUrl && (
                       <a
                         href={serverUpdate.changelogUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-[11px] text-[#e4e9f5] transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)]"
                       >
-                        <span>Download Directly on GitHub</span>
+                        <span>GitHub Releases</span>
                         <ExternalLink className="w-3 h-3" aria-hidden="true" />
                       </a>
                     )}
                   </div>
                 )}
-                {installProgress.status !== 'error' && (
-                  <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        installProgress.status === 'ready' ? 'bg-emerald-400' : 'bg-[#00d8ff]'
-                      }`}
-                      style={{ width: `${Math.max(4, Math.min(100, installProgress.percent))}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
 
-            {/* Simple Auto-Check Preference */}
-            <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-[11px] text-[#b7bfd1] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  data-testid="update-center-autocheck-checkbox"
-                  disabled={isSavingConfig}
-                  checked={autoCheckInput}
-                  onChange={(e) => void handleToggleAutoCheck(e.target.checked)}
-                  className="rounded border-white/20 bg-[#111520] text-[#00d8ff] focus:ring-[#00d8ff]"
-                />
-                <span>Ask automatically when a new update is released</span>
-              </label>
-            </div>
-          </div>
-
-          {/* Per-Version Release History & Changelog */}
-          <section
-            data-testid="update-center-changelog-list"
-            className="rounded-lg bg-[#090c13] border border-[rgba(234,241,255,0.1)] overflow-hidden"
-          >
-            <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-[#121622] border-b border-[rgba(234,241,255,0.08)]">
-              <div className="flex items-center gap-2">
-                <FileText className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                <h3 className="text-xs font-semibold text-[#f5f5f8]">
-                  Release History &amp; Changelog
-                </h3>
-              </div>
-              <span className="text-[10.5px] font-mono text-[#8d96aa]">
-                {changelogEntries.length} version{changelogEntries.length === 1 ? '' : 's'}
-              </span>
-            </div>
-
-            <div className="divide-y divide-[rgba(234,241,255,0.07)] max-h-[260px] overflow-y-auto studio-scroll">
-              {changelogEntries.map((entry, idx) => {
-                const isExpanded = expandedVersions[entry.version] ?? idx < 2;
-                const isInstalled = entry.version === appVersion;
-                const isLatestAvailable =
-                  hasGithubUpdate && entry.version === serverUpdate.latestVersion;
-                const dateLabel = formatReleaseDate(entry.date);
-
-                return (
-                  <div key={`${entry.version}-${idx}`} className="px-4 py-3">
-                    <button
-                      type="button"
-                      onClick={() => toggleChangelogVersion(entry.version, isExpanded)}
-                      className="w-full flex items-center justify-between gap-2 text-left group"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        {isExpanded ? (
-                          <ChevronDown className="w-3.5 h-3.5 text-[#8d96aa] shrink-0" aria-hidden="true" />
+                {installProgress.status !== 'idle' && (
+                  <div
+                    data-testid="update-center-progress"
+                    className={`p-3 rounded-[3px] border space-y-2 ${
+                      installProgress.status === 'error'
+                        ? 'bg-red-500/10 border-red-400/35 text-red-200'
+                        : installProgress.status === 'ready'
+                          ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
+                          : 'bg-[var(--studio-panel)] border-[#2680eb]/45 text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        {installProgress.status === 'error' ? (
+                          <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0" aria-hidden="true" />
+                        ) : installProgress.status === 'ready' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                         ) : (
-                          <ChevronRight className="w-3.5 h-3.5 text-[#8d96aa] shrink-0" aria-hidden="true" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4da6ff] shrink-0" aria-hidden="true" />
                         )}
-                        <span className="font-mono text-xs font-semibold text-[#f5f5f8] group-hover:text-[#00d8ff] transition-colors">
-                          v{entry.version}
-                        </span>
-                        {isLatestAvailable && (
-                          <span className="text-[10px] font-semibold text-[#00d8ff] px-1.5 py-0.5 rounded bg-[#00d8ff]/15 border border-[#00d8ff]/35">
-                            New Update
-                          </span>
-                        )}
-                        {isInstalled && (
-                          <span className="text-[10px] font-medium text-emerald-300 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-400/25">
-                            Installed
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10.5px] font-mono text-[#8d96aa] shrink-0">
-                        {dateLabel || (entry.source === 'github' ? 'GitHub Release' : 'Bundled')}
+                        <span>{installProgress.message}</span>
                       </span>
-                    </button>
-
-                    {isExpanded && (
-                      <div className="mt-2.5 pl-5 space-y-2.5">
-                        {entry.sections.length > 0 ? (
-                          entry.sections.map((section, sIdx) => (
-                            <div key={sIdx} className="space-y-1">
-                              <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#98a1b5]">
-                                {section.heading}
-                              </div>
-                              <ul className="space-y-1 text-[11px] text-[#cbd3e3] leading-relaxed list-disc pl-4">
-                                {section.items.map((item, iIdx) => (
-                                  <li key={iIdx}>{item}</li>
-                                ))}
-                              </ul>
-                            </div>
-                          ))
-                        ) : (
-                          <p className="text-[11px] text-[#cbd3e3] leading-relaxed">
-                            {entry.rawNotes || 'Maintenance update and stability improvements.'}
-                          </p>
-                        )}
-
-                        {entry.changelogUrl && (
-                          <a
-                            href={entry.changelogUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[10.5px] text-[#00d8ff] hover:underline"
-                          >
-                            <span>Full release notes on GitHub</span>
-                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          </a>
-                        )}
+                      {installProgress.status !== 'error' && (
+                        <span className="font-mono tabular-nums text-[10.5px]">
+                          {installProgress.percent}%
+                        </span>
+                      )}
+                    </div>
+                    {installProgress.status !== 'error' && (
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            installProgress.status === 'ready' ? 'bg-emerald-400' : 'bg-[#2680eb]'
+                          }`}
+                          style={{ width: `${Math.max(4, Math.min(100, installProgress.percent))}%` }}
+                        />
                       </div>
                     )}
                   </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Collapsed Advanced: Custom Update Source (Zero-Config by Default) */}
-          <div className="rounded-lg bg-[#090c13] border border-[rgba(234,241,255,0.09)] overflow-hidden">
-            <button
-              type="button"
-              data-testid="update-center-advanced-toggle"
-              onClick={() => setShowAdvancedSource((v) => !v)}
-              className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left text-[11px] text-[#98a1b5] hover:text-[#f5f5f8] hover:bg-white/[0.02] transition-colors"
-            >
-              <span className="inline-flex items-center gap-2 font-medium">
-                <GitBranch className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                <span>Advanced: Change Update Repository</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-mono text-[#7c8599]">
-                <span>{usingBuiltInRepo ? 'Built-in' : 'Custom'}</span>
-                {showAdvancedSource ? (
-                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
-              </span>
-            </button>
 
-            {showAdvancedSource && (
-              <form
-                onSubmit={handleSaveCustomSource}
-                className="px-4 pb-4 pt-2 border-t border-[rgba(234,241,255,0.08)] space-y-3"
-              >
-                <p className="text-[11px] text-[#98a1b5] leading-relaxed">
-                  The official repository (<span className="font-mono text-[#cbd3e3]">{builtInRepo}</span>) is built straight into the app—you do not need to change this unless you publish from a custom fork.
-                </p>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    id="github-repo-input"
-                    data-testid="update-center-repo-input"
-                    type="text"
-                    value={repoInput}
-                    onChange={(e) => setRepoInput(e.target.value)}
-                    placeholder={builtInRepo}
-                    className="flex-1 px-3 py-1.5 rounded-md bg-[#111520] border border-[rgba(234,241,255,0.14)] text-xs text-[#f5f5f8] placeholder-[#6f788c] focus:outline-none focus:border-[#00d8ff]"
-                  />
-                  <button
-                    type="submit"
-                    data-testid="update-center-save-repo-btn"
-                    disabled={isSavingConfig}
-                    className="px-3 py-1.5 rounded-md bg-[#1d2536] hover:bg-[#263147] border border-[rgba(234,241,255,0.16)] text-xs font-medium text-[#f5f5f8] disabled:opacity-50 transition-colors whitespace-nowrap"
-                  >
-                    {isSavingConfig ? 'Saving...' : 'Save & Check'}
-                  </button>
+                <div className="pt-2 border-t border-[var(--studio-border)] flex items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-[11px] text-[var(--studio-ink-secondary)] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      data-testid="update-center-autocheck-checkbox"
+                      disabled={isSavingConfig}
+                      checked={autoCheckInput}
+                      onChange={(e) => void handleToggleAutoCheck(e.target.checked)}
+                      className="rounded border-[var(--studio-border-strong)] bg-[var(--studio-panel)]"
+                    />
+                    <span>Ask automatically when a new update is released</span>
+                  </label>
                 </div>
+              </div>
 
-                {!usingBuiltInRepo && (
-                  <button
-                    type="button"
-                    data-testid="update-center-reset-repo-btn"
-                    disabled={isSavingConfig}
-                    onClick={() => void handleResetBuiltInSource()}
-                    className="inline-flex items-center gap-1.5 text-[11px] text-[#00d8ff] hover:underline disabled:opacity-50"
+              {/* Collapsed Advanced: Custom Update Source */}
+              <div className="rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-hidden">
+                <button
+                  type="button"
+                  data-testid="update-center-advanced-toggle"
+                  onClick={() => setShowAdvancedSource((v) => !v)}
+                  className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left text-[11px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/40"
+                >
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <GitBranch className="w-3.5 h-3.5 text-[#4da6ff]" aria-hidden="true" />
+                    <span>Advanced: Change Update Repository</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-mono">
+                    <span>{usingBuiltInRepo ? 'Built-in' : 'Custom'}</span>
+                    {showAdvancedSource ? (
+                      <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+
+                {showAdvancedSource && (
+                  <form
+                    onSubmit={handleSaveCustomSource}
+                    className="px-4 pb-4 pt-2 border-t border-[var(--studio-border)] space-y-3"
                   >
-                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    <span>Reset to Built-In Repository ({builtInRepo})</span>
-                  </button>
+                    <p className="text-[11px] text-[var(--studio-ink-muted)] leading-relaxed">
+                      The official repository (<span className="font-mono text-[var(--studio-ink)]">{builtInRepo}</span>) is built straight into the app.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="github-repo-input"
+                        data-testid="update-center-repo-input"
+                        type="text"
+                        value={repoInput}
+                        onChange={(e) => setRepoInput(e.target.value)}
+                        placeholder={builtInRepo}
+                        className="flex-1 px-3 py-1.5 rounded-[3px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[#2680eb]"
+                      />
+                      <button
+                        type="submit"
+                        data-testid="update-center-save-repo-btn"
+                        disabled={isSavingConfig}
+                        className="px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-xs font-medium text-[var(--studio-ink)] disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {isSavingConfig ? 'Saving...' : 'Save & Check'}
+                      </button>
+                    </div>
+                    {!usingBuiltInRepo && (
+                      <button
+                        type="button"
+                        data-testid="update-center-reset-repo-btn"
+                        disabled={isSavingConfig}
+                        onClick={() => void handleResetBuiltInSource()}
+                        className="inline-flex items-center gap-1.5 text-[11px] text-[#4da6ff] hover:underline disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        <span>Reset to Built-In Repository ({builtInRepo})</span>
+                      </button>
+                    )}
+                  </form>
                 )}
-              </form>
-            )}
-          </div>
+              </div>
 
-          {configError && (
-            <p
-              data-testid="update-center-config-error"
-              className="text-[11px] text-red-300 flex items-center gap-1.5 px-1"
-            >
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{configError}</span>
-            </p>
+              {configError && (
+                <p
+                  data-testid="update-center-config-error"
+                  className="text-[11px] text-red-300 flex items-center gap-1.5 px-1"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{configError}</span>
+                </p>
+              )}
+
+              {savedNotice && (
+                <p
+                  data-testid="update-center-saved-notice"
+                  className="text-[11px] text-emerald-300 flex items-center gap-1.5 px-1"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{savedNotice}</span>
+                </p>
+              )}
+
+              <div className="flex items-start gap-2 text-[10.5px] text-[var(--studio-ink-muted)] px-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  Downloads are verified against official HTTPS GitHub Releases and checked for valid Windows installer headers before launching.
+                </span>
+              </div>
+            </div>
           )}
-
-          {savedNotice && (
-            <p
-              data-testid="update-center-saved-notice"
-              className="text-[11px] text-emerald-300 flex items-center gap-1.5 px-1"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{savedNotice}</span>
-            </p>
-          )}
-
-          <div className="flex items-start gap-2 text-[10.5px] text-[#8d96aa] px-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>
-              Downloads are verified against official HTTPS GitHub Releases and checked for valid Windows installer headers before launching.
-            </span>
-          </div>
         </div>
       </div>
     </div>
