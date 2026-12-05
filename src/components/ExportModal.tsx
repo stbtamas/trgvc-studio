@@ -30,6 +30,7 @@ import { ExportFormatPanel } from './export-modal/ExportFormatPanel';
 import { MemoryGuardPanel } from './export-modal/MemoryGuardPanel';
 import { ExportDeliveryOptimizerCard } from './export-modal/ExportDeliveryOptimizerCard';
 import { StillFrameExportView } from './export-modal/StillFrameExportView';
+import { StudioModuleIcon } from './StudioModuleIcon';
 import {
   EXPORT_STUDIO_TABS,
   resolveInitialExportStudioTab,
@@ -3399,10 +3400,10 @@ export function ExportModal({
         data-testid="export-modal-shell"
         className={shellClasses}
       >
-        {/* UNIFIED ADOBE EXPORT STUDIO HEADER: Ex Badge + 4-Destination Switcher */}
+        {/* UNIFIED TRGVC EXPORT STUDIO HEADER */}
         <div className="px-4 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="adobe-badge adobe-badge-ex w-5 h-5 text-[10px]" aria-hidden="true">Ex</span>
+            <StudioModuleIcon kind="export" size="sm" />
             <h2
               id="export-modal-title"
               className="text-[13px] font-semibold text-[var(--studio-ink)] whitespace-nowrap"
@@ -3410,7 +3411,7 @@ export function ExportModal({
               Export Studio
             </h2>
             <span className="hidden lg:inline text-[10.5px] text-[var(--studio-ink-muted)] font-mono whitespace-nowrap">
-              · Media Encoder
+              · Render Engine
             </span>
           </div>
 

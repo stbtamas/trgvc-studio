@@ -58,6 +58,7 @@ import {
   type TrgvcDesktopWindowState,
 } from '../utils/desktopBridge';
 import { GPU_PERFORMANCE_PROFILES } from '../utils/gpuResourceOptimizer';
+import { StudioModuleIcon, type StudioModuleIconKind } from './StudioModuleIcon';
 import { dispatchResetAllPanelLayouts } from '../utils/panelLayout';
 import {
   STUDIO_SURFACE_THEMES,
@@ -306,16 +307,14 @@ export function TopHeader({
   const primarySections: Array<{
     id: StudioPrimarySection;
     label: string;
-    code: string;
-    badgeClass: string;
+    iconKind: StudioModuleIconKind;
     shortcut: string;
-    icon: typeof Music2;
   }> = [
-    { id: 'audio', label: 'Audio', code: 'Au', badgeClass: 'adobe-badge-au', shortcut: 'Alt+1', icon: Music2 },
-    { id: 'video', label: 'Video', code: 'Pr', badgeClass: 'adobe-badge-pr', shortcut: 'Alt+2', icon: Clapperboard },
-    { id: 'picture', label: 'Photo', code: 'Ps', badgeClass: 'adobe-badge-ps', shortcut: 'Alt+3', icon: Aperture },
-    { id: 'ai', label: 'AI Lab', code: 'Ai', badgeClass: 'adobe-badge-ai', shortcut: 'Alt+4', icon: Wand2 },
-    { id: 'export', label: 'Export', code: 'Ex', badgeClass: 'adobe-badge-ex', shortcut: 'Alt+5', icon: Film },
+    { id: 'audio', label: 'Audio', iconKind: 'audio', shortcut: 'Alt+1' },
+    { id: 'video', label: 'Video', iconKind: 'video', shortcut: 'Alt+2' },
+    { id: 'picture', label: 'Photo', iconKind: 'photo', shortcut: 'Alt+3' },
+    { id: 'ai', label: 'AI Lab', iconKind: 'ai', shortcut: 'Alt+4' },
+    { id: 'export', label: 'Export', iconKind: 'export', shortcut: 'Alt+5' },
   ];
 
   return (
@@ -1381,12 +1380,7 @@ export function TopHeader({
                     : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/50'
                 }`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`adobe-badge ${sec.badgeClass} w-[17px] h-[17px] text-[9px]`}
-                >
-                  {sec.code}
-                </span>
+                <StudioModuleIcon kind={sec.iconKind} size="xs" />
                 <span>{sec.label}</span>
                 {active && (
                   <span

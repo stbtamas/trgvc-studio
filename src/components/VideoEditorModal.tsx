@@ -42,6 +42,7 @@ import {
   X,
 } from 'lucide-react';
 import { PanelResizeHandle } from './PanelResizeHandle';
+import { StudioModuleIcon } from './StudioModuleIcon';
 import {
   DEFAULT_STUDIO_PANEL_LAYOUT,
   PANEL_LAYOUT_RESET_EVENT,
@@ -5118,7 +5119,7 @@ export function VideoEditorModal({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="adobe-badge adobe-badge-ae" aria-hidden="true">Ae</span>
+                      <StudioModuleIcon kind="motion" size="sm" />
                       <div className="min-w-0">
                         <h4 className="text-[11px] font-semibold text-[var(--studio-ink)] truncate">
                           After Effects Optical &amp; Lens FX ({VIDEO_VFX_PRESETS.length})

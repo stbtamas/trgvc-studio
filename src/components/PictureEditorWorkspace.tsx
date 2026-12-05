@@ -44,6 +44,7 @@ import {
   type PhotoCompositionGuide,
   type PhotoEditSnapshot,
 } from '../utils/proEditEngine';
+import { StudioModuleIcon } from './StudioModuleIcon';
 import {
   applyLocalSuperResSharpenRgba,
   applyPhotoPresetWithStrength,
@@ -4288,9 +4289,9 @@ export function PictureEditorWorkspace({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="adobe-badge adobe-badge-ps" aria-hidden="true">Ps</span>
+                    <StudioModuleIcon kind="photo" size="sm" />
                     <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                      Photoshop Filter Gallery
+                      Filter Gallery
                     </h3>
                   </div>
                   <button

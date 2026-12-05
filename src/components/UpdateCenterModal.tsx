@@ -29,6 +29,7 @@ import {
   formatChangelogAsMarkdown,
   type ChangelogCategoryFilter,
 } from '../utils/proEditEngine';
+import { TrgvcBrandMark } from './TrgvcBrandMark';
 import type { ServerUpdateStatus, UpdateInstallProgress } from '../utils/usePWAInstall';
 
 interface UpdateCenterModalProps {
@@ -229,9 +230,7 @@ export function UpdateCenterModal({
         {/* Adobe Workstation Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="adobe-badge adobe-badge-pr w-6 h-6 text-[10.5px]" aria-hidden="true">
-              TR
-            </span>
+            <TrgvcBrandMark size="sm" showWordmark={false} />
             <div className="min-w-0">
               <h2 id="update-center-title" className="text-[13px] font-semibold text-[var(--studio-ink)] truncate">
                 Changelog &amp; Software Updates

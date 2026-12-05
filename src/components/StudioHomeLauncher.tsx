@@ -34,6 +34,7 @@ import {
   type StudioSurfaceThemeId,
 } from '../utils/studioOmni1000';
 import type { AuthModalMode } from './AuthModal';
+import { StudioModuleIcon, type StudioModuleIconKind } from './StudioModuleIcon';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
 
 export type StudioLaunchTarget =
@@ -380,65 +381,71 @@ export function StudioHomeLauncher({
               </button>
             </div>
 
-            {/* Adobe Apps Quick Switcher */}
+            {/* Studio Workspaces Quick Switcher */}
             <div className="pt-3 border-t border-[var(--studio-border)] space-y-1">
               <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
                 Workspaces
               </div>
-              {[
-                {
-                  code: 'Pr',
-                  badgeClass: 'adobe-badge-pr',
-                  label: 'Video Editor',
-                  meta: 'NLE',
-                  onClick: () => onLaunch({ section: 'video', videoSubMode: 'editor' }),
-                },
-                {
-                  code: 'Ae',
-                  badgeClass: 'adobe-badge-ae',
-                  label: 'Motion & Visualizer',
-                  meta: 'FX',
-                  onClick: () => onLaunch({ section: 'video', videoSubMode: 'visualizer' }),
-                },
-                {
-                  code: 'Ps',
-                  badgeClass: 'adobe-badge-ps',
-                  label: 'Photo Darkroom',
-                  meta: 'RAW',
-                  onClick: () => onLaunch({ section: 'picture' }),
-                },
-                {
-                  code: 'Au',
-                  badgeClass: 'adobe-badge-au',
-                  label: 'Audio Mastering',
-                  meta: 'DSP',
-                  onClick: () => onLaunch({ section: 'audio' }),
-                },
-                {
-                  code: 'Ex',
-                  badgeClass: 'adobe-badge-ex',
-                  label: 'Export Studio',
-                  meta: 'ALL',
-                  onClick: () => onLaunch({ section: 'export' }),
-                },
-                {
-                  code: 'Ai',
-                  badgeClass: 'adobe-badge-ai',
-                  label: 'AI Creative Lab',
-                  meta: 'GEN',
-                  onClick: () => onLaunch({ section: 'ai' }),
-                },
-              ].map((item) => (
+              {(
+                [
+                  {
+                    id: 'video',
+                    iconKind: 'video',
+                    label: 'Video Editor',
+                    meta: 'NLE',
+                    onClick: () => onLaunch({ section: 'video', videoSubMode: 'editor' }),
+                  },
+                  {
+                    id: 'motion',
+                    iconKind: 'motion',
+                    label: 'Motion & Visualizer',
+                    meta: 'FX',
+                    onClick: () => onLaunch({ section: 'video', videoSubMode: 'visualizer' }),
+                  },
+                  {
+                    id: 'photo',
+                    iconKind: 'photo',
+                    label: 'Photo Darkroom',
+                    meta: 'RAW',
+                    onClick: () => onLaunch({ section: 'picture' }),
+                  },
+                  {
+                    id: 'audio',
+                    iconKind: 'audio',
+                    label: 'Audio Mastering',
+                    meta: 'DSP',
+                    onClick: () => onLaunch({ section: 'audio' }),
+                  },
+                  {
+                    id: 'export',
+                    iconKind: 'export',
+                    label: 'Export Studio',
+                    meta: 'ALL',
+                    onClick: () => onLaunch({ section: 'export' }),
+                  },
+                  {
+                    id: 'ai',
+                    iconKind: 'ai',
+                    label: 'AI Creative Lab',
+                    meta: 'GEN',
+                    onClick: () => onLaunch({ section: 'ai' }),
+                  },
+                ] satisfies Array<{
+                  id: string;
+                  iconKind: StudioModuleIconKind;
+                  label: string;
+                  meta: string;
+                  onClick: () => void;
+                }>
+              ).map((item) => (
                 <button
-                  key={item.code}
+                  key={item.id}
                   type="button"
                   onClick={item.onClick}
                   className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-[3px] text-left hover:bg-[var(--studio-hover)] transition-colors"
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
-                    <span className={`adobe-badge ${item.badgeClass} w-5 h-5 text-[10px]`}>
-                      {item.code}
-                    </span>
+                    <StudioModuleIcon kind={item.iconKind} size="sm" />
                     <span className="text-xs font-medium text-[var(--studio-ink)] truncate">
                       {item.label}
                     </span>
@@ -572,23 +579,23 @@ export function StudioHomeLauncher({
               )}
             </div>
 
-            {/* 5 Authentic Adobe-Style Docked Workspace Tiles */}
+            {/* 5 Docked TRGVC Studio Workspace Tiles */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {/* 1. VIDEO STUDIO (Pr) */}
+              {/* 1. VIDEO STUDIO */}
               <article
                 data-testid="home-card-video"
                 className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden"
               >
                 <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="adobe-badge adobe-badge-pr w-6 h-6 text-[11px]">Pr</span>
+                    <StudioModuleIcon kind="video" size="md" />
                     <h2 className="text-xs font-semibold text-[var(--studio-ink)]">Video Editor</h2>
                   </div>
                   <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+2</span>
                 </div>
                 <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
                   <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Multi-track NLE timeline, 36 stackable After Effects &amp; Premiere lens filters, Lumetri scopes, transitions, and Chroma Key.
+                    Multi-track NLE timeline, 36 stackable Optical &amp; Lens VFX presets, Lumetri scopes, transitions, and Chroma Key.
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
                     <button
@@ -604,30 +611,30 @@ export function StudioHomeLauncher({
                       type="button"
                       data-testid="home-launch-video-visualizer"
                       onClick={() => onLaunch({ section: 'video', videoSubMode: 'visualizer' })}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
-                      <span className="adobe-badge adobe-badge-ae w-4 h-4 text-[8px]">Ae</span>
+                      <StudioModuleIcon kind="motion" size="xs" variant="glyph" />
                       <span>Song &amp; Visualizer</span>
                     </button>
                   </div>
                 </div>
               </article>
 
-              {/* 2. PHOTO STUDIO (Ps) */}
+              {/* 2. PHOTO STUDIO */}
               <article
                 data-testid="home-card-photo"
                 className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden"
               >
                 <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="adobe-badge adobe-badge-ps w-6 h-6 text-[11px]">Ps</span>
+                    <StudioModuleIcon kind="photo" size="md" />
                     <h2 className="text-xs font-semibold text-[var(--studio-ink)]">Photo Studio</h2>
                   </div>
                   <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+3</span>
                 </div>
                 <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
                   <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Photoshop darkroom with 8-Band HSL, RGB curves, layers, Filter Gallery (Radial/Motion Blur, Light Leaks, Emboss, Mosaic), and 4K AI Upscale.
+                    Darkroom engine with 8-Band HSL, RGB curves, layers, Filter Gallery (Radial/Motion Blur, Light Leaks, Emboss, Mosaic), and 4K AI Upscale.
                   </p>
                   <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
                     <button
@@ -636,7 +643,7 @@ export function StudioHomeLauncher({
                       onClick={() => onLaunch({ section: 'picture' })}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
-                      <Aperture className="w-3 h-3 text-[#31a8ff]" aria-hidden="true" />
+                      <StudioModuleIcon kind="photo" size="xs" variant="glyph" />
                       <span>Open Photo Studio</span>
                       <ArrowRight className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -644,14 +651,14 @@ export function StudioHomeLauncher({
                 </div>
               </article>
 
-              {/* 3. UNIFIED EXPORT STUDIO (Ex) */}
+              {/* 3. UNIFIED EXPORT STUDIO */}
               <article
                 data-testid="home-card-export"
                 className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden"
               >
                 <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="adobe-badge adobe-badge-ex w-6 h-6 text-[11px]">Ex</span>
+                    <StudioModuleIcon kind="export" size="md" />
                     <h2 className="text-xs font-semibold text-[var(--studio-ink)]">Unified Export Studio</h2>
                   </div>
                   <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+5</span>
@@ -667,7 +674,7 @@ export function StudioHomeLauncher({
                       onClick={() => onLaunch({ section: 'export' })}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
-                      <Download className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                      <StudioModuleIcon kind="export" size="xs" variant="glyph" />
                       <span>Open Export Studio</span>
                       <ArrowRight className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -675,14 +682,14 @@ export function StudioHomeLauncher({
                 </div>
               </article>
 
-              {/* 4. AUDIO STUDIO (Au) */}
+              {/* 4. AUDIO STUDIO */}
               <article
                 data-testid="home-card-audio"
                 className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden"
               >
                 <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="adobe-badge adobe-badge-au w-6 h-6 text-[11px]">Au</span>
+                    <StudioModuleIcon kind="audio" size="md" />
                     <h2 className="text-xs font-semibold text-[var(--studio-ink)]">Audio Studio</h2>
                   </div>
                   <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+1</span>
@@ -698,7 +705,7 @@ export function StudioHomeLauncher({
                       onClick={() => onLaunch({ section: 'audio' })}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
-                      <Music2 className="w-3 h-3 text-[#00e4bb]" aria-hidden="true" />
+                      <StudioModuleIcon kind="audio" size="xs" variant="glyph" />
                       <span>Open Audio Studio</span>
                     </button>
                     <button
@@ -714,14 +721,14 @@ export function StudioHomeLauncher({
                 </div>
               </article>
 
-              {/* 5. AI CREATIVE LAB (Ai) */}
+              {/* 5. AI CREATIVE LAB */}
               <article
                 data-testid="home-card-ai"
                 className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden md:col-span-2 lg:col-span-2"
               >
                 <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="adobe-badge adobe-badge-ai w-6 h-6 text-[11px]">Ai</span>
+                    <StudioModuleIcon kind="ai" size="md" />
                     <h2 className="text-xs font-semibold text-[var(--studio-ink)]">AI Creative Lab &amp; Production Utilities</h2>
                   </div>
                   <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+4</span>
@@ -737,7 +744,7 @@ export function StudioHomeLauncher({
                       onClick={() => onLaunch({ section: 'ai' })}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
-                      <Wand2 className="w-3 h-3 text-[#ff9a00]" aria-hidden="true" />
+                      <StudioModuleIcon kind="ai" size="xs" variant="glyph" />
                       <span>Open AI Lab</span>
                       <ArrowRight className="w-3 h-3" aria-hidden="true" />
                     </button>

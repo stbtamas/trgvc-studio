@@ -22,6 +22,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { SafeAreaGuideMode } from '../types';
+import { StudioModuleIcon } from './StudioModuleIcon';
 import type { StudioPrimarySection } from './TopHeader';
 
 interface AdobeToolRailProps {
@@ -119,7 +120,7 @@ export function AdobeToolRail({
           aria-label="Switch to Audio Studio"
           className={toolBtn(activeSection === 'audio')}
         >
-          <Music2 className="w-3.5 h-3.5" aria-hidden="true" />
+          <StudioModuleIcon kind="audio" size="sm" variant="glyph" />
         </button>
 
         <button
@@ -130,7 +131,7 @@ export function AdobeToolRail({
           aria-label="Switch to Video Studio"
           className={toolBtn(activeSection === 'video')}
         >
-          <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
+          <StudioModuleIcon kind="video" size="sm" variant="glyph" />
         </button>
 
         <button
@@ -141,7 +142,7 @@ export function AdobeToolRail({
           aria-label="Switch to Photo Studio"
           className={toolBtn(activeSection === 'picture')}
         >
-          <Aperture className="w-3.5 h-3.5" aria-hidden="true" />
+          <StudioModuleIcon kind="photo" size="sm" variant="glyph" />
         </button>
 
         <button
@@ -152,7 +153,7 @@ export function AdobeToolRail({
           aria-label="Switch to AI Creative Lab"
           className={toolBtn(activeSection === 'ai')}
         >
-          <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
+          <StudioModuleIcon kind="ai" size="sm" variant="glyph" />
         </button>
 
         <button
@@ -163,7 +164,7 @@ export function AdobeToolRail({
           aria-label="Switch to Export Studio"
           className={toolBtn(activeSection === 'export')}
         >
-          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+          <StudioModuleIcon kind="export" size="sm" variant="glyph" />
         </button>
 
         {activeSection === 'video' && videoSubMode === 'visualizer' && (

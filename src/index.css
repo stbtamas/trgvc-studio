@@ -795,54 +795,13 @@ canvas[data-testid='visualizer-canvas'] {
   background-color: var(--studio-accent);
 }
 
-/* Authentic Adobe CC 2-letter studio badges (Pr, Ae, Ps, Au, Ex, Ai) */
-.adobe-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1;
-  border-radius: 3px;
-  user-select: none;
-  flex-shrink: 0;
-}
-
-.adobe-badge-pr {
-  background-color: #00005b;
-  color: #9999ff;
-  border: 1px solid rgba(153, 153, 255, 0.45);
-}
-
-.adobe-badge-ae {
-  background-color: #0d004d;
-  color: #b5a3ff;
-  border: 1px solid rgba(181, 163, 255, 0.45);
-}
-
-.adobe-badge-ps {
-  background-color: #001e36;
-  color: #31a8ff;
-  border: 1px solid rgba(49, 168, 255, 0.48);
-}
-
-.adobe-badge-au {
-  background-color: #002629;
-  color: #00e4bb;
-  border: 1px solid rgba(0, 228, 187, 0.45);
-}
-
-.adobe-badge-ex {
-  background-color: #091d38;
-  color: #4da6ff;
-  border: 1px solid rgba(77, 166, 255, 0.5);
-}
-
-.adobe-badge-ai {
-  background-color: #331400;
-  color: #ff9a00;
-  border: 1px solid rgba(255, 154, 0, 0.48);
+/* Original TRGVC Studio machined module icon housing */
+.studio-module-icon {
+  border-width: 1px;
+  border-style: solid;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .adobe-param-num {

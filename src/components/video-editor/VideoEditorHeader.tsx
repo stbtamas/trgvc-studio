@@ -1,4 +1,5 @@
 import { Clapperboard, Clock, Download, FolderOpen, Frame, Loader2, Upload, X } from 'lucide-react';
+import { StudioModuleIcon } from '../StudioModuleIcon';
 import type {
   VideoNleActionId,
   VideoTitleOverlaySettings,
@@ -62,9 +63,9 @@ export function VideoEditorHeader({
 }: VideoEditorHeaderProps) {
   return (
     <header className="h-10 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
-      {/* Left: Premiere Pro Sequence Title */}
+      {/* Left: Video Sequence Title */}
       <div className="flex items-center gap-2 min-w-0">
-        <span className="adobe-badge adobe-badge-pr" aria-hidden="true">Pr</span>
+        <StudioModuleIcon kind="video" size="sm" />
         <span className="sr-only">
           <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
         </span>
