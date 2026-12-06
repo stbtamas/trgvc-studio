@@ -176,7 +176,7 @@ All Video NLE editing, Broadcast Scopes, Keyframes, Photo Darkroom tools, Audio 
 ### Build, Type-Check & Test Commands
 ```bash
 npm run lint           # TypeScript type-check (tsc --noEmit)
-npm test               # Run full automated unit test suite (node:test via tsx)
+npm test               # Run full cross-platform unit test suite (Windows/macOS/Linux, node:test via tsx)
 npm run build          # Production web + desktop server build
 npm run build:setup-exe # Build native Windows NSIS installer (release/setup.exe)
 ```

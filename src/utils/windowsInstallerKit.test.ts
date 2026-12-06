@@ -215,6 +215,10 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.match(workflowYml, /runs-on:\s*windows-latest/);
   assert.match(workflowYml, /npm run lint/);
   assert.match(workflowYml, /npm test/);
+  assert.ok(
+    workflowYml.indexOf('npm test') < workflowYml.indexOf('prepare-release-build.mjs'),
+    'npm test should run on clean source before prepare-release-build.mjs stamps release version mutations'
+  );
   assert.match(workflowYml, /npm run build:setup-exe/);
   assert.match(workflowYml, /actions\/checkout@v7/);
   assert.match(workflowYml, /actions\/setup-node@v7/);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -189,7 +189,14 @@ test('buildFfmpegXfadeFilterGraph executes feathered Wave + Constant-Power audio
   assert.equal(graph.videoOutLabel, '[vout]');
   assert.equal(graph.audioOutLabel, '[aout]');
 
-  // End-to-end real FFmpeg A+V render test (PCM lossless intermediate segments -> Wave xfade + qsin acrossfade)
+  // End-to-end real FFmpeg A+V render test (only when ffmpeg & ffprobe binaries are available on PATH)
+  const hasFfmpeg =
+    spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0 &&
+    spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
+  if (!hasFfmpeg) {
+    return;
+  }
+
   const stamp = `${process.pid}-${Date.now()}`;
   const seg1 = join(tmpdir(), `trgvc-wave-seg1-${stamp}.mkv`);
   const seg2 = join(tmpdir(), `trgvc-wave-seg2-${stamp}.mkv`);
@@ -309,14 +316,25 @@ test('buildFfmpegXfadeFilterGraph executes feathered Wave + Constant-Power audio
     // Measure Clip 1 baseline RMS (0.2s..1.0s) vs Wave crossfade midpoint (1.3s..2.0s)
     // Constant-Power qsin crossfade must hold flat loudness within 2.5 dB of baseline (no -6 dB dip, no silence hole, no clipping)
     const measureVolume = (startSec: string, durSec: string) => {
-      const out = execFileSync(
-        'sh',
+      const res = spawnSync(
+        'ffmpeg',
         [
-          '-c',
-          `ffmpeg -hide_banner -ss ${startSec} -t ${durSec} -i "${outMp4}" -af volumedetect -f null - 2>&1`,
+          '-hide_banner',
+          '-ss',
+          startSec,
+          '-t',
+          durSec,
+          '-i',
+          outMp4,
+          '-af',
+          'volumedetect',
+          '-f',
+          'null',
+          '-',
         ],
         { encoding: 'utf8', timeout: 10000 }
       );
+      const out = `${res.stdout || ''}\n${res.stderr || ''}`;
       const meanMatch = out.match(/mean_volume:\s*(-?[0-9.]+)\s*dB/);
       const maxMatch = out.match(/max_volume:\s*(-?[0-9.]+)\s*dB/);
       assert.ok(meanMatch && maxMatch, `Expected volumedetect metrics, got: ${out}`);

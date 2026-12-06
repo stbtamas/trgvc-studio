@@ -778,6 +778,7 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
       {
         heading: 'Fixed',
         items: [
+          'Fixed Windows GitHub Actions unit test failures by running lint and unit tests before version stamping and making FFmpeg/version test checks cross-platform.',
           'Fixed GitHub Actions setup-node failure when package-lock.json is not committed by caching npm and Electron via lockfile-safe actions/cache@v6 keyed on package.json.',
           'Fixed harsh audio chops, premature Clip 1 cutoffs, and double deck reloads when playing through Wave and other cut transitions.',
           'Eliminated AAC encoder priming silence glitches on multi-clip transition exports by switching intermediate segment audio to zero-delay PCM.',

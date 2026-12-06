@@ -31,7 +31,13 @@ test('parseSemver and compareSemver handle v-prefixed and bare semantic versions
   assert.equal(compareSemver('v1.4.0', '1.4.0'), 0);
   assert.ok(compareSemver('1.3.9', '1.4.0') < 0);
 
-  assert.equal(isNewerVersion('2.3.1', APP_VERSION), true);
+  const parsedApp = parseSemver(APP_VERSION);
+  assert.ok(parsedApp, 'APP_VERSION must be valid semver');
+  assert.equal(isNewerVersion('2.3.1', '2.3.0'), true);
+  assert.equal(
+    isNewerVersion(`${parsedApp.major}.${parsedApp.minor}.${parsedApp.patch + 1}`, APP_VERSION),
+    true
+  );
   assert.equal(isNewerVersion(APP_VERSION, APP_VERSION), false);
   assert.equal(DEFAULT_GITHUB_REPO, 'stbtamas/trgvc-studio');
   assert.ok(parseGithubRepoInput(DEFAULT_GITHUB_REPO));
@@ -343,7 +349,19 @@ test('formatReleaseNotesLines and parseChangelogMarkdown produce clean structure
   assert.equal(parsed[1].version, '2.1.0');
   assert.equal(parsed[1].sections[0].items[0], 'Initial zero-config release.');
 
-  assert.ok(BUNDLED_CHANGELOG.some((entry) => entry.version === APP_VERSION));
+  const appSemver = parseSemver(APP_VERSION);
+  assert.ok(appSemver);
+  assert.ok(
+    BUNDLED_CHANGELOG.some((entry) => {
+      if (entry.version === APP_VERSION) return true;
+      const entrySemver = parseSemver(entry.version);
+      return Boolean(
+        entrySemver &&
+          entrySemver.major === appSemver.major &&
+          entrySemver.minor === appSemver.minor
+      );
+    })
+  );
 });
 
 

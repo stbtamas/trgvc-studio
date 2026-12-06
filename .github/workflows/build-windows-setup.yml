@@ -40,10 +40,6 @@ jobs:
           restore-keys: |
             deps-electron-${{ runner.os }}-
 
-      - name: Stamp new version, built-in GitHub repo & release changelog
-        id: release_meta
-        run: node scripts/prepare-release-build.mjs
-
       - name: Install dependencies (including Electron & Electron Builder)
         run: npm install --include=dev --no-audit --no-fund
 
@@ -52,6 +48,10 @@ jobs:
 
       - name: Run automated unit test suite
         run: npm test
+
+      - name: Stamp new version, built-in GitHub repo & release changelog
+        id: release_meta
+        run: node scripts/prepare-release-build.mjs
 
       - name: Build production app & package native NSIS setup.exe
         run: npm run build:setup-exe
