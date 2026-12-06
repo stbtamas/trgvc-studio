@@ -209,11 +209,14 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.match(installPs1, /node_modules\\\.bin\\vite\.cmd/);
   assert.match(installPs1, /'--include=dev'/);
 
-  // GitHub Actions workflow runs Electron Builder on windows-latest and publishes release/setup.exe
+  // GitHub Actions workflow runs Electron Builder on windows-latest using Node 24-native actions and publishes release/setup.exe
   assert.match(workflowYml, /runs-on:\s*windows-latest/);
   assert.match(workflowYml, /npm run build:setup-exe/);
-  assert.match(workflowYml, /actions\/upload-artifact@v4/);
-  assert.match(workflowYml, /softprops\/action-gh-release@v2/);
+  assert.match(workflowYml, /actions\/checkout@v7/);
+  assert.match(workflowYml, /actions\/setup-node@v7/);
+  assert.match(workflowYml, /actions\/upload-artifact@v7/);
+  assert.match(workflowYml, /softprops\/action-gh-release@v3/);
+  assert.doesNotMatch(workflowYml, /actions\/(checkout|setup-node|upload-artifact)@v4|softprops\/action-gh-release@v2/);
   assert.match(workflowYml, /release\/setup\.exe/);
 });
 

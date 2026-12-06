@@ -113,7 +113,7 @@ test('sanitizeElectronUserAgentForGoogleAuth and sanitizeSecChUaForGoogleAuth re
 
 test('isAllowedGithubUpdateUrl and shouldSendGithubAuthHeader permit GitHub CDN redirects safely without leaking tokens', () => {
   assert.equal(
-    desktopSecurity.isAllowedGithubUpdateUrl('https://github.com/TRGVC/trgvc-studio/releases/download/v2.1.0/setup.exe'),
+    desktopSecurity.isAllowedGithubUpdateUrl('https://github.com/stbtamas/trgvc-studio/releases/download/v2.1.0/setup.exe'),
     true
   );
   assert.equal(
@@ -129,11 +129,11 @@ test('isAllowedGithubUpdateUrl and shouldSendGithubAuthHeader permit GitHub CDN 
     true
   );
   assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('https://evil-githubusercontent.com/setup.exe'), false);
-  assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('http://github.com/TRGVC/trgvc-studio'), false);
+  assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('http://github.com/stbtamas/trgvc-studio'), false);
   assert.equal(desktopSecurity.isAllowedGithubUpdateUrl('https://evil.example.com/setup.exe'), false);
 
-  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://github.com/TRGVC/trgvc-studio/releases/download/v2.1.0/setup.exe'), true);
-  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://api.github.com/repos/TRGVC/trgvc-studio/releases/latest'), true);
+  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://github.com/stbtamas/trgvc-studio/releases/download/v2.1.0/setup.exe'), true);
+  assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://api.github.com/repos/stbtamas/trgvc-studio/releases/latest'), true);
   assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://release-assets.githubusercontent.com/asset/123'), false);
   assert.equal(desktopSecurity.shouldSendGithubAuthHeader('https://objects.githubusercontent.com/asset/123'), false);
 });

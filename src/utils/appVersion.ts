@@ -1,5 +1,5 @@
 export const APP_VERSION = '2.3.0';
-export const DEFAULT_GITHUB_REPO = 'TRGVC/trgvc-studio';
+export const DEFAULT_GITHUB_REPO = 'stbtamas/trgvc-studio';
 
 export interface ChangelogSection {
   heading: string;
@@ -768,7 +768,9 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
       {
         heading: 'Changed',
         items: [
-          'Completed independent TRGVC Studio naming across every header, inspector tab, tooltip, preset library, landing page, and changelog entry with zero third-party Adobe branding.',
+          'Updated default GitHub repository and built-in Releases auto-updater source to stbtamas/trgvc-studio (https://github.com/stbtamas/trgvc-studio.git).',
+          'Upgraded the GitHub Actions Windows setup.exe release workflow to Node.js 24-native actions (actions/checkout@v7, actions/setup-node@v7, actions/upload-artifact@v7, softprops/action-gh-release@v3).',
+          'Completed independent TRGVC Studio naming across every header, inspector tab, tooltip, preset library, landing page, and changelog entry with zero third-party branding.',
           'Mounted both native GPU video decks inside the Program Monitor stage without display:none decode throttling for instant post-transition handoff.',
         ],
       },
@@ -782,7 +784,7 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
       },
     ],
     rawNotes:
-      'Dual-deck reload-free transition preview with Constant-Power audio crossfades, lossless PCM FFmpeg transition segments with quarter-sine acrossfade and soft peak limiting, 100% independent TRGVC Studio branding and icons, and refreshed v2.3.0 showcase artifacts.',
+      'Dual-deck reload-free transition preview with Constant-Power audio crossfades, lossless PCM FFmpeg transition segments with quarter-sine acrossfade and soft peak limiting, default GitHub updater switched to stbtamas/trgvc-studio with Node.js 24 CI actions, 100% independent TRGVC Studio branding and icons, and refreshed v2.3.0 showcase artifacts.',
   },
   {
     version: '2.2.0',

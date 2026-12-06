@@ -33,6 +33,7 @@ test('parseSemver and compareSemver handle v-prefixed and bare semantic versions
 
   assert.equal(isNewerVersion('2.3.1', APP_VERSION), true);
   assert.equal(isNewerVersion(APP_VERSION, APP_VERSION), false);
+  assert.equal(DEFAULT_GITHUB_REPO, 'stbtamas/trgvc-studio');
   assert.ok(parseGithubRepoInput(DEFAULT_GITHUB_REPO));
 });
 
@@ -69,31 +70,31 @@ test('normalizeUpdateManifest supports direct manifest, GitHub ZIP, and prefers 
     tag_name: 'v2.2.0',
     name: 'TRGVC Studio v2.2.0',
     published_at: '2026-11-28T12:00:00Z',
-    html_url: 'https://github.com/TRGVC/trgvc-studio/releases/tag/v2.2.0',
+    html_url: 'https://github.com/stbtamas/trgvc-studio/releases/tag/v2.2.0',
     body: 'Photo Darkroom Studio + Safe Export GC',
     assets: [
       {
         name: 'setup.exe',
         size: 98_500_000,
-        browser_download_url: 'https://github.com/TRGVC/trgvc-studio/releases/download/v2.2.0/setup.exe',
+        browser_download_url: 'https://github.com/stbtamas/trgvc-studio/releases/download/v2.2.0/setup.exe',
       },
       {
         name: 'kit.zip',
         size: 12_000_000,
-        browser_download_url: 'https://github.com/TRGVC/trgvc-studio/releases/download/v2.2.0/kit.zip',
+        browser_download_url: 'https://github.com/stbtamas/trgvc-studio/releases/download/v2.2.0/kit.zip',
       },
     ],
   });
   assert.equal(githubExe?.version, '2.2.0');
   assert.equal(
     githubExe?.installerUrl,
-    'https://github.com/TRGVC/trgvc-studio/releases/download/v2.2.0/setup.exe'
+    'https://github.com/stbtamas/trgvc-studio/releases/download/v2.2.0/setup.exe'
   );
   assert.equal(githubExe?.assetName, 'setup.exe');
   assert.equal(githubExe?.assetSizeBytes, 98_500_000);
   assert.equal(
     githubExe?.zipDownloadUrl,
-    'https://github.com/TRGVC/trgvc-studio/releases/download/v2.2.0/kit.zip'
+    'https://github.com/stbtamas/trgvc-studio/releases/download/v2.2.0/kit.zip'
   );
 
   // Private GitHub repos require api.github.com asset URLs with Accept: application/octet-stream
@@ -121,28 +122,28 @@ test('normalizeUpdateManifest supports direct manifest, GitHub ZIP, and prefers 
 });
 
 test('parseGithubRepoInput and isAllowedGithubDownloadUrl validate strictly against GitHub HTTPS hosts including CDN redirects', () => {
-  const fromSlug = parseGithubRepoInput('TRGVC/trgvc-studio');
-  assert.equal(fromSlug?.slug, 'TRGVC/trgvc-studio');
+  const fromSlug = parseGithubRepoInput('stbtamas/trgvc-studio');
+  assert.equal(fromSlug?.slug, 'stbtamas/trgvc-studio');
   assert.equal(
     fromSlug?.apiLatestReleaseUrl,
-    'https://api.github.com/repos/TRGVC/trgvc-studio/releases/latest'
+    'https://api.github.com/repos/stbtamas/trgvc-studio/releases/latest'
   );
 
-  const fromUrl = parseGithubRepoInput('https://github.com/TRGVC/trgvc-studio/releases');
-  assert.equal(fromUrl?.slug, 'TRGVC/trgvc-studio');
+  const fromUrl = parseGithubRepoInput('https://github.com/stbtamas/trgvc-studio/releases');
+  assert.equal(fromUrl?.slug, 'stbtamas/trgvc-studio');
 
-  const fromSsh = parseGithubRepoInput('git@github.com:TRGVC/trgvc-studio.git');
-  assert.equal(fromSsh?.slug, 'TRGVC/trgvc-studio');
+  const fromSsh = parseGithubRepoInput('git@github.com:stbtamas/trgvc-studio.git');
+  assert.equal(fromSsh?.slug, 'stbtamas/trgvc-studio');
 
-  const fromApi = parseGithubRepoInput('https://api.github.com/repos/TRGVC/trgvc-studio/releases/latest');
-  assert.equal(fromApi?.slug, 'TRGVC/trgvc-studio');
+  const fromApi = parseGithubRepoInput('https://api.github.com/repos/stbtamas/trgvc-studio/releases/latest');
+  assert.equal(fromApi?.slug, 'stbtamas/trgvc-studio');
 
-  assert.equal(parseGithubRepoInput('http://github.com/TRGVC/trgvc-studio'), null);
-  assert.equal(parseGithubRepoInput('https://evil.example.com/TRGVC/trgvc-studio'), null);
+  assert.equal(parseGithubRepoInput('http://github.com/stbtamas/trgvc-studio'), null);
+  assert.equal(parseGithubRepoInput('https://evil.example.com/stbtamas/trgvc-studio'), null);
   assert.equal(parseGithubRepoInput('../etc/passwd'), null);
 
   assert.equal(
-    isAllowedGithubDownloadUrl('https://github.com/TRGVC/trgvc-studio/releases/download/v2.1.0/setup.exe'),
+    isAllowedGithubDownloadUrl('https://github.com/stbtamas/trgvc-studio/releases/download/v2.1.0/setup.exe'),
     true
   );
   assert.equal(
@@ -158,13 +159,13 @@ test('parseGithubRepoInput and isAllowedGithubDownloadUrl validate strictly agai
     true
   );
   assert.equal(isAllowedGithubDownloadUrl('https://evil-githubusercontent.com/setup.exe'), false);
-  assert.equal(isAllowedGithubDownloadUrl('https://user:pass@github.com/TRGVC/trgvc-studio'), false);
+  assert.equal(isAllowedGithubDownloadUrl('https://user:pass@github.com/stbtamas/trgvc-studio'), false);
   assert.equal(isAllowedGithubDownloadUrl('http://github.com/insecure.exe'), false);
   assert.equal(isAllowedGithubDownloadUrl('https://127.0.0.1/setup.exe'), false);
 
   // Auth header is strictly limited to github.com and api.github.com (never leaked to CDN redirects)
-  assert.equal(shouldSendGithubAuthHeader('https://api.github.com/repos/TRGVC/trgvc-studio/releases/latest'), true);
-  assert.equal(shouldSendGithubAuthHeader('https://github.com/TRGVC/trgvc-studio/releases/download/v2.1.0/setup.exe'), true);
+  assert.equal(shouldSendGithubAuthHeader('https://api.github.com/repos/stbtamas/trgvc-studio/releases/latest'), true);
+  assert.equal(shouldSendGithubAuthHeader('https://github.com/stbtamas/trgvc-studio/releases/download/v2.1.0/setup.exe'), true);
   assert.equal(shouldSendGithubAuthHeader('https://release-assets.githubusercontent.com/123/setup.exe'), false);
   assert.equal(shouldSendGithubAuthHeader('https://objects.githubusercontent.com/123/setup.exe'), false);
 });
@@ -206,11 +207,11 @@ test('detectAssetKind, parseGithubTagFromRedirectUrl, normalizeDesktopUpdateProg
     'exe'
   );
   assert.equal(
-    detectAssetKind('https://api.github.com/repos/TRGVC/trgvc-studio/zipball/v2.1.0'),
+    detectAssetKind('https://api.github.com/repos/stbtamas/trgvc-studio/zipball/v2.1.0'),
     'zip'
   );
   assert.equal(
-    parseGithubTagFromRedirectUrl('https://github.com/TRGVC/trgvc-studio/releases/tag/v2.1.5'),
+    parseGithubTagFromRedirectUrl('https://github.com/stbtamas/trgvc-studio/releases/tag/v2.1.5'),
     'v2.1.5'
   );
   assert.equal(parseGithubTagFromRedirectUrl('https://evil.example.com/releases/tag/v2.1.5'), null);
@@ -234,20 +235,20 @@ test('parseGithubExpandedAssetsHtml and parseGithubReleasesAtom resolve GitHub r
 
   const html = `
     <ul>
-      <li><a href="/TRGVC/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-2.3.0.zip">zip</a></li>
-      <li><a href="/TRGVC/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-Setup-2.3.0.exe">exe</a></li>
+      <li><a href="/stbtamas/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-2.3.0.zip">zip</a></li>
+      <li><a href="/stbtamas/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-Setup-2.3.0.exe">exe</a></li>
       <li><a href="/evil/other/releases/download/v2.3.0/malware.exe">evil</a></li>
     </ul>
   `;
-  const assets = parseGithubExpandedAssetsHtml(html, 'TRGVC', 'trgvc-studio', 'v2.3.0');
+  const assets = parseGithubExpandedAssetsHtml(html, 'stbtamas', 'trgvc-studio', 'v2.3.0');
   assert.equal(
     assets.installerUrl,
-    'https://github.com/TRGVC/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-Setup-2.3.0.exe'
+    'https://github.com/stbtamas/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-Setup-2.3.0.exe'
   );
   assert.equal(assets.installerName, 'TRGVC-Studio-Setup-2.3.0.exe');
   assert.equal(
     assets.zipDownloadUrl,
-    'https://github.com/TRGVC/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-2.3.0.zip'
+    'https://github.com/stbtamas/trgvc-studio/releases/download/v2.3.0/TRGVC-Studio-2.3.0.zip'
   );
 
   const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -255,19 +256,19 @@ test('parseGithubExpandedAssetsHtml and parseGithubReleasesAtom resolve GitHub r
       <entry>
         <id>tag:github.com,2008:Repository/123/v2.1.0</id>
         <updated>2026-11-28T10:00:00Z</updated>
-        <link rel="alternate" type="text/html" href="https://github.com/TRGVC/trgvc-studio/releases/tag/v2.1.0"/>
+        <link rel="alternate" type="text/html" href="https://github.com/stbtamas/trgvc-studio/releases/tag/v2.1.0"/>
         <title>TRGVC Studio v2.1.0</title>
         <content type="html">&lt;p&gt;Unified header &amp;amp; faster GPU export.&lt;/p&gt;</content>
       </entry>
       <entry>
         <id>tag:github.com,2008:Repository/123/v2.3.0</id>
         <updated>2026-11-30T14:00:00Z</updated>
-        <link rel="alternate" type="text/html" href="https://github.com/TRGVC/trgvc-studio/releases/tag/v2.3.0"/>
+        <link rel="alternate" type="text/html" href="https://github.com/stbtamas/trgvc-studio/releases/tag/v2.3.0"/>
         <title>TRGVC Studio v2.3.0</title>
         <content type="html">&lt;p&gt;Zero-rate-limit updater &amp;amp; unified desktop chrome.&lt;/p&gt;</content>
       </entry>
     </feed>`;
-  const atomRelease = parseGithubReleasesAtom(atomXml, 'TRGVC', 'trgvc-studio');
+  const atomRelease = parseGithubReleasesAtom(atomXml, 'stbtamas', 'trgvc-studio');
   assert.equal(atomRelease?.version, '2.3.0');
   assert.equal(atomRelease?.tag, 'v2.3.0');
   assert.equal(atomRelease?.title, 'TRGVC Studio v2.3.0');
@@ -305,9 +306,9 @@ test('formatReleaseNotesLines and parseChangelogMarkdown produce clean structure
     [
       '## What is New',
       '- **Zero-config updater** with `setup.exe` auto-install',
-      '- See [Release Docs](https://github.com/TRGVC/trgvc-studio)',
+      '- See [Release Docs](https://github.com/stbtamas/trgvc-studio)',
       '---',
-      'Full Changelog: https://github.com/TRGVC/trgvc-studio/compare/v2.0.0...v2.1.0',
+      'Full Changelog: https://github.com/stbtamas/trgvc-studio/compare/v2.0.0...v2.1.0',
     ].join('\n'),
     5
   );

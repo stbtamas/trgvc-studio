@@ -51,6 +51,8 @@
           "@type": "Organization",
           "name": "TRGVC"
         },
+        "codeRepository": "https://github.com/stbtamas/trgvc-studio",
+        "downloadUrl": "https://github.com/stbtamas/trgvc-studio/releases",
         "screenshot": [
           "/promo/screen-video-studio.png",
           "/promo/screen-start-workspace.png",
@@ -727,7 +729,7 @@
                 <ul class="vp-release-list">
                   <li><strong>Clean TRGVC Identity:</strong> Original vector emblems and independent workstation labels across every studio.</li>
                   <li><strong>Unified Export Studio:</strong> Visualizer, Video NLE, Audio &amp; Still exports in 16:9 / 9:16 / 1:1 with live ETA.</li>
-                  <li><strong>Built-In Changelog:</strong> Browse full release history anytime from the Start bar or status footer.</li>
+                  <li><strong>Direct GitHub Updates &amp; Changelog:</strong> Pre-connected to <span class="vp-mono">stbtamas/trgvc-studio</span> with Node.js 24 CI builds and full in-app release history.</li>
                 </ul>
               </article>
             </div>
@@ -770,7 +772,7 @@
                 <h3>Native Windows setup.exe</h3>
                 <p>Self-contained 64-bit desktop app with native FFmpeg hardware GPU encoding.</p>
                 <ol class="vp-guide-steps">
-                  <li>Download <strong>setup.exe</strong> from GitHub Releases or <strong>File &rarr; Windows Desktop setup.exe</strong>.</li>
+                  <li>Download <strong>setup.exe</strong> from <a href="https://github.com/stbtamas/trgvc-studio/releases" target="_blank" rel="noopener noreferrer" class="vp-inline-link">GitHub Releases</a> or <strong>File &rarr; Windows Desktop setup.exe</strong>.</li>
                   <li>Run the NSIS wizard for per-user install with Desktop &amp; Start Menu shortcuts.</li>
                   <li>Open <strong>TRGVC Studio</strong> natively—launches straight into the Start Workspace.</li>
                 </ol>
@@ -779,18 +781,18 @@
               <article class="vp-guide-card">
                 <span class="vp-guide-step-num">03. Direct In-App Updates</span>
                 <h3>GitHub Auto-Update &amp; Changelog</h3>
-                <p>Stay current with verified releases and browse every change inside the app.</p>
+                <p>Pre-configured for verified <span class="vp-mono">stbtamas/trgvc-studio</span> releases with full in-app notes.</p>
                 <ol class="vp-guide-steps">
                   <li>Click <strong>v2.3.0</strong> in the status bar or <strong>Changelog</strong> on the Start page to view release notes.</li>
-                  <li>Open <strong>Help &rarr; Check for GitHub Updates</strong> and save your <span class="vp-mono">owner/repo</span>.</li>
+                  <li>Open <strong>Help &rarr; Check for GitHub Updates</strong> (connected by default to <span class="vp-mono">stbtamas/trgvc-studio</span>).</li>
                   <li>Click <strong>Update Now</strong> to download, verify, and run the upgrade automatically.</li>
                 </ol>
               </article>
             </div>
 
             <div class="vp-code-bar" aria-label="Local source installation commands">
-              <span class="vp-code-bar-label">Run locally from source (Node.js 20+ &amp; FFmpeg on PATH):</span>
-              <code>git clone &lt;repo-url&gt; &amp;&amp; npm install &amp;&amp; npm run dev</code>
+              <span class="vp-code-bar-label">Run locally from source (Node.js 22+ &amp; FFmpeg on PATH):</span>
+              <code>git clone https://github.com/stbtamas/trgvc-studio.git &amp;&amp; npm install &amp;&amp; npm run dev</code>
               <span class="vp-code-bar-build">
                 Build Windows installer:
                 <strong class="vp-mono">npm run build:setup-exe</strong>
@@ -1021,7 +1023,7 @@
                   <li><strong>Local Source (<span class="vp-mono">.env</span>):</strong> Copy <span class="vp-mono">.env.example</span> to <span class="vp-mono">.env</span> and set your key privately on the server:</li>
                 </ol>
                 <code class="vp-code-snippet">GEMINI_API_KEY="AIza..."
-GITHUB_UPDATE_REPO="owner/repo"</code>
+GITHUB_UPDATE_REPO="stbtamas/trgvc-studio"</code>
               </div>
             </div>
           </div>
@@ -1074,6 +1076,7 @@ GITHUB_UPDATE_REPO="owner/repo"</code>
             <a href="#export">Export Studio</a>
             <a href="#changelog">What&rsquo;s New</a>
             <a href="#instructions">Guide &amp; Install</a>
+            <a href="https://github.com/stbtamas/trgvc-studio/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>
             <a href="#studio" data-launch-studio="video">Open App</a>
           </div>
         </div>

@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Refreshed v2.3.0 Showcase Captures & Updated Landing Page**: Rebuilt all 6 workspace showcase screenshots at `1440×900` directly from the live v2.3.0 workstation and synchronized `index.html` with the new features and changelog.
 
 ### Changed
+- **Default Repository & Built-In Auto-Updater (`stbtamas/trgvc-studio`)**: Updated `package.json` repository metadata (`https://github.com/stbtamas/trgvc-studio.git`), default in-app GitHub Releases updater (`DEFAULT_GITHUB_REPO`), test suites, and `index.html` install/clone commands to `stbtamas/trgvc-studio`.
+- **Node.js 24-Native GitHub Actions Release Pipeline**: Upgraded `.github/workflows/build-windows-setup.yml` to `actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`, and `softprops/action-gh-release@v3` to eliminate Node.js 20 runner deprecation warnings.
 - **100% Independent TRGVC Studio Branding & Naming**: Removed all third-party product references across every UI bar, inspector tab (`Effects & VFX`, `Color Grading`, `Graphics & Titles`), Photo Darkroom (`Input Levels`, `Photo Tool Palette`), preset library, landing page, and changelog.
 - **Always-Warm Dual GPU Video Surfaces**: Mounted both Deck A and Deck B inside the Program Monitor stage (eliminating `display: none` decoder throttling) for instant post-transition GPU handoff.
 
