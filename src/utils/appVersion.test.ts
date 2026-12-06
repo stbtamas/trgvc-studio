@@ -31,7 +31,7 @@ test('parseSemver and compareSemver handle v-prefixed and bare semantic versions
   assert.equal(compareSemver('v1.4.0', '1.4.0'), 0);
   assert.ok(compareSemver('1.3.9', '1.4.0') < 0);
 
-  assert.equal(isNewerVersion('2.2.1', APP_VERSION), true);
+  assert.equal(isNewerVersion('2.3.1', APP_VERSION), true);
   assert.equal(isNewerVersion(APP_VERSION, APP_VERSION), false);
   assert.ok(parseGithubRepoInput(DEFAULT_GITHUB_REPO));
 });
@@ -70,7 +70,7 @@ test('normalizeUpdateManifest supports direct manifest, GitHub ZIP, and prefers 
     name: 'TRGVC Studio v2.2.0',
     published_at: '2026-11-28T12:00:00Z',
     html_url: 'https://github.com/TRGVC/trgvc-studio/releases/tag/v2.2.0',
-    body: 'Photoshop CC Picture Studio + Safe Export GC',
+    body: 'Photo Darkroom Studio + Safe Export GC',
     assets: [
       {
         name: 'setup.exe',
@@ -322,7 +322,7 @@ test('formatReleaseNotesLines and parseChangelogMarkdown produce clean structure
 
 ## [2.2.0] - 2026-12-03
 ### Added
-- **Built-in repo**: No typing needed, plus *AE Optical Deep Glow* preset.
+- **Built-in repo**: No typing needed, plus *Optical Deep Glow* preset.
 ### Fixed
 - Sustained 4K GPU throughput.
 
@@ -337,7 +337,7 @@ test('formatReleaseNotesLines and parseChangelogMarkdown produce clean structure
   assert.equal(parsed[0].sections[0].heading, 'Added');
   assert.equal(
     parsed[0].sections[0].items[0],
-    'Built-in repo: No typing needed, plus AE Optical Deep Glow preset.'
+    'Built-in repo: No typing needed, plus Optical Deep Glow preset.'
   );
   assert.equal(parsed[1].version, '2.1.0');
   assert.equal(parsed[1].sections[0].items[0], 'Initial zero-config release.');

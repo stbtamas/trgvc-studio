@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.3.0';
 export const DEFAULT_GITHUB_REPO = 'TRGVC/trgvc-studio';
 
 export interface ChangelogSection {
@@ -751,6 +751,40 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.3.0',
+    date: '2026-12-06',
+    title: 'TRGVC Studio v2.3.0 — Constant-Power Transition Audio & Independent Branding',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'Dual-Deck Broadcast Video Switcher (Deck A / Deck B) with silent background pre-cueing of upcoming clips for reload-free cut transitions.',
+          'Constant-Power (Equal-Power cos/sin) audio crossfading in live timeline preview so transitions like Wave, Dip to Black, and Dissolve maintain flat perceived loudness with zero mid-transition volume dip.',
+          'Broadcast-grade FFmpeg audio transition mastering using lossless 48kHz stereo PCM intermediate segments, sample-accurate duration trimming, quarter-sine equal-power acrossfade (c1=qsin:c2=qsin), and a transparent soft peak limiter (alimiter=limit=0.97) to eliminate pops, clicks, drift, and clipping.',
+          'Refreshed 1440x900 v2.3.0 product showcase captures across all 6 workspaces and an updated landing page highlighting every capability.',
+        ],
+      },
+      {
+        heading: 'Changed',
+        items: [
+          'Completed independent TRGVC Studio naming across every header, inspector tab, tooltip, preset library, landing page, and changelog entry with zero third-party Adobe branding.',
+          'Mounted both native GPU video decks inside the Program Monitor stage without display:none decode throttling for instant post-transition handoff.',
+        ],
+      },
+      {
+        heading: 'Fixed',
+        items: [
+          'Fixed harsh audio chops, premature Clip 1 cutoffs, and double deck reloads when playing through Wave and other cut transitions between two videos.',
+          'Fixed hardcoded muting on the secondary video deck and transient AbortError mute fallbacks during rapid scrubbing.',
+          'Eliminated AAC encoder priming silence glitches on multi-clip transition exports by switching intermediate segment audio to zero-delay PCM.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Dual-deck reload-free transition preview with Constant-Power audio crossfades, lossless PCM FFmpeg transition segments with quarter-sine acrossfade and soft peak limiting, 100% independent TRGVC Studio branding and icons, and refreshed v2.3.0 showcase artifacts.',
+  },
+  {
     version: '2.2.0',
     date: '2026-12-05',
     title: 'TRGVC Studio v2.2.0 — Pro Workstation & Unified Export',
@@ -759,11 +793,11 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
       {
         heading: 'Added',
         items: [
-          'Adobe Premiere Pro, After Effects, and Photoshop workstation redesign with neutral dark charcoal panels, Adobe Spectrum Blue accents, 2-letter workspace badges (Pr, Ae, Ps, Au, Ex, Ai), and Quick Aspect Presets (Horizontal 16:9, Vertical 9:16, Square 1:1).',
+          'TRGVC Pro Workstation redesign with neutral dark charcoal panels, Studio Blue accents, custom geometric module icons, and Quick Aspect Presets (Horizontal 16:9, Vertical 9:16, Square 1:1).',
           'Broadcast J / K / L shuttle transport (-8x to +8x), single/10-frame stepping, Global FX Bypass (fx / Shift+E), Program Monitor Zoom (Fit / 50% / 100% / 150% / 200%), and 1-click Export Frame camera grab into Photo Studio.',
-          '12 new stackable After Effects & Premiere Video VFX presets (36 total) plus live Effect Controls sliders (FX Mix Opacity, Gaussian Blur, Unsharp Detail, 35mm Film Grain, Anamorphic Vignette).',
-          'Photoshop Filter Gallery with 8 pixel-rendered presets (Mosaic, Emboss, Solarize, Cross-Process, Light Leaks, Radial Zoom Blur, Motion Blur), non-destructive History Snapshots for A/B recall, and Rule of Thirds / Golden Ratio / Center Crosshair composition guides.',
-          'One full-page Unified Export Studio (Ex / Alt+5) combining Video, Visualizer, Audio Master, and Still / Cover exports with one-click Horizontal (16:9), Vertical (9:16), Square (1:1), and Portrait (4:5) orientation switches.',
+          '12 new stackable Optical & Lens Video VFX presets (36 total) plus live Effect Controls sliders (FX Mix Opacity, Gaussian Blur, Unsharp Detail, 35mm Film Grain, Anamorphic Vignette).',
+          'Photo Filter Gallery with 8 pixel-rendered presets (Mosaic, Emboss, Solarize, Cross-Process, Light Leaks, Radial Zoom Blur, Motion Blur), non-destructive History Snapshots for A/B recall, and Rule of Thirds / Golden Ratio / Center Crosshair composition guides.',
+          'One full-page Unified Export Studio (Alt+5) combining Video, Visualizer, Audio Master, and Still / Cover exports with one-click Horizontal (16:9), Vertical (9:16), Square (1:1), and Portrait (4:5) orientation switches.',
           'Dedicated searchable Changelog & Software Updates Center with category filters (Added, Optimized, Changed, Fixed) and one-click Markdown copy.',
         ],
       },
@@ -780,11 +814,12 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
         items: [
           'Video VFX presets now stack cleanly as Sequence Defaults even before importing clips and automatically carry over onto newly imported media.',
           'Orientation switcher active states now synchronize instantaneously with target resolution readouts across all export tabs.',
+          'Dual-deck Constant-Power transition audio crossfading in live timeline preview and lossless PCM FFmpeg export with quarter-sine acrossfade and peak limiting.',
         ],
       },
     ],
     rawNotes:
-      'Adobe Premiere/After Effects/Photoshop workstation redesign, J-K-L broadcast shuttle, playback resolution optimization, 36 stackable Video VFX, Photoshop Filter Gallery & History Snapshots, one unified Export Studio with Horizontal & Vertical options, and searchable Changelog Center.',
+      'TRGVC Pro Workstation redesign, J-K-L broadcast shuttle, playback resolution optimization, 36 stackable Optical Video VFX, Photo Filter Gallery & History Snapshots, one unified Export Studio with Horizontal & Vertical options, and searchable Changelog Center.',
   },
   {
     version: '2.1.0',

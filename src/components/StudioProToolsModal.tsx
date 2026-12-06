@@ -2379,12 +2379,12 @@ export function StudioProToolsModal({
                           `${(config.trackTitle || 'trgvc-cut').replace(/\s+/g, '_')}.edl`,
                           exportMarkersAsEdl(markers, config.trackTitle || 'TRGVC_STUDIO', config.exportFps)
                         );
-                        onNotify('Exported CMX 3600 .EDL for DaVinci / Premiere');
+                        onNotify('Exported CMX 3600 .EDL for NLE timelines');
                       }}
                       className={`${btnClass} inline-flex items-center gap-1.5`}
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Export .EDL (Resolve/Premiere)</span>
+                      <span>Export .EDL (CMX 3600)</span>
                     </button>
                     <button
                       type="button"

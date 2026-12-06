@@ -817,9 +817,9 @@ function buildOmni1000Registry(): {
     'Timeline & EDL',
     'omni-vid-edl-export',
     'Export CMX 3600 Timeline EDL',
-    'Downloads a broadcast-compatible CMX 3600 EDL file of all timeline markers for Premiere Pro & DaVinci Resolve.',
+    'Downloads a broadcast-compatible CMX 3600 EDL file of all timeline markers for pro NLE suites.',
     'video',
-    ['video', 'edl', 'premiere', 'resolve', 'markers', 'export'],
+    ['video', 'edl', 'resolve', 'nle', 'markers', 'export'],
     (ctx, feat) => ({
       feature: feat,
       downloadFile: {
@@ -1770,7 +1770,7 @@ function buildOmni1000Registry(): {
       id: 'omni-macro-reset-panels',
       sub: 'Window & Panels',
       title: 'Reset All Resizable Panel Proportions',
-      desc: 'Restores every Adobe-style split pane across Audio, Video, Photo, and AI to factory defaults.',
+      desc: 'Restores every resizable split pane across Audio, Video, Photo, and AI to factory defaults.',
       tags: ['panels', 'resize', 'reset', 'layout'],
       run: (_ctx, feat) => ({ feature: feat, resetPanelLayouts: true, summary: 'Reset all workspace panel sizes' }),
     },

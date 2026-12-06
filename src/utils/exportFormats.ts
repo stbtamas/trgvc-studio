@@ -82,7 +82,7 @@ export const EXPORT_VIDEO_FORMATS: readonly VideoFormatSpec[] = [
     shortLabel: 'ProRes 422',
     extension: 'mov',
     mimeType: 'video/quicktime',
-    description: '10-bit 4:2:2 intra-frame mezzanine master + 24-bit PCM for Premiere & Resolve.',
+    description: '10-bit 4:2:2 intra-frame mezzanine master + 24-bit PCM for pro NLE suites.',
     codecLabel: 'ProRes 422 + PCM',
     supportsWebCodecsCopy: false,
     encodeSpeedFactor: 0.9,

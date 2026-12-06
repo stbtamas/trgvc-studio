@@ -4089,9 +4089,9 @@ export default function App() {
       },
       {
         id: 'pro-tl-export-edl',
-        label: 'Timeline: Export CMX 3600 .EDL (DaVinci / Premiere)',
+        label: 'Timeline: Export CMX 3600 .EDL (NLE Interchange)',
         category: 'Timeline',
-        keywords: 'edl davinci resolve premiere export markers',
+        keywords: 'edl davinci resolve nle export markers',
         onSelect: () => {
           const content = exportMarkersAsEdl(timelineMarkers, config.trackTitle || 'TRGVC_STUDIO', config.exportFps);
           const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });

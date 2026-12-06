@@ -1550,6 +1550,7 @@ export function registerVideoEditorRoutes(
         gpuBackend: targetBackend,
         gpuUtilizationMode: gpuUtilMode,
         formatId: spec.id,
+        fps: manifest.exportOptions.fps,
         speed: effectiveClip.speed,
         reversed: effectiveClip.reversed,
         deinterlace: manifest.exportOptions.deinterlace,
@@ -1667,12 +1668,15 @@ export function registerVideoEditorRoutes(
                 },
                 gpuBackend: targetBackend,
                 gpuUtilizationMode: gpuUtilMode,
+                closedGopForConcat: true,
               });
               const cleanedSliceArgs: string[] = [];
               for (let k = 0; k < sliceArgs.length; k++) {
                 if (
                   sliceExt === 'mkv' &&
-                  (sliceArgs[k] === '-tag:v' || sliceArgs[k] === '-movflags') &&
+                  (sliceArgs[k] === '-tag:v' ||
+                    sliceArgs[k] === '-movflags' ||
+                    sliceArgs[k] === '-video_track_timescale') &&
                   k + 1 < sliceArgs.length
                 ) {
                   k += 1;
@@ -1734,6 +1738,8 @@ export function registerVideoEditorRoutes(
             '-hide_banner',
             '-loglevel',
             'error',
+            '-fflags',
+            '+genpts',
             '-f',
             'concat',
             '-safe',
@@ -1763,7 +1769,7 @@ export function registerVideoEditorRoutes(
             concatArgs.push('-map', '0:v:0');
           }
 
-          concatArgs.push('-c:v', 'copy');
+          concatArgs.push('-c:v', 'copy', '-avoid_negative_ts', 'make_zero');
           if (spec.id === 'mp4-hevc') {
             concatArgs.push('-tag:v', 'hvc1');
           }
@@ -1801,7 +1807,7 @@ export function registerVideoEditorRoutes(
           if (spec.id === 'ts-mpeg') {
             concatArgs.push('-f', 'mpegts');
           } else if (spec.extension === 'mp4' || spec.extension === 'mov') {
-            concatArgs.push('-movflags', '+faststart');
+            concatArgs.push('-video_track_timescale', '90000', '-movflags', '+faststart');
           }
           concatArgs.push(outputPath);
 
@@ -2075,6 +2081,8 @@ export function registerVideoEditorRoutes(
             '-loglevel',
             'error',
             ...buildHardwareDecodePreInputArgs(backend, gpuUtilMode),
+            '-fflags',
+            '+genpts',
             '-ss',
             trimStart.toFixed(3),
             '-t',
@@ -2102,7 +2110,15 @@ export function registerVideoEditorRoutes(
             if (includeSegAudio) segArgs.push('-map', '0:a:0');
           }
 
-          segArgs.push('-vf', vf, ...buildIntermediateCodecArgs(backend));
+          segArgs.push(
+            '-vf',
+            vf,
+            '-vsync',
+            'cfr',
+            '-avoid_negative_ts',
+            'make_zero',
+            ...buildIntermediateCodecArgs(backend)
+          );
 
           if (hasAnyAudio) {
             if (includeSegAudio) {
@@ -2116,7 +2132,9 @@ export function registerVideoEditorRoutes(
               });
               if (af) segArgs.push('-af', af);
             }
-            segArgs.push('-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2', '-shortest');
+            // Use lossless uncompressed PCM (zero priming delay / zero frame padding) for intermediate
+            // MKV segments so crossfades between clips never hit AAC priming silence glitches or generation loss
+            segArgs.push('-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-shortest');
           } else {
             segArgs.push('-an');
           }
@@ -2220,6 +2238,8 @@ export function registerVideoEditorRoutes(
           '-loglevel',
           'error',
           ...buildHardwareDecodePreInputArgs(backend, gpuUtilMode),
+          '-fflags',
+          '+genpts',
         ];
 
         if (transitionGraph.hasTransitions) {
@@ -2275,6 +2295,10 @@ export function registerVideoEditorRoutes(
           }
         }
 
+        if (spec.id !== 'gif-hq' && spec.id !== 'webp-anim') {
+          finalArgs.push('-vsync', 'cfr', '-avoid_negative_ts', 'make_zero');
+        }
+
         const codecArgs = buildFormatOutputCodecArgs(
           spec.id,
           manifest.exportOptions.bitrateMbps,
@@ -2293,6 +2317,10 @@ export function registerVideoEditorRoutes(
           }
         } else {
           finalArgs.push(...codecArgs);
+        }
+
+        if (spec.extension === 'mp4' || spec.extension === 'mov') {
+          finalArgs.push('-video_track_timescale', '90000');
         }
 
         finalArgs.push(outputPath);

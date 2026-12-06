@@ -91,7 +91,7 @@ export const VIDEO_EDITOR_FORMATS: readonly VideoEditorFormatSpec[] = [
     audioCodec: '24-bit PCM',
     category: 'pro-nle',
     supportsAudio: true,
-    description: 'High-bitrate QuickTime MOV with uncompressed 24-bit PCM audio for Premiere & Resolve.',
+    description: 'High-bitrate QuickTime MOV with uncompressed 24-bit PCM audio for pro NLE timelines.',
     defaultBitrateMbps: 35,
   },
   {
@@ -615,18 +615,18 @@ export const VIDEO_VFX_PRESETS: readonly VideoVfxPreset[] = [
   { id: 'vfx-posterize', name: 'Graphic Comic Pop', category: 'stylize', ffmpegFilter: 'eq=contrast=1.55:saturation=1.8', canvasOverlayKind: 'none', canvasFilterExtra: 'contrast(1.65) saturate(1.9)', description: 'Bold graphic novel tonal compression.' },
   { id: 'vfx-mirror-kaleido', name: 'Split Mirror Reflection', category: 'stylize', ffmpegFilter: 'crop=iw/2:ih:0:0,split[left][tmp];[tmp]hflip[right];[left][right]hstack', canvasOverlayKind: 'none', canvasFilterExtra: '', description: 'Symmetrical horizontal mirror kaleidoscope.' },
   { id: 'vfx-broadcast-legal', name: 'Broadcast Legal Limiter', category: 'cleanup', ffmpegFilter: 'limiter=min=16:max=235', canvasOverlayKind: 'none', canvasFilterExtra: '', description: 'Clamps luma to legal 16–235 TV broadcast spec.' },
-  // After Effects & Premiere Pro Expanded Optical / Motion / Film FX Pack (12 new)
-  { id: 'vfx-ae-optical-glow', name: 'AE Optical Deep Glow', category: 'ae-optical', ffmpegFilter: 'gblur=sigma=1.1,eq=brightness=0.06:contrast=1.12:saturation=1.18', canvasOverlayKind: 'ae-glow', canvasFilterExtra: 'brightness(1.06) contrast(1.1) saturate(1.16)', description: 'After Effects inverse-square optical highlight bloom.' },
+  // Expanded Optical / Motion / Film FX Pack (12 new)
+  { id: 'vfx-ae-optical-glow', name: 'Optical Deep Glow', category: 'ae-optical', ffmpegFilter: 'gblur=sigma=1.1,eq=brightness=0.06:contrast=1.12:saturation=1.18', canvasOverlayKind: 'ae-glow', canvasFilterExtra: 'brightness(1.06) contrast(1.1) saturate(1.16)', description: 'Inverse-square optical highlight bloom.' },
   { id: 'vfx-ae-anamorphic-flare', name: 'Anamorphic Blue Flare', category: 'ae-optical', ffmpegFilter: 'colorbalance=bh=0.18:bm=0.08,eq=contrast=1.08', canvasOverlayKind: 'lens-flare', canvasFilterExtra: 'contrast(1.08) saturate(1.12)', description: 'Horizontal cinema anamorphic streak flare across highlights.' },
   { id: 'vfx-ae-halation-bloom', name: '35mm Red Halation', category: 'ae-optical', ffmpegFilter: 'colorbalance=rh=0.22:gh=0.04,eq=contrast=1.06', canvasOverlayKind: 'film-burn', canvasFilterExtra: 'contrast(1.07) saturate(1.14)', description: 'Authentic Kodak Vision3 warm-crimson edge halation glow.' },
-  { id: 'vfx-ae-directional-blur', name: 'Directional Motion Streak', category: 'ae-optical', ffmpegFilter: 'avgblur=sizeX=7:sizeY=1', canvasOverlayKind: 'motion-streak', canvasFilterExtra: 'contrast(1.05)', description: 'After Effects directional shutter streak for high-speed motion.' },
-  { id: 'vfx-ae-radial-zoom', name: 'CC Radial Fast Blur', category: 'ae-optical', ffmpegFilter: 'vignette=PI/4,unsharp=3:3:0.5:3:3:0.0', canvasOverlayKind: 'radial-blur', canvasFilterExtra: 'contrast(1.1)', description: 'Center-locked radial speed zoom focus ring.' },
+  { id: 'vfx-ae-directional-blur', name: 'Directional Motion Streak', category: 'ae-optical', ffmpegFilter: 'avgblur=sizeX=7:sizeY=1', canvasOverlayKind: 'motion-streak', canvasFilterExtra: 'contrast(1.05)', description: 'Directional shutter streak for high-speed motion.' },
+  { id: 'vfx-ae-radial-zoom', name: 'Radial Fast Blur', category: 'ae-optical', ffmpegFilter: 'vignette=PI/4,unsharp=3:3:0.5:3:3:0.0', canvasOverlayKind: 'radial-blur', canvasFilterExtra: 'contrast(1.1)', description: 'Center-locked radial speed zoom focus ring.' },
   { id: 'vfx-ae-glitch-tear', name: 'VHS RGB Glitch Tear', category: 'stylize', ffmpegFilter: 'rgbashift=rh=-5:bh=5,noise=alls=12:allf=t', canvasOverlayKind: 'glitch-tear', canvasFilterExtra: 'contrast(1.14) saturate(1.25)', description: 'Animated digital signal tear with chromatic displacement.' },
   { id: 'vfx-ae-film-burn', name: 'Analog Light Leak Burn', category: 'analog', ffmpegFilter: 'colorbalance=rm=0.18:gm=0.07:bm=-0.08,eq=brightness=0.04', canvasOverlayKind: 'film-burn', canvasFilterExtra: 'saturate(1.2) contrast(1.06)', description: 'Organic warm amber & magenta 35mm reel light leak.' },
-  { id: 'vfx-ae-teal-orange', name: 'Blockbuster Teal & Orange', category: 'ae-optical', ffmpegFilter: 'colorbalance=rs=-0.16:bs=0.22:rh=0.22:gh=0.06:bh=-0.16,eq=contrast=1.14:saturation=1.18', canvasOverlayKind: 'none', canvasFilterExtra: 'contrast(1.14) saturate(1.2) hue-rotate(-6deg)', description: 'Premiere Lumetri Hollywood teal-shadow / amber-skin split.' },
+  { id: 'vfx-ae-teal-orange', name: 'Blockbuster Teal & Orange', category: 'ae-optical', ffmpegFilter: 'colorbalance=rs=-0.16:bs=0.22:rh=0.22:gh=0.06:bh=-0.16,eq=contrast=1.14:saturation=1.18', canvasOverlayKind: 'none', canvasFilterExtra: 'contrast(1.14) saturate(1.2) hue-rotate(-6deg)', description: 'Cinema teal-shadow / amber-skin split grade.' },
   { id: 'vfx-ae-halftone-print', name: 'Halftone Print Matrix', category: 'stylize', ffmpegFilter: 'eq=contrast=1.35:saturation=1.25', canvasOverlayKind: 'halftone', canvasFilterExtra: 'contrast(1.3) saturate(1.25)', description: 'Editorial halftone dot-screen print texture overlay.' },
   { id: 'vfx-ae-8mm-projector', name: 'Super 8mm Projector Gate', category: 'analog', ffmpegFilter: 'noise=alls=16:allf=t+u,eq=contrast=1.15:saturation=0.82', canvasOverlayKind: '8mm-gate', canvasFilterExtra: 'sepia(0.28) contrast(1.14) saturate(0.85)', description: 'Rounded Super 8 film gate with sprocket jitter & dust.' },
-  { id: 'vfx-ae-solarize-psyche', name: 'AE Solarize Neon', category: 'stylize', ffmpegFilter: 'hue=h=95:s=2.1,eq=contrast=1.45', canvasOverlayKind: 'chromatic', canvasFilterExtra: 'invert(0.22) hue-rotate(95deg) saturate(2.1) contrast(1.35)', description: 'High-energy music video solarized tonal inversion.' },
+  { id: 'vfx-ae-solarize-psyche', name: 'Solarize Neon Pulse', category: 'stylize', ffmpegFilter: 'hue=h=95:s=2.1,eq=contrast=1.45', canvasOverlayKind: 'chromatic', canvasFilterExtra: 'invert(0.22) hue-rotate(95deg) saturate(2.1) contrast(1.35)', description: 'High-energy music video solarized tonal inversion.' },
   { id: 'vfx-ae-cyber-prism', name: 'Prism Split Dispersion', category: 'ae-optical', ffmpegFilter: 'rgbashift=rh=-4:gh=2:bh=4,eq=contrast=1.12:saturation=1.24', canvasOverlayKind: 'lens-flare', canvasFilterExtra: 'contrast(1.12) saturate(1.28)', description: 'Optical glass prism edge dispersion with luminous flare.' },
 ];
 
@@ -645,7 +645,7 @@ export interface VideoTitleTemplate {
 }
 
 export const VIDEO_TITLE_TEMPLATES: readonly VideoTitleTemplate[] = [
-  { id: 'title-lower-third', name: 'Broadcast Lower-Third', position: 'lower-third', accentColor: '#31a8ff', headlineDefault: 'TRGVC STUDIO', subtitleDefault: 'OFFICIAL STUDIO SESSION', description: 'Clean Adobe-style lower-third nameplate.' },
+  { id: 'title-lower-third', name: 'Broadcast Lower-Third', position: 'lower-third', accentColor: '#31a8ff', headlineDefault: 'TRGVC STUDIO', subtitleDefault: 'OFFICIAL STUDIO SESSION', description: 'Clean broadcast lower-third nameplate.' },
   { id: 'title-cinema-center', name: 'Theatrical Center Title', position: 'center', accentColor: '#f5f5f8', headlineDefault: 'MIDNIGHT SIGNAL', subtitleDefault: 'DIRECTED & EDITED IN TRGVC STUDIO', description: 'Wide-tracked film opening title card.' },
   { id: 'title-chapter-card', name: 'Chapter Marker Slate', position: 'center', accentColor: '#38bdf8', headlineDefault: 'CHAPTER 01', subtitleDefault: 'THE OPENING MOVEMENT', description: 'Editorial chapter divider overlay.' },
   { id: 'title-social-hook', name: 'Viral Hook Header', position: 'top', accentColor: '#f59e0b', headlineDefault: 'WAIT FOR THE DROP', subtitleDefault: 'FULL 4K AUDIO REMIX', description: 'Top-third retention hook for Shorts & Reels.' },
@@ -656,7 +656,7 @@ export const VIDEO_TITLE_TEMPLATES: readonly VideoTitleTemplate[] = [
   { id: 'title-end-cta', name: 'Subscribe & Listen Outro', position: 'center', accentColor: '#31a8ff', headlineDefault: 'STREAM THE FULL TRACK', subtitleDefault: 'OUT NOW ON ALL PLATFORMS', description: 'End-screen call-to-action card.' },
   { id: 'title-lyric-quote', name: 'Editorial Lyric Pull-Quote', position: 'center', accentColor: '#e0f2fe', headlineDefault: 'EVERY SIGNAL FINDS ITS ECHO', subtitleDefault: 'VERSE II', description: 'Centered typographic pull-quote slate.' },
   { id: 'title-tour-date', name: 'Tour Date Announcement', position: 'center', accentColor: '#f97316', headlineDefault: 'WORLD TOUR 2026', subtitleDefault: 'LONDON · BERLIN · TOKYO', description: 'Bold concert promo typography.' },
-  { id: 'title-premiere-slate', name: 'Premiere Countdown Slate', position: 'center', accentColor: '#31a8ff', headlineDefault: 'WORLD PREMIERE', subtitleDefault: '4K ULTRA HD MASTER', description: 'Launch slate for premiere releases.' },
+  { id: 'title-premiere-slate', name: 'Release Countdown Slate', position: 'center', accentColor: '#31a8ff', headlineDefault: 'OFFICIAL RELEASE', subtitleDefault: '4K ULTRA HD MASTER', description: 'Launch slate for official releases.' },
   { id: 'title-bts-stamp', name: 'Behind The Scenes Stamp', position: 'top', accentColor: '#a78bfa', headlineDefault: 'STUDIO REEL · TAKE 04', subtitleDefault: 'RAW SESSION FOOTAGE', description: 'Top-bar documentary production slate.' },
   { id: 'title-location-tag', name: 'Location & Date Stamp', position: 'lower-third', accentColor: '#22d3ee', headlineDefault: 'REYKJAVIK, ICELAND', subtitleDefault: '64.1466° N · 21.9426° W', description: 'Travel & documentary location super.' },
   { id: 'title-podcast-ep', name: 'Podcast Episode Banner', position: 'top', accentColor: '#34d399', headlineDefault: 'EPISODE 42 · SOUND DESIGN', subtitleDefault: 'STUDIO DEEP DIVE', description: 'Top episode identifier for video podcasts.' },
@@ -694,7 +694,7 @@ export const VIDEO_TRANSCODE_RECIPES: readonly VideoTranscodeRecipe[] = [
   { id: 'rec-shorts-4k', name: 'YouTube Shorts 4K Vertical', formatId: 'mp4-hevc', width: 2160, height: 3840, fps: 60, bitrateMbps: 35, targetAspect: '9:16', description: 'Native vertical 4K HEVC for flagship mobile displays.' },
   { id: 'rec-ig-4x5', name: 'Instagram Feed 4:5 HD', formatId: 'mp4-h264', width: 1080, height: 1350, fps: 30, bitrateMbps: 12, targetAspect: '4:5', description: 'Maximum vertical feed screen real-estate on Instagram.' },
   { id: 'rec-square-promo', name: 'Square 1:1 Album Promo', formatId: 'mp4-h264', width: 1080, height: 1080, fps: 30, bitrateMbps: 12, targetAspect: '1:1', description: 'Balanced 1080×1080 square cut for Spotify Canvas/feeds.' },
-  { id: 'rec-prores-4k', name: 'Apple ProRes 422 4K NLE', formatId: 'mov-prores', width: 3840, height: 2160, fps: 24, bitrateMbps: 140, targetAspect: '16:9', description: 'Editing-grade ProRes 422 mezzanine for Premiere/FCP/Resolve.' },
+  { id: 'rec-prores-4k', name: 'Apple ProRes 422 4K NLE', formatId: 'mov-prores', width: 3840, height: 2160, fps: 24, bitrateMbps: 140, targetAspect: '16:9', description: 'Editing-grade ProRes 422 mezzanine for pro NLE suites.' },
   { id: 'rec-prores-hd', name: 'Apple ProRes 422 1080p', formatId: 'mov-prores', width: 1920, height: 1080, fps: 30, bitrateMbps: 95, targetAspect: '16:9', description: 'Zero-generation-loss Full HD ProRes master.' },
   { id: 'rec-mov-studio', name: 'QuickTime Studio + PCM', formatId: 'mov-studio', width: 1920, height: 1080, fps: 30, bitrateMbps: 35, targetAspect: '16:9', description: 'MOV container with uncompressed 24-bit WAV/PCM audio.' },
   { id: 'rec-mkv-archive', name: 'MKV Archival 4K + FLAC', formatId: 'mkv-hevc', width: 3840, height: 2160, fps: 30, bitrateMbps: 36, targetAspect: '16:9', description: 'Long-term Matroska archive with H.265 video & lossless FLAC.' },
@@ -761,7 +761,7 @@ export const VIDEO_NLE_TOOLS: readonly VideoNleToolSpec[] = [
   { id: 'nle-deinterlace-toggle', name: 'Toggle YADIF Deinterlace', category: 'broadcast', description: 'Enables hardware-clean broadcast deinterlacing on export.' },
   { id: 'nle-denoise-toggle', name: 'Toggle HQDN3D Video Denoise', category: 'broadcast', description: 'Activates temporal low-light sensor noise cleanup.' },
   { id: 'nle-stabilize-guard', name: 'Toggle Edge Overscan Guard', category: 'broadcast', description: 'Applies subtle 6% edge crop to mask shaky border artifacts.' },
-  { id: 'nle-export-edl', name: 'Export CMX 3600 .EDL', category: 'interchange', description: 'Downloads industry-standard EDL edit list for Premiere/Avid.' },
+  { id: 'nle-export-edl', name: 'Export CMX 3600 .EDL', category: 'interchange', description: 'Downloads industry-standard CMX 3600 EDL edit list for NLE timelines.' },
   { id: 'nle-export-fcpxml', name: 'Export DaVinci / FCP .FCPXML', category: 'interchange', description: 'Downloads FCPXML 1.9 timeline interchange for Resolve & Final Cut.' },
   { id: 'nle-copy-ffmpeg', name: 'Copy Multi-Format FFmpeg CLI', category: 'interchange', description: 'Copies the exact multi-format FFmpeg render command for batch use.' },
 ];
@@ -1313,13 +1313,16 @@ export function buildFfmpegVideoFilterChain(input: {
     }
   }
 
-  // Speed & Reverse
+  // Speed & Reverse — always normalize PTS to zero so trimmed / VFR clips
+  // never stutter or drop frames before fades and constant-frame-rate resampling
   const speed = Math.max(0.25, Math.min(8, input.speed ?? 1));
   if (Math.abs(speed - 1) > 0.005) {
-    filters.push(`setpts=${(1 / speed).toFixed(4)}*PTS`);
+    filters.push(`setpts=(PTS-STARTPTS)*${(1 / speed).toFixed(4)}`);
+  } else {
+    filters.push('setpts=PTS-STARTPTS');
   }
   if (input.reversed) {
-    filters.push('reverse');
+    filters.push('reverse', 'setpts=PTS-STARTPTS');
   }
 
   // Fades
@@ -1337,7 +1340,8 @@ export function buildFfmpegVideoFilterChain(input: {
     filters.push(`fade=t=out:st=${outStart.toFixed(2)}:d=${(input.fadeOutSec ?? 0).toFixed(2)}`);
   }
 
-  filters.push(`fps=${Math.max(10, Math.min(60, Math.round(input.fps)))}`);
+  const safeFps = Math.max(10, Math.min(60, Math.round(input.fps)));
+  filters.push(`fps=${safeFps}:round=near`);
   return filters.join(',');
 }
 
@@ -1349,18 +1353,18 @@ export function buildFfmpegAudioFilterChain(input: {
   fadeOutSec?: number;
   clipEffectiveDurationSec?: number;
 }): string {
-  const filters: string[] = [];
+  const filters: string[] = ['asetpts=PTS-STARTPTS'];
   const atempos = buildChainedAtempoFilters(input.speed ?? 1);
   filters.push(...atempos);
   if (input.reversed) {
-    filters.push('areverse');
+    filters.push('areverse', 'asetpts=PTS-STARTPTS');
   }
   const vol = Math.max(0, Math.min(2, (input.volumePct ?? 100) / 100));
   if (Math.abs(vol - 1) > 0.01) {
     filters.push(`volume=${vol.toFixed(2)}`);
   }
   if ((input.fadeInSec ?? 0) > 0.05) {
-    filters.push(`afade=t=in:st=0:d=${(input.fadeInSec ?? 0).toFixed(2)}`);
+    filters.push(`afade=t=in:st=0:d=${(input.fadeInSec ?? 0).toFixed(2)}:curve=qsin`);
   }
   if (
     (input.fadeOutSec ?? 0) > 0.05 &&
@@ -1370,8 +1374,11 @@ export function buildFfmpegAudioFilterChain(input: {
       0,
       (input.clipEffectiveDurationSec ?? 0) - (input.fadeOutSec ?? 0)
     );
-    filters.push(`afade=t=out:st=${outStart.toFixed(2)}:d=${(input.fadeOutSec ?? 0).toFixed(2)}`);
+    filters.push(
+      `afade=t=out:st=${outStart.toFixed(2)}:d=${(input.fadeOutSec ?? 0).toFixed(2)}:curve=qsin`
+    );
   }
+  filters.push('aresample=async=1:first_pts=0');
   return filters.join(',');
 }
 
@@ -1461,6 +1468,7 @@ export function planParallelVideoClipSlices(options: {
   gpuBackend: VideoEditorGpuBackend;
   gpuUtilizationMode: 'balanced' | 'max-gpu';
   formatId: VideoEditorFormatId;
+  fps?: number;
   speed?: number;
   reversed?: boolean;
   deinterlace?: boolean;
@@ -1469,6 +1477,7 @@ export function planParallelVideoClipSlices(options: {
   const trimEnd = Math.max(trimStart, options.trimEndSec);
   const durationSec = trimEnd - trimStart;
   const speed = options.speed ?? 1;
+  const safeFps = Math.max(10, Math.min(120, Math.round(options.fps ?? 30)));
 
   if (
     options.gpuBackend === 'cpu' ||
@@ -1489,15 +1498,28 @@ export function planParallelVideoClipSlices(options: {
     return [];
   }
 
+  // Snap interior slice boundaries to exact 1/fps frame edges so stream-copy concat
+  // joins slices with zero fractional-frame stutter or duplicate timestamps.
   const step = durationSec / sliceCount;
+  const frameStep = 1 / safeFps;
+  const boundaries: number[] = [Number(trimStart.toFixed(4))];
+  for (let i = 1; i < sliceCount; i++) {
+    const raw = trimStart + step * i;
+    const snapped = Math.round(raw * safeFps) / safeFps;
+    const clamped = Math.max(
+      boundaries[i - 1] + frameStep,
+      Math.min(trimEnd - frameStep, snapped)
+    );
+    boundaries.push(Number(clamped.toFixed(4)));
+  }
+  boundaries.push(Number(trimEnd.toFixed(4)));
+
   const slices: ParallelVideoClipSlice[] = [];
   for (let i = 0; i < sliceCount; i++) {
-    const start = i === 0 ? trimStart : trimStart + step * i;
-    const end = i === sliceCount - 1 ? trimEnd : trimStart + step * (i + 1);
     slices.push({
       index: i,
-      trimStartSec: Number(start.toFixed(4)),
-      trimEndSec: Number(end.toFixed(4)),
+      trimStartSec: boundaries[i],
+      trimEndSec: boundaries[i + 1],
       isFirst: i === 0,
       isLast: i === sliceCount - 1,
     });
@@ -1741,12 +1763,14 @@ export function buildVideoEditorFfmpegArgs(input: {
   exportOptions: VideoEditorExportOptions;
   gpuBackend?: VideoEditorGpuBackend;
   gpuUtilizationMode?: 'balanced' | 'max-gpu';
+  closedGopForConcat?: boolean;
 }): string[] {
   const { clip, grade, transform, exportOptions } = input;
   const spec = getVideoEditorFormatSpec(exportOptions.formatId);
   const effDur = computeClipEffectiveDurationSec(clip);
   const gpuBackend = input.gpuBackend ?? 'cpu';
   const gpuUtilizationMode = input.gpuUtilizationMode ?? 'max-gpu';
+  const safeFps = Math.max(10, Math.min(60, Math.round(exportOptions.fps)));
   const args: string[] = [
     '-y',
     ...buildHardwareDecodePreInputArgs(gpuBackend, gpuUtilizationMode),
@@ -1755,7 +1779,16 @@ export function buildVideoEditorFfmpegArgs(input: {
   const trimStart = Math.max(0, clip.trimStartSec);
   const trimDur = Math.max(0.2, clip.trimEndSec - trimStart);
 
-  args.push('-ss', trimStart.toFixed(3), '-t', trimDur.toFixed(3), '-i', input.inputPath);
+  args.push(
+    '-fflags',
+    '+genpts',
+    '-ss',
+    trimStart.toFixed(3),
+    '-t',
+    trimDur.toFixed(3),
+    '-i',
+    input.inputPath
+  );
 
   const hasReplacementAudio = Boolean(
     spec.supportsAudio && exportOptions.replaceWithStudioAudio && input.replacementAudioPath
@@ -1776,7 +1809,7 @@ export function buildVideoEditorFfmpegArgs(input: {
     clipEffectiveDurationSec: effDur,
     width: exportOptions.width,
     height: exportOptions.height,
-    fps: exportOptions.fps,
+    fps: safeFps,
     deinterlace: exportOptions.deinterlace,
     denoise: exportOptions.denoise,
     stabilizeGuard: exportOptions.stabilizeGuard,
@@ -1791,6 +1824,11 @@ export function buildVideoEditorFfmpegArgs(input: {
     args.push('-vf', `${baseVf},format=nv12,hwupload`);
   } else {
     args.push('-vf', baseVf);
+  }
+
+  // Enforce strict Constant Frame Rate + non-negative timestamps to eliminate VFR export stuttering
+  if (spec.id !== 'gif-hq' && spec.id !== 'webp-anim') {
+    args.push('-vsync', 'cfr', '-avoid_negative_ts', 'make_zero');
   }
 
   if (hasReplacementAudio) {
@@ -1818,7 +1856,7 @@ export function buildVideoEditorFfmpegArgs(input: {
   const codecArgs = buildFormatOutputCodecArgs(
     spec.id,
     exportOptions.bitrateMbps,
-    exportOptions.fps,
+    safeFps,
     gpuBackend,
     gpuUtilizationMode
   );
@@ -1833,6 +1871,16 @@ export function buildVideoEditorFfmpegArgs(input: {
     }
   } else {
     args.push(...codecArgs);
+  }
+
+  // Closed GOP without B-frame reordering prevents PTS jump stutter across lossless concat slice seams
+  if (input.closedGopForConcat) {
+    args.push('-bf', '0', '-g', String(safeFps));
+  }
+
+  // Standardize MP4/MOV timescale to 90kHz so players & browsers decode every frame cleanly
+  if (spec.extension === 'mp4' || spec.extension === 'mov') {
+    args.push('-video_track_timescale', '90000');
   }
 
   args.push(input.outputPath);

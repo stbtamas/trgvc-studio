@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildChainedAtempoFilters,
+  buildFfmpegAudioFilterChain,
   buildFfmpegVideoFilterChain,
   buildLiveCanvasFilterString,
   buildTimelineLayout,
@@ -344,5 +345,77 @@ test('max-gpu unlocks up to 4 parallel GPU sessions and contiguous single-clip t
     0
   );
 });
+
+test('anti-stutter CFR pipeline normalizes PTS, locks audio drift, aligns GPU slice boundaries to frames, and uses closed GOP for concat', () => {
+  const vfNormal = buildFfmpegVideoFilterChain({
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    width: 1920,
+    height: 1080,
+    fps: 30,
+  });
+  assert.match(vfNormal, /setpts=PTS-STARTPTS/);
+  assert.match(vfNormal, /fps=30:round=near/);
+
+  const vfFast = buildFfmpegVideoFilterChain({
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    speed: 2,
+    width: 1920,
+    height: 1080,
+    fps: 60,
+  });
+  assert.match(vfFast, /setpts=\(PTS-STARTPTS\)\*0\.5000/);
+  assert.match(vfFast, /fps=60:round=near/);
+
+  const af = buildFfmpegAudioFilterChain({ speed: 1, volumePct: 100 });
+  assert.match(af, /^asetpts=PTS-STARTPTS/);
+  assert.match(af, /aresample=async=1:first_pts=0$/);
+
+  const clip = createVideoClip({
+    id: 'cfr-clip',
+    name: 'vfr-phone.mp4',
+    sourceKind: 'upload',
+    fileIndex: 0,
+    durationSec: 25,
+  });
+  const concatSliceArgs = buildVideoEditorFfmpegArgs({
+    inputPath: '/tmp/in.mp4',
+    outputPath: '/tmp/slice.mkv',
+    clip,
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    exportOptions: { ...DEFAULT_VIDEO_EXPORT_OPTIONS, formatId: 'mp4-h264', fps: 30 },
+    gpuBackend: 'nvenc',
+    gpuUtilizationMode: 'max-gpu',
+    closedGopForConcat: true,
+  });
+  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-fflags') + 1], '+genpts');
+  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-vsync') + 1], 'cfr');
+  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-avoid_negative_ts') + 1], 'make_zero');
+  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-bf') + 1], '0');
+  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-g') + 1], '30');
+  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-video_track_timescale') + 1], '90000');
+
+  // Frame-aligned slice seams at 30fps on an odd 17-second clip
+  const frameSlices = planParallelVideoClipSlices({
+    trimStartSec: 0,
+    trimEndSec: 17,
+    fps: 30,
+    formatId: 'mp4-h264',
+    gpuBackend: 'nvenc',
+    gpuUtilizationMode: 'max-gpu',
+  });
+  assert.equal(frameSlices.length, 3);
+  for (let i = 1; i < frameSlices.length; i++) {
+    assert.equal(frameSlices[i].trimStartSec, frameSlices[i - 1].trimEndSec);
+    const frameIndex = frameSlices[i].trimStartSec * 30;
+    assert.ok(
+      Math.abs(frameIndex - Math.round(frameIndex)) < 0.01,
+      `Expected frame-aligned seam at 30fps, got ${frameSlices[i].trimStartSec}s`
+    );
+  }
+});
+
 
 

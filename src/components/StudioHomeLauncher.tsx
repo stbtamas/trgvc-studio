@@ -268,7 +268,7 @@ export function StudioHomeLauncher({
                       <Moon className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                     )}
                     <span>
-                      {studioTheme === 'dark' ? 'Switch to Daylight Light' : 'Switch to Adobe Dark'}
+                      {studioTheme === 'dark' ? 'Switch to Daylight Light' : 'Switch to Studio Dark'}
                     </span>
                   </span>
                 </button>
@@ -532,7 +532,7 @@ export function StudioHomeLauncher({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[var(--studio-border)]">
               <div className="space-y-1">
                 <p className="text-[11px] font-mono text-[var(--studio-ink-muted)]">
-                  TRGVC Creative Workstation · Premiere NLE · After Effects FX · Photoshop Darkroom · Media Encoder
+                  TRGVC Creative Workstation · Multi-Track NLE · Optical VFX · Photo Darkroom · Unified Export
                   {user?.displayName ? ` · ${user.displayName.split(' ')[0]}` : ''}
                   {hasActiveAudio && activeTrackTitle ? ` · Track: ${activeTrackTitle}` : ''}
                 </p>
@@ -595,7 +595,7 @@ export function StudioHomeLauncher({
                 </div>
                 <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
                   <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Multi-track NLE timeline, 36 stackable Optical &amp; Lens VFX presets, Lumetri scopes, transitions, and Chroma Key.
+                    Multi-track NLE timeline, 36 stackable Optical &amp; Lens VFX presets, Pro Color scopes, transitions, and Chroma Key.
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
                     <button

@@ -39,7 +39,7 @@ export function VideoEditorVerticalToolbar({
   return (
     <div
       role="toolbar"
-      aria-label="Premiere vertical editing tools"
+      aria-label="Vertical editing tools"
       data-testid="premiere-vertical-toolbar"
       className="w-9 shrink-0 bg-[#232323] border-r border-[#2f2f2f] py-1.5 flex flex-col items-center gap-1 select-none"
     >

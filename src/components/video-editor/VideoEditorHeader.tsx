@@ -38,10 +38,10 @@ const WORKSPACE_SECTIONS: ReadonlyArray<{
   testId: string;
 }> = [
   { id: 'edit', label: 'Editing', testId: 'video-editor-edit-tab' },
-  { id: 'effects', label: 'Effects & AE FX', testId: 'video-editor-effects-tab' },
-  { id: 'color', label: 'Lumetri Color', testId: 'video-editor-color-tab' },
+  { id: 'effects', label: 'Effects & VFX', testId: 'video-editor-effects-tab' },
+  { id: 'color', label: 'Color Grading', testId: 'video-editor-color-tab' },
   { id: 'audio', label: 'Audio Mix', testId: 'video-editor-audio-tab' },
-  { id: 'titles', label: 'Essential Graphics', testId: 'video-editor-titles-tab' },
+  { id: 'titles', label: 'Graphics & Titles', testId: 'video-editor-titles-tab' },
 ];
 
 export function VideoEditorHeader({

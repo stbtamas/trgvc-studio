@@ -2718,7 +2718,7 @@ export function PictureEditorWorkspace({
 
       {/* FAR-LEFT VERTICAL PHOTOSHOP CC TOOL PALETTE */}
       <nav
-        aria-label="Photoshop Tool Palette"
+        aria-label="Photo Tool Palette"
         data-testid="picture-tool-palette"
         className="w-11 shrink-0 bg-[var(--studio-panel-header)] border-r border-[var(--studio-border)] flex flex-col items-center py-2 gap-1 select-none overflow-y-auto studio-scroll"
       >
@@ -3695,7 +3695,7 @@ export function PictureEditorWorkspace({
 
       {/* RIGHT PANEL: Live RGB Histogram + 6-Tab Photoshop CC Inspector */}
       <aside
-        aria-label="Photoshop CC Inspector"
+        aria-label="Photo Studio Inspector"
         data-testid="picture-inspector-panel"
         style={{ '--photo-inspector-px': `${rightInspectorPx}px` } as React.CSSProperties}
         className="w-[var(--photo-inspector-px)] shrink-0 bg-[var(--studio-panel)] flex flex-col min-h-0 select-none"
@@ -3959,7 +3959,7 @@ export function PictureEditorWorkspace({
               {/* Photoshop Levels */}
               <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
                 <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
-                  Photoshop Levels (Input Range)
+                  Input Levels (Tonal Range)
                 </h3>
                 <SliderRow
                   label="Black Point"

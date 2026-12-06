@@ -1065,9 +1065,14 @@ export function buildFfmpegXfadeFilterGraph(
 
   const filterParts: string[] = [];
   for (let i = 0; i < segments.length; i += 1) {
+    const segDur = Math.max(0.2, segments[i].durationSec);
     filterParts.push(`[${i}:v]setpts=PTS-STARTPTS,format=yuv420p[xv${i}]`);
     if (hasAudio) {
-      filterParts.push(`[${i}:a]asetpts=PTS-STARTPTS[xa${i}]`);
+      // Lock every clip's audio stream to uniform 48kHz float stereo AND exact video segment duration
+      // so `acrossfade` aligns to the exact millisecond with `xfade` with zero cumulative A/V drift
+      filterParts.push(
+        `[${i}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,apad,atrim=0:${segDur.toFixed(4)},asetpts=PTS-STARTPTS[xa${i}]`
+      );
     }
   }
 
@@ -1091,8 +1096,8 @@ export function buildFfmpegXfadeFilterGraph(
       ? seg.transitionDurationSec || incomingTr.defaultDurationSec
       : outgoingTr
         ? prev.transitionOutDurationSec || outgoingTr.defaultDurationSec
-        : 0.04;
-    const requestedDur = tr ? Math.max(0.15, Math.min(2.5, rawReq)) : 0.04;
+        : 0.02;
+    const requestedDur = tr ? Math.max(0.15, Math.min(2.5, rawReq)) : 0.02;
     const trDur = Number(Math.min(maxAllowed, requestedDur).toFixed(3));
     const offset = Number(Math.max(0.02, cumulativeDuration - trDur).toFixed(3));
 
@@ -1108,8 +1113,10 @@ export function buildFfmpegXfadeFilterGraph(
     }
 
     if (hasAudio) {
+      // Broadcast-standard Constant Power (Equal-Power quarter-sine) overlap crossfade:
+      // eliminates the -6 dB mid-transition dip of linear `tri` curves and prevents clicks/pops
       filterParts.push(
-        `[${currentAudio}][xa${i}]acrossfade=d=${trDur}:c1=tri:c2=tri[${outA}]`
+        `[${currentAudio}][xa${i}]acrossfade=d=${trDur}:o=1:c1=qsin:c2=qsin[${outA}]`
       );
     }
 
@@ -1128,6 +1135,7 @@ export function buildFfmpegXfadeFilterGraph(
     );
     const simpleColor = isSimpleMatteFadeTransition(introTr);
     const nextV = 'vin';
+    let introDelayMs = 0;
     if (simpleColor) {
       filterParts.push(
         `[${currentVideo}]fade=t=in:st=0:d=${inDur}:color=${simpleColor}[${nextV}]`
@@ -1148,11 +1156,15 @@ export function buildFfmpegXfadeFilterGraph(
         );
       }
       cumulativeDuration = Number((cumulativeDuration + 0.04).toFixed(3));
+      introDelayMs = 40;
     }
     currentVideo = nextV;
     if (hasAudio) {
       const nextA = 'ain';
-      filterParts.push(`[${currentAudio}]afade=t=in:st=0:d=${inDur}[${nextA}]`);
+      const delayPrefix = introDelayMs > 0 ? `adelay=${introDelayMs}|${introDelayMs},` : '';
+      filterParts.push(
+        `[${currentAudio}]${delayPrefix}afade=t=in:st=0:d=${inDur}:curve=qsin,asetpts=PTS-STARTPTS[${nextA}]`
+      );
       currentAudio = nextA;
     }
   }
@@ -1190,20 +1202,27 @@ export function buildFfmpegXfadeFilterGraph(
     }
     currentVideo = nextV;
     if (hasAudio) {
-      const nextA = 'aout';
-      filterParts.push(`[${currentAudio}]afade=t=out:st=${outStart}:d=${outDur}[${nextA}]`);
+      const nextA = 'aout_pre';
+      filterParts.push(
+        `[${currentAudio}]afade=t=out:st=${outStart}:d=${outDur}:curve=qsin[${nextA}]`
+      );
       currentAudio = nextA;
     }
   } else {
-    // Normalize final output label names cleanly to [vout] / [aout]
+    // Normalize final video output label cleanly to [vout]
     if (currentVideo !== 'vout') {
       filterParts.push(`[${currentVideo}]null[vout]`);
       currentVideo = 'vout';
     }
-    if (hasAudio && currentAudio !== 'aout') {
-      filterParts.push(`[${currentAudio}]anull[aout]`);
-      currentAudio = 'aout';
-    }
+  }
+
+  // Final master audio guard: transparent soft peak limiter prevents overlapping crossfades
+  // from ever clipping/crackling above 0 dBFS, and locks clean sample cadence
+  if (hasAudio) {
+    filterParts.push(
+      `[${currentAudio}]alimiter=limit=0.97:attack=5:release=50,aresample=async=1:first_pts=0[aout]`
+    );
+    currentAudio = 'aout';
   }
 
   return {

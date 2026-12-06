@@ -913,7 +913,7 @@ export const VIDEO_DELIVERY_PROFILES: readonly VideoDeliveryProfile[] = [
   { id: 'cinema-scope-4k', name: 'Cinema 4K Scope 2.35:1', category: 'broadcast', aspectRatio: '16:9', exportResolution: '4k', exportFps: 30, codec: 'hevc', recommendedMbps: 60, maxFileMb: null, targetLufs: -22, letterbox: '2.35:1', lyricPosition: 'bottom', summary: '3840×2160 · 2.35:1 Matte · High Bitrate' },
   { id: 'prores-master', name: 'Studio MOV Mezzanine', category: 'broadcast', aspectRatio: '16:9', exportResolution: '4k', exportFps: 60, codec: 'prores', recommendedMbps: 120, maxFileMb: null, targetLufs: -14, letterbox: 'off', lyricPosition: 'bottom', summary: '4K60 · Edit-ready NLE Intermediate' },
   { id: 'resolve-grade', name: 'DaVinci Resolve Intermediate', category: 'broadcast', aspectRatio: '16:9', exportResolution: '2k', exportFps: 60, codec: 'prores', recommendedMbps: 85, maxFileMb: null, targetLufs: -16, letterbox: 'off', lyricPosition: 'bottom', summary: '2560×1440 · 60fps · Color-grade ready' },
-  { id: 'premiere-proxy', name: 'Premiere Pro Fast Proxy', category: 'broadcast', aspectRatio: '16:9', exportResolution: 'hd', exportFps: 30, codec: 'h264', recommendedMbps: 6, maxFileMb: null, targetLufs: -14, letterbox: 'off', lyricPosition: 'bottom', summary: '1280×720 · Fast scrub GOP · Low RAM' },
+  { id: 'premiere-proxy', name: 'NLE Fast Editing Proxy', category: 'broadcast', aspectRatio: '16:9', exportResolution: 'hd', exportFps: 30, codec: 'h264', recommendedMbps: 6, maxFileMb: null, targetLufs: -14, letterbox: 'off', lyricPosition: 'bottom', summary: '1280×720 · Fast scrub GOP · Low RAM' },
 ];
 
 export function applyVideoDeliveryProfile(

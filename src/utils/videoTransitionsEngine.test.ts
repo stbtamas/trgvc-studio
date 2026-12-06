@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   buildFfmpegVideoFilterChain,
   buildLiveCanvasFilterString,
@@ -155,7 +158,7 @@ test('multi-VFX stacking lets users combine multiple visual effects on the same 
   assert.ok(ffmpegVf.includes('fps=30'));
 });
 
-test('buildFfmpegXfadeFilterGraph executes feathered Wave + Dip-to-Black Outro in real FFmpeg', () => {
+test('buildFfmpegXfadeFilterGraph executes feathered Wave + Constant-Power audio + Dip-to-Black Outro in real FFmpeg', () => {
   const graph = buildFfmpegXfadeFilterGraph(
     [
       { durationSec: 2.0, transitionInId: 'tr-cut', transitionDurationSec: 0 },
@@ -168,61 +171,178 @@ test('buildFfmpegXfadeFilterGraph executes feathered Wave + Dip-to-Black Outro i
       },
     ],
     true,
-    { width: 160, height: 90, fps: 15 }
+    { width: 160, height: 90, fps: 30 }
   );
 
   assert.equal(graph.hasTransitions, true);
   assert.ok(graph.filterComplex.includes('xfade=transition=custom'));
   assert.ok(graph.filterComplex.includes('fade=t=out:'));
   assert.ok(graph.filterComplex.includes('color=black'));
-  assert.ok(graph.filterComplex.includes('acrossfade=d=0.7'));
-  assert.ok(graph.filterComplex.includes('afade=t=out:'));
+  assert.ok(
+    graph.filterComplex.includes(
+      'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,apad,atrim=0:2.0000'
+    )
+  );
+  assert.ok(graph.filterComplex.includes('acrossfade=d=0.7:o=1:c1=qsin:c2=qsin'));
+  assert.ok(graph.filterComplex.includes('afade=t=out:') && graph.filterComplex.includes(':curve=qsin'));
+  assert.ok(graph.filterComplex.includes('alimiter=limit=0.97'));
   assert.equal(graph.videoOutLabel, '[vout]');
   assert.equal(graph.audioOutLabel, '[aout]');
 
-  // Smoke-test the exact Wave (feathered) + Dip-to-Black Outro graph in real FFmpeg!
-  const videoOnlyGraph = buildFfmpegXfadeFilterGraph(
-    [
-      { durationSec: 2.0, transitionInId: 'tr-cut', transitionDurationSec: 0 },
-      {
-        durationSec: 2.5,
-        transitionInId: 'tr-wave',
-        transitionDurationSec: 0.7,
-        transitionOutId: 'tr-dip-black',
-        transitionOutDurationSec: 0.7,
-      },
-    ],
-    false,
-    { width: 160, height: 90, fps: 15 }
-  );
+  // End-to-end real FFmpeg A+V render test (PCM lossless intermediate segments -> Wave xfade + qsin acrossfade)
+  const stamp = `${process.pid}-${Date.now()}`;
+  const seg1 = join(tmpdir(), `trgvc-wave-seg1-${stamp}.mkv`);
+  const seg2 = join(tmpdir(), `trgvc-wave-seg2-${stamp}.mkv`);
+  const outMp4 = join(tmpdir(), `trgvc-wave-out-${stamp}.mp4`);
 
-  execFileSync(
-    'ffmpeg',
-    [
-      '-y',
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-f',
-      'lavfi',
-      '-i',
-      'color=c=red:s=160x90:r=15:d=2',
-      '-f',
-      'lavfi',
-      '-i',
-      'color=c=blue:s=160x90:r=15:d=2.5',
-      '-filter_complex',
-      videoOnlyGraph.filterComplex,
-      '-map',
-      '[vout]',
-      '-f',
-      'null',
-      '-',
-    ],
-    { timeout: 15000 }
-  );
+  try {
+    // Generate two realistic dual-stream segments with lossless 48kHz stereo PCM audio (zero AAC priming delay)
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=red:s=160x90:r=30:d=2',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=220:sample_rate=48000:duration=2',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-c:a',
+        'pcm_s16le',
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+        '-shortest',
+        seg1,
+      ],
+      { timeout: 15000 }
+    );
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=160x90:r=30:d=2.5',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=330:sample_rate=48000:duration=2.5',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-c:a',
+        'pcm_s16le',
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+        '-shortest',
+        seg2,
+      ],
+      { timeout: 15000 }
+    );
 
-  // Also smoke-test single-clip stylized Wave Outro + Wave Vertical + Ripple in real FFmpeg!
+    // Run our exact production xfade + Constant-Power acrossfade + alimiter filtergraph
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        seg1,
+        '-i',
+        seg2,
+        '-filter_complex',
+        graph.filterComplex,
+        '-map',
+        '[vout]',
+        '-map',
+        '[aout]',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        outMp4,
+      ],
+      { timeout: 20000 }
+    );
+
+    // Verify A/V durations match expected 3.80s (2.0 + 2.5 - 0.7 overlap) with zero drift
+    const probeJson = execFileSync(
+      'ffprobe',
+      ['-v', 'error', '-show_streams', '-of', 'json', outMp4],
+      { encoding: 'utf8', timeout: 10000 }
+    );
+    const parsed = JSON.parse(probeJson) as {
+      streams: Array<{ codec_type: string; duration: string }>;
+    };
+    const vStream = parsed.streams.find((s) => s.codec_type === 'video');
+    const aStream = parsed.streams.find((s) => s.codec_type === 'audio');
+    assert.ok(vStream && aStream, 'Output MP4 must contain both video and audio streams');
+    const vDur = Number(vStream.duration);
+    const aDur = Number(aStream.duration);
+    assert.ok(Math.abs(vDur - 3.8) < 0.12, `Expected ~3.8s video, got ${vDur}s`);
+    assert.ok(Math.abs(aDur - vDur) < 0.1, `Expected tight A/V sync, got video=${vDur}s audio=${aDur}s`);
+
+    // Measure Clip 1 baseline RMS (0.2s..1.0s) vs Wave crossfade midpoint (1.3s..2.0s)
+    // Constant-Power qsin crossfade must hold flat loudness within 2.5 dB of baseline (no -6 dB dip, no silence hole, no clipping)
+    const measureVolume = (startSec: string, durSec: string) => {
+      const out = execFileSync(
+        'sh',
+        [
+          '-c',
+          `ffmpeg -hide_banner -ss ${startSec} -t ${durSec} -i "${outMp4}" -af volumedetect -f null - 2>&1`,
+        ],
+        { encoding: 'utf8', timeout: 10000 }
+      );
+      const meanMatch = out.match(/mean_volume:\s*(-?[0-9.]+)\s*dB/);
+      const maxMatch = out.match(/max_volume:\s*(-?[0-9.]+)\s*dB/);
+      assert.ok(meanMatch && maxMatch, `Expected volumedetect metrics, got: ${out}`);
+      return { meanDb: Number(meanMatch[1]), maxDb: Number(maxMatch[1]) };
+    };
+    const baseline = measureVolume('0.2', '0.8');
+    const crossfade = measureVolume('1.3', '0.7');
+    assert.ok(
+      crossfade.maxDb <= 0.05,
+      `Peak limiter should prevent clipping, got max_volume=${crossfade.maxDb} dB`
+    );
+    assert.ok(
+      Math.abs(crossfade.meanDb - baseline.meanDb) < 2.5,
+      `Constant-Power Wave crossfade should preserve smooth loudness vs baseline (${baseline.meanDb} dB), got ${crossfade.meanDb} dB`
+    );
+  } finally {
+    for (const f of [seg1, seg2, outMp4]) {
+      try {
+        unlinkSync(f);
+      } catch {
+        // ignore cleanup
+      }
+    }
+  }
+
+  // Also smoke-test Wave Vertical + Ripple + Wave Outro in real FFmpeg!
   const waveVariantsGraph = buildFfmpegXfadeFilterGraph(
     [
       { durationSec: 2.0, transitionInId: 'tr-dip-black', transitionDurationSec: 0.5 },

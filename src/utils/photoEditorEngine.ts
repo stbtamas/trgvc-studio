@@ -361,7 +361,7 @@ export const PHOTOSHOP_FILTER_GALLERY_PRESETS: readonly PhotoshopFilterGalleryPr
     id: 'ps-fg-emboss-relief',
     name: 'Bas-Relief Emboss',
     group: 'Stylize',
-    description: 'Sculpted Photoshop metallic bas-relief surface depth.',
+    description: 'Sculpted metallic bas-relief surface depth.',
     patch: { embossStrength: 78, contrast: 18, saturation: -45 },
   },
   {
@@ -375,7 +375,7 @@ export const PHOTOSHOP_FILTER_GALLERY_PRESETS: readonly PhotoshopFilterGalleryPr
     id: 'ps-fg-mosaic-pop',
     name: '8-Bit Mosaic Grid',
     group: 'Pixelate',
-    description: 'Crisp Photoshop Filter > Pixelate > Mosaic graphic blocks.',
+    description: 'Crisp pixelate mosaic graphic blocks.',
     patch: { pixelateSize: 10, contrast: 14, saturation: 18 },
   },
 ];

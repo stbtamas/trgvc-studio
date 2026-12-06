@@ -44,6 +44,14 @@ import {
 import { PanelResizeHandle } from './PanelResizeHandle';
 import { StudioModuleIcon } from './StudioModuleIcon';
 import {
+  resolveMonitorFrameSourceMode,
+  resolveVideoPreviewSyncPlan,
+} from '../utils/videoPlaybackSync';
+import {
+  resolveDualDeckTransitionPlan,
+  type DeckSyncTarget,
+} from '../utils/videoTransitionAudio';
+import {
   DEFAULT_STUDIO_PANEL_LAYOUT,
   PANEL_LAYOUT_RESET_EVENT,
   applyPaneDelta,
@@ -974,6 +982,12 @@ export function VideoEditorModal({
   const clipCounterRef = useRef<number>(2);
   const lastLoadedUrlRef = useRef<string>('');
   const lastOutgoingUrlRef = useRef<string>('');
+  const pendingPrimarySeekRef = useRef<number | null>(null);
+  const pendingOutgoingSeekRef = useRef<number | null>(null);
+  const lastPrimarySeekMsRef = useRef<number>(0);
+  const lastOutgoingSeekMsRef = useRef<number>(0);
+  const deckShouldPlayRef = useRef<{ A: boolean; B: boolean }>({ A: false, B: false });
+  const lastDecodedFrameRef = useRef<HTMLCanvasElement | null>(null);
   const playheadRef = useRef<number>(0);
   playheadRef.current = playheadSec;
 
@@ -1055,9 +1069,13 @@ export function VideoEditorModal({
     return () => window.clearTimeout(timer);
   }, [statusMessage]);
 
-  // Clean up object URLs & audio pool on unmount
+  // Clean up object URLs & audio/video decks on unmount
   useEffect(() => {
+    const deckAEl = videoElRef.current;
+    const deckBEl = outgoingVideoElRef.current;
     return () => {
+      deckAEl?.pause();
+      deckBEl?.pause();
       for (const a of assets) {
         if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
       }
@@ -1068,6 +1086,14 @@ export function VideoEditorModal({
     };
   }, [assets]);
 
+  // Pause both video decks immediately if modal closes
+  useEffect(() => {
+    if (!isOpen) {
+      videoElRef.current?.pause();
+      outgoingVideoElRef.current?.pause();
+    }
+  }, [isOpen]);
+
   const timelineSlots = useMemo(() => buildTimelineLayout(clips), [clips]);
   const totalDurationSec = useMemo(
     () => computeSequenceTotalDurationSec(clips, brollClips, audioClips),
@@ -1076,6 +1102,22 @@ export function VideoEditorModal({
   const activeTransition = useMemo(
     () => resolveActiveTransitionAtTime(timelineSlots, playheadSec),
     [timelineSlots, playheadSec]
+  );
+  const activePlayheadClip = useMemo(
+    () => resolveActiveClipAtTimelineTime(clips, playheadSec),
+    [clips, playheadSec]
+  );
+  const dualDeckPlan = useMemo(
+    () =>
+      resolveDualDeckTransitionPlan({
+        slots: timelineSlots,
+        activeSlot: activePlayheadClip?.slot ?? null,
+        activeSourceTimeSec: activePlayheadClip?.sourceTimeSec ?? 0,
+        activeTransition,
+        playheadSec,
+        isPlaying,
+      }),
+    [timelineSlots, activePlayheadClip, activeTransition, playheadSec, isPlaying]
   );
   const selectedClip = useMemo(
     () => clips.find((c) => c.id === selectedClipId) ?? clips[0] ?? null,
@@ -1446,7 +1488,7 @@ export function VideoEditorModal({
         e.preventDefault();
         setPerfConfig((prev) => {
           const nextBypass = !(prev.bypassColorPreview || prev.bypassVfxPreview);
-          showNotice(nextBypass ? 'Global FX Bypass: ON (Raw Source)' : 'Global FX Bypass: OFF (Graded + AE FX)');
+          showNotice(nextBypass ? 'Global FX Bypass: ON (Raw Source)' : 'Global FX Bypass: OFF (Graded + VFX)');
           return { ...prev, bypassColorPreview: nextBypass, bypassVfxPreview: nextBypass };
         });
       } else if (e.key.toLowerCase() === 'v') {
@@ -1641,15 +1683,21 @@ export function VideoEditorModal({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const active = resolveActiveClipAtTimelineTime(clips, playheadSec);
+    const active = activePlayheadClip;
     const activeClip = active?.slot.clip ?? clips[0] ?? null;
     const sourceTime = active?.sourceTimeSec ?? 0;
 
+    deckShouldPlayRef.current = {
+      A: dualDeckPlan.deckA.shouldPlay,
+      B: dualDeckPlan.deckB.shouldPlay,
+    };
+
     const activeAssetMeta =
       activeClip && activeClip.sourceKind === 'upload' ? assets[activeClip.fileIndex] ?? null : null;
-    const vidElCurrent = videoElRef.current;
-    const nativeW = vidElCurrent?.videoWidth || activeAssetMeta?.width || 0;
-    const nativeH = vidElCurrent?.videoHeight || activeAssetMeta?.height || 0;
+    const primaryDeckElInitial =
+      dualDeckPlan.primaryActiveDeck === 'A' ? videoElRef.current : outgoingVideoElRef.current;
+    const nativeW = primaryDeckElInitial?.videoWidth || activeAssetMeta?.width || 0;
+    const nativeH = primaryDeckElInitial?.videoHeight || activeAssetMeta?.height || 0;
 
     const dims = resolveMonitorCanvasDimensions(
       transform.targetAspect,
@@ -1668,106 +1716,140 @@ export function VideoEditorModal({
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = perfConfig.previewScale < 1 ? 'medium' : 'high';
 
-    // Helper to sync a hidden <video> element to a specific clip & source timestamp
+    // Helper to sync a <video> deck with reload-free pre-cueing & Constant-Power audio crossfade gains
     const syncVideoElement = (
       vid: HTMLVideoElement | null,
       lastUrlRef: React.MutableRefObject<string>,
-      clip: VideoClipItem | null | undefined,
-      targetTimeSec: number,
-      muteAudioOverride = false
+      pendingSeekRef: React.MutableRefObject<number | null>,
+      lastSeekMsRef: React.MutableRefObject<number>,
+      deckTarget: DeckSyncTarget
     ) => {
+      const clip = deckTarget.clip;
       const asset =
         clip && clip.sourceKind === 'upload' ? assets[clip.fileIndex] ?? null : null;
-      if (asset && vid && asset.previewUrl) {
-        if (lastUrlRef.current !== asset.previewUrl) {
-          lastUrlRef.current = asset.previewUrl;
-          vid.src = asset.previewUrl;
+      const desiredUrl = asset?.previewUrl || '';
+      const nowMs = performance.now();
+
+      if (asset && vid && desiredUrl) {
+        const plan = resolveVideoPreviewSyncPlan({
+          hasUploadedAsset: true,
+          desiredUrl,
+          loadedUrl: lastUrlRef.current,
+          readyState: vid.readyState,
+          seeking: vid.seeking,
+          paused: vid.paused,
+          currentTimeSec: vid.currentTime || 0,
+          targetTimeSec: deckTarget.targetTimeSec,
+          isPlaying: deckTarget.shouldPlay,
+          shuttleRate,
+          clipSpeed: clip?.speed || 1,
+          seekThresholdSec: perfConfig.seekThresholdSec,
+          nowMs,
+          lastSeekMs: lastSeekMsRef.current,
+        });
+
+        if (plan.needsReload) {
+          lastUrlRef.current = desiredUrl;
+          pendingSeekRef.current = plan.pendingSeekSec;
+          vid.preload = 'auto';
+          vid.src = desiredUrl;
           vid.load();
+        } else if (plan.pendingSeekSec !== null) {
+          pendingSeekRef.current = plan.pendingSeekSec;
         }
-        const desiredRate = Math.max(0.25, Math.min(4, clip?.speed || 1));
-        if (Math.abs((vid.playbackRate || 1) - desiredRate) > 0.02) {
+
+        if (Math.abs((vid.playbackRate || 1) - plan.desiredPlaybackRate) > 0.02) {
           try {
-            vid.playbackRate = desiredRate;
+            vid.playbackRate = plan.desiredPlaybackRate;
           } catch {
-            // ignore unsupported rate
+            // ignore unsupported playbackRate
           }
         }
+
         const a1Track = tracks.find((t) => t.id === 'a1');
+        const crossfadeGain = Math.max(0, Math.min(1, deckTarget.audioGain));
         const shouldMute =
-          muteAudioOverride ||
+          deckTarget.isPreCue ||
+          crossfadeGain <= 0.002 ||
           Boolean(a1Track?.muted) ||
           Boolean(clip?.muted || clip?.volumePct === 0);
         vid.muted = shouldMute;
         if (!shouldMute && clip) {
           const trackGain = (a1Track?.volumePct ?? 100) / 100;
           const mixerClipGain = evaluateVideoAudioGain(audioMixer, playheadSec, totalDurationSec, 'clip');
-          vid.volume = Math.max(0, Math.min(1, (clip.volumePct / 100) * trackGain * mixerClipGain));
+          vid.volume = Math.max(
+            0,
+            Math.min(1, (clip.volumePct / 100) * trackGain * mixerClipGain * crossfadeGain)
+          );
+        } else {
+          vid.volume = 0;
         }
 
-        const driftSec = Math.abs((vid.currentTime || 0) - targetTimeSec);
-        const allowedDrift = isPlaying
-          ? Math.max(0.45, perfConfig.seekThresholdSec * 3)
-          : Math.max(0.06, perfConfig.seekThresholdSec);
-
-        if (driftSec > allowedDrift && vid.readyState >= 1 && !vid.seeking) {
+        if (plan.shouldSeek) {
+          lastSeekMsRef.current = nowMs;
           try {
             if (
-              !isPlaying &&
+              !deckTarget.shouldPlay &&
               perfConfig.fastSeekEnabled &&
               typeof vid.fastSeek === 'function'
             ) {
-              vid.fastSeek(targetTimeSec);
+              vid.fastSeek(plan.seekTargetSec);
             } else {
-              vid.currentTime = targetTimeSec;
+              vid.currentTime = plan.seekTargetSec;
             }
           } catch {
-            // ignore seek errors before metadata
+            pendingSeekRef.current = plan.seekTargetSec;
           }
         }
 
-        if (isPlaying) {
-          if (vid.paused && vid.readyState >= 2) {
-            void vid.play().catch(() => {
+        if (plan.shouldPlay) {
+          void vid.play().catch((err: unknown) => {
+            const errName = (err as { name?: string } | null)?.name;
+            if (errName === 'NotAllowedError') {
               vid.muted = true;
               void vid.play().catch(() => undefined);
-            });
-          }
-        } else if (!vid.paused) {
+            }
+          });
+        } else if (plan.shouldPause) {
           vid.pause();
         }
         return asset;
-      } else if (vid && !vid.paused) {
-        vid.pause();
+      } else if (vid) {
+        vid.muted = true;
+        vid.volume = 0;
+        if (!vid.paused) {
+          vid.pause();
+        }
       }
       return null;
     };
 
-    const primaryClipForSync = activeTransition
-      ? activeTransition.incomingSlot?.clip ?? activeTransition.outgoingSlot?.clip ?? activeClip
-      : activeClip;
-    const primaryTimeForSync = activeTransition
-      ? activeTransition.incomingSlot
-        ? activeTransition.incomingSourceTimeSec
-        : activeTransition.outgoingSourceTimeSec
-      : sourceTime;
-    const primaryAsset = syncVideoElement(
+    const deckAAsset = syncVideoElement(
       videoElRef.current,
       lastLoadedUrlRef,
-      primaryClipForSync,
-      primaryTimeForSync,
-      false
+      pendingPrimarySeekRef,
+      lastPrimarySeekMsRef,
+      dualDeckPlan.deckA
     );
 
-    const outgoingAsset =
-      activeTransition && activeTransition.outgoingSlot && activeTransition.incomingSlot
-        ? syncVideoElement(
-            outgoingVideoElRef.current,
-            lastOutgoingUrlRef,
-            activeTransition.outgoingSlot.clip,
-            activeTransition.outgoingSourceTimeSec,
-            true
-          )
-        : null;
+    const deckBAsset = syncVideoElement(
+      outgoingVideoElRef.current,
+      lastOutgoingUrlRef,
+      pendingOutgoingSeekRef,
+      lastOutgoingSeekMsRef,
+      dualDeckPlan.deckB
+    );
+
+    const getDeckMedia = (deckId: 'A' | 'B' | null) => {
+      if (deckId === 'B') {
+        return { el: outgoingVideoElRef.current, asset: deckBAsset };
+      }
+      return { el: videoElRef.current, asset: deckAAsset };
+    };
+
+    const primaryDeckMedia = getDeckMedia(dualDeckPlan.primaryActiveDeck);
+    const primaryAsset = primaryDeckMedia.asset;
+    const primaryVideoEl = primaryDeckMedia.el;
 
     const clipProgress01 = active
       ? Math.max(0, Math.min(1, active.localOffsetSec / Math.max(0.1, active.slot.effectiveDurationSec)))
@@ -1833,6 +1915,48 @@ export function VideoEditorModal({
           else drawH = w / srcAspect;
         }
         targetCtx.drawImage(vidEl, -drawW / 2, -drawH / 2, drawW, drawH);
+
+        // Cache latest decoded video frame so brief clip-switch seeks never flash black or demo bars
+        if (vidEl === primaryVideoEl) {
+          if (!lastDecodedFrameRef.current) {
+            lastDecodedFrameRef.current = document.createElement('canvas');
+          }
+          const cacheCv = lastDecodedFrameRef.current;
+          const cw = Math.min(960, vidEl.videoWidth);
+          const ch = Math.max(2, Math.round((cw / Math.max(1, vidEl.videoWidth)) * vidEl.videoHeight));
+          if (cacheCv.width !== cw || cacheCv.height !== ch) {
+            cacheCv.width = cw;
+            cacheCv.height = ch;
+          }
+          const cacheCtx = cacheCv.getContext('2d');
+          cacheCtx?.drawImage(vidEl, 0, 0, cw, ch);
+        }
+      } else if (clipObj?.sourceKind === 'upload' && assetObj?.previewUrl) {
+        // Hold last decoded frame while uploaded video buffers or completes a seek
+        const cacheCv = lastDecodedFrameRef.current;
+        if (cacheCv && cacheCv.width > 0 && cacheCv.height > 0) {
+          const srcAspect = cacheCv.width / cacheCv.height;
+          const dstAspect = w / h;
+          let drawW = w;
+          let drawH = h;
+          if (transform.fitMode === 'contain') {
+            if (srcAspect > dstAspect) drawH = w / srcAspect;
+            else drawW = h * srcAspect;
+          } else {
+            if (srcAspect > dstAspect) drawW = h * srcAspect;
+            else drawH = w / srcAspect;
+          }
+          targetCtx.drawImage(cacheCv, -drawW / 2, -drawH / 2, drawW, drawH);
+        } else {
+          targetCtx.restore();
+          targetCtx.save();
+          targetCtx.fillStyle = '#090c12';
+          targetCtx.fillRect(0, 0, w, h);
+          targetCtx.fillStyle = '#9aa4b8';
+          targetCtx.font = '600 13px "Plus Jakarta Sans", sans-serif';
+          targetCtx.textAlign = 'center';
+          targetCtx.fillText('Buffering video preview…', w * 0.5, h * 0.5);
+        }
       } else {
         targetCtx.translate(-w * 0.5, -h * 0.5);
         drawProceduralDemoFrame(targetCtx, w, h, tSec, clipIndex);
@@ -1857,19 +1981,19 @@ export function VideoEditorModal({
         compareSplitActive ||
         activeTab === 'color';
 
-      // When playing native uploaded video at Full/Native quality with no active canvas transition or pro canvas FX,
-      // the hardware <video> surface directly underneath renders 100% bit-exact native resolution.
-      const nativeVideoSurfaceActive = Boolean(
-        v1Visible &&
-          !requiresCanvasEffects &&
-          !activeTransition &&
-          perfConfig.previewScale === 1 &&
-          activeClip?.sourceKind === 'upload' &&
-          primaryAsset?.previewUrl &&
-          videoElRef.current &&
-          videoElRef.current.readyState >= 2 &&
-          videoElRef.current.videoWidth > 0
-      );
+      const frameMode = resolveMonitorFrameSourceMode({
+        isUploadedClip: activeClip?.sourceKind === 'upload',
+        hasPreviewUrl: Boolean(primaryAsset?.previewUrl),
+        v1Visible,
+        hasActiveTransition: Boolean(activeTransition),
+        requiresCanvasEffects,
+        previewScale: perfConfig.previewScale,
+        readyState: primaryVideoEl?.readyState ?? 0,
+        videoWidth: primaryVideoEl?.videoWidth ?? 0,
+        videoHeight: primaryVideoEl?.videoHeight ?? 0,
+      });
+
+      const nativeVideoSurfaceActive = frameMode === 'native-video';
 
       if (nativeVideoSurfaceActive) {
         ctx.clearRect(0, 0, w, h);
@@ -1910,14 +2034,14 @@ export function VideoEditorModal({
             fromCtx.imageSmoothingEnabled = true;
             fromCtx.imageSmoothingQuality = 'high';
             if (activeTransition.outgoingSlot) {
-              const usePrimaryForOutro = !activeTransition.incomingSlot;
+              const outMedia = getDeckMedia(dualDeckPlan.outgoingDeck);
               renderSingleClipOnCtx(
                 fromCtx,
                 activeTransition.outgoingSlot.clip,
                 activeTransition.outgoingSlot.index,
                 activeTransition.outgoingSourceTimeSec,
-                usePrimaryForOutro ? primaryAsset : outgoingAsset,
-                usePrimaryForOutro ? videoElRef.current : outgoingVideoElRef.current
+                outMedia.asset,
+                outMedia.el
               );
             } else {
               fromCtx.fillStyle = matteFill;
@@ -1930,13 +2054,14 @@ export function VideoEditorModal({
             toCtx.imageSmoothingEnabled = true;
             toCtx.imageSmoothingQuality = 'high';
             if (activeTransition.incomingSlot) {
+              const inMedia = getDeckMedia(dualDeckPlan.incomingDeck);
               renderSingleClipOnCtx(
                 toCtx,
                 activeTransition.incomingSlot.clip,
                 activeTransition.incomingSlot.index,
                 activeTransition.incomingSourceTimeSec,
-                primaryAsset,
-                videoElRef.current
+                inMedia.asset,
+                inMedia.el
               );
             } else {
               toCtx.fillStyle = matteFill;
@@ -1967,7 +2092,7 @@ export function VideoEditorModal({
             active?.slot.index ?? 0,
             sourceTime,
             primaryAsset,
-            videoElRef.current
+            primaryVideoEl
           );
         }
       }
@@ -2225,7 +2350,7 @@ export function VideoEditorModal({
           active?.slot.index ?? 0,
           sourceTime,
           primaryAsset,
-          videoElRef.current,
+          primaryVideoEl,
           true
         );
         ctx.restore();
@@ -2272,7 +2397,9 @@ export function VideoEditorModal({
     brollClips,
     tracks,
     assets,
+    activePlayheadClip,
     activeTransition,
+    dualDeckPlan,
     playheadSec,
     grade,
     transform,
@@ -2287,6 +2414,7 @@ export function VideoEditorModal({
     activeTab,
     audioMixer,
     totalDurationSec,
+    shuttleRate,
   ]);
 
   // Streams a video file in 8 MB chunks directly to disk (bypasses 32 MB proxy limits & supports 200 MB - 1 TB)
@@ -3962,16 +4090,6 @@ export function VideoEditorModal({
           e.currentTarget.value = '';
         }}
       />
-      {/* Outgoing hidden video element used strictly during live A->B transitions */}
-      <video
-        ref={outgoingVideoElRef}
-        muted
-        playsInline
-        preload="metadata"
-        className="hidden"
-        onLoadedData={() => setVideoFrameTick((t) => t + 1)}
-        onSeeked={() => setVideoFrameTick((t) => t + 1)}
-      />
 
       <div
         className={
@@ -4154,10 +4272,10 @@ export function VideoEditorModal({
                     showNotice(
                       nextBypass
                         ? 'Global FX Bypass: ON (Raw Source Preview)'
-                        : 'Global FX Bypass: OFF (Color + AE FX Active)'
+                        : 'Global FX Bypass: OFF (Color + VFX Active)'
                     );
                   }}
-                  title="Global FX Mute — Bypass Color & AE VFX (Shift+E)"
+                  title="Global FX Mute — Bypass Color & VFX (Shift+E)"
                   className={`px-1.5 py-0.5 rounded-[2px] border font-semibold italic ${
                     perfConfig.bypassColorPreview || perfConfig.bypassVfxPreview
                       ? 'bg-amber-500/20 border-amber-400/70 text-amber-300'
@@ -4216,7 +4334,7 @@ export function VideoEditorModal({
             <div className="flex-1 min-h-0 flex bg-[#0a0a0a] relative overflow-hidden">
               <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center p-2.5 relative overflow-hidden">
                 {(() => {
-                  const activePlaySlot = resolveActiveClipAtTimelineTime(clips, playheadSec);
+                  const activePlaySlot = activePlayheadClip;
                   const activeRenderClip = activePlaySlot?.slot.clip ?? clips[0] ?? null;
                   const activeRenderAsset =
                     activeRenderClip && activeRenderClip.sourceKind === 'upload'
@@ -4230,6 +4348,9 @@ export function VideoEditorModal({
                       activeRenderClip?.sourceKind === 'upload' &&
                       activeRenderAsset?.previewUrl
                   );
+                  const primaryDeckNow = dualDeckPlan.primaryActiveDeck;
+                  const activeDeckElNow =
+                    primaryDeckNow === 'A' ? videoElRef.current : outgoingVideoElRef.current;
                   const nativeCssFilter = perfConfig.bypassColorPreview
                     ? 'none'
                     : buildLiveCanvasFilterString(
@@ -4248,14 +4369,17 @@ export function VideoEditorModal({
                     .join(' ');
                   const monitorSize = resolveMonitorCanvasSize(
                     transform.targetAspect,
-                    videoElRef.current?.videoWidth || activeRenderAsset?.width || 0,
-                    videoElRef.current?.videoHeight || activeRenderAsset?.height || 0
+                    activeDeckElNow?.videoWidth || activeRenderAsset?.width || 0,
+                    activeDeckElNow?.videoHeight || activeRenderAsset?.height || 0
                   );
+                  const showDeckANative = showNativeVideoLayer && primaryDeckNow === 'A';
+                  const showDeckBNative = showNativeVideoLayer && primaryDeckNow === 'B';
                   return (
                     <div className="w-full h-full flex items-center justify-center [container-type:size]">
                       <div
                         data-testid="video-editor-monitor-stage"
                         data-native-gpu-preview={showNativeVideoLayer ? 'true' : 'false'}
+                        data-primary-deck={primaryDeckNow}
                         data-fx-bypass={perfConfig.bypassColorPreview || perfConfig.bypassVfxPreview ? 'true' : 'false'}
                         data-playback-scale={String(perfConfig.previewScale)}
                         data-monitor-zoom={String(monitorZoom)}
@@ -4267,21 +4391,43 @@ export function VideoEditorModal({
                         }}
                         className="relative max-w-full max-h-full border border-[#2a2a2a] bg-black overflow-hidden"
                       >
-                        {/* Direct 100% Native GPU Video Surface (Zero Downscaling / Zero Canvas Blur) */}
+                        {/* Direct 100% Native GPU Video Deck A (Even Timeline Slots + Constant-Power Crossfade) */}
                         <video
                           ref={videoElRef}
-                          muted
+                          data-testid="video-deck-a"
+                          data-deck="A"
                           playsInline
-                          preload="metadata"
+                          preload="auto"
                           style={{
                             filter: nativeCssFilter,
                             transform: nativeCssTransform,
                             objectFit: transform.fitMode === 'contain' ? 'contain' : 'cover',
                           }}
                           className={`absolute inset-0 w-full h-full transition-opacity duration-75 ${
-                            showNativeVideoLayer ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                            showDeckANative ? 'opacity-100' : 'opacity-0 pointer-events-none'
                           }`}
-                          onLoadedMetadata={() => setVideoFrameTick((t) => t + 1)}
+                          onLoadedMetadata={(e) => {
+                            const el = e.currentTarget;
+                            if (pendingPrimarySeekRef.current !== null) {
+                              const t = pendingPrimarySeekRef.current;
+                              pendingPrimarySeekRef.current = null;
+                              try {
+                                el.currentTime = Math.max(0, Math.min(el.duration || t, t));
+                              } catch {
+                                // ignore seek errors
+                              }
+                            }
+                            if (deckShouldPlayRef.current.A && shuttleRate >= 0 && el.paused) {
+                              void el.play().catch((err: unknown) => {
+                                const errName = (err as { name?: string } | null)?.name;
+                                if (errName === 'NotAllowedError') {
+                                  el.muted = true;
+                                  void el.play().catch(() => undefined);
+                                }
+                              });
+                            }
+                            setVideoFrameTick((tick) => tick + 1);
+                          }}
                           onLoadedData={(e) => {
                             const el = e.currentTarget;
                             setVideoFrameTick((t) => t + 1);
@@ -4292,12 +4438,55 @@ export function VideoEditorModal({
                             }
                           }}
                           onCanPlay={() => setVideoFrameTick((t) => t + 1)}
+                          onPlaying={() => setVideoFrameTick((t) => t + 1)}
                           onSeeked={() => setVideoFrameTick((t) => t + 1)}
                           onError={() => {
                             setStatusMessage(
                               'Codec requires optional GPU Proxy for live preview — click "Optional: Build GPU Proxy" in Project Bin.'
                             );
                           }}
+                        />
+                        {/* Direct 100% Native GPU Video Deck B (Odd Timeline Slots + Reload-Free Transition Pre-Cue) */}
+                        <video
+                          ref={outgoingVideoElRef}
+                          data-testid="video-deck-b"
+                          data-deck="B"
+                          playsInline
+                          preload="auto"
+                          style={{
+                            filter: nativeCssFilter,
+                            transform: nativeCssTransform,
+                            objectFit: transform.fitMode === 'contain' ? 'contain' : 'cover',
+                          }}
+                          className={`absolute inset-0 w-full h-full transition-opacity duration-75 ${
+                            showDeckBNative ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                          }`}
+                          onLoadedMetadata={(e) => {
+                            const el = e.currentTarget;
+                            if (pendingOutgoingSeekRef.current !== null) {
+                              const t = pendingOutgoingSeekRef.current;
+                              pendingOutgoingSeekRef.current = null;
+                              try {
+                                el.currentTime = Math.max(0, Math.min(el.duration || t, t));
+                              } catch {
+                                // ignore seek errors
+                              }
+                            }
+                            if (deckShouldPlayRef.current.B && shuttleRate >= 0 && el.paused) {
+                              void el.play().catch((err: unknown) => {
+                                const errName = (err as { name?: string } | null)?.name;
+                                if (errName === 'NotAllowedError') {
+                                  el.muted = true;
+                                  void el.play().catch(() => undefined);
+                                }
+                              });
+                            }
+                            setVideoFrameTick((tick) => tick + 1);
+                          }}
+                          onLoadedData={() => setVideoFrameTick((t) => t + 1)}
+                          onCanPlay={() => setVideoFrameTick((t) => t + 1)}
+                          onPlaying={() => setVideoFrameTick((t) => t + 1)}
+                          onSeeked={() => setVideoFrameTick((t) => t + 1)}
                         />
                         {/* Full-HD / Native Overlay & Live Transitions Compositor Canvas */}
                         <canvas
@@ -4558,7 +4747,7 @@ export function VideoEditorModal({
                       showNotice('Frame grab ready once media is loaded.');
                     }
                   }}
-                  title="Export Frame to Photo Studio (Premiere Camera Grab)"
+                  title="Export Frame to Photo Studio (Camera Frame Grab)"
                   aria-label="Export Frame"
                   className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-[#4da6ff] hover:bg-[#323232]"
                 >
@@ -5068,7 +5257,7 @@ export function VideoEditorModal({
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
-                    Scopes &amp; Lumetri Grade
+                    Scopes &amp; Color Grade
                   </button>
                   <button
                     type="button"
@@ -5122,7 +5311,7 @@ export function VideoEditorModal({
                       <StudioModuleIcon kind="motion" size="sm" />
                       <div className="min-w-0">
                         <h4 className="text-[11px] font-semibold text-[var(--studio-ink)] truncate">
-                          After Effects Optical &amp; Lens FX ({VIDEO_VFX_PRESETS.length})
+                          Optical &amp; Lens FX ({VIDEO_VFX_PRESETS.length})
                         </h4>
                         <div className="text-[9.5px] text-[var(--studio-ink-muted)] truncate">
                           Stack multiple VFX presets + live optical controls
@@ -5138,7 +5327,7 @@ export function VideoEditorModal({
                       <option value="all">All ({VIDEO_VFX_PRESETS.length})</option>
                       {Array.from(new Set(VIDEO_VFX_PRESETS.map((v) => v.category))).map((cat) => (
                         <option key={cat} value={cat}>
-                          {cat === 'ae-optical' ? 'AE Optical' : cat}
+                          {cat === 'ae-optical' ? 'Optical' : cat}
                         </option>
                       ))}
                     </select>
@@ -5834,7 +6023,7 @@ export function VideoEditorModal({
                     <section className="space-y-2 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                       <div className="flex items-center justify-between">
                         <h3 className="text-[11px] font-semibold text-[var(--studio-ink)]">
-                          Lumetri Color Controls
+                          Pro Color Controls
                         </h3>
                         <button
                           type="button"

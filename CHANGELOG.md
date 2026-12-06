@@ -6,14 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.3.0] - 2026-12-06
+
+### Added
+- **Reload-Free Dual-Deck Transition Engine**: Added a ping-pong Deck A / Deck B video switcher inside the Video Editor Program Monitor that silently pre-cues upcoming clips in the background so transitions play smoothly with zero deck reloads or stalls.
+- **Constant-Power Equal-Power Transition Audio**: Upgraded live preview and FFmpeg video exports to broadcast-standard Constant-Power (`cos`/`sin` & `acrossfade=o=1:c1=qsin:c2=qsin`) audio crossfades so Wave, Dip to Black, Dissolve, and all other transitions keep smooth, flat perceived loudness with zero volume hole.
+- **Lossless PCM Intermediate FFmpeg Audio Pipeline & Soft Limiter**: Switched intermediate multi-clip transition segments to zero-delay `48kHz stereo pcm_s16le`, locked every clip's audio stream to exact video segment duration (`aformat + apad + atrim`) for millisecond-accurate A/V sync, and added a transparent master peak guard (`alimiter=limit=0.97`) so overlapping clips never clip or crackle.
+- **Refreshed v2.3.0 Showcase Captures & Updated Landing Page**: Rebuilt all 6 workspace showcase screenshots at `1440×900` directly from the live v2.3.0 workstation and synchronized `index.html` with the new features and changelog.
+
+### Changed
+- **100% Independent TRGVC Studio Branding & Naming**: Removed all third-party product references across every UI bar, inspector tab (`Effects & VFX`, `Color Grading`, `Graphics & Titles`), Photo Darkroom (`Input Levels`, `Photo Tool Palette`), preset library, landing page, and changelog.
+- **Always-Warm Dual GPU Video Surfaces**: Mounted both Deck A and Deck B inside the Program Monitor stage (eliminating `display: none` decoder throttling) for instant post-transition GPU handoff.
+
+### Fixed
+- **Wave & Cut Transition Audio Glitches**: Eliminated premature Clip 1 audio cutoffs, double `<video>` element reloads at transition entry, hardcoded secondary-deck muting, and frozen-frame `0.0s` seek-thrashing on untrimmed incoming clips.
+- **AAC Priming Silence Pops**: Removed lossy intermediate AAC encoding on multi-clip transition segments that introduced ~21ms encoder padding seams across `acrossfade`.
+
+---
+
 ## [2.2.0] - 2026-12-05
 
 ### Added
-- **Adobe Premiere Pro, After Effects & Photoshop Workstation Redesign**: Neutral dark charcoal workstation surfaces (`#0f0f0f` / `#181818` / `#232323`), Adobe Spectrum Blue (`#2680eb`) accents, crisp `2px–3px` geometry, 2-letter studio badges (`Pr`, `Ae`, `Ps`, `Au`, `Ex`, `Ai`), and a 2-pane Creative Suite Start Workspace with Quick Aspect Presets (`Horizontal 16:9`, `Vertical 9:16`, `Square 1:1`).
-- **Premiere Pro Broadcast Transport & Program Monitor Tools**: Added `J / K / L` multi-speed shuttle transport (`-8×` through `+8×`), single-frame and 10-frame stepping (`,` / `.` and `Shift+Arrow`), `Home`/`End` navigation, Global FX Bypass (`fx` / `Shift+E`), Program Monitor Zoom (`Fit`, `50%`, `100%`, `150%`, `200%`), and a 1-click **Export Frame** camera button that grabs the active frame straight into Photo Studio.
-- **36 Stackable After Effects & Premiere Video VFX + Effect Controls**: Expanded the Video Lens FX library with 12 new stackable optical/analog effects (*AE Optical Deep Glow*, *Anamorphic Blue Flare*, *35mm Red Halation*, *Directional Motion Streak*, *CC Radial Fast Blur*, *VHS RGB Glitch Tear*, *Analog Light Leak Burn*, *Blockbuster Teal & Orange*, *8mm Gate Vignette*, *Comic Halftone Print*, *Prism Split Chromatic*, *Tungsten Dream Glow*), live Effect Controls sliders (`FX Mix Opacity`, `Gaussian Blur`, `Unsharp Detail`, `35mm Film Grain`, `Anamorphic Vignette`), and sequence-level default VFX stacking before clip import.
-- **Photoshop Filter Gallery, History Snapshots & Composition Guides**: Added 8 real pixel-rendered Filter Gallery recipes (*35mm Film Burn*, *Cyber Prism Leak*, *Cross-Process 90s*, *Radial Zoom Focus*, *Motion Pan Streak*, *Bas-Relief Emboss*, *Electric Solarize*, *8-Bit Mosaic Grid*), non-destructive **History Snapshots** for instant A/B look recall, and cycleable Composition Guides (*Rule of Thirds*, *Golden Ratio*, *Center Crosshair*).
-- **One Full-Page Unified Export Studio (`Ex` / `Alt+5`)**: Consolidated Visualizer Video, NLE Video Export, Audio Master, and Still / Cover exports into a single docked Media Encoder workspace with one-click **Horizontal (16:9)**, **Vertical (9:16)**, **Square (1:1)**, and **Portrait (4:5)** orientation switchers, live GPU encoding telemetry, and real-time ETA countdowns.
+- **TRGVC Pro Workstation Redesign**: Neutral dark charcoal workstation surfaces (`#0f0f0f` / `#181818` / `#232323`), Studio Blue (`#2680eb`) accents, crisp `2px–3px` geometry, custom geometric TRGVC module emblems, and a 2-pane Start Workspace with Quick Aspect Presets (`Horizontal 16:9`, `Vertical 9:16`, `Square 1:1`).
+- **Broadcast Transport & Program Monitor Tools**: Added `J / K / L` multi-speed shuttle transport (`-8×` through `+8×`), single-frame and 10-frame stepping (`,` / `.` and `Shift+Arrow`), `Home`/`End` navigation, Global FX Bypass (`fx` / `Shift+E`), Program Monitor Zoom (`Fit`, `50%`, `100%`, `150%`, `200%`), and a 1-click **Export Frame** camera button that grabs the active frame straight into Photo Studio.
+- **36 Stackable Optical & Lens Video VFX + Effect Controls**: Expanded the Video Lens FX library with 12 new stackable optical/analog effects (*Optical Deep Glow*, *Anamorphic Blue Flare*, *35mm Red Halation*, *Directional Motion Streak*, *Radial Fast Blur*, *VHS RGB Glitch Tear*, *Analog Light Leak Burn*, *Blockbuster Teal & Orange*, *8mm Gate Vignette*, *Comic Halftone Print*, *Prism Split Chromatic*, *Tungsten Dream Glow*), live Effect Controls sliders (`FX Mix Opacity`, `Gaussian Blur`, `Unsharp Detail`, `35mm Film Grain`, `Anamorphic Vignette`), and sequence-level default VFX stacking before clip import.
+- **Photo Filter Gallery, History Snapshots & Composition Guides**: Added 8 real pixel-rendered Filter Gallery recipes (*35mm Film Burn*, *Cyber Prism Leak*, *Cross-Process 90s*, *Radial Zoom Focus*, *Motion Pan Streak*, *Bas-Relief Emboss*, *Electric Solarize*, *8-Bit Mosaic Grid*), non-destructive **History Snapshots** for instant A/B look recall, and cycleable Composition Guides (*Rule of Thirds*, *Golden Ratio*, *Center Crosshair*).
+- **One Full-Page Unified Export Studio (`Alt+5`)**: Consolidated Visualizer Video, NLE Video Export, Audio Master, and Still / Cover exports into a single docked export workspace with one-click **Horizontal (16:9)**, **Vertical (9:16)**, **Square (1:1)**, and **Portrait (4:5)** orientation switchers, live GPU encoding telemetry, and real-time ETA countdowns.
 - **Interactive Searchable Changelog Center**: Upgraded the Changelog & Updates Center with dedicated Changelog and Software Updates tabs, live search, category filters (`All`, `Added`, `Optimized`, `Changed`, `Fixed`), and one-click Markdown copy.
 
 ### Optimized
@@ -22,8 +40,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Instant Active Control Response**: Eliminated CSS background-transition lag on segmented orientation switches and effects sub-tabs for crisp native desktop responsiveness.
 
 ### Fixed
-- **Pre-Import Video VFX Stacking**: Clicking After Effects optical filters on an empty timeline now stores sequence-default stacked VFX and automatically carries them onto newly imported clips.
+- **Pre-Import Video VFX Stacking**: Clicking optical filters on an empty timeline now stores sequence-default stacked VFX and automatically carries them onto newly imported clips.
 - **Orientation Switcher Visual Sync**: Ensured active Horizontal/Vertical/Square/Portrait button highlights update instantaneously alongside resolution readouts across all export tabs.
+- **Broadcast-Grade Transition Audio Crossfades**: Upgraded live preview to a reload-free dual-deck switcher with Constant-Power equal-power audio crossfading and lossless PCM intermediate FFmpeg segments with quarter-sine `acrossfade` and soft peak limiting.
 
 ---
 
