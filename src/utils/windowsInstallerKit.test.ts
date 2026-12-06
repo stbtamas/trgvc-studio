@@ -218,8 +218,14 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.match(workflowYml, /npm run build:setup-exe/);
   assert.match(workflowYml, /actions\/checkout@v7/);
   assert.match(workflowYml, /actions\/setup-node@v7/);
-  assert.match(workflowYml, /cache:\s*'npm'/);
+  assert.doesNotMatch(
+    workflowYml,
+    /cache:\s*'npm'/,
+    'setup-node cache: npm fails when package-lock.json is not committed; cache npm via actions/cache keyed on package.json instead'
+  );
   assert.match(workflowYml, /actions\/cache@v6/);
+  assert.match(workflowYml, /C:\/npm\/cache/);
+  assert.match(workflowYml, /hashFiles\('package-lock\.json',\s*'package\.json'\)/);
   assert.match(workflowYml, /actions\/upload-artifact@v7/);
   assert.match(workflowYml, /softprops\/action-gh-release@v3/);
   assert.doesNotMatch(

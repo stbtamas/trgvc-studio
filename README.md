@@ -39,7 +39,7 @@
 Install the self-contained 64-bit Windows desktop application (**no external Node.js, npm, or browser required**):
 
 1. **Get `setup.exe`**:
-   - **From GitHub Releases**: Open **[stbtamas/trgvc-studio Releases](https://github.com/stbtamas/trgvc-studio/releases)** and download `setup.exe` alongside its verified `SHA256SUMS.txt` checksum (automatically built, type-checked, unit-tested, and published on `windows-latest` via `.github/workflows/build-windows-setup.yml`).
+   - **From GitHub Releases**: Open **[stbtamas/trgvc-studio Releases](https://github.com/stbtamas/trgvc-studio/releases)** and download `setup.exe` alongside its verified `SHA256SUMS.txt` checksum (automatically built, type-checked, unit-tested, and published on `windows-latest` via `.github/workflows/build-windows-setup.yml` with lockfile-safe npm + Electron caching).
    - **From Inside the Running App**: Click **File → Windows Desktop setup.exe** (or the status bar installer button).
    - **Build Locally on Windows**:
      ```bash

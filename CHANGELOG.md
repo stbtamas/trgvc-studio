@@ -20,11 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 - **Persistent Video Editor State & Live Auto-Sync to Export Studio**: Docked Video Editor now stays alive in memory when switching across Export, Photo, or Audio tabs and automatically syncs the active multi-track sequence directly into the Unified Export Studio.
 - **Default Repository & Built-In Auto-Updater (`stbtamas/trgvc-studio`)**: Updated `package.json`, `DEFAULT_GITHUB_REPO`, unit tests, `README.md`, and `index.html` to `stbtamas/trgvc-studio`.
-- **Node.js 24-Native GitHub Actions Release Pipeline**: Upgraded `.github/workflows/build-windows-setup.yml` to `actions/checkout@v7`, `actions/setup-node@v7` (`cache: 'npm'`), `actions/cache@v6`, `actions/upload-artifact@v7`, and `softprops/action-gh-release@v3`.
+- **Node.js 24-Native GitHub Actions Release Pipeline**: Upgraded `.github/workflows/build-windows-setup.yml` to `actions/checkout@v7`, `actions/setup-node@v7`, `actions/cache@v6` (lockfile-safe npm + Electron cache keyed on `package.json`), `actions/upload-artifact@v7`, and `softprops/action-gh-release@v3`.
 - **100% Independent TRGVC Studio Branding & Clean Internal Architecture**: Removed all third-party product branding across every UI bar, inspector tab, transition description, `README.md`, `index.html`, and internal tool rail (`StudioToolRail`).
 - **Always-Warm Dual GPU Video Surfaces**: Mounted both Deck A and Deck B inside the Program Monitor stage (eliminating `display: none` decoder throttling) for instant post-transition GPU handoff.
 
 ### Fixed
+- **GitHub Actions `setup-node` Lockfile Cache Error**: Replaced `actions/setup-node`'s `cache: 'npm'` (which failed when `package-lock.json` is not committed) with lockfile-safe `actions/cache@v6` caching `C:/npm/cache`, `~/AppData/Local/npm-cache`, and Electron builder caches keyed on `hashFiles('package-lock.json', 'package.json')`.
 - **Wave & Cut Transition Audio Glitches**: Eliminated premature Clip 1 audio cutoffs, double `<video>` element reloads at transition entry, hardcoded secondary-deck muting, and frozen-frame `0.0s` seek-thrashing on untrimmed incoming clips.
 - **AAC Priming Silence Pops**: Removed lossy intermediate AAC encoding on multi-clip transition segments that introduced ~21ms encoder padding seams across `acrossfade`.
 - **Tab-Switch Video Editor Reset**: Switching from Video Editor to Export Studio or Photo Studio no longer resets imported clips, cuts, transitions, or keyframes.

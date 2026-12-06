@@ -23,21 +23,22 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Node.js 22 with npm cache
+      - name: Set up Node.js 22
         uses: actions/setup-node@v7
         with:
           node-version: '22'
-          cache: 'npm'
 
-      - name: Cache Electron & electron-builder binaries
+      - name: Cache npm, Electron & electron-builder caches
         uses: actions/cache@v6
         with:
           path: |
+            C:/npm/cache
+            ~/AppData/Local/npm-cache
             ~/AppData/Local/electron/Cache
             ~/AppData/Local/electron-builder/Cache
-          key: electron-builder-${{ runner.os }}-${{ hashFiles('package-lock.json', 'package.json') }}
+          key: deps-electron-${{ runner.os }}-${{ hashFiles('package-lock.json', 'package.json') }}
           restore-keys: |
-            electron-builder-${{ runner.os }}-
+            deps-electron-${{ runner.os }}-
 
       - name: Stamp new version, built-in GitHub repo & release changelog
         id: release_meta
