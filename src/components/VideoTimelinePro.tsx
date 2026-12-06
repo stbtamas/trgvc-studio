@@ -73,6 +73,7 @@ import {
   type MultiTrackSelectionIds,
   type SelectableItemBox,
 } from '../utils/videoEditorTimelineActions';
+import { sliceClipWaveformPeaks } from '../utils/videoAudioWaveform';
 
 export interface VideoTimelineProProps {
   clips: VideoClipItem[];
@@ -164,6 +165,10 @@ export interface VideoTimelineProProps {
   onToggleAudioSelection?: (audioId: string, additive: boolean) => void;
   onApplyMarqueeSelection?: (selection: MultiTrackSelectionIds) => void;
   onSelectAllClips?: () => void;
+  clipWaveforms?: Record<number, number[]>;
+  onUpdateClipFade?: (clipId: string, edge: 'in' | 'out', sec: number) => void;
+  onUpdateClipGain?: (clipId: string, volumePct: number) => void;
+  onToggleClipMute?: (clipId: string) => void;
 }
 
 const LAYOUT_SHORT: Record<BrollOverlayClip['layout'], string> = {
@@ -253,6 +258,10 @@ export function VideoTimelinePro({
   onToggleAudioSelection,
   onApplyMarqueeSelection,
   onSelectAllClips,
+  clipWaveforms = {},
+  onUpdateClipFade,
+  onUpdateClipGain,
+  onToggleClipMute,
 }: VideoTimelineProProps) {
   const rulerLaneRef = useRef<HTMLDivElement | null>(null);
   const trackGridRef = useRef<HTMLDivElement | null>(null);
@@ -356,6 +365,44 @@ export function VideoTimelinePro({
       : clips.map((c) => `${c.id}-${c.trimStartSec}-${c.trimEndSec}`).join('|');
     return buildDeterministicWaveformBars(seed || 'trgvc-audio', 120);
   }, [clips, replaceWithStudioAudio, studioTrackTitle]);
+
+  const startClipFadeDrag = (
+    clip: VideoClipItem,
+    effectiveDurationSec: number,
+    edge: 'in' | 'out',
+    clipEl: HTMLElement | null,
+    e: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (!onUpdateClipFade || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const initialSec = edge === 'in' ? clip.fadeInSec : clip.fadeOutSec;
+    const clipWidthPx = Math.max(40, clipEl?.getBoundingClientRect().width ?? 160);
+    const maxFadeSec = Math.max(0, Math.min(8, effectiveDurationSec * 0.5));
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'ew-resize';
+
+    const onMove = (ev: PointerEvent) => {
+      const dxPx = ev.clientX - startX;
+      const deltaSec = (dxPx / clipWidthPx) * effectiveDurationSec;
+      const rawNext = edge === 'in' ? initialSec + deltaSec : initialSec - deltaSec;
+      const nextSec = Math.round(Math.max(0, Math.min(maxFadeSec, rawNext)) * 20) / 20;
+      onUpdateClipFade(clip.id, edge, nextSec);
+    };
+
+    const onUp = () => {
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   const v1Locked = Boolean(tracks.find((t) => t.id === 'v1')?.locked);
 
@@ -2170,60 +2217,289 @@ export function VideoTimelinePro({
                   {isA1 && (
                     <div
                       data-testid="timeline-track-a1"
-                      className={`flex-1 border-b border-[var(--studio-border)]/70 relative flex items-center px-1.5 overflow-hidden ${
+                      className={`flex-1 border-b border-[var(--studio-border)]/70 relative flex items-center px-1 overflow-hidden ${
                         track.muted ? 'opacity-45' : ''
                       }`}
                     >
-                      {(clips.length > 0 || replaceWithStudioAudio) && (
-                        <div className="absolute inset-1 rounded-[3px] bg-[#0d1917] border border-emerald-500/25 overflow-hidden flex items-center px-1 gap-[2px] pointer-events-none">
-                          {waveformBars.map((amp, i) => (
-                            <span
-                              key={i}
-                              style={{
-                                height: `${track.muted ? 8 : Math.round(amp * 82)}%`,
-                              }}
-                              className={`flex-1 rounded-[1px] ${
-                                replaceWithStudioAudio
-                                  ? 'bg-emerald-400/55'
-                                  : 'bg-teal-400/40'
-                              }`}
-                            />
-                          ))}
+                      {replaceWithStudioAudio ? (
+                        <>
+                          <div className="absolute inset-1 rounded-[3px] bg-[#0d1917] border border-emerald-500/35 overflow-hidden flex items-center px-1 gap-[2px] pointer-events-none">
+                            {waveformBars.map((amp, i) => (
+                              <span
+                                key={i}
+                                style={{
+                                  height: `${track.muted ? 8 : Math.round(amp * 82)}%`,
+                                }}
+                                className="flex-1 rounded-[1px] bg-emerald-400/55"
+                              />
+                            ))}
+                          </div>
+                          <div className="relative z-10 w-full flex items-center justify-between gap-2 px-2">
+                            <span className="text-[10px] font-mono truncate text-emerald-100/90 drop-shadow">
+                              {track.muted
+                                ? 'A1 Audio Track Muted'
+                                : `TRGVC Studio Track · ${studioTrackTitle}`}
+                            </span>
+                            {hasStudioAudio && (
+                              <button
+                                type="button"
+                                onClick={onToggleStudioAudio}
+                                className="px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 bg-emerald-500/30 border-emerald-400/70 text-emerald-100"
+                              >
+                                Using Studio Track
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      ) : timelineSlots.length > 0 ? (
+                        <div className="relative w-full h-full">
+                          {timelineSlots.map((slot) => {
+                            const clip = slot.clip;
+                            const leftPct = (slot.timelineStartSec / safeTotal) * 100;
+                            const widthPct = Math.max(2, (slot.effectiveDurationSec / safeTotal) * 100);
+                            const isClipSelected =
+                              clip.id === selectedClipId || selectedClipIds.includes(clip.id);
+                            const rawPeaks =
+                              clip.sourceKind === 'upload'
+                                ? clipWaveforms[clip.fileIndex] ?? null
+                                : null;
+                            const hasDecodedPeaks = Boolean(rawPeaks && rawPeaks.length > 0);
+                            const barCount = Math.max(16, Math.min(72, Math.round(widthPct * 0.9)));
+                            const peaks = hasDecodedPeaks
+                              ? sliceClipWaveformPeaks(
+                                  rawPeaks!,
+                                  clip.trimStartSec,
+                                  clip.trimEndSec,
+                                  clip.sourceDurationSec,
+                                  barCount
+                                )
+                              : buildDeterministicWaveformBars(
+                                  `${clip.id}-${clip.trimStartSec}-${clip.trimEndSec}`,
+                                  barCount
+                                );
+                            const fadeInPct = Math.max(
+                              0,
+                              Math.min(50, (clip.fadeInSec / Math.max(0.2, slot.effectiveDurationSec)) * 100)
+                            );
+                            const fadeOutPct = Math.max(
+                              0,
+                              Math.min(50, (clip.fadeOutSec / Math.max(0.2, slot.effectiveDurationSec)) * 100)
+                            );
+                            const gainScale = clip.muted
+                              ? 0.08
+                              : Math.max(0.15, Math.min(1.4, (clip.volumePct ?? 100) / 100));
+                            const dbApprox =
+                              clip.muted || clip.volumePct <= 0
+                                ? 'MUTE'
+                                : `${clip.volumePct === 100 ? '0' : (20 * Math.log10(clip.volumePct / 100)).toFixed(0)}dB`;
+
+                            return (
+                              <div
+                                key={`a1-${clip.id}`}
+                                data-testid={`timeline-a1-clip-${clip.id}`}
+                                data-has-decoded-waveform={hasDecodedPeaks ? 'true' : 'false'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectClip(clip.id, e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode);
+                                }}
+                                style={{
+                                  left: `${leftPct}%`,
+                                  width: `${widthPct}%`,
+                                }}
+                                className={`absolute top-1 bottom-1 rounded-[3px] border overflow-hidden select-none cursor-pointer transition-colors ${
+                                  isClipSelected
+                                    ? 'bg-[#0c231f] border-emerald-400/80'
+                                    : 'bg-[#0b1917] border-emerald-500/35 hover:border-emerald-400/55'
+                                } ${clip.muted ? 'opacity-50' : ''}`}
+                              >
+                                {/* Real Decoded Audio Waveform Peaks */}
+                                <div className="absolute inset-0 flex items-center px-1 gap-[1.5px] pointer-events-none">
+                                  {peaks.map((amp, i) => (
+                                    <span
+                                      key={i}
+                                      style={{
+                                        height: `${Math.max(
+                                          6,
+                                          Math.min(92, Math.round(amp * 82 * gainScale))
+                                        )}%`,
+                                      }}
+                                      className={`flex-1 rounded-[1px] ${
+                                        hasDecodedPeaks ? 'bg-emerald-400/65' : 'bg-teal-400/40'
+                                      }`}
+                                    />
+                                  ))}
+                                </div>
+
+                                {/* Diagonal Fade-In / Fade-Out Envelope Overlay */}
+                                {(fadeInPct > 0.3 || fadeOutPct > 0.3) && (
+                                  <svg
+                                    viewBox="0 0 100 100"
+                                    preserveAspectRatio="none"
+                                    className="absolute inset-0 w-full h-full pointer-events-none"
+                                  >
+                                    {fadeInPct > 0.3 && (
+                                      <>
+                                        <polygon
+                                          points={`0,0 ${fadeInPct},0 0,100`}
+                                          fill="rgba(4, 10, 12, 0.65)"
+                                        />
+                                        <line
+                                          x1="0"
+                                          y1="100"
+                                          x2={fadeInPct}
+                                          y2="0"
+                                          stroke="#fbbf24"
+                                          strokeWidth="1.8"
+                                          vectorEffect="non-scaling-stroke"
+                                        />
+                                      </>
+                                    )}
+                                    {fadeOutPct > 0.3 && (
+                                      <>
+                                        <polygon
+                                          points={`${100 - fadeOutPct},0 100,0 100,100`}
+                                          fill="rgba(4, 10, 12, 0.65)"
+                                        />
+                                        <line
+                                          x1={100 - fadeOutPct}
+                                          y1="0"
+                                          x2="100"
+                                          y2="100"
+                                          stroke="#fbbf24"
+                                          strokeWidth="1.8"
+                                          vectorEffect="non-scaling-stroke"
+                                        />
+                                      </>
+                                    )}
+                                  </svg>
+                                )}
+
+                                {/* Draggable Fade-In Handle */}
+                                {onUpdateClipFade && !track.locked && (
+                                  <button
+                                    type="button"
+                                    data-testid={`a1-fade-in-handle-${clip.id}`}
+                                    aria-label={`Drag audio fade-in for ${clip.name} (${clip.fadeInSec.toFixed(2)}s)`}
+                                    title={`Drag to adjust Fade In (${clip.fadeInSec.toFixed(2)}s)`}
+                                    style={{ left: `calc(${fadeInPct}% - 4px)` }}
+                                    onPointerDown={(e) =>
+                                      startClipFadeDrag(
+                                        clip,
+                                        slot.effectiveDurationSec,
+                                        'in',
+                                        e.currentTarget.parentElement,
+                                        e
+                                      )
+                                    }
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="absolute top-0 z-20 w-2.5 h-2.5 rounded-br-[3px] bg-amber-400 border border-[#0b1314] cursor-ew-resize hover:scale-125 transition-transform"
+                                  />
+                                )}
+
+                                {/* Draggable Fade-Out Handle */}
+                                {onUpdateClipFade && !track.locked && (
+                                  <button
+                                    type="button"
+                                    data-testid={`a1-fade-out-handle-${clip.id}`}
+                                    aria-label={`Drag audio fade-out for ${clip.name} (${clip.fadeOutSec.toFixed(2)}s)`}
+                                    title={`Drag to adjust Fade Out (${clip.fadeOutSec.toFixed(2)}s)`}
+                                    style={{ right: `calc(${fadeOutPct}% - 4px)` }}
+                                    onPointerDown={(e) =>
+                                      startClipFadeDrag(
+                                        clip,
+                                        slot.effectiveDurationSec,
+                                        'out',
+                                        e.currentTarget.parentElement,
+                                        e
+                                      )
+                                    }
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="absolute top-0 z-20 w-2.5 h-2.5 rounded-bl-[3px] bg-amber-400 border border-[#0b1314] cursor-ew-resize hover:scale-125 transition-transform"
+                                  />
+                                )}
+
+                                {/* Compact Clip Label + Per-Clip Gain/Mute Badge */}
+                                <div className="relative z-10 h-full px-2 flex items-center justify-between gap-1 pointer-events-none">
+                                  <span className="text-[9.5px] font-mono text-emerald-100/95 truncate drop-shadow">
+                                    {clip.name}
+                                    {clip.fadeInSec > 0 || clip.fadeOutSec > 0
+                                      ? ` · F ${clip.fadeInSec.toFixed(1)}s/${clip.fadeOutSec.toFixed(1)}s`
+                                      : ''}
+                                  </span>
+                                  <div className="flex items-center gap-1 pointer-events-auto shrink-0">
+                                    {onUpdateClipGain && !track.locked && (
+                                      <button
+                                        type="button"
+                                        data-testid={`a1-gain-btn-${clip.id}`}
+                                        title="Click to cycle clip gain (100% → 125% → 75% → 50%)"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const steps = [100, 125, 75, 50];
+                                          const nextIdx =
+                                            (steps.findIndex((v) => Math.abs(v - clip.volumePct) < 6) + 1) %
+                                            steps.length;
+                                          onUpdateClipGain(clip.id, steps[nextIdx]);
+                                        }}
+                                        className="px-1 py-0.5 rounded-[2px] bg-[#071112]/85 border border-emerald-400/35 text-[8.5px] font-mono text-emerald-200 hover:border-emerald-300"
+                                      >
+                                        {dbApprox}
+                                      </button>
+                                    )}
+                                    {onToggleClipMute && !track.locked && (
+                                      <button
+                                        type="button"
+                                        data-testid={`a1-mute-btn-${clip.id}`}
+                                        title={clip.muted ? 'Unmute clip audio' : 'Mute clip audio'}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onToggleClipMute(clip.id);
+                                        }}
+                                        className={`p-0.5 rounded-[2px] border transition-colors ${
+                                          clip.muted
+                                            ? 'bg-rose-500/30 border-rose-400/60 text-rose-200'
+                                            : 'bg-[#071112]/80 border-emerald-400/25 text-emerald-200/80 hover:text-white'
+                                        }`}
+                                      >
+                                        {clip.muted ? (
+                                          <VolumeX className="w-2.5 h-2.5" />
+                                        ) : (
+                                          <Volume2 className="w-2.5 h-2.5" />
+                                        )}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          {hasStudioAudio && (
+                            <button
+                              type="button"
+                              onClick={onToggleStudioAudio}
+                              className="absolute right-1.5 bottom-1 z-20 px-1.5 py-0.5 rounded-[3px] text-[9px] font-medium border transition-colors whitespace-nowrap bg-[#0b121c]/90 border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)] hover:text-white"
+                            >
+                              Use Studio Track
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="relative z-10 w-full flex items-center justify-between gap-2 px-2">
+                          <span className="text-[10px] font-mono truncate text-[var(--studio-ink-muted)]">
+                            {track.muted
+                              ? 'A1 Audio Track Muted'
+                              : 'No master audio — import video with audio or drop audio files'}
+                          </span>
+                          {hasStudioAudio && (
+                            <button
+                              type="button"
+                              onClick={onToggleStudioAudio}
+                              className="px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 bg-[#0b121c]/90 border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)] hover:text-white"
+                            >
+                              Use Studio Track
+                            </button>
+                          )}
                         </div>
                       )}
-
-                      <div className="relative z-10 w-full flex items-center justify-between gap-2 px-2">
-                        <span
-                          className={`text-[10px] font-mono truncate drop-shadow ${
-                            clips.length > 0 || replaceWithStudioAudio
-                              ? 'text-emerald-100/90'
-                              : 'text-[var(--studio-ink-muted)]'
-                          }`}
-                        >
-                          {track.muted
-                            ? 'A1 Audio Track Muted'
-                            : replaceWithStudioAudio
-                              ? `TRGVC Studio Track · ${studioTrackTitle}`
-                              : clips.length > 0
-                                ? `Sequence Source Audio · ${clips.length} ${
-                                    clips.length === 1 ? 'clip' : 'clips'
-                                  }`
-                                : 'No master audio — import video with audio or drop audio files'}
-                        </span>
-                        {hasStudioAudio && (
-                          <button
-                            type="button"
-                            onClick={onToggleStudioAudio}
-                            className={`px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 ${
-                              replaceWithStudioAudio
-                                ? 'bg-emerald-500/30 border-emerald-400/70 text-emerald-100'
-                                : 'bg-[#0b121c]/90 border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)] hover:text-white'
-                            }`}
-                          >
-                            {replaceWithStudioAudio ? 'Using Studio Track' : 'Use Studio Track'}
-                          </button>
-                        )}
-                      </div>
                     </div>
                   )}
 

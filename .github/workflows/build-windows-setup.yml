@@ -23,10 +23,21 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 22 with npm cache
         uses: actions/setup-node@v7
         with:
           node-version: '22'
+          cache: 'npm'
+
+      - name: Cache Electron & electron-builder binaries
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-builder-${{ runner.os }}-${{ hashFiles('package-lock.json', 'package.json') }}
+          restore-keys: |
+            electron-builder-${{ runner.os }}-
 
       - name: Stamp new version, built-in GitHub repo & release changelog
         id: release_meta
@@ -35,10 +46,16 @@ jobs:
       - name: Install dependencies (including Electron & Electron Builder)
         run: npm install --include=dev --no-audit --no-fund
 
+      - name: Type-check codebase (TypeScript)
+        run: npm run lint
+
+      - name: Run automated unit test suite
+        run: npm test
+
       - name: Build production app & package native NSIS setup.exe
         run: npm run build:setup-exe
 
-      - name: Verify native Electron Builder setup.exe
+      - name: Verify native setup.exe & generate SHA256SUMS.txt
         shell: pwsh
         run: |
           $exe = Get-Item 'release/setup.exe'
@@ -49,22 +66,29 @@ jobs:
           if ($exe.Length -lt 30MB) {
             throw "release/setup.exe is unexpectedly small ($($exe.Length) bytes) for a bundled Electron installer."
           }
+          $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  setup.exe" | Set-Content -Path 'release/SHA256SUMS.txt' -Encoding ascii
           $mb = [Math]::Round($exe.Length / 1MB, 2)
           Write-Host "[OK] Verified native Electron Builder NSIS installer: release/setup.exe ($mb MB) for ${{ steps.release_meta.outputs.tag }}"
+          Write-Host "[OK] SHA-256: $hash (written to release/SHA256SUMS.txt)"
 
-      - name: Upload setup.exe build artifact
+      - name: Upload setup.exe & SHA256SUMS.txt build artifacts
         uses: actions/upload-artifact@v7
         with:
           name: TRGVC-Studio-${{ steps.release_meta.outputs.tag }}-Windows-setup-exe
-          path: release/setup.exe
+          path: |
+            release/setup.exe
+            release/SHA256SUMS.txt
           if-no-files-found: error
 
-      - name: Publish GitHub Release with setup.exe & Changelog (for automatic in-app updates)
+      - name: Publish GitHub Release with setup.exe, SHA256SUMS.txt & Changelog (for automatic in-app updates)
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release_meta.outputs.tag }}
           name: TRGVC Studio ${{ steps.release_meta.outputs.tag }}
           body_path: ${{ steps.release_meta.outputs.notes_file }}
-          files: release/setup.exe
+          files: |
+            release/setup.exe
+            release/SHA256SUMS.txt
           make_latest: true
           generate_release_notes: true

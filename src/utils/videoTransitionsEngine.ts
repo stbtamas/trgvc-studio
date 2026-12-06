@@ -58,7 +58,7 @@ export const STUDIO_VIDEO_TRANSITIONS: readonly StudioVideoTransition[] = [
     featured: true,
     defaultDurationSec: 0.85,
     description:
-      'Classic Premiere cinema fade down through obsidian black between cuts or at the end of a video.',
+      'Classic cinema fade down through obsidian black between cuts or at the end of a video.',
     ffmpegXfade: 'fadeblack',
   },
   {

@@ -9,20 +9,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [2.3.0] - 2026-12-06
 
 ### Added
-- **Reload-Free Dual-Deck Transition Engine**: Added a ping-pong Deck A / Deck B video switcher inside the Video Editor Program Monitor that silently pre-cues upcoming clips in the background so transitions play smoothly with zero deck reloads or stalls.
-- **Constant-Power Equal-Power Transition Audio**: Upgraded live preview and FFmpeg video exports to broadcast-standard Constant-Power (`cos`/`sin` & `acrossfade=o=1:c1=qsin:c2=qsin`) audio crossfades so Wave, Dip to Black, Dissolve, and all other transitions keep smooth, flat perceived loudness with zero volume hole.
-- **Lossless PCM Intermediate FFmpeg Audio Pipeline & Soft Limiter**: Switched intermediate multi-clip transition segments to zero-delay `48kHz stereo pcm_s16le`, locked every clip's audio stream to exact video segment duration (`aformat + apad + atrim`) for millisecond-accurate A/V sync, and added a transparent master peak guard (`alimiter=limit=0.97`) so overlapping clips never clip or crackle.
-- **Refreshed v2.3.0 Showcase Captures & Updated Landing Page**: Rebuilt all 6 workspace showcase screenshots at `1440×900` directly from the live v2.3.0 workstation and synchronized `index.html` with the new features and changelog.
+- **Real Decoded Audio Waveforms & Draggable Fade Handles on Track A1**: Decodes real Web Audio waveform peaks for imported video clips directly on Track A1, adds interactive draggable **Fade-In** / **Fade-Out** corner handles with diagonal ramp overlays, and adds inline per-clip dB gain and mute controls wired into live preview playback.
+- **Live Broadcast Video Scopes (`RGB Parade`, `Luma Waveform`, `Vectorscope`, `Histogram`)**: Upgraded Color Grading with a 4-mode live broadcast scope monitor featuring spatial RGB Parade columns, 0–100 IRE Luma Waveform graticules, Vectorscope chroma targets (`R/Mg/B/Cy/G/Yl`), and RGB/Luma Histogram.
+- **Multi-Keyframe Motion Timeline Strip & Bezier Easing**: Added an interactive keyframe diamond rail in Motion Controls (`Add @ X%`, select, delete) supporting Position X/Y, Scale, Rotation, and Opacity keyframes with `Linear`, `Ease In-Out`, `Ease Out`, and smooth `Bezier` curves.
+- **Unified Export Batch Render Queue & 1-Click Social Delivery Bundle**: Added an interactive Render Queue inside Video Export (`+ Queue`, `+ Social Bundle` for `16:9` YouTube + `9:16` TikTok/Reels + `1:1` Square, reorder/remove, and sequential `Render Queue (N)` batch runner with per-job downloads).
+- **Resumable `.trgvc` Video Projects, Offline Media Relinker & Background Auto-Proxy**: Added `Save .trgvc` and `Open .trgvc` project files in the Video Editor header, an interactive **Media Relinker** modal that auto-matches missing source files by name and size, and a persisted **Auto-Proxy** toggle in the Project Media Bin for automatic background GPU H.264 proxy generation on 4K/HEVC/ProRes/large (`>250 MB`) imports.
+- **Reload-Free Dual-Deck Transition Engine & Constant-Power Transition Audio**: Added a ping-pong Deck A / Deck B video switcher with silent background pre-cueing, broadcast-standard Constant-Power (`cos`/`sin` & `acrossfade=o=1:c1=qsin:c2=qsin`) audio crossfades, lossless `48kHz` stereo `pcm_s16le` intermediate FFmpeg audio segments, and a transparent master peak guard (`alimiter=limit=0.97`).
+- **SHA-256 Release Checksums & Automated CI Test Gates**: Added `npm test` script, pre-build `npm run lint` + `npm test` gates, npm + Electron (`actions/cache@v6`) caching, and automatic `release/SHA256SUMS.txt` generation and release attachment alongside `setup.exe`.
 
 ### Changed
-- **Default Repository & Built-In Auto-Updater (`stbtamas/trgvc-studio`)**: Updated `package.json` repository metadata (`https://github.com/stbtamas/trgvc-studio.git`), default in-app GitHub Releases updater (`DEFAULT_GITHUB_REPO`), test suites, and `index.html` install/clone commands to `stbtamas/trgvc-studio`.
-- **Node.js 24-Native GitHub Actions Release Pipeline**: Upgraded `.github/workflows/build-windows-setup.yml` to `actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`, and `softprops/action-gh-release@v3` to eliminate Node.js 20 runner deprecation warnings.
-- **100% Independent TRGVC Studio Branding & Naming**: Removed all third-party product references across every UI bar, inspector tab (`Effects & VFX`, `Color Grading`, `Graphics & Titles`), Photo Darkroom (`Input Levels`, `Photo Tool Palette`), preset library, landing page, and changelog.
+- **Persistent Video Editor State & Live Auto-Sync to Export Studio**: Docked Video Editor now stays alive in memory when switching across Export, Photo, or Audio tabs and automatically syncs the active multi-track sequence directly into the Unified Export Studio.
+- **Default Repository & Built-In Auto-Updater (`stbtamas/trgvc-studio`)**: Updated `package.json`, `DEFAULT_GITHUB_REPO`, unit tests, `README.md`, and `index.html` to `stbtamas/trgvc-studio`.
+- **Node.js 24-Native GitHub Actions Release Pipeline**: Upgraded `.github/workflows/build-windows-setup.yml` to `actions/checkout@v7`, `actions/setup-node@v7` (`cache: 'npm'`), `actions/cache@v6`, `actions/upload-artifact@v7`, and `softprops/action-gh-release@v3`.
+- **100% Independent TRGVC Studio Branding & Clean Internal Architecture**: Removed all third-party product branding across every UI bar, inspector tab, transition description, `README.md`, `index.html`, and internal tool rail (`StudioToolRail`).
 - **Always-Warm Dual GPU Video Surfaces**: Mounted both Deck A and Deck B inside the Program Monitor stage (eliminating `display: none` decoder throttling) for instant post-transition GPU handoff.
 
 ### Fixed
 - **Wave & Cut Transition Audio Glitches**: Eliminated premature Clip 1 audio cutoffs, double `<video>` element reloads at transition entry, hardcoded secondary-deck muting, and frozen-frame `0.0s` seek-thrashing on untrimmed incoming clips.
 - **AAC Priming Silence Pops**: Removed lossy intermediate AAC encoding on multi-clip transition segments that introduced ~21ms encoder padding seams across `acrossfade`.
+- **Tab-Switch Video Editor Reset**: Switching from Video Editor to Export Studio or Photo Studio no longer resets imported clips, cuts, transitions, or keyframes.
 
 ---
 

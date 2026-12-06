@@ -209,15 +209,26 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.match(installPs1, /node_modules\\\.bin\\vite\.cmd/);
   assert.match(installPs1, /'--include=dev'/);
 
-  // GitHub Actions workflow runs Electron Builder on windows-latest using Node 24-native actions and publishes release/setup.exe
+  // GitHub Actions workflow runs Electron Builder on windows-latest using Node 24-native actions,
+  // caches npm + Electron, gates releases with lint & unit tests, and publishes setup.exe + SHA256SUMS.txt
+  assert.equal(pkgJson.scripts?.test, 'tsx --test src/utils/*.test.ts');
   assert.match(workflowYml, /runs-on:\s*windows-latest/);
+  assert.match(workflowYml, /npm run lint/);
+  assert.match(workflowYml, /npm test/);
   assert.match(workflowYml, /npm run build:setup-exe/);
   assert.match(workflowYml, /actions\/checkout@v7/);
   assert.match(workflowYml, /actions\/setup-node@v7/);
+  assert.match(workflowYml, /cache:\s*'npm'/);
+  assert.match(workflowYml, /actions\/cache@v6/);
   assert.match(workflowYml, /actions\/upload-artifact@v7/);
   assert.match(workflowYml, /softprops\/action-gh-release@v3/);
-  assert.doesNotMatch(workflowYml, /actions\/(checkout|setup-node|upload-artifact)@v4|softprops\/action-gh-release@v2/);
+  assert.doesNotMatch(
+    workflowYml,
+    /actions\/(checkout|setup-node|upload-artifact|cache)@v4|softprops\/action-gh-release@v2/
+  );
+  assert.match(workflowYml, /Get-FileHash.*SHA256/);
   assert.match(workflowYml, /release\/setup\.exe/);
+  assert.match(workflowYml, /release\/SHA256SUMS\.txt/);
 });
 
 

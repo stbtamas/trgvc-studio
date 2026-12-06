@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Upload,
+  Zap,
 } from 'lucide-react';
 import { formatMediaFileSize } from '../utils/mediaIngestEngine';
 import {
@@ -59,6 +60,8 @@ export interface VideoMediaBinProps {
   onAddAudioToTrack?: (asset: MediaBinAssetItem) => void;
   onBuildProxy?: (asset: MediaBinAssetItem) => void;
   onLoadStarterMultiClip?: () => void;
+  autoProxyEnabled?: boolean;
+  onToggleAutoProxy?: () => void;
 }
 
 export function VideoMediaBin({
@@ -76,6 +79,8 @@ export function VideoMediaBin({
   onAddPictureToTrack,
   onAddAudioToTrack,
   onBuildProxy,
+  autoProxyEnabled = false,
+  onToggleAutoProxy,
 }: VideoMediaBinProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [filterKind, setFilterKind] = useState<'all' | MediaBinKind>('all');
@@ -123,7 +128,7 @@ export function VideoMediaBin({
         isDragOver ? 'ring-2 ring-inset ring-[#2d8ceb] bg-[#1b2736]' : ''
       }`}
     >
-      {/* Premiere Pro CC Project Bin Header */}
+      {/* Project Bin Header */}
       <div className="h-8 px-2.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0 h-full border-t-2 border-t-[#2d8ceb] pt-0.5 pr-2">
           <FolderOpen className="w-3.5 h-3.5 text-[#2d8ceb] shrink-0" />
@@ -131,9 +136,29 @@ export function VideoMediaBin({
             Project: Sequence 01
           </h3>
         </div>
-        <span className="text-[10px] font-mono tabular-nums text-[#8e8e8e] shrink-0">
-          {totalUploadedCount} {totalUploadedCount === 1 ? 'item' : 'items'}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onToggleAutoProxy && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoProxyEnabled}
+              data-testid="media-bin-auto-proxy-toggle"
+              onClick={onToggleAutoProxy}
+              title="Auto-build smooth background GPU H.264 proxies for 4K, HEVC, ProRes, or large (>250 MB) imports"
+              className={`px-1.5 py-0.5 rounded-[3px] border text-[9px] font-medium transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
+                autoProxyEnabled
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-[#2c2c2c] border-[#3d3d3d] text-[#9b9b9b] hover:text-white'
+              }`}
+            >
+              <Zap className="w-2.5 h-2.5" />
+              <span>Auto-Proxy</span>
+            </button>
+          )}
+          <span className="text-[10px] font-mono tabular-nums text-[#8e8e8e]">
+            {totalUploadedCount} {totalUploadedCount === 1 ? 'item' : 'items'}
+          </span>
+        </div>
       </div>
 
       {/* Multi-Media Import Controls (Video / Picture / Audio) */}

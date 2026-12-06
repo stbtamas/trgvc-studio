@@ -29,6 +29,8 @@ export interface VideoRenderQueueItem {
   height: number;
   status: RenderQueueItemStatus;
   progressPct: number;
+  downloadUrl?: string | null;
+  outputBytes?: number;
   errorMessage?: string;
 }
 

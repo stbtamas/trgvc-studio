@@ -1,4 +1,4 @@
-import { Clapperboard, Clock, Download, FolderOpen, Frame, Loader2, Upload, X } from 'lucide-react';
+import { Clapperboard, Clock, Download, FolderOpen, Frame, Loader2, Save, Upload, X } from 'lucide-react';
 import { StudioModuleIcon } from '../StudioModuleIcon';
 import type {
   VideoNleActionId,
@@ -28,6 +28,8 @@ export interface VideoEditorHeaderProps {
   showTimecodeBurnIn: VideoTitleOverlaySettings['showTimecodeBurnIn'];
   onRunNleAction: (actionId: VideoNleActionId) => void;
   onOpenExportStudio: () => void;
+  onSaveProjectFile?: () => void;
+  onOpenProjectFile?: () => void;
   isDocked: boolean;
   onClose: () => void;
 }
@@ -58,6 +60,8 @@ export function VideoEditorHeader({
   showTimecodeBurnIn,
   onRunNleAction,
   onOpenExportStudio,
+  onSaveProjectFile,
+  onOpenProjectFile,
   isDocked,
   onClose,
 }: VideoEditorHeaderProps) {
@@ -77,7 +81,7 @@ export function VideoEditorHeader({
         </h2>
       </div>
 
-      {/* Center: Adobe Premiere Pro / After Effects Workspace Sub-Tabs */}
+      {/* Center: Studio Workspace Sub-Tabs */}
       <nav
         aria-label="Video editor menu sections"
         data-testid="video-editor-section-menu"
@@ -121,6 +125,32 @@ export function VideoEditorHeader({
           <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
           <span className="hidden xl:inline">Bin</span>
         </button>
+
+        {onOpenProjectFile && (
+          <button
+            type="button"
+            data-testid="video-editor-open-project-btn"
+            onClick={onOpenProjectFile}
+            title="Open a saved .trgvc video project file"
+            className="hidden sm:inline-flex items-center gap-1 h-7 px-2 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink-secondary)] hover:text-white transition-colors whitespace-nowrap"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-sky-300" />
+            <span>Open .trgvc</span>
+          </button>
+        )}
+
+        {onSaveProjectFile && (
+          <button
+            type="button"
+            data-testid="video-editor-save-project-btn"
+            onClick={onSaveProjectFile}
+            title="Save timeline, cuts, transitions, color grade, and keyframes as .trgvc project"
+            className="hidden sm:inline-flex items-center gap-1 h-7 px-2 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink-secondary)] hover:text-white transition-colors whitespace-nowrap"
+          >
+            <Save className="w-3.5 h-3.5 text-emerald-300" />
+            <span>Save .trgvc</span>
+          </button>
+        )}
 
         <button
           type="button"

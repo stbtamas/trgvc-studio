@@ -15,7 +15,7 @@ import { StudioHomeLauncher, type StudioLaunchTarget } from './components/Studio
 import type { AIStudioTab } from './components/AIStudioSuiteModal';
 import type { StudioProToolsTab } from './components/StudioProToolsModal';
 import { TopHeader, type MobilePaneId, type StudioPrimarySection } from './components/TopHeader';
-import { AdobeToolRail } from './components/AdobeToolRail';
+import { StudioToolRail } from './components/StudioToolRail';
 import { DesktopStatusBar } from './components/DesktopStatusBar';
 import { WindowsInstallerModal } from './components/WindowsInstallerModal';
 import { ApiKeySettingsModal } from './components/ApiKeySettingsModal';
@@ -529,6 +529,17 @@ export default function App() {
   } = useWorkspaceState();
 
   const [showBeatGuide, setShowBeatGuide] = useState<boolean>(true);
+  const [activeVideoSequenceJob, setActiveVideoSequenceJob] = useState<VideoEditorExportJob | null>(
+    null
+  );
+  const [hasMountedVideoEditor, setHasMountedVideoEditor] = useState<boolean>(false);
+  const isVideoEditorVisible =
+    !showHomeLauncher && activeSection === 'video' && videoSubMode === 'editor';
+  useEffect(() => {
+    if (isVideoEditorVisible) {
+      setHasMountedVideoEditor(true);
+    }
+  }, [isVideoEditorVisible]);
   const [isOmniHubOpen, setIsOmniHubOpen] = useState<boolean>(false);
   const [omniHubInitialCategory, setOmniHubInitialCategory] = useState<'all' | Omni1000CategoryId>('all');
   const [surfaceTheme, setSurfaceTheme] = useState<StudioSurfaceThemeId>(() => {
@@ -4700,7 +4711,7 @@ export default function App() {
           } flex-1 flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px] p-[2px]`}
         >
           {/* Far-Left Docked Vertical Tool Rail */}
-          <AdobeToolRail
+          <StudioToolRail
             activeSection={activeSection}
             videoSubMode={videoSubMode}
             onReturnHome={() => setShowHomeLauncher(true)}
@@ -4870,16 +4881,21 @@ export default function App() {
               </span>
             </div>
 
-            {/* 2A. Multi-Track Video Editor NLE */}
-            {!showHomeLauncher && activeSection === 'video' && videoSubMode === 'editor' && (
-              <div className="flex-1 min-w-0 min-h-0 flex">
+            {/* 2A. Multi-Track Video Editor NLE (kept mounted once opened so timeline edits persist across tab switches) */}
+            {(hasMountedVideoEditor || isVideoEditorVisible) && (
+              <div
+                className={
+                  isVideoEditorVisible ? 'flex-1 min-w-0 min-h-0 flex' : 'hidden'
+                }
+              >
                 <Suspense fallback={null}>
                   <VideoEditorModal
-                    isOpen
+                    isOpen={isVideoEditorVisible}
                     mode="docked"
                     onClose={() => setShowHomeLauncher(true)}
                     studioAudioBlob={audioBlob}
                     studioTrackTitle={config.trackTitle}
+                    onSyncActiveSequenceJob={setActiveVideoSequenceJob}
                     onSendToExportMediaStudio={(job) => {
                       lastEditingSectionRef.current = 'video';
                       setPhotoStudioStill(null);
@@ -5196,7 +5212,7 @@ export default function App() {
               </Suspense>
             </div>
           )}
-          {/* 5. ONE UNIFIED FULL-PAGE ADOBE EXPORT SECTION (Video · Visualizer · Audio · Photo Still) */}
+          {/* 5. ONE UNIFIED FULL-PAGE STUDIO EXPORT SECTION (Video · Visualizer · Audio · Photo Still) */}
           {!showHomeLauncher && activeSection === 'export' && (
             <ExportModal
               isOpen
@@ -5212,7 +5228,7 @@ export default function App() {
                     : lastEditingSectionRef.current
               }
               recoveredFromExportCrash={recoveredFromExportCrash}
-              videoExportJob={pendingVideoExportJob}
+              videoExportJob={pendingVideoExportJob ?? activeVideoSequenceJob}
               photoStudioStill={photoStudioStill}
               onClearVideoExportJob={() => setPendingVideoExportJob(null)}
               onOpenVideoEditor={() => {

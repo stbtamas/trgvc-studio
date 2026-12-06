@@ -292,16 +292,16 @@
                     <h3>02. Multi-Track Video Editor &amp; Motion FX</h3>
                   </div>
                   <p>
-                    Import 50GB+ HEVC, ProRes, MKV, or MP4 clips with zero CPU blocking. Reload-free dual-deck
-                    playback with Constant-Power transition audio keeps Wave and Dip-to-Black cuts seamless, paired
-                    with <kbd class="vp-kbd">J</kbd>/<kbd class="vp-kbd">K</kbd>/<kbd class="vp-kbd">L</kbd>
-                    shuttle speeds, 1/2 &amp; 1/4 proxy modes, instant FX Bypass, 36 stackable Optical &amp; Lens VFX,
-                    and Pro Color Grading.
+                    Import 50GB+ HEVC, ProRes, MKV, or MP4 clips with zero CPU blocking and optional
+                    background <strong>Auto-Proxy</strong>. Inspect real decoded Track A1 audio waveforms with
+                    draggable fade handles, grade with live <strong>RGB Parade / Waveform / Vectorscope</strong>
+                    scopes, animate <strong>Bezier keyframe diamonds</strong>, and save resumable
+                    <span class="vp-mono">.trgvc</span> projects with offline media relinking.
                   </p>
                   <ul class="vp-spec-list">
-                    <li><strong>Smooth Audio &amp; Cuts</strong><span>Dual-deck pre-cue &middot; Constant-Power crossfades &middot; J/K/L shuttle</span></li>
-                    <li><strong>Multi-Track NLE</strong><span>V1/V2/P1/T1/A1/A2 DnD &middot; Shift+drag marquee select</span></li>
-                    <li><strong>Stackable FX</strong><span>36 Optical/Lens VFX &middot; Wave &amp; Dip-to-Black (0.15&ndash;4s)</span></li>
+                    <li><strong>Waveforms &amp; Audio</strong><span>Real Track A1 peaks &middot; Draggable fade handles &middot; Constant-Power crossfades</span></li>
+                    <li><strong>Scopes &amp; Keyframes</strong><span>RGB Parade, Waveform &amp; Vectorscope &middot; Bezier keyframe strip</span></li>
+                    <li><strong>Projects &amp; Proxy</strong><span>Save/Open <span class="vp-mono">.trgvc</span> &middot; Media Relinker &middot; Auto-Proxy toggle</span></li>
                   </ul>
                   <button
                     type="button"
@@ -669,6 +669,10 @@
                       <td>Max GPU Turbo (NVENC, AMF, QSV, VideoToolbox, VAAPI) with live ETA countdown, FPS, speed multiplier &amp; per-slice progress</td>
                     </tr>
                     <tr>
+                      <th scope="row">Batch Render Queue</th>
+                      <td>Auto-synced live Video NLE sequence + <strong>+ Queue</strong> &amp; 1-click <strong>Social Bundle (16:9 + 9:16 + 1:1)</strong></td>
+                    </tr>
+                    <tr>
                       <th scope="row">Memory Guard</th>
                       <td>Configurable <strong>Aggressive / Standard / Relaxed</strong> RAM &amp; GPU Memory Guard at 100% requested quality</td>
                     </tr>
@@ -693,43 +697,44 @@
 
             <div class="vp-release-grid">
               <article class="vp-release-card">
-                <span class="vp-guide-step-num">01. TRANSITION AUDIO ENGINE</span>
-                <h3>Constant-Power Audio &amp; Dual-Deck Sync</h3>
+                <span class="vp-guide-step-num">01. TRACK A1 WAVEFORMS &amp; AUDIO</span>
+                <h3>Decoded Waveforms &amp; Constant-Power Cuts</h3>
                 <p>
-                  Eliminated harsh audio chops, deck reloads, and volume dips across Wave, Dip to Black,
-                  and all cut transitions in both live preview and FFmpeg exports.
+                  Real decoded waveforms and draggable fade handles directly on Track A1 paired with
+                  broadcast Constant-Power transition audio in preview and FFmpeg export.
                 </p>
                 <ul class="vp-release-list">
-                  <li><strong>Reload-Free Dual Decks:</strong> Deck A/B ping-pong pre-cues upcoming clips silently before every cut.</li>
-                  <li><strong>Constant-Power Curves:</strong> Equal-power <span class="vp-mono">cos/sin</span> preview &amp; <span class="vp-mono">acrossfade qsin</span> exports hold flat loudness.</li>
+                  <li><strong>Track A1 Waveforms:</strong> Per-clip Web Audio peak bars, draggable Fade-In/Fade-Out handles &amp; inline dB gain/mute.</li>
+                  <li><strong>Reload-Free Dual Decks:</strong> Deck A/B pre-cueing + equal-power <span class="vp-mono">cos/sin</span> &amp; <span class="vp-mono">acrossfade qsin</span>.</li>
                   <li><strong>Lossless PCM Seams:</strong> Zero-delay <span class="vp-mono">pcm_s16le</span> segments + soft <span class="vp-mono">alimiter</span> eliminate pops &amp; clipping.</li>
                 </ul>
               </article>
 
               <article class="vp-release-card">
-                <span class="vp-guide-step-num">02. ANTI-STUTTER CFR &amp; NLE</span>
-                <h3>Zero-Stutter Playback &amp; Pro Controls</h3>
+                <span class="vp-guide-step-num">02. SCOPES, KEYFRAMES &amp; .TRGVC</span>
+                <h3>Broadcast Scopes, Bezier Strip &amp; Projects</h3>
                 <p>
-                  Tight frame-pacing from live timeline decode all the way through multi-worker 4K GPU delivery.
+                  Color-grade with real scopes, animate smooth multi-point keyframes, and save or relink
+                  entire multi-track timelines anytime.
                 </p>
                 <ul class="vp-release-list">
-                  <li><strong>Strict CFR Mastering:</strong> Zero-based PTS + <span class="vp-mono">-vsync cfr</span> + frame-aligned closed-GOP GPU slices.</li>
-                  <li><strong>J / K / L Shuttle &amp; Proxy:</strong> Multi-speed shuttle plus Full, 1/2 &amp; 1/4 preview resolution scaling.</li>
-                  <li><strong>Multi-FX &amp; Snapshots:</strong> Stack 36 Optical VFX, combine Wave + Dip transitions, and save Photo History Snapshots.</li>
+                  <li><strong>4-Mode Live Scopes:</strong> RGB Parade, 0&ndash;100 IRE Luma Waveform, Vectorscope &amp; Histogram.</li>
+                  <li><strong>Keyframe Diamond Strip:</strong> Multi-point Position, Scale, Rotation &amp; Opacity with Bezier curves.</li>
+                  <li><strong>.trgvc Projects &amp; Auto-Proxy:</strong> Save/Open timelines, relink offline media &amp; auto-build 4K/HEVC proxies.</li>
                 </ul>
               </article>
 
               <article class="vp-release-card">
-                <span class="vp-guide-step-num">03. INDEPENDENT WORKSTATION</span>
-                <h3>Original Icons &amp; Unified Export Hub</h3>
+                <span class="vp-guide-step-num">03. RENDER QUEUE &amp; VERIFIED CI</span>
+                <h3>Auto-Sync Queue &amp; SHA-256 Releases</h3>
                 <p>
-                  Clean 100% independent TRGVC Studio branding, custom geometric vector icons, and one
-                  unified export hub for every format.
+                  Switch tabs without losing timeline edits, batch-export social deliverables in one click,
+                  and install verified Windows builds.
                 </p>
                 <ul class="vp-release-list">
-                  <li><strong>Clean TRGVC Identity:</strong> Original vector emblems and independent workstation labels across every studio.</li>
-                  <li><strong>Unified Export Studio:</strong> Visualizer, Video NLE, Audio &amp; Still exports in 16:9 / 9:16 / 1:1 with live ETA.</li>
-                  <li><strong>Direct GitHub Updates &amp; Changelog:</strong> Pre-connected to <span class="vp-mono">stbtamas/trgvc-studio</span> with Node.js 24 CI builds and full in-app release history.</li>
+                  <li><strong>Persistent Editor + Auto-Sync:</strong> Video Editor stays mounted across tabs &amp; syncs live to Export Studio.</li>
+                  <li><strong>Batch Render Queue:</strong> Queue custom presets or 1-click <strong>Social Bundle (16:9 + 9:16 + 1:1)</strong>.</li>
+                  <li><strong>Verified Releases:</strong> <span class="vp-mono">stbtamas/trgvc-studio</span> Node 24 CI with lint/test gates &amp; <span class="vp-mono">SHA256SUMS.txt</span>.</li>
                 </ul>
               </article>
             </div>

@@ -1,10 +1,7 @@
 import {
-  Aperture,
   Camera,
-  Clapperboard,
   Crosshair,
   Disc3,
-  Download,
   Frame,
   Home,
   Keyboard,
@@ -12,20 +9,18 @@ import {
   Minimize2,
   MonitorDown,
   MousePointer2,
-  Music2,
   PanelLeft,
   PanelRight,
   Shuffle,
   Sliders,
   Sparkles,
   Type,
-  Wand2,
 } from 'lucide-react';
 import type { SafeAreaGuideMode } from '../types';
 import { StudioModuleIcon } from './StudioModuleIcon';
 import type { StudioPrimarySection } from './TopHeader';
 
-interface AdobeToolRailProps {
+interface StudioToolRailProps {
   activeSection: StudioPrimarySection;
   videoSubMode?: 'editor' | 'visualizer';
   onReturnHome?: () => void;
@@ -53,11 +48,11 @@ interface AdobeToolRailProps {
 }
 
 /**
- * Docked vertical Premiere Pro / DaVinci Resolve workstation rail on the far
- * left. Top group switches the 4 core studios (Audio, Video, Picture, AI);
+ * Docked vertical workstation tool rail on the far left.
+ * Top group switches the 4 core studios + Export;
  * middle group exposes stage tools; bottom group opens Batch & Pro utilities.
  */
-export function AdobeToolRail({
+export function StudioToolRail({
   activeSection,
   videoSubMode = 'editor',
   onReturnHome,
@@ -80,7 +75,7 @@ export function AdobeToolRail({
   onOpenProTools,
   onOpenWindowsInstaller,
   onToggleShortcuts,
-}: AdobeToolRailProps) {
+}: StudioToolRailProps) {
   const toolBtn = (active = false) =>
     `relative w-7 h-7 rounded-[4px] inline-flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
       active
@@ -91,10 +86,10 @@ export function AdobeToolRail({
   return (
     <aside
       aria-label="Studio tool rail"
-      data-testid="adobe-tool-rail"
+      data-testid="studio-tool-rail"
       className="hidden md:flex flex-col items-center justify-between w-10 shrink-0 bg-[var(--studio-panel)] py-2 select-none"
     >
-      {/* Top Group: Home + 4 Primary Studio Pillars + Contextual Visualizer Stage Tools */}
+      {/* Top Group: Home + Primary Studio Pillars + Contextual Visualizer Stage Tools */}
       <div className="flex flex-col items-center gap-1">
         {onReturnHome && (
           <>

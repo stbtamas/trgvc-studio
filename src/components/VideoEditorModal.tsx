@@ -210,6 +210,7 @@ import {
   DEFAULT_VIDEO_FRAME_MASK,
   DEFAULT_VIDEO_MOTION_KEYFRAMES,
   evaluateMotionKeyframes,
+  evaluateMotionOpacityPct,
   evaluateVideoAudioGain,
   type VideoAudioMixerSettings,
   type VideoChromaKeySettings,
@@ -217,6 +218,19 @@ import {
   type VideoMotionKeyframeState,
   type VideoScopeAnalysis,
 } from '../utils/videoProTools';
+import {
+  decodeMediaFileAudioPeaks,
+  evaluateClipAudioEnvelope,
+} from '../utils/videoAudioWaveform';
+import {
+  findMissingProjectMedia,
+  parseTrgvcProject,
+  serializeTrgvcProject,
+  shouldAutoBuildGpuProxy,
+  type MissingProjectMediaEntry,
+  type TrgvcProjectDocument,
+} from '../utils/trgvcProjectFile';
+import { MediaRelinkModal } from './video-editor/MediaRelinkModal';
 
 export interface VideoEditorModalProps {
   isOpen: boolean;
@@ -225,6 +239,7 @@ export interface VideoEditorModalProps {
   studioAudioBlob?: Blob | null;
   studioTrackTitle?: string;
   onSendToExportMediaStudio?: (job: VideoEditorExportJob) => void;
+  onSyncActiveSequenceJob?: (job: VideoEditorExportJob | null) => void;
   onSendFrameToPhotoStudio?: (dataUrl: string, name: string) => void;
   onNotify?: (message: string) => void;
 }
@@ -813,6 +828,7 @@ export function VideoEditorModal({
   studioTrackTitle = 'TRGVC Studio Track',
   onNotify,
   onSendToExportMediaStudio,
+  onSyncActiveSequenceJob,
   onSendFrameToPhotoStudio,
 }: VideoEditorModalProps) {
   const isDocked = mode === 'docked';
@@ -828,6 +844,22 @@ export function VideoEditorModal({
   const [assets, setAssets] = useState<UploadedVideoAsset[]>([]);
   const assetsRef = useRef<UploadedVideoAsset[]>([]);
   assetsRef.current = assets;
+  const [clipWaveforms, setClipWaveforms] = useState<Record<number, number[]>>({});
+  const waveformDecodingRef = useRef<Set<number>>(new Set());
+  const [autoProxyEnabled, setAutoProxyEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('trgvc-studio:auto-proxy-enabled') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const autoProxyEnabledRef = useRef<boolean>(autoProxyEnabled);
+  autoProxyEnabledRef.current = autoProxyEnabled;
+  const projectFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingRelinkState, setPendingRelinkState] = useState<{
+    project: TrgvcProjectDocument;
+    missing: MissingProjectMediaEntry[];
+  } | null>(null);
   const [importProgress, setImportProgress] = useState<MediaBinImportProgress | null>(null);
   const [videoFrameTick, setVideoFrameTick] = useState<number>(0);
   const proxyAutoRecoveringRef = useRef<Set<number>>(new Set());
@@ -994,7 +1026,9 @@ export function VideoEditorModal({
   const showNotice = useCallback(
     (msg: string) => {
       setStatusMessage(msg);
-      onNotify?.(msg);
+      if (onNotify) {
+        queueMicrotask(() => onNotify(msg));
+      }
     },
     [onNotify]
   );
@@ -1777,9 +1811,20 @@ export function VideoEditorModal({
         if (!shouldMute && clip) {
           const trackGain = (a1Track?.volumePct ?? 100) / 100;
           const mixerClipGain = evaluateVideoAudioGain(audioMixer, playheadSec, totalDurationSec, 'clip');
+          const slotForClip = timelineSlots.find((s) => s.clip.id === clip.id);
+          const clipLocalSec = slotForClip
+            ? Math.max(0, playheadSec - slotForClip.timelineStartSec)
+            : 0;
+          const clipEffDur = slotForClip?.effectiveDurationSec ?? Math.max(0.2, clip.sourceDurationSec);
+          const fadeEnvGain = evaluateClipAudioEnvelope(clipLocalSec, clipEffDur, {
+            fadeInSec: clip.fadeInSec,
+            fadeOutSec: clip.fadeOutSec,
+            gainDb: 0,
+            muted: false,
+          });
           vid.volume = Math.max(
             0,
-            Math.min(1, (clip.volumePct / 100) * trackGain * mixerClipGain * crossfadeGain)
+            Math.min(1, (clip.volumePct / 100) * trackGain * mixerClipGain * crossfadeGain * fadeEnvGain)
           );
         } else {
           vid.volume = 0;
@@ -1878,7 +1923,11 @@ export function VideoEditorModal({
             );
 
       if (!bypassLook) {
-        targetCtx.globalAlpha = Math.max(0.1, Math.min(1, frameMask.opacityPct / 100));
+        const motionOpacityMul = evaluateMotionOpacityPct(motionKeyframes, clipProgress01) / 100;
+        targetCtx.globalAlpha = Math.max(
+          0.02,
+          Math.min(1, (frameMask.opacityPct / 100) * motionOpacityMul)
+        );
         targetCtx.globalCompositeOperation = frameMask.blendMode;
       }
 
@@ -2379,7 +2428,7 @@ export function VideoEditorModal({
           lastScopeSampleMsRef.current = now;
           try {
             const sampleData = ctx.getImageData(0, 0, backingW, backingH);
-            setLiveScope(computeVideoScopeAnalysis(sampleData.data, 48));
+            setLiveScope(computeVideoScopeAnalysis(sampleData.data, 48, backingW, backingH));
           } catch {
             // ignore tainted canvas reads
           }
@@ -2636,6 +2685,21 @@ export function VideoEditorModal({
     showNotice(
       `Zero-Copy Imported ${picked.name} (${formatMediaFileSize(newAsset.sizeBytes)} · ${width}×${height} · ${codecLabel.toUpperCase()}${data.proxyReady ? ' → H.264 Proxy' : ''})`
     );
+    if (
+      autoProxyEnabledRef.current &&
+      !data.proxyReady &&
+      shouldAutoBuildGpuProxy(
+        {
+          sizeBytes: newAsset.sizeBytes,
+          width,
+          height,
+          codecLabel,
+        },
+        true
+      ).shouldBuild
+    ) {
+      void handleBuildProxyForAssetIndex(nextAssetIndex);
+    }
   };
 
   // Manual or automatic H.264 proxy build for an already-imported asset (e.g., if browser decode fails on HEVC)
@@ -2873,6 +2937,21 @@ export function VideoEditorModal({
         showNotice(
           `Imported ${file.name} (${formatMediaFileSize(file.size)} · ${width}×${height} · ${codecLabel.toUpperCase()}${isProxyActive ? ' → H.264 Proxy' : ''})`
         );
+      }
+      if (
+        autoProxyEnabledRef.current &&
+        !isProxyActive &&
+        shouldAutoBuildGpuProxy(
+          {
+            sizeBytes: newAsset.sizeBytes,
+            width,
+            height,
+            codecLabel,
+          },
+          true
+        ).shouldBuild
+      ) {
+        void handleBuildProxyForAssetIndex(nextAssetIndex);
       }
     } catch (err) {
       showNotice(
@@ -3967,40 +4046,235 @@ export function VideoEditorModal({
     }
   };
 
+  // Decode real audio waveforms asynchronously for imported video files
+  useEffect(() => {
+    let cancelled = false;
+    assets.forEach((asset, idx) => {
+      if (!asset.file || clipWaveforms[idx] || waveformDecodingRef.current.has(idx)) return;
+      waveformDecodingRef.current.add(idx);
+      void decodeMediaFileAudioPeaks(asset.file, 240).then((peaks) => {
+        if (cancelled) return;
+        if (peaks && peaks.length > 0) {
+          setClipWaveforms((prev) => ({ ...prev, [idx]: peaks }));
+        }
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [assets, clipWaveforms]);
+
+  const handleToggleAutoProxy = () => {
+    const next = !autoProxyEnabledRef.current;
+    setAutoProxyEnabled(next);
+    try {
+      window.localStorage.setItem('trgvc-studio:auto-proxy-enabled', next ? '1' : '0');
+    } catch {
+      // ignore storage restrictions
+    }
+    showNotice(
+      next
+        ? 'Background Auto-Proxy ON — 4K, HEVC, ProRes & large imports will automatically build GPU H.264 proxies'
+        : 'Background Auto-Proxy OFF — imports stay instant zero-CPU direct decode'
+    );
+  };
+
+  const buildCurrentExportJob = (jobId?: string): VideoEditorExportJob => ({
+    id: jobId ?? `nle-job-${Date.now()}`,
+    sequenceName: studioTrackTitle || 'Sequence 01',
+    clips: clips.map((c) => ({ ...c })),
+    assets: assetsRef.current.map((a, idx) => ({
+      fileIndex: idx,
+      name: a.name,
+      sizeBytes: a.sizeBytes,
+      durationSec: a.durationSec,
+      width: a.width,
+      height: a.height,
+      fps: a.fps,
+      codecLabel: a.codecLabel,
+      serverMediaId: a.serverMediaId ?? null,
+      localFilePath: a.localFilePath ?? null,
+      file: a.file ?? null,
+    })),
+    grade: { ...grade },
+    transform: { ...transform },
+    exportOptions: { ...exportOptions },
+    tracks: tracks.map((t) => ({ ...t })),
+    brollClipsCount: brollClips.length,
+    audioClipsCount: audioClips.length,
+    studioAudioBlob: studioAudioBlob ?? null,
+    studioTrackTitle: studioTrackTitle || 'Sequence 01',
+    captureDemoBlob: captureProceduralDemoBlob,
+  });
+
+  // Auto-sync active Video Editor sequence into Unified Export Studio whenever sequence changes
+  useEffect(() => {
+    if (!onSyncActiveSequenceJob) return;
+    if (clips.length === 0) {
+      onSyncActiveSequenceJob(null);
+      return;
+    }
+    onSyncActiveSequenceJob(buildCurrentExportJob('nle-live-sequence'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clips, assets, grade, transform, exportOptions, tracks, brollClips.length, audioClips.length, studioTrackTitle]);
+
+  const handleSaveProjectFile = () => {
+    try {
+      const json = serializeTrgvcProject({
+        sequenceName: studioTrackTitle || 'Sequence 01',
+        mediaManifest: assetsRef.current.map((a, idx) => ({
+          fileIndex: idx,
+          name: a.name,
+          sizeBytes: a.sizeBytes,
+          durationSec: a.durationSec,
+          width: a.width,
+          height: a.height,
+          fps: a.fps,
+          codecLabel: a.codecLabel,
+          localFilePath: a.localFilePath ?? null,
+        })),
+        clips,
+        brollClips,
+        audioClips,
+        markers,
+        tracks,
+        grade,
+        transform,
+        titleOverlay,
+        motionKeyframes,
+        chromaKey,
+        frameMask,
+        audioMixer,
+        exportOptions,
+      });
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const slug = (studioTrackTitle || 'trgvc-sequence')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slug || 'trgvc-sequence'}.trgvc`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showNotice(`Saved resumable project ${slug || 'trgvc-sequence'}.trgvc (${clips.length} clips)`);
+    } catch (err) {
+      showNotice(err instanceof Error ? `Save failed: ${err.message}` : 'Could not save .trgvc project.');
+    }
+  };
+
+  const applyParsedTrgvcProject = (
+    project: TrgvcProjectDocument,
+    relinkedFilesByIndex: Record<number, File> = {}
+  ) => {
+    const nextAssets: UploadedVideoAsset[] = project.mediaManifest.map((m) => {
+      const relinked = relinkedFilesByIndex[m.fileIndex];
+      if (relinked) {
+        return {
+          file: relinked,
+          previewUrl: URL.createObjectURL(relinked),
+          name: relinked.name,
+          sizeBytes: relinked.size,
+          durationSec: m.durationSec,
+          width: m.width,
+          height: m.height,
+          fps: m.fps,
+          codecLabel: m.codecLabel,
+          serverMediaId: null,
+          localFilePath: m.localFilePath ?? null,
+          ingestMode: 'direct',
+          isProxyActive: false,
+        };
+      }
+      const existing = assetsRef.current.find(
+        (a) => a.name.toLowerCase() === m.name.toLowerCase() && (a.sizeBytes === m.sizeBytes || m.sizeBytes <= 0)
+      );
+      if (existing) return existing;
+      return {
+        file: null,
+        previewUrl: '',
+        name: m.name,
+        sizeBytes: m.sizeBytes,
+        durationSec: m.durationSec,
+        width: m.width,
+        height: m.height,
+        fps: m.fps,
+        codecLabel: m.codecLabel,
+        serverMediaId: null,
+        localFilePath: m.localFilePath ?? null,
+        ingestMode: 'metadata-only',
+        isProxyActive: false,
+      };
+    });
+
+    assetsRef.current = nextAssets;
+    setAssets(nextAssets);
+    setClipWaveforms({});
+    waveformDecodingRef.current.clear();
+    setClips(project.clips.map((c) => ({ ...c })));
+    setBrollClips(project.brollClips.map((b) => ({ ...b })));
+    setAudioClips(project.audioClips.map((a) => ({ ...a })));
+    setMarkers(project.markers.map((mk) => ({ ...mk })));
+    if (project.tracks.length > 0) setTracks(project.tracks.map((t) => ({ ...t })));
+    if (project.grade) setGrade({ ...project.grade });
+    if (project.transform) setTransform({ ...project.transform });
+    if (project.titleOverlay) setTitleOverlay({ ...project.titleOverlay });
+    if (project.motionKeyframes) setMotionKeyframes({ ...project.motionKeyframes });
+    if (project.chromaKey) setChromaKey({ ...project.chromaKey });
+    if (project.frameMask) setFrameMask({ ...project.frameMask });
+    if (project.audioMixer) setAudioMixer({ ...project.audioMixer });
+    if (project.exportOptions) setExportOptions({ ...project.exportOptions });
+    setSelectedClipId(project.clips[0]?.id ?? '');
+    setSelectedClipIds(project.clips[0]?.id ? [project.clips[0].id] : []);
+    setPlayheadSec(0);
+    setVideoFrameTick((t) => t + 1);
+    const linkedCount = nextAssets.filter((a) => Boolean(a.previewUrl)).length;
+    showNotice(
+      `Opened project "${project.sequenceName}" (${project.clips.length} clips · ${linkedCount}/${nextAssets.length} media online)`
+    );
+  };
+
+  const handleProjectFileChosen = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const rawText = await file.text();
+      const parsed = parseTrgvcProject(rawText);
+      if (!parsed.ok) {
+        showNotice(parsed.error);
+        return;
+      }
+      const doc = parsed.document;
+      const linkedIndices = new Set<number>();
+      doc.mediaManifest.forEach((m) => {
+        const match = assetsRef.current.find(
+          (a) =>
+            Boolean(a.previewUrl) &&
+            a.name.toLowerCase() === m.name.toLowerCase() &&
+            (a.sizeBytes === m.sizeBytes || m.sizeBytes <= 0)
+        );
+        if (match) linkedIndices.add(m.fileIndex);
+      });
+      const missing = findMissingProjectMedia(doc, linkedIndices);
+      if (missing.length > 0) {
+        setPendingRelinkState({ project: doc, missing });
+      } else {
+        applyParsedTrgvcProject(doc);
+      }
+    } catch (err) {
+      showNotice(err instanceof Error ? `Open project failed: ${err.message}` : 'Invalid .trgvc project file.');
+    }
+  };
+
   // Route the edited multi-track Video NLE sequence directly into Export Media Studio with GPU encoding
   const handleOpenInExportMediaStudio = () => {
     if (!onSendToExportMediaStudio) {
       setActiveTab('export');
       return;
     }
-    const job: VideoEditorExportJob = {
-      id: `nle-job-${Date.now()}`,
-      sequenceName: studioTrackTitle || 'Sequence 01',
-      clips: clips.map((c) => ({ ...c })),
-      assets: assetsRef.current.map((a, idx) => ({
-        fileIndex: idx,
-        name: a.name,
-        sizeBytes: a.sizeBytes,
-        durationSec: a.durationSec,
-        width: a.width,
-        height: a.height,
-        fps: a.fps,
-        codecLabel: a.codecLabel,
-        serverMediaId: a.serverMediaId ?? null,
-        localFilePath: a.localFilePath ?? null,
-        file: a.file ?? null,
-      })),
-      grade: { ...grade },
-      transform: { ...transform },
-      exportOptions: { ...exportOptions },
-      tracks: tracks.map((t) => ({ ...t })),
-      brollClipsCount: brollClips.length,
-      audioClipsCount: audioClips.length,
-      studioAudioBlob: studioAudioBlob ?? null,
-      studioTrackTitle: studioTrackTitle || 'Sequence 01',
-      captureDemoBlob: captureProceduralDemoBlob,
-    };
-    onSendToExportMediaStudio(job);
+    onSendToExportMediaStudio(buildCurrentExportJob());
   };
 
   if (!isOpen) return null;
@@ -4098,7 +4372,7 @@ export function VideoEditorModal({
             : 'w-full max-w-[1440px] h-[94vh] max-h-[900px] rounded-[4px] bg-[#161616] border border-[#323232] shadow-2xl flex flex-col overflow-hidden text-[#e4e4e4]'
         }
       >
-        {/* ADOBE PREMIERE PRO CC TOP WORKSPACE BAR */}
+        {/* STUDIO NLE TOP WORKSPACE BAR */}
         <VideoEditorHeader
           studioTrackTitle={studioTrackTitle}
           activeTab={activeTab}
@@ -4115,11 +4389,13 @@ export function VideoEditorModal({
           showTimecodeBurnIn={titleOverlay.showTimecodeBurnIn}
           onRunNleAction={runNleAction}
           onOpenExportStudio={handleOpenInExportMediaStudio}
+          onSaveProjectFile={handleSaveProjectFile}
+          onOpenProjectFile={() => projectFileInputRef.current?.click()}
           isDocked={isDocked}
           onClose={onClose}
         />
 
-        {/* AUTHENTIC ADOBE PREMIERE PRO CC 4-QUADRANT INDEPENDENTLY RESIZABLE WORKSTATION */}
+        {/* 4-QUADRANT INDEPENDENTLY RESIZABLE WORKSTATION */}
         <div
           ref={quadrantGridRef}
           data-testid="premiere-4quadrant-grid"
@@ -4229,17 +4505,19 @@ export function VideoEditorModal({
                 onAddAudioToTrack={(item) => handleAddAudioToTrack(item)}
                 onBuildProxy={(asset) => void handleBuildProxyForAssetIndex(asset.fileIndex)}
                 onLoadStarterMultiClip={handleLoadMultiClipStarterPack}
+                autoProxyEnabled={autoProxyEnabled}
+                onToggleAutoProxy={handleToggleAutoProxy}
               />
             </div>
           )}
 
-          {/* QUADRANT 2 (TOP-RIGHT): PREMIERE PROGRAM MONITOR + STEREO VU METER + TRANSPORT */}
+          {/* QUADRANT 2 (TOP-RIGHT): STUDIO PROGRAM MONITOR + STEREO VU METER + TRANSPORT */}
           <section
             aria-label="Program Monitor"
             data-testid="video-program-monitor-pane"
             className="lg:col-start-1 lg:row-start-1 lg:justify-self-start lg:ml-[calc(var(--ve-top-left-px)+7px)] lg:w-[calc(100%-var(--ve-top-left-px)-7px)] lg:h-full min-h-0 min-w-0 flex flex-col border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden"
           >
-            {/* Premiere Program Panel Tab Bar */}
+            {/* Program Monitor Panel Tab Bar */}
             <div className="h-8 px-2.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 text-[10.5px] shrink-0">
               <div className="flex items-center gap-2 min-w-0 h-full">
                 <span className="inline-flex items-center h-full px-2 border-t-2 border-t-[#2d8ceb] bg-[#1d1d1d] text-[#e4e4e4] font-semibold whitespace-nowrap">
@@ -4814,7 +5092,7 @@ export function VideoEditorModal({
               onDeleteSelection={handleDeleteCurrentSelection}
             />
 
-            {/* Pro Multi-Track NLE Timeline (Premiere Pro CC style: V1/V2/V3+, P1+, T1, A1/A2/A3+) */}
+            {/* Pro Multi-Track NLE Timeline (V1/V2/V3+, P1+, T1, A1/A2/A3+) */}
             <VideoTimelinePro
               clips={clips}
               timelineSlots={timelineSlots}
@@ -4839,6 +5117,28 @@ export function VideoEditorModal({
               replaceWithStudioAudio={exportOptions.replaceWithStudioAudio}
               studioTrackTitle={studioTrackTitle}
               hasStudioAudio={Boolean(studioAudioBlob)}
+              clipWaveforms={clipWaveforms}
+              onUpdateClipFade={(clipId, edge, sec) => {
+                setClips((prev) =>
+                  prev.map((c) =>
+                    c.id === clipId
+                      ? edge === 'in'
+                        ? { ...c, fadeInSec: sec }
+                        : { ...c, fadeOutSec: sec }
+                      : c
+                  )
+                );
+              }}
+              onUpdateClipGain={(clipId, volumePct) => {
+                setClips((prev) =>
+                  prev.map((c) => (c.id === clipId ? { ...c, volumePct, muted: false } : c))
+                );
+              }}
+              onToggleClipMute={(clipId) => {
+                setClips((prev) =>
+                  prev.map((c) => (c.id === clipId ? { ...c, muted: !c.muted } : c))
+                );
+              }}
               onSeek={(sec) => setPlayheadSec(sec)}
               onToggleMultiSelectMode={() => {
                 const next = !multiSelectMode;
@@ -5286,6 +5586,18 @@ export function VideoEditorModal({
                   onChangeChromaKey={setChromaKey}
                   frameMask={frameMask}
                   onChangeFrameMask={setFrameMask}
+                  clipProgress01={
+                    activePlayheadClip
+                      ? Math.max(
+                          0,
+                          Math.min(
+                            1,
+                            activePlayheadClip.localOffsetSec /
+                              Math.max(0.1, activePlayheadClip.slot.effectiveDurationSec)
+                          )
+                        )
+                      : 0
+                  }
                 />
               )}
 
@@ -6602,6 +6914,31 @@ export function VideoEditorModal({
           </aside>
         </div>
       </div>
+
+      <input
+        ref={projectFileInputRef}
+        type="file"
+        accept=".trgvc,.json"
+        className="hidden"
+        onChange={(e) => {
+          const picked = e.target.files?.[0] ?? null;
+          e.currentTarget.value = '';
+          void handleProjectFileChosen(picked);
+        }}
+      />
+
+      <MediaRelinkModal
+        isOpen={Boolean(pendingRelinkState)}
+        projectTitle={pendingRelinkState?.project.sequenceName ?? 'Sequence 01'}
+        missingItems={pendingRelinkState?.missing ?? []}
+        onCancel={() => setPendingRelinkState(null)}
+        onApplyRelink={(relinkedFilesByIndex) => {
+          if (pendingRelinkState) {
+            applyParsedTrgvcProject(pendingRelinkState.project, relinkedFilesByIndex);
+          }
+          setPendingRelinkState(null);
+        }}
+      />
     </div>
   );
 }

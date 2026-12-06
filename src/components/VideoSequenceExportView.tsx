@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Check,
   CheckCircle2,
   Clock,
@@ -9,9 +11,13 @@ import {
   Film,
   Flame,
   Layers,
+  ListPlus,
   Loader2,
+  Play,
   ShieldCheck,
+  Sparkles,
   Square,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type { ExportResolutionId } from '../types';
@@ -52,6 +58,16 @@ import {
   resolveOrientedDimensions,
   type ExportOrientationId,
 } from '../utils/unifiedExportStudio';
+import {
+  clearCompletedRenderQueueItems,
+  createSocialDeliveryBundleQueueItems,
+  createVideoRenderQueueItem,
+  enqueueRenderQueueItem,
+  moveRenderQueueItem,
+  removeRenderQueueItem,
+  summarizeRenderQueue,
+  type VideoRenderQueueItem,
+} from '../utils/exportRenderQueue';
 
 async function probeLocalVideoFile(file: File): Promise<{
   durationSec: number;
@@ -226,7 +242,11 @@ export function VideoSequenceExportView({
     };
   }, [stopPolling]);
 
-  const isBusy = status === 'preparing' || status === 'encoding';
+  const [renderQueue, setRenderQueue] = useState<VideoRenderQueueItem[]>([]);
+  const [isRunningQueue, setIsRunningQueue] = useState(false);
+  const cancelQueueRef = useRef(false);
+
+  const isBusy = status === 'preparing' || status === 'encoding' || isRunningQueue;
   useEffect(() => {
     onExportingChange?.(isBusy);
   }, [isBusy, onExportingChange]);
@@ -338,11 +358,13 @@ export function VideoSequenceExportView({
   const outputFilename = `${safeSlug}-${resolutionId}-${fps}fps.${formatSpec.extension}`;
 
   const handleCancel = useCallback(async () => {
+    cancelQueueRef.current = true;
     stopPolling();
     abortRef.current?.abort();
     abortRef.current = null;
     const jobIdToCancel = activeJobIdRef.current;
     activeJobIdRef.current = null;
+    setIsRunningQueue(false);
     setStatus('cancelled');
     setLocalStatusMessage('Export cancelled.');
     if (jobIdToCancel) {
@@ -355,6 +377,228 @@ export function VideoSequenceExportView({
       }
     }
   }, [stopPolling]);
+
+  const queueSummary = useMemo(() => summarizeRenderQueue(renderQueue), [renderQueue]);
+
+  const handleAddCurrentToQueue = () => {
+    if (!job) return;
+    const item = createVideoRenderQueueItem({
+      sequenceSlug: safeSlug,
+      formatId,
+      orientation,
+      resolutionId,
+      fps,
+      bitrateMbps,
+      replaceWithStudioAudio,
+    });
+    setRenderQueue((prev) => enqueueRenderQueueItem(prev, item));
+  };
+
+  const handleAddSocialBundleToQueue = () => {
+    if (!job) return;
+    const bundle = createSocialDeliveryBundleQueueItems(safeSlug, replaceWithStudioAudio);
+    setRenderQueue((prev) => bundle.reduce((acc, item) => enqueueRenderQueueItem(acc, item), prev));
+  };
+
+  const runQueueItemExport = async (item: VideoRenderQueueItem): Promise<{
+    downloadUrl: string | null;
+    filename: string;
+    outputBytes: number;
+  }> => {
+    if (!job) throw new Error('No video sequence loaded.');
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLiveStatus(null);
+    setStatus('preparing');
+    setElapsedSec(0);
+    startMsRef.current = performance.now();
+    setLocalStatusMessage(`Queue: Preparing ${item.label}...`);
+
+    const formData = new FormData();
+    const mediaIds: Array<string | null> = [];
+    let attachedFileCount = 0;
+
+    for (let i = 0; i < job.assets.length; i++) {
+      const asset = job.assets[i];
+      if (asset.serverMediaId) {
+        mediaIds.push(asset.serverMediaId);
+      } else {
+        mediaIds.push(null);
+        if (asset.file) {
+          formData.append('videos', asset.file, asset.file.name || asset.name);
+          attachedFileCount += 1;
+        }
+      }
+    }
+
+    let exportClips = job.clips;
+    const hasAnyZeroCopy = mediaIds.some(Boolean);
+    if (!hasAnyZeroCopy && attachedFileCount === 0 && job.captureDemoBlob) {
+      const demoBlob = await job.captureDemoBlob();
+      formData.append('videos', demoBlob, `${safeSlug}-source.webm`);
+      exportClips = job.clips.map((c) => ({
+        ...c,
+        fileIndex: 0,
+        trimStartSec: Math.min(c.trimStartSec, 1.5),
+        trimEndSec: Math.min(c.trimEndSec, 3.5),
+        sourceDurationSec: 3.5,
+      }));
+    }
+
+    const effectiveStudioAudio = job.studioAudioBlob || studioAudioBlob;
+    if (item.replaceWithStudioAudio && effectiveStudioAudio) {
+      formData.append('audio', effectiveStudioAudio, 'studio-master-audio.wav');
+    }
+
+    const itemSlug = `${safeSlug}-${item.orientation.replace(':', 'x')}-${item.resolutionId}`;
+    const manifest = {
+      clips: exportClips,
+      mediaIds,
+      grade: job.grade,
+      transform: {
+        ...job.transform,
+        targetAspect: item.orientation,
+      },
+      exportOptions: {
+        ...job.exportOptions,
+        formatId: item.formatId,
+        width: item.width,
+        height: item.height,
+        fps: item.fps,
+        bitrateMbps: item.bitrateMbps,
+        replaceWithStudioAudio: Boolean(item.replaceWithStudioAudio && effectiveStudioAudio),
+      },
+      filename: itemSlug,
+      gpuAcceleration: exportGpuAcceleration,
+      gpuUtilizationMode,
+    };
+    formData.append('manifest', JSON.stringify(manifest));
+
+    const startResp = await fetch('/api/video-editor/export/start', {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    });
+    if (!startResp.ok) {
+      const errPayload = (await startResp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errPayload.error || `Queue export failed (${startResp.status}).`);
+    }
+
+    const started = (await startResp.json()) as { jobId: string; status: VideoExportJobStatus };
+    activeJobIdRef.current = started.jobId;
+    setLiveStatus(started.status);
+    setStatus('encoding');
+
+    return new Promise((resolve, reject) => {
+      const poll = async () => {
+        if (cancelQueueRef.current) {
+          stopPolling();
+          reject(new Error('Cancelled'));
+          return;
+        }
+        try {
+          const statusResp = await fetch(
+            `/api/video-editor/export/${encodeURIComponent(started.jobId)}/status`,
+            { cache: 'no-store' }
+          );
+          if (!statusResp.ok) return;
+          const snapshot = (await statusResp.json()) as VideoExportJobStatus;
+          setLiveStatus(snapshot);
+          if (snapshot.elapsedSec > 0) setElapsedSec(snapshot.elapsedSec);
+          setRenderQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id
+                ? { ...q, progressPct: Math.max(2, Math.min(99, snapshot.progressPct || 0)) }
+                : q
+            )
+          );
+          if (snapshot.phase === 'done') {
+            stopPolling();
+            activeJobIdRef.current = null;
+            resolve({
+              downloadUrl: snapshot.downloadUrl ?? null,
+              filename: snapshot.filename || `${itemSlug}.mp4`,
+              outputBytes: snapshot.outputBytes || 0,
+            });
+          } else if (snapshot.phase === 'error' || snapshot.phase === 'cancelled') {
+            stopPolling();
+            activeJobIdRef.current = null;
+            reject(new Error(snapshot.error || 'Queue render failed.'));
+          }
+        } catch {
+          // retry next tick
+        }
+      };
+      void poll();
+      pollTimerRef.current = window.setInterval(() => void poll(), 350);
+    });
+  };
+
+  const handleRunRenderQueue = async () => {
+    if (isBusy || !job) return;
+    const queuedItems = renderQueue.filter((i) => i.status === 'queued' || i.status === 'error');
+    if (queuedItems.length === 0) return;
+    cancelQueueRef.current = false;
+    setIsRunningQueue(true);
+    setErrorMessage(null);
+
+    try {
+      for (const item of queuedItems) {
+        if (cancelQueueRef.current) break;
+        setRenderQueue((prev) =>
+          prev.map((q) =>
+            q.id === item.id ? { ...q, status: 'rendering', progressPct: 2, errorMessage: undefined } : q
+          )
+        );
+        try {
+          const result = await runQueueItemExport(item);
+          setRenderQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id
+                ? {
+                    ...q,
+                    status: 'done',
+                    progressPct: 100,
+                    downloadUrl: result.downloadUrl,
+                    outputFilename: result.filename,
+                    outputBytes: result.outputBytes,
+                  }
+                : q
+            )
+          );
+          if (result.downloadUrl) {
+            const link = document.createElement('a');
+            link.href = result.downloadUrl;
+            link.download = result.filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Queue render failed.';
+          setRenderQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id
+                ? {
+                    ...q,
+                    status: cancelQueueRef.current ? 'queued' : 'error',
+                    errorMessage: cancelQueueRef.current ? undefined : msg,
+                  }
+                : q
+            )
+          );
+          if (cancelQueueRef.current) break;
+        }
+      }
+      if (!cancelQueueRef.current) {
+        setStatus('done');
+        setLocalStatusMessage('Batch render queue finished.');
+      }
+    } finally {
+      abortRef.current = null;
+      setIsRunningQueue(false);
+    }
+  };
 
   const handleStartSequenceExport = async () => {
     if (isBusy || !job) return;
@@ -1401,7 +1645,129 @@ export function VideoSequenceExportView({
             </div>
           )}
 
-          {/* 5. LIVE RENDER ACTIVITY LOG / PREFLIGHT DETAILS */}
+          {/* 5. BATCH RENDER QUEUE (Multi-Format & Social Delivery Bundle) */}
+          <div
+            data-testid="video-export-render-queue-panel"
+            className="pt-3 border-t border-[rgba(234,241,255,0.09)] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                Render Queue ({renderQueue.length})
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!job || isBusy}
+                  data-testid="video-export-add-queue-btn"
+                  onClick={handleAddCurrentToQueue}
+                  className="px-2 py-0.5 rounded-[4px] bg-[#121c2c] hover:bg-[#192840] disabled:opacity-40 border border-[#2d8ceb]/50 text-[10px] font-medium text-[#d8ecff] inline-flex items-center gap-1 transition-colors"
+                >
+                  <ListPlus className="w-3 h-3 text-[#00d8ff]" />
+                  <span>+ Queue</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!job || isBusy}
+                  data-testid="video-export-social-bundle-btn"
+                  onClick={handleAddSocialBundleToQueue}
+                  title="Queue 16:9 YouTube, 9:16 TikTok/Reels, and 1:1 Square exports in one click"
+                  className="px-2 py-0.5 rounded-[4px] bg-[#141724] hover:bg-[#1d2236] disabled:opacity-40 border border-indigo-400/40 text-[10px] font-medium text-indigo-200 inline-flex items-center gap-1 transition-colors"
+                >
+                  <Sparkles className="w-3 h-3 text-indigo-300" />
+                  <span>+ Social Bundle</span>
+                </button>
+                {queueSummary.done > 0 && !isBusy && (
+                  <button
+                    type="button"
+                    onClick={() => setRenderQueue((prev) => clearCompletedRenderQueueItems(prev))}
+                    className="px-1.5 py-0.5 rounded-[4px] text-[10px] text-[#8d96aa] hover:text-white"
+                  >
+                    Clear Done
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {renderQueue.length === 0 ? (
+              <p className="text-[10.5px] text-[#7e879c]">
+                Queue multiple formats or add a 1-click Social Bundle (16:9 + 9:16 + 1:1) to batch render sequentially.
+              </p>
+            ) : (
+              <div className="space-y-1 max-h-56 overflow-y-auto studio-scroll pr-0.5">
+                {renderQueue.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    data-testid={`video-export-queue-item-${idx}`}
+                    className={`px-2 py-1.5 rounded-[4px] border text-[10.5px] flex items-center justify-between gap-2 ${
+                      item.status === 'rendering'
+                        ? 'bg-[#101c2d] border-[#2d8ceb]/70 text-white'
+                        : item.status === 'done'
+                          ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-100'
+                          : item.status === 'error'
+                            ? 'bg-rose-950/30 border-rose-500/40 text-rose-200'
+                            : 'bg-[#070a10] border-[rgba(234,241,255,0.09)] text-[#cbd5e8]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium truncate">{item.label}</div>
+                      <div className="text-[9.5px] font-mono text-[#8d96aa] truncate">
+                        {item.width}×{item.height} · {item.fps}fps · {item.bitrateMbps}Mbps
+                        {item.status === 'rendering' ? ` · ${Math.round(item.progressPct)}%` : ''}
+                        {item.status === 'done' ? ' · Done' : ''}
+                        {item.status === 'error' ? ` · ${item.errorMessage || 'Error'}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {item.status === 'done' && item.downloadUrl && (
+                        <a
+                          href={item.downloadUrl}
+                          download={item.outputFilename || `${item.label}.mp4`}
+                          className="p-1 rounded-[3px] text-emerald-300 hover:bg-emerald-500/20"
+                          title="Download rendered file"
+                        >
+                          <Download className="w-3 h-3" />
+                        </a>
+                      )}
+                      {item.status === 'queued' && !isBusy && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setRenderQueue((prev) => moveRenderQueueItem(prev, item.id, 'up'))}
+                            disabled={idx === 0}
+                            className="p-0.5 text-[#8d96aa] hover:text-white disabled:opacity-25"
+                            title="Move up"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenderQueue((prev) => moveRenderQueueItem(prev, item.id, 'down'))}
+                            disabled={idx === renderQueue.length - 1}
+                            className="p-0.5 text-[#8d96aa] hover:text-white disabled:opacity-25"
+                            title="Move down"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </>
+                      )}
+                      {!isBusy && (
+                        <button
+                          type="button"
+                          onClick={() => setRenderQueue((prev) => removeRenderQueueItem(prev, item.id))}
+                          className="p-0.5 text-[#8d96aa] hover:text-rose-300"
+                          title="Remove from queue"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 6. LIVE RENDER ACTIVITY LOG / PREFLIGHT DETAILS */}
           <div
             data-testid="video-export-activity-log"
             className="mt-auto pt-3 border-t border-[rgba(234,241,255,0.09)] space-y-1.5"
@@ -1472,6 +1838,18 @@ export function VideoSequenceExportView({
               >
                 Close
               </button>
+              {queueSummary.queued > 0 && (
+                <button
+                  type="button"
+                  disabled={!job}
+                  data-testid="video-export-run-queue-btn"
+                  onClick={() => void handleRunRenderQueue()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 rounded-[5px] transition-colors whitespace-nowrap"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  <span>Render Queue ({queueSummary.queued})</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!job}

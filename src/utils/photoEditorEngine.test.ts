@@ -93,7 +93,7 @@ test('processPhotoRgbaBuffer applies exposure, monochrome, split-toning, and spa
   }
 });
 
-test('processPhotoRgbaBuffer supports Photoshop Levels, Invert, Duotone, and Magic BG Cutout', () => {
+test('processPhotoRgbaBuffer supports Studio Levels, Invert, Duotone, and Magic BG Cutout', () => {
   const src = new Uint8ClampedArray([
     10, 20, 30, 255, // dark background pixel
     220, 120, 60, 255, // bright foreground pixel
@@ -298,7 +298,7 @@ test('PhotoHistoryStack supports push, undo, redo, branch truncation, and layer 
   assert.equal(shp.locked, false);
 });
 
-test('Photoshop Filter Gallery presets and pixel filters (Mosaic, Emboss, Solarize, Sepia, Cross-Process, Light Leak, Radial & Motion Blur) transform RGBA buffers deterministically', () => {
+test('Studio Filter Gallery presets and pixel filters (Mosaic, Emboss, Solarize, Sepia, Cross-Process, Light Leak, Radial & Motion Blur) transform RGBA buffers deterministically', () => {
   assert.equal(PHOTOSHOP_FILTER_GALLERY_PRESETS.length, 8);
   const src = createSyntheticImage(16, 16);
   const neutral = processPhotoRgbaBuffer(src, 16, 16, DEFAULT_PHOTO_DEVELOP_SETTINGS);

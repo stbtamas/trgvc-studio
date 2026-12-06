@@ -753,38 +753,39 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
   {
     version: '2.3.0',
     date: '2026-12-06',
-    title: 'TRGVC Studio v2.3.0 — Constant-Power Transition Audio & Independent Branding',
+    title: 'TRGVC Studio v2.3.0 — Broadcast Scopes, Track A1 Waveforms, Render Queue & .trgvc Projects',
     source: 'local',
     sections: [
       {
         heading: 'Added',
         items: [
-          'Dual-Deck Broadcast Video Switcher (Deck A / Deck B) with silent background pre-cueing of upcoming clips for reload-free cut transitions.',
-          'Constant-Power (Equal-Power cos/sin) audio crossfading in live timeline preview so transitions like Wave, Dip to Black, and Dissolve maintain flat perceived loudness with zero mid-transition volume dip.',
-          'Broadcast-grade FFmpeg audio transition mastering using lossless 48kHz stereo PCM intermediate segments, sample-accurate duration trimming, quarter-sine equal-power acrossfade (c1=qsin:c2=qsin), and a transparent soft peak limiter (alimiter=limit=0.97) to eliminate pops, clicks, drift, and clipping.',
-          'Refreshed 1440x900 v2.3.0 product showcase captures across all 6 workspaces and an updated landing page highlighting every capability.',
+          'Real decoded audio waveforms on Track A1 with draggable Fade-In/Fade-Out corner handles, diagonal ramp overlays, and per-clip dB gain & mute controls wired into live playback.',
+          'Live 4-mode Broadcast Video Scopes (RGB Parade, Luma Waveform, Vectorscope, Histogram) in Color Grading plus Multi-Keyframe Motion diamond strip with Linear, Ease In-Out, Ease Out, and Bezier curves.',
+          'Unified Export Batch Render Queue (+ Queue and 1-click + Social Bundle for 16:9, 9:16, and 1:1) with sequential multi-job rendering and per-item downloads.',
+          'Resumable .trgvc video project save/open with an automatic offline Media Relinker modal and a persisted Auto-Proxy toggle in the Project Media Bin for 4K/HEVC/ProRes imports.',
+          'Dual-Deck Broadcast Video Switcher (Deck A / Deck B) with Constant-Power equal-power audio crossfades, lossless 48kHz PCM FFmpeg transition seams, and soft peak limiting.',
+          'Automated CI lint & unit test gates, npm/Electron caching, and verified SHA256SUMS.txt checksums published alongside Windows setup.exe.',
         ],
       },
       {
         heading: 'Changed',
         items: [
-          'Updated default GitHub repository and built-in Releases auto-updater source to stbtamas/trgvc-studio (https://github.com/stbtamas/trgvc-studio.git).',
-          'Upgraded the GitHub Actions Windows setup.exe release workflow to Node.js 24-native actions (actions/checkout@v7, actions/setup-node@v7, actions/upload-artifact@v7, softprops/action-gh-release@v3).',
-          'Completed independent TRGVC Studio naming across every header, inspector tab, tooltip, preset library, landing page, and changelog entry with zero third-party branding.',
-          'Mounted both native GPU video decks inside the Program Monitor stage without display:none decode throttling for instant post-transition handoff.',
+          'Docked Video Editor now stays alive across tab switches and automatically syncs the active multi-track sequence straight into Unified Export Studio.',
+          'Updated default GitHub repository and built-in Releases auto-updater source to stbtamas/trgvc-studio with Node.js 24-native CI actions.',
+          'Completed 100% independent TRGVC Studio naming across every UI bar, inspector tab, StudioToolRail, README.md, index.html, and changelog.',
         ],
       },
       {
         heading: 'Fixed',
         items: [
-          'Fixed harsh audio chops, premature Clip 1 cutoffs, and double deck reloads when playing through Wave and other cut transitions between two videos.',
-          'Fixed hardcoded muting on the secondary video deck and transient AbortError mute fallbacks during rapid scrubbing.',
+          'Fixed harsh audio chops, premature Clip 1 cutoffs, and double deck reloads when playing through Wave and other cut transitions.',
           'Eliminated AAC encoder priming silence glitches on multi-clip transition exports by switching intermediate segment audio to zero-delay PCM.',
+          'Prevented Video Editor timeline resets when switching to Export, Photo, or Audio tabs.',
         ],
       },
     ],
     rawNotes:
-      'Dual-deck reload-free transition preview with Constant-Power audio crossfades, lossless PCM FFmpeg transition segments with quarter-sine acrossfade and soft peak limiting, default GitHub updater switched to stbtamas/trgvc-studio with Node.js 24 CI actions, 100% independent TRGVC Studio branding and icons, and refreshed v2.3.0 showcase artifacts.',
+      'Decoded Track A1 waveforms & draggable fade handles, live RGB Parade/Waveform/Vectorscope/Histogram scopes, Bezier multi-keyframe motion strip, persistent Video Editor auto-synced to Unified Export Render Queue + Social Bundle, resumable .trgvc projects + Media Relinker + Auto-Proxy, Constant-Power dual-deck transition audio, stbtamas/trgvc-studio updater, and SHA-256 verified Node 24 CI.',
   },
   {
     version: '2.2.0',

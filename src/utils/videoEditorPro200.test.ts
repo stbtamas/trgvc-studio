@@ -38,7 +38,7 @@ import {
   VIDEO_VFX_PRESETS,
 } from './videoEditorPro200';
 
-test('PRO_VIDEO_200_FEATURES contains 212 distinct, numbered, categorized features including 36 Premiere/AE VFX presets', () => {
+test('PRO_VIDEO_200_FEATURES contains 212 distinct, numbered, categorized features including 36 Studio Optical VFX presets', () => {
   assert.equal(PRO_VIDEO_200_FEATURES.length, 212);
   const uniqueIds = new Set(PRO_VIDEO_200_FEATURES.map((f) => f.id));
   assert.equal(uniqueIds.size, 212);
@@ -55,7 +55,7 @@ test('PRO_VIDEO_200_FEATURES contains 212 distinct, numbered, categorized featur
   assert.equal(VIDEO_NLE_TOOLS.length, 20);
   assert.equal(VIDEO_EDITOR_FORMATS.length, 12);
 
-  // Verify After Effects Optical VFX + Film Grain slider flow cleanly into FFmpeg filter chain
+  // Verify Studio Optical VFX + Film Grain slider flow cleanly into FFmpeg filter chain
   const aeChain = buildFfmpegVideoFilterChain({
     grade: { ...DEFAULT_VIDEO_COLOR_GRADE, grainAmount: 0.5 },
     transform: DEFAULT_VIDEO_TRANSFORM,
