@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Always-Warm Dual GPU Video Surfaces**: Mounted both Deck A and Deck B inside the Program Monitor stage (eliminating `display: none` decoder throttling) for instant post-transition GPU handoff.
 
 ### Fixed
+- **FFmpeg 7 / 8 Export Error (`Unrecognized option 'vsync'`)**: Added automatic runtime FFmpeg CFR flag detection (`-fps_mode cfr` on FFmpeg 5.1 / 6 / 7 / 8+ and master builds; legacy `-vsync cfr` on FFmpeg 4.x) across single-clip, parallel GPU slice, multi-clip segment, and final transition export passes.
 - **Windows GitHub Actions Unit Test Compatibility**: Reordered CI to run `npm run lint` and `npm test` prior to release version stamping, made `appVersion` assertions resilient to auto-bumped patch versions, and replaced the POSIX-only `sh` FFmpeg probe in `videoTransitionsEngine.test.ts` with cross-platform `spawnSync` detection.
 - **GitHub Actions `setup-node` Lockfile Cache Error**: Replaced `actions/setup-node`'s `cache: 'npm'` (which failed when `package-lock.json` is not committed) with lockfile-safe `actions/cache@v6` caching `C:/npm/cache`, `~/AppData/Local/npm-cache`, and Electron builder caches keyed on `hashFiles('package-lock.json', 'package.json')`.
 - **Wave & Cut Transition Audio Glitches**: Eliminated premature Clip 1 audio cutoffs, double `<video>` element reloads at transition entry, hardcoded secondary-deck muting, and frozen-frame `0.0s` seek-thrashing on untrimmed incoming clips.

@@ -8,6 +8,7 @@ import type multer from 'multer';
 import {
   ACCEPTED_VIDEO_INPUT_EXTENSIONS,
   buildFfmpegAudioFilterChain,
+  buildFfmpegCfrArgs,
   buildFfmpegVideoFilterChain,
   buildFormatOutputCodecArgs,
   buildHardwareDecodePreInputArgs,
@@ -20,6 +21,8 @@ import {
   getVideoEditorGpuEncoderLabel,
   getVideoEditorMaxSegmentConcurrency,
   planParallelVideoClipSlices,
+  resolveFfmpegCfrFlag,
+  type FfmpegCfrFlag,
   type VideoClipItem,
   type VideoColorGradeSettings,
   type VideoEditorExportOptions,
@@ -89,6 +92,28 @@ const BROWSER_NATIVE_VIDEO_CODECS = new Set(['h264', 'vp8', 'vp9', 'av1']);
 const ALLOWED_MEDIA_EXTENSIONS = new Set<string>(ACCEPTED_VIDEO_INPUT_EXTENSIONS);
 const MEDIA_SESSION_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const MAX_ACTIVE_MEDIA_SESSIONS = 240;
+
+const ffmpegCfrFlagCache = new Map<string, FfmpegCfrFlag>();
+
+async function detectFfmpegCfrFlag(ffmpegBin: string): Promise<FfmpegCfrFlag> {
+  const cached = ffmpegCfrFlagCache.get(ffmpegBin);
+  if (cached) return cached;
+  try {
+    const helpRun = await runSpawnCapture(ffmpegBin, ['-hide_banner', '-h', 'long'], 8_000);
+    const helpText = `${helpRun.stdout}\n${helpRun.stderr}`;
+    if (/(?:^|\s)-(?:fps_mode|vsync)(?:\s|$)/m.test(helpText)) {
+      const flag = resolveFfmpegCfrFlag(helpText);
+      ffmpegCfrFlagCache.set(ffmpegBin, flag);
+      return flag;
+    }
+    const verRun = await runSpawnCapture(ffmpegBin, ['-version'], 8_000);
+    const flag = resolveFfmpegCfrFlag(`${verRun.stdout}\n${verRun.stderr}`);
+    ffmpegCfrFlagCache.set(ffmpegBin, flag);
+    return flag;
+  } catch {
+    return '-fps_mode';
+  }
+}
 
 function runSpawnCapture(
   bin: string,
@@ -1524,6 +1549,8 @@ export function registerVideoEditorRoutes(
       `Pipeline ready: ${initialEncoderLabel} · ${manifest.exportOptions.width}×${manifest.exportOptions.height} @ ${targetFps}fps`
     );
 
+    const cfrFlag = await detectFfmpegCfrFlag(ffmpegBin);
+
     const hasSingleClipEdgeTransitions =
       clips.length === 1 &&
       ((clips[0].transitionInId && clips[0].transitionInId !== 'tr-cut') ||
@@ -1669,6 +1696,7 @@ export function registerVideoEditorRoutes(
                 gpuBackend: targetBackend,
                 gpuUtilizationMode: gpuUtilMode,
                 closedGopForConcat: true,
+                cfrFlag,
               });
               const cleanedSliceArgs: string[] = [];
               for (let k = 0; k < sliceArgs.length; k++) {
@@ -1864,6 +1892,7 @@ export function registerVideoEditorRoutes(
             exportOptions: manifest.exportOptions,
             gpuBackend: backend,
             gpuUtilizationMode: gpuUtilMode,
+            cfrFlag,
           });
           return runSpawnWithProgress(ffmpegBin, args, {
             timeoutMs: exportTimeoutMs,
@@ -2113,10 +2142,7 @@ export function registerVideoEditorRoutes(
           segArgs.push(
             '-vf',
             vf,
-            '-vsync',
-            'cfr',
-            '-avoid_negative_ts',
-            'make_zero',
+            ...buildFfmpegCfrArgs(cfrFlag),
             ...buildIntermediateCodecArgs(backend)
           );
 
@@ -2296,7 +2322,7 @@ export function registerVideoEditorRoutes(
         }
 
         if (spec.id !== 'gif-hq' && spec.id !== 'webp-anim') {
-          finalArgs.push('-vsync', 'cfr', '-avoid_negative_ts', 'make_zero');
+          finalArgs.push(...buildFfmpegCfrArgs(cfrFlag));
         }
 
         const codecArgs = buildFormatOutputCodecArgs(

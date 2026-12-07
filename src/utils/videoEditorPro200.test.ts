@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildChainedAtempoFilters,
   buildFfmpegAudioFilterChain,
+  buildFfmpegCfrArgs,
   buildFfmpegVideoFilterChain,
   buildLiveCanvasFilterString,
   buildTimelineLayout,
@@ -26,6 +27,7 @@ import {
   PRO_VIDEO_200_FEATURES,
   reorderVideoClip,
   resolveActiveClipAtTimelineTime,
+  resolveFfmpegCfrFlag,
   splitVideoClipAtTimelineTime,
   VIDEO_COLOR_GRADE_PRESETS,
   VIDEO_CROP_PRESETS,
@@ -391,11 +393,35 @@ test('anti-stutter CFR pipeline normalizes PTS, locks audio drift, aligns GPU sl
     closedGopForConcat: true,
   });
   assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-fflags') + 1], '+genpts');
-  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-vsync') + 1], 'cfr');
+  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-fps_mode') + 1], 'cfr');
+  assert.equal(concatSliceArgs.includes('-vsync'), false);
   assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-avoid_negative_ts') + 1], 'make_zero');
   assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-bf') + 1], '0');
   assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-g') + 1], '30');
   assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-video_track_timescale') + 1], '90000');
+
+  // Legacy FFmpeg 4.x override emits -vsync cfr while FFmpeg 5.1/6/7/8+ emits -fps_mode cfr
+  assert.equal(resolveFfmpegCfrFlag('  -fps_mode           set framerate mode\n  -vsync'), '-fps_mode');
+  assert.equal(resolveFfmpegCfrFlag('  -vsync              video sync method'), '-vsync');
+  assert.equal(resolveFfmpegCfrFlag('ffmpeg version 8.0-full_build-www.gyan.dev'), '-fps_mode');
+  assert.equal(resolveFfmpegCfrFlag('ffmpeg version 7.1.1 Copyright (c) 2000-2025'), '-fps_mode');
+  assert.equal(resolveFfmpegCfrFlag('ffmpeg version 5.1.2 Copyright (c) 2000-2022'), '-fps_mode');
+  assert.equal(resolveFfmpegCfrFlag('ffmpeg version N-118200-gabcdef-20260101'), '-fps_mode');
+  assert.equal(resolveFfmpegCfrFlag('ffmpeg version 5.0.3 Copyright (c) 2000-2022'), '-vsync');
+  assert.equal(resolveFfmpegCfrFlag('ffmpeg version 4.4.2-0ubuntu0.22.04.1'), '-vsync');
+  assert.deepEqual(buildFfmpegCfrArgs('-fps_mode'), ['-fps_mode', 'cfr', '-avoid_negative_ts', 'make_zero']);
+  assert.deepEqual(buildFfmpegCfrArgs('-vsync'), ['-vsync', 'cfr', '-avoid_negative_ts', 'make_zero']);
+
+  const legacySliceArgs = buildVideoEditorFfmpegArgs({
+    inputPath: '/tmp/in.mp4',
+    outputPath: '/tmp/slice.mkv',
+    clip,
+    grade: DEFAULT_VIDEO_COLOR_GRADE,
+    transform: DEFAULT_VIDEO_TRANSFORM,
+    exportOptions: { ...DEFAULT_VIDEO_EXPORT_OPTIONS, formatId: 'mp4-h264', fps: 30 },
+    cfrFlag: '-vsync',
+  });
+  assert.equal(legacySliceArgs[legacySliceArgs.indexOf('-vsync') + 1], 'cfr');
 
   // Frame-aligned slice seams at 30fps on an odd 17-second clip
   const frameSlices = planParallelVideoClipSlices({

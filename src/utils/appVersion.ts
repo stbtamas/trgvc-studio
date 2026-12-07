@@ -778,6 +778,7 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
       {
         heading: 'Fixed',
         items: [
+          'Fixed FFmpeg 7/8 video export failures ("Unrecognized option vsync") by automatically selecting -fps_mode cfr on modern FFmpeg 5.1–8+ builds and -vsync cfr on legacy FFmpeg 4.x.',
           'Fixed Windows GitHub Actions unit test failures by running lint and unit tests before version stamping and making FFmpeg/version test checks cross-platform.',
           'Fixed GitHub Actions setup-node failure when package-lock.json is not committed by caching npm and Electron via lockfile-safe actions/cache@v6 keyed on package.json.',
           'Fixed harsh audio chops, premature Clip 1 cutoffs, and double deck reloads when playing through Wave and other cut transitions.',

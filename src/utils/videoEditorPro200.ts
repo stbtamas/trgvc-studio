@@ -1753,6 +1753,40 @@ export function buildFormatOutputCodecArgs(
   }
 }
 
+export type FfmpegCfrFlag = '-fps_mode' | '-vsync';
+
+/**
+ * Resolves the Constant Frame Rate (CFR) CLI option supported by the active FFmpeg binary:
+ * - FFmpeg 5.1, 6.x, 7.x, 8.x+ & master builds (`N-...` / `git-...`): `-fps_mode` (`-vsync` was removed in FFmpeg 8)
+ * - Legacy FFmpeg 4.x / 5.0: `-vsync` (`-fps_mode` did not exist prior to 5.1)
+ */
+export function resolveFfmpegCfrFlag(ffmpegHelpOrVersionText: string): FfmpegCfrFlag {
+  const text = String(ffmpegHelpOrVersionText || '');
+  if (/(?:^|\s)-fps_mode(?:\s|$)/m.test(text)) {
+    return '-fps_mode';
+  }
+  if (/(?:^|\s)-vsync(?:\s|$)/m.test(text)) {
+    return '-vsync';
+  }
+  const semverMatch = /ffmpeg\s+version\s+n?(\d+)\.(\d+)/i.exec(text);
+  if (semverMatch) {
+    const major = Number(semverMatch[1]);
+    const minor = Number(semverMatch[2]);
+    if (major > 5 || (major === 5 && minor >= 1)) {
+      return '-fps_mode';
+    }
+    return '-vsync';
+  }
+  if (/ffmpeg\s+version\s+(?:N-\d+|git-)/i.test(text)) {
+    return '-fps_mode';
+  }
+  return '-fps_mode';
+}
+
+export function buildFfmpegCfrArgs(cfrFlag: FfmpegCfrFlag = '-fps_mode'): string[] {
+  return [cfrFlag, 'cfr', '-avoid_negative_ts', 'make_zero'];
+}
+
 export function buildVideoEditorFfmpegArgs(input: {
   inputPath: string;
   outputPath: string;
@@ -1764,6 +1798,7 @@ export function buildVideoEditorFfmpegArgs(input: {
   gpuBackend?: VideoEditorGpuBackend;
   gpuUtilizationMode?: 'balanced' | 'max-gpu';
   closedGopForConcat?: boolean;
+  cfrFlag?: FfmpegCfrFlag;
 }): string[] {
   const { clip, grade, transform, exportOptions } = input;
   const spec = getVideoEditorFormatSpec(exportOptions.formatId);
@@ -1828,7 +1863,7 @@ export function buildVideoEditorFfmpegArgs(input: {
 
   // Enforce strict Constant Frame Rate + non-negative timestamps to eliminate VFR export stuttering
   if (spec.id !== 'gif-hq' && spec.id !== 'webp-anim') {
-    args.push('-vsync', 'cfr', '-avoid_negative_ts', 'make_zero');
+    args.push(...buildFfmpegCfrArgs(input.cfrFlag ?? '-fps_mode'));
   }
 
   if (hasReplacementAudio) {
