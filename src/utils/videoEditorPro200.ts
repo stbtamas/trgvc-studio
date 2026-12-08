@@ -1787,6 +1787,112 @@ export function buildFfmpegCfrArgs(cfrFlag: FfmpegCfrFlag = '-fps_mode'): string
   return [cfrFlag, 'cfr', '-avoid_negative_ts', 'make_zero'];
 }
 
+/**
+ * Resolves the true video-stream duration of a CFR intermediate `.mkv` segment.
+ * Matroska `format.duration` often includes 30–120ms of trailing audio/B-frame flush
+ * beyond the last video frame; preferring exact `videoPacketCount / targetFps` prevents
+ * `xfade` offsets from overshooting input 0's video EOF and dropping subsequent clips.
+ */
+export function resolveSegmentVideoDurationSec(input: {
+  videoPacketCount?: number | null;
+  targetFps: number;
+  videoStreamDurationSec?: number | null;
+  formatDurationSec?: number | null;
+  fallbackSec: number;
+}): number {
+  const safeFps = Math.max(1, Number.isFinite(input.targetFps) ? input.targetFps : 30);
+  const pktCount =
+    typeof input.videoPacketCount === 'number' &&
+    Number.isFinite(input.videoPacketCount) &&
+    input.videoPacketCount > 0
+      ? Math.floor(input.videoPacketCount)
+      : 0;
+  if (pktCount > 0) {
+    return Number(Math.max(0.2, pktCount / safeFps).toFixed(4));
+  }
+  const vidDur =
+    typeof input.videoStreamDurationSec === 'number' &&
+    Number.isFinite(input.videoStreamDurationSec) &&
+    input.videoStreamDurationSec > 0
+      ? input.videoStreamDurationSec
+      : 0;
+  if (vidDur > 0) {
+    return Number(Math.max(0.2, vidDur).toFixed(4));
+  }
+  const fmtDur =
+    typeof input.formatDurationSec === 'number' &&
+    Number.isFinite(input.formatDurationSec) &&
+    input.formatDurationSec > 0
+      ? input.formatDurationSec
+      : 0;
+  if (fmtDur > 0) {
+    return Number(Math.max(0.2, fmtDur).toFixed(4));
+  }
+  return Number(Math.max(0.2, Number(input.fallbackSec) || 0.2).toFixed(4));
+}
+
+export interface ExportedVideoIntegrityResult {
+  ok: boolean;
+  reason?: string;
+}
+
+/**
+ * Verifies that a finalized exported video file actually contains full playable video
+ * matching the expected timeline duration and audio track length (catching silent FFmpeg
+ * video-stream truncation where the container reports full duration but plays only half).
+ */
+export function evaluateExportedVideoIntegrity(input: {
+  expectedDurationSec: number;
+  videoDurationSec: number | null;
+  audioDurationSec: number | null;
+  videoPacketCount: number | null;
+  hasAudio: boolean;
+  isReplacementAudio?: boolean;
+}): ExportedVideoIntegrityResult {
+  const videoDur =
+    typeof input.videoDurationSec === 'number' && Number.isFinite(input.videoDurationSec)
+      ? input.videoDurationSec
+      : 0;
+  const audioDur =
+    typeof input.audioDurationSec === 'number' && Number.isFinite(input.audioDurationSec)
+      ? input.audioDurationSec
+      : 0;
+  const packets =
+    typeof input.videoPacketCount === 'number' && Number.isFinite(input.videoPacketCount)
+      ? input.videoPacketCount
+      : null;
+
+  if (packets !== null && packets <= 0) {
+    return { ok: false, reason: 'Output video stream contains 0 frames.' };
+  }
+  if (videoDur <= 0.05) {
+    return { ok: false, reason: 'Output video stream duration is empty or unreadable.' };
+  }
+
+  const expected = Math.max(0, Number(input.expectedDurationSec) || 0);
+  if (expected >= 1.5) {
+    const minAcceptableVideo = Math.max(0.5, expected * 0.88 - 0.35);
+    if (videoDur < minAcceptableVideo) {
+      return {
+        ok: false,
+        reason: `Rendered video stream (${videoDur.toFixed(2)}s) is shorter than expected timeline (${expected.toFixed(2)}s).`,
+      };
+    }
+  }
+
+  if (input.hasAudio && !input.isReplacementAudio && audioDur >= 1.5) {
+    const minSyncedVideo = Math.max(0.5, audioDur * 0.9 - 0.4);
+    if (videoDur < minSyncedVideo) {
+      return {
+        ok: false,
+        reason: `Video stream (${videoDur.toFixed(2)}s) ended prematurely compared to audio track (${audioDur.toFixed(2)}s).`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
 export function buildVideoEditorFfmpegArgs(input: {
   inputPath: string;
   outputPath: string;
@@ -1861,9 +1967,9 @@ export function buildVideoEditorFfmpegArgs(input: {
     args.push('-vf', baseVf);
   }
 
-  // Enforce strict Constant Frame Rate + non-negative timestamps to eliminate VFR export stuttering
+  // Enforce strict Constant Frame Rate + explicit output framerate + non-negative timestamps
   if (spec.id !== 'gif-hq' && spec.id !== 'webp-anim') {
-    args.push(...buildFfmpegCfrArgs(input.cfrFlag ?? '-fps_mode'));
+    args.push('-r', String(safeFps), ...buildFfmpegCfrArgs(input.cfrFlag ?? '-fps_mode'));
   }
 
   if (hasReplacementAudio) {

@@ -1005,6 +1005,7 @@ export interface FfmpegTransitionGraphResult {
   filterComplex: string;
   videoOutLabel: string;
   audioOutLabel: string | null;
+  expectedDurationSec?: number;
 }
 
 function isSimpleMatteFadeTransition(tr: StudioVideoTransition): 'black' | 'white' | null {
@@ -1018,12 +1019,16 @@ function isSimpleMatteFadeTransition(tr: StudioVideoTransition): 'black' | 'whit
 }
 
 /**
- * Builds a deterministic FFmpeg 4.4+ `xfade` (+ `acrossfade` + intro/outro fade/xfade)
+ * Builds a deterministic FFmpeg 4.4–8.x `xfade` + `concat` + `acrossfade`
  * filter_complex string chaining single or multiple pre-normalized video segments.
- * Supports:
- * - Cut transitions between any adjacent clips (including silky feathered Wave)
- * - Opening Intro transition on Clip 0 (e.g. Fade / Wave in from black)
- * - Closing Outro transition on the final clip (e.g. Dip to Black at the end of the video)
+ *
+ * Critical guarantees for frame-exact playback across FFmpeg 4.x–8.x:
+ * - Every input video stream is normalized with `fps=<fps>:round=near,settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p`
+ *   so timebases (`AVTB`) and frame rates always match across `.mkv` inputs and `color=` mattes.
+ * - Plain hard cuts (`tr-cut`) inside a sequence with other transitions use exact `concat=n=2`
+ *   instead of a 0.02s `xfade`, eliminating any possibility of `offset` exceeding input 0 EOF and dropping clips.
+ * - Real transitions clamp `offset` strictly within input 0's exact video duration and reset `settb=AVTB`
+ *   between chained `xfade` nodes.
  */
 export function buildFfmpegXfadeFilterGraph(
   segments: readonly TransitionSegmentSpec[],
@@ -1036,6 +1041,7 @@ export function buildFfmpegXfadeFilterGraph(
       filterComplex: '',
       videoOutLabel: '0:v',
       audioOutLabel: hasAudio ? '0:a' : null,
+      expectedDurationSec: 0,
     };
   }
 
@@ -1051,25 +1057,32 @@ export function buildFfmpegXfadeFilterGraph(
   });
 
   if (!anyCutTransition && !introTr && !outroTr) {
+    const sumDur = segments.reduce((acc, s) => acc + Math.max(0.2, s.durationSec), 0);
     return {
       hasTransitions: false,
       filterComplex: '',
       videoOutLabel: '0:v',
       audioOutLabel: hasAudio ? '0:a' : null,
+      expectedDurationSec: Number(sumDur.toFixed(3)),
     };
   }
 
   const outW = Math.max(160, Math.round((options?.width ?? 1920) / 2) * 2);
   const outH = Math.max(90, Math.round((options?.height ?? 1080) / 2) * 2);
   const outFps = Math.max(15, Math.min(60, Math.round(options?.fps ?? 30)));
+  const oneFrameSec = 1 / outFps;
 
   const filterParts: string[] = [];
   for (let i = 0; i < segments.length; i += 1) {
     const segDur = Math.max(0.2, segments[i].durationSec);
-    filterParts.push(`[${i}:v]setpts=PTS-STARTPTS,format=yuv420p[xv${i}]`);
+    // Uniform CFR + AVTB timebase + zero-based PTS guarantees `xfade` and `concat`
+    // never reject mismatched timebases (e.g. Matroska 1/1000 vs lavfi 1/30) or drop frames.
+    filterParts.push(
+      `[${i}:v]fps=${outFps}:round=near,settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[xv${i}]`
+    );
     if (hasAudio) {
       // Lock every clip's audio stream to uniform 48kHz float stereo AND exact video segment duration
-      // so `acrossfade` aligns to the exact millisecond with `xfade` with zero cumulative A/V drift
+      // so `acrossfade` and `concat` align to the exact millisecond with zero cumulative A/V drift.
       filterParts.push(
         `[${i}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,apad,atrim=0:${segDur.toFixed(4)},asetpts=PTS-STARTPTS[xa${i}]`
       );
@@ -1080,7 +1093,7 @@ export function buildFfmpegXfadeFilterGraph(
   let currentAudio = 'xa0';
   let cumulativeDuration = Math.max(0.2, segments[0].durationSec);
 
-  // Chain all cut transitions across segments 1..N-1
+  // Chain all cut boundaries across segments 1..N-1
   for (let i = 1; i < segments.length; i += 1) {
     const prev = segments[i - 1];
     const seg = segments[i];
@@ -1091,24 +1104,40 @@ export function buildFfmpegXfadeFilterGraph(
     const outV = `vm${i}`;
     const outA = `am${i}`;
 
+    if (!tr) {
+      // Hard cut (`tr-cut`): use frame-exact `concat` instead of a tiny `xfade`
+      // so `offset` can never overshoot input 0 EOF and silently drop Clip 2+.
+      filterParts.push(
+        `[${currentVideo}][xv${i}]concat=n=2:v=1:a=0,settb=AVTB,setpts=PTS-STARTPTS[${outV}]`
+      );
+      if (hasAudio) {
+        filterParts.push(
+          `[${currentAudio}][xa${i}]concat=n=2:v=0:a=1,asetpts=PTS-STARTPTS[${outA}]`
+        );
+      }
+      currentVideo = outV;
+      currentAudio = outA;
+      cumulativeDuration = Math.max(0.2, cumulativeDuration + segDur);
+      continue;
+    }
+
     const maxAllowed = Math.max(0.05, Math.min(cumulativeDuration * 0.45, segDur * 0.45));
     const rawReq = incomingTr
       ? seg.transitionDurationSec || incomingTr.defaultDurationSec
-      : outgoingTr
-        ? prev.transitionOutDurationSec || outgoingTr.defaultDurationSec
-        : 0.02;
-    const requestedDur = tr ? Math.max(0.15, Math.min(2.5, rawReq)) : 0.02;
+      : prev.transitionOutDurationSec || tr.defaultDurationSec;
+    const requestedDur = Math.max(0.15, Math.min(2.5, rawReq));
     const trDur = Number(Math.min(maxAllowed, requestedDur).toFixed(3));
-    const offset = Number(Math.max(0.02, cumulativeDuration - trDur).toFixed(3));
+    // Clamp offset strictly inside input 0's active video range (never past cumulativeDuration - trDur)
+    const maxSafeOffset = Math.max(0.02, cumulativeDuration - Math.max(trDur, oneFrameSec * 2));
+    const offset = Number(Math.min(maxSafeOffset, Math.max(0.02, cumulativeDuration - trDur)).toFixed(3));
 
-    if (tr && tr.ffmpegXfade === 'custom' && tr.ffmpegCustomExpr) {
+    if (tr.ffmpegXfade === 'custom' && tr.ffmpegCustomExpr) {
       filterParts.push(
-        `[${currentVideo}][xv${i}]xfade=transition=custom:duration=${trDur}:offset=${offset}:expr='${tr.ffmpegCustomExpr}'[${outV}]`
+        `[${currentVideo}][xv${i}]xfade=transition=custom:duration=${trDur}:offset=${offset}:expr='${tr.ffmpegCustomExpr}',settb=AVTB[${outV}]`
       );
     } else {
-      const xfadeName = tr ? tr.ffmpegXfade : 'fade';
       filterParts.push(
-        `[${currentVideo}][xv${i}]xfade=transition=${xfadeName}:duration=${trDur}:offset=${offset}[${outV}]`
+        `[${currentVideo}][xv${i}]xfade=transition=${tr.ffmpegXfade}:duration=${trDur}:offset=${offset},settb=AVTB[${outV}]`
       );
     }
 
@@ -1122,7 +1151,7 @@ export function buildFfmpegXfadeFilterGraph(
 
     currentVideo = outV;
     currentAudio = outA;
-    cumulativeDuration = Math.max(0.2, cumulativeDuration + segDur - trDur);
+    cumulativeDuration = Math.max(0.2, offset + segDur);
   }
 
   // Apply Opening Intro Transition on start of sequence (when set on Clip 0)
@@ -1142,17 +1171,18 @@ export function buildFfmpegXfadeFilterGraph(
       );
     } else {
       // Stylized intro transition (e.g. Wave / Wipe / Iris from black into Clip 0)
+      // Align matte timebase to AVTB so xfade never fails with 1/fps vs 1/1000 mismatch.
       const matteDur = Number((inDur + 0.08).toFixed(3));
       filterParts.push(
-        `color=c=black:s=${outW}x${outH}:r=${outFps}:d=${matteDur},format=yuv420p[intro_blk]`
+        `color=c=black:s=${outW}x${outH}:r=${outFps}:d=${matteDur},settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[intro_blk]`
       );
       if (introTr.ffmpegXfade === 'custom' && introTr.ffmpegCustomExpr) {
         filterParts.push(
-          `[intro_blk][${currentVideo}]xfade=transition=custom:duration=${inDur}:offset=0.04:expr='${introTr.ffmpegCustomExpr}'[${nextV}]`
+          `[intro_blk][${currentVideo}]xfade=transition=custom:duration=${inDur}:offset=0.04:expr='${introTr.ffmpegCustomExpr}',settb=AVTB[${nextV}]`
         );
       } else {
         filterParts.push(
-          `[intro_blk][${currentVideo}]xfade=transition=${introTr.ffmpegXfade}:duration=${inDur}:offset=0.04[${nextV}]`
+          `[intro_blk][${currentVideo}]xfade=transition=${introTr.ffmpegXfade}:duration=${inDur}:offset=0.04,settb=AVTB[${nextV}]`
         );
       }
       cumulativeDuration = Number((cumulativeDuration + 0.04).toFixed(3));
@@ -1180,7 +1210,7 @@ export function buildFfmpegXfadeFilterGraph(
     );
     const outStart = Number(Math.max(0.05, cumulativeDuration - outDur).toFixed(3));
     const simpleColor = isSimpleMatteFadeTransition(outroTr);
-    const nextV = 'vout';
+    const nextV = 'vout_pre';
     if (simpleColor) {
       filterParts.push(
         `[${currentVideo}]fade=t=out:st=${outStart}:d=${outDur}:color=${simpleColor}[${nextV}]`
@@ -1188,17 +1218,18 @@ export function buildFfmpegXfadeFilterGraph(
     } else {
       const matteDur = Number((outDur + 0.1).toFixed(3));
       filterParts.push(
-        `color=c=black:s=${outW}x${outH}:r=${outFps}:d=${matteDur},format=yuv420p[outro_blk]`
+        `color=c=black:s=${outW}x${outH}:r=${outFps}:d=${matteDur},settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[outro_blk]`
       );
       if (outroTr.ffmpegXfade === 'custom' && outroTr.ffmpegCustomExpr) {
         filterParts.push(
-          `[${currentVideo}][outro_blk]xfade=transition=custom:duration=${outDur}:offset=${outStart}:expr='${outroTr.ffmpegCustomExpr}'[${nextV}]`
+          `[${currentVideo}][outro_blk]xfade=transition=custom:duration=${outDur}:offset=${outStart}:expr='${outroTr.ffmpegCustomExpr}',settb=AVTB[${nextV}]`
         );
       } else {
         filterParts.push(
-          `[${currentVideo}][outro_blk]xfade=transition=${outroTr.ffmpegXfade}:duration=${outDur}:offset=${outStart}[${nextV}]`
+          `[${currentVideo}][outro_blk]xfade=transition=${outroTr.ffmpegXfade}:duration=${outDur}:offset=${outStart},settb=AVTB[${nextV}]`
         );
       }
+      cumulativeDuration = Number((outStart + matteDur).toFixed(3));
     }
     currentVideo = nextV;
     if (hasAudio) {
@@ -1208,13 +1239,13 @@ export function buildFfmpegXfadeFilterGraph(
       );
       currentAudio = nextA;
     }
-  } else {
-    // Normalize final video output label cleanly to [vout]
-    if (currentVideo !== 'vout') {
-      filterParts.push(`[${currentVideo}]null[vout]`);
-      currentVideo = 'vout';
-    }
   }
+
+  // Final video cadence guard: enforce exact CFR and clean zero-based timestamps on [vout]
+  filterParts.push(
+    `[${currentVideo}]fps=${outFps}:round=near,setpts=PTS-STARTPTS,format=yuv420p[vout]`
+  );
+  currentVideo = 'vout';
 
   // Final master audio guard: transparent soft peak limiter prevents overlapping crossfades
   // from ever clipping/crackling above 0 dBFS, and locks clean sample cadence
@@ -1230,5 +1261,63 @@ export function buildFfmpegXfadeFilterGraph(
     filterComplex: filterParts.join(';'),
     videoOutLabel: `[${currentVideo}]`,
     audioOutLabel: hasAudio ? `[${currentAudio}]` : null,
+    expectedDurationSec: Number(cumulativeDuration.toFixed(3)),
   };
 }
+
+/**
+ * Builds a deterministic `concat` filter_complex graph for multi-clip sequences
+ * without transitions. Avoids Matroska `-f concat` demuxer timestamp jumps by
+ * normalizing every segment's CFR, timebase (`AVTB`), and exact audio duration.
+ */
+export function buildFfmpegPlainConcatFilterGraph(
+  segmentDurationsSec: readonly number[],
+  hasAudio: boolean,
+  options?: { fps?: number }
+): {
+  filterComplex: string;
+  videoOutLabel: string;
+  audioOutLabel: string | null;
+  expectedDurationSec: number;
+} {
+  const outFps = Math.max(15, Math.min(60, Math.round(options?.fps ?? 30)));
+  const count = Math.max(1, segmentDurationsSec.length);
+  const filterParts: string[] = [];
+  const concatInputs: string[] = [];
+  let totalDur = 0;
+
+  for (let i = 0; i < count; i += 1) {
+    const segDur = Math.max(0.2, Number(segmentDurationsSec[i]) || 0.2);
+    totalDur += segDur;
+    filterParts.push(
+      `[${i}:v]fps=${outFps}:round=near,settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[cv${i}]`
+    );
+    if (hasAudio) {
+      filterParts.push(
+        `[${i}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,apad,atrim=0:${segDur.toFixed(4)},asetpts=PTS-STARTPTS[ca${i}]`
+      );
+      concatInputs.push(`[cv${i}][ca${i}]`);
+    } else {
+      concatInputs.push(`[cv${i}]`);
+    }
+  }
+
+  if (hasAudio) {
+    filterParts.push(`${concatInputs.join('')}concat=n=${count}:v=1:a=1[vcat][acat]`);
+    filterParts.push(`[vcat]fps=${outFps}:round=near,setpts=PTS-STARTPTS,format=yuv420p[vout]`);
+    filterParts.push(
+      `[acat]alimiter=limit=0.97:attack=5:release=50,aresample=async=1:first_pts=0[aout]`
+    );
+  } else {
+    filterParts.push(`${concatInputs.join('')}concat=n=${count}:v=1:a=0[vcat]`);
+    filterParts.push(`[vcat]fps=${outFps}:round=near,setpts=PTS-STARTPTS,format=yuv420p[vout]`);
+  }
+
+  return {
+    filterComplex: filterParts.join(';'),
+    videoOutLabel: '[vout]',
+    audioOutLabel: hasAudio ? '[aout]' : null,
+    expectedDurationSec: Number(totalDur.toFixed(3)),
+  };
+}
+

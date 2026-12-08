@@ -19,6 +19,7 @@ import {
   deleteVideoClip,
   duplicateVideoClip,
   estimateTranscodeOutputSizeMb,
+  evaluateExportedVideoIntegrity,
   exportVideoTimelineAsEdl,
   exportVideoTimelineAsFcpxml,
   getVideoEditorFormatSpec,
@@ -28,6 +29,7 @@ import {
   reorderVideoClip,
   resolveActiveClipAtTimelineTime,
   resolveFfmpegCfrFlag,
+  resolveSegmentVideoDurationSec,
   splitVideoClipAtTimelineTime,
   VIDEO_COLOR_GRADE_PRESETS,
   VIDEO_CROP_PRESETS,
@@ -441,7 +443,117 @@ test('anti-stutter CFR pipeline normalizes PTS, locks audio drift, aligns GPU sl
       `Expected frame-aligned seam at 30fps, got ${frameSlices[i].trimStartSec}s`
     );
   }
+
+  // Explicit -r framerate accompanies -fps_mode cfr on non-GIF video outputs
+  assert.equal(concatSliceArgs[concatSliceArgs.indexOf('-r') + 1], '30');
 });
+
+test('resolveSegmentVideoDurationSec prefers exact video packet count over inflated Matroska format.duration', () => {
+  // 150 packets at 30fps = exact 5.0000s even when Matroska format.duration is padded to 5.085s
+  assert.equal(
+    resolveSegmentVideoDurationSec({
+      videoPacketCount: 150,
+      targetFps: 30,
+      videoStreamDurationSec: null,
+      formatDurationSec: 5.085,
+      fallbackSec: 5,
+    }),
+    5
+  );
+  // Falls back cleanly to video stream duration, then format duration, then fallback
+  assert.equal(
+    resolveSegmentVideoDurationSec({
+      videoPacketCount: null,
+      targetFps: 30,
+      videoStreamDurationSec: 4.95,
+      formatDurationSec: 5.1,
+      fallbackSec: 5,
+    }),
+    4.95
+  );
+  assert.equal(
+    resolveSegmentVideoDurationSec({
+      videoPacketCount: null,
+      targetFps: 30,
+      videoStreamDurationSec: null,
+      formatDurationSec: 6.25,
+      fallbackSec: 5,
+    }),
+    6.25
+  );
+  assert.equal(
+    resolveSegmentVideoDurationSec({
+      videoPacketCount: 0,
+      targetFps: 30,
+      videoStreamDurationSec: null,
+      formatDurationSec: null,
+      fallbackSec: 7.5,
+    }),
+    7.5
+  );
+});
+
+test('evaluateExportedVideoIntegrity catches truncated half-length video streams while passing valid exports', () => {
+  // Healthy 10s export with matched A/V
+  assert.deepEqual(
+    evaluateExportedVideoIntegrity({
+      expectedDurationSec: 10,
+      videoDurationSec: 9.97,
+      audioDurationSec: 10.02,
+      videoPacketCount: 299,
+      hasAudio: true,
+    }),
+    { ok: true }
+  );
+
+  // Truncated video playing only half (5.0s video vs 10.1s audio/timeline) MUST fail
+  const halfTruncated = evaluateExportedVideoIntegrity({
+    expectedDurationSec: 10,
+    videoDurationSec: 5.0,
+    audioDurationSec: 10.13,
+    videoPacketCount: 150,
+    hasAudio: true,
+  });
+  assert.equal(halfTruncated.ok, false);
+  assert.match(halfTruncated.reason || '', /shorter than expected/i);
+
+  // Video ends prematurely compared to audio track even if expectedDurationSec was short
+  const audioMismatch = evaluateExportedVideoIntegrity({
+    expectedDurationSec: 1.0,
+    videoDurationSec: 5.0,
+    audioDurationSec: 10.0,
+    videoPacketCount: 150,
+    hasAudio: true,
+  });
+  assert.equal(audioMismatch.ok, false);
+  assert.match(audioMismatch.reason || '', /ended prematurely/i);
+
+  // Zero-frame video stream MUST fail
+  assert.equal(
+    evaluateExportedVideoIntegrity({
+      expectedDurationSec: 5,
+      videoDurationSec: 5,
+      audioDurationSec: 5,
+      videoPacketCount: 0,
+      hasAudio: true,
+    }).ok,
+    false
+  );
+
+  // Replacement audio longer than video is allowed if video matches expected timeline
+  assert.equal(
+    evaluateExportedVideoIntegrity({
+      expectedDurationSec: 10,
+      videoDurationSec: 10,
+      audioDurationSec: 20,
+      videoPacketCount: 300,
+      hasAudio: true,
+      isReplacementAudio: true,
+    }).ok,
+    true
+  );
+});
+
 
 
 

@@ -15,6 +15,7 @@ import {
   toggleClipVfxId,
 } from './videoEditorPro200';
 import {
+  buildFfmpegPlainConcatFilterGraph,
   buildFfmpegXfadeFilterGraph,
   findStudioTransition,
   getTransitionShortLabel,
@@ -406,4 +407,231 @@ test('buildFfmpegXfadeFilterGraph executes feathered Wave + Constant-Power audio
     ],
     { timeout: 15000 }
   );
+});
+
+test('hard-cut + outro, stylized Wave intro, and plain concat preserve full video & audio duration in real FFmpeg', () => {
+  // Hard cut between Clip 1 and Clip 2 with Dip-to-Black outro must use `concat=n=2`, NEVER a tiny xfade
+  const cutOutroGraph = buildFfmpegXfadeFilterGraph(
+    [
+      { durationSec: 2.0, transitionInId: 'tr-cut', transitionDurationSec: 0 },
+      {
+        durationSec: 2.0,
+        transitionInId: 'tr-cut',
+        transitionDurationSec: 0,
+        transitionOutId: 'tr-dip-black',
+        transitionOutDurationSec: 0.5,
+      },
+    ],
+    true,
+    { width: 160, height: 90, fps: 30 }
+  );
+  assert.equal(cutOutroGraph.hasTransitions, true);
+  assert.ok(cutOutroGraph.filterComplex.includes('concat=n=2:v=1:a=0'));
+  assert.ok(cutOutroGraph.filterComplex.includes('concat=n=2:v=0:a=1'));
+  assert.ok(cutOutroGraph.filterComplex.includes('settb=AVTB'));
+  assert.equal(cutOutroGraph.expectedDurationSec, 4);
+
+  // Stylized Wave intro must align [intro_blk] timebase with AVTB
+  const waveIntroGraph = buildFfmpegXfadeFilterGraph(
+    [{ durationSec: 2.0, transitionInId: 'tr-wave', transitionDurationSec: 0.5 }],
+    true,
+    { width: 160, height: 90, fps: 30 }
+  );
+  assert.ok(waveIntroGraph.filterComplex.includes('settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[intro_blk]'));
+
+  // Plain concat graph for multi-clip timelines without transitions
+  const plainGraph = buildFfmpegPlainConcatFilterGraph([2.0, 2.0], true, { fps: 30 });
+  assert.ok(plainGraph.filterComplex.includes('concat=n=2:v=1:a=1'));
+  assert.equal(plainGraph.expectedDurationSec, 4);
+
+  const hasFfmpeg =
+    spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0 &&
+    spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
+  if (!hasFfmpeg) {
+    return;
+  }
+
+  const stamp = `${process.pid}-${Date.now()}`;
+  const seg1 = join(tmpdir(), `trgvc-cut-seg1-${stamp}.mkv`);
+  const seg2 = join(tmpdir(), `trgvc-cut-seg2-${stamp}.mkv`);
+  const outCutOutro = join(tmpdir(), `trgvc-cut-outro-${stamp}.mp4`);
+  const outWaveIntro = join(tmpdir(), `trgvc-wave-intro-${stamp}.mp4`);
+  const outPlainConcat = join(tmpdir(), `trgvc-plain-concat-${stamp}.mp4`);
+
+  const probeDurations = (file: string) => {
+    const raw = execFileSync(
+      'ffprobe',
+      ['-v', 'error', '-count_packets', '-show_streams', '-of', 'json', file],
+      { encoding: 'utf8', timeout: 10000 }
+    );
+    const parsed = JSON.parse(raw) as {
+      streams: Array<{ codec_type: string; duration?: string; nb_read_packets?: string }>;
+    };
+    const v = parsed.streams.find((s) => s.codec_type === 'video');
+    const a = parsed.streams.find((s) => s.codec_type === 'audio');
+    return {
+      vDur: Number(v?.duration || 0),
+      aDur: Number(a?.duration || 0),
+      vPackets: Number(v?.nb_read_packets || 0),
+    };
+  };
+
+  try {
+    for (const [seg, color, freq] of [
+      [seg1, 'red', 330],
+      [seg2, 'blue', 440],
+    ] as const) {
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          `color=c=${color}:s=160x90:r=30:d=2`,
+          '-f',
+          'lavfi',
+          '-i',
+          `sine=frequency=${freq}:sample_rate=48000:duration=2`,
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-bf',
+          '0',
+          '-g',
+          '30',
+          '-c:a',
+          'pcm_s16le',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
+          '-shortest',
+          seg,
+        ],
+        { timeout: 15000 }
+      );
+    }
+
+    // 1. Hard-cut + Outro (previously dropped Clip 2 completely and produced 2.0s video + 4.0s audio!)
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        seg1,
+        '-i',
+        seg2,
+        '-filter_complex',
+        cutOutroGraph.filterComplex,
+        '-map',
+        '[vout]',
+        '-map',
+        '[aout]',
+        '-r',
+        '30',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-video_track_timescale',
+        '90000',
+        outCutOutro,
+      ],
+      { timeout: 20000 }
+    );
+    const cutRes = probeDurations(outCutOutro);
+    assert.ok(Math.abs(cutRes.vDur - 4.0) < 0.15, `Expected full ~4.0s video, got ${cutRes.vDur}s`);
+    assert.ok(Math.abs(cutRes.aDur - cutRes.vDur) < 0.15, `Expected full A/V parity, got v=${cutRes.vDur}s a=${cutRes.aDur}s`);
+    assert.ok(cutRes.vPackets >= 115, `Expected ~120 video frames, got ${cutRes.vPackets}`);
+
+    // 2. Stylized Wave intro on MKV input (previously crashed with timebase 1/30 vs 1/1000 mismatch!)
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        seg1,
+        '-filter_complex',
+        waveIntroGraph.filterComplex,
+        '-map',
+        '[vout]',
+        '-map',
+        '[aout]',
+        '-r',
+        '30',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        outWaveIntro,
+      ],
+      { timeout: 20000 }
+    );
+    const introRes = probeDurations(outWaveIntro);
+    assert.ok(Math.abs(introRes.vDur - 2.04) < 0.15, `Expected ~2.04s Wave intro video, got ${introRes.vDur}s`);
+    assert.ok(Math.abs(introRes.aDur - introRes.vDur) < 0.15, `Expected tight Wave intro A/V parity, got v=${introRes.vDur}s a=${introRes.aDur}s`);
+
+    // 3. Plain multi-clip concat filtergraph
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        seg1,
+        '-i',
+        seg2,
+        '-filter_complex',
+        plainGraph.filterComplex,
+        '-map',
+        '[vout]',
+        '-map',
+        '[aout]',
+        '-r',
+        '30',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        outPlainConcat,
+      ],
+      { timeout: 20000 }
+    );
+    const plainRes = probeDurations(outPlainConcat);
+    assert.ok(Math.abs(plainRes.vDur - 4.0) < 0.15, `Expected full ~4.0s plain concat video, got ${plainRes.vDur}s`);
+    assert.ok(Math.abs(plainRes.aDur - plainRes.vDur) < 0.15, `Expected tight plain concat A/V parity, got v=${plainRes.vDur}s a=${plainRes.aDur}s`);
+  } finally {
+    for (const f of [seg1, seg2, outCutOutro, outWaveIntro, outPlainConcat]) {
+      try {
+        unlinkSync(f);
+      } catch {
+        // ignore cleanup
+      }
+    }
+  }
 });
