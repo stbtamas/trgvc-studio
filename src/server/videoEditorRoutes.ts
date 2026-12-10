@@ -785,6 +785,17 @@ function sanitizeManifest(raw: unknown): {
           0,
           Math.min(3, Number(c.transitionOutDurationSec) || 0)
         ),
+        audioCrossfadeId:
+          c.audioCrossfadeId === 'constant-power' ||
+          c.audioCrossfadeId === 'constant-gain' ||
+          c.audioCrossfadeId === 'exponential' ||
+          c.audioCrossfadeId === 'none'
+            ? c.audioCrossfadeId
+            : undefined,
+        audioCrossfadeDurationSec:
+          c.audioCrossfadeDurationSec !== undefined
+            ? Math.max(0, Math.min(4, Number(c.audioCrossfadeDurationSec) || 0))
+            : undefined,
         vfxId: typeof c.vfxId === 'string' ? c.vfxId : 'vfx-none',
         vfxIds: Array.isArray(c.vfxIds)
           ? c.vfxIds.filter((id): id is string => typeof id === 'string' && id.length > 0).slice(0, 16)
@@ -2389,6 +2400,8 @@ export function registerVideoEditorRoutes(
           transitionDurationSec: c.transitionDurationSec,
           transitionOutId: c.transitionOutId,
           transitionOutDurationSec: c.transitionOutDurationSec,
+          audioCrossfadeId: c.audioCrossfadeId,
+          audioCrossfadeDurationSec: c.audioCrossfadeDurationSec,
         })),
         includeInlineAudio,
         {

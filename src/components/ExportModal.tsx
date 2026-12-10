@@ -198,10 +198,11 @@ import { ExportDiagnosticPanel } from './ExportDiagnosticPanel';
 import { PreviewExportResultCard } from './PreviewExportResultCard';
 import { VideoSequenceExportView } from './VideoSequenceExportView';
 import type { VideoEditorExportJob } from '../utils/videoEditorExportBridge';
+import { sanitizeExportBaseName } from '../utils/exportOptimizer';
 
 interface ExportModalProps {
   isOpen: boolean;
-  /** When true, renders full-bleed inside the main Adobe workspace shell as the dedicated Export page */
+  /** When true, renders full-bleed inside the main TRGVC Studio workspace shell as the dedicated Export page */
   inlineMode?: boolean;
   initialStreamMode?: ExportStreamMode;
   activeStudioMode?: string;
@@ -328,6 +329,7 @@ export function ExportModal({
   const serverMemoryRef = useRef<ServerSystemMemorySnapshot | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [previewMediaUrl, setPreviewMediaUrl] = useState<string | null>(null);
+  const [customExportName, setCustomExportName] = useState<string>('');
   const [exportedBytes, setExportedBytes] = useState<number>(0);
   const [exportedSummary, setExportedSummary] = useState<{
     streamMode: ExportStreamMode;
@@ -716,14 +718,17 @@ export function ExportModal({
   const isPreviewFilename = Boolean(
     exportedSummary?.isPreviewExport || isPreviewWindowActive
   );
+  const effectiveExportTitle = customExportName.trim()
+    ? sanitizeExportBaseName(customExportName, trackTitle || 'trgvc-export')
+    : trackTitle;
   const downloadFilename = isAudioOnly
     ? buildMediaExportFilename(
-        trackTitle,
+        effectiveExportTitle,
         activeAudioSpec.extension,
         isPreviewFilename ? 'preview-5s' : hasAudioMastering ? 'master' : undefined
       )
     : buildMediaExportFilename(
-        trackTitle,
+        effectiveExportTitle,
         activeVideoSpec.extension,
         isPreviewFilename ? 'preview-5s' : isVideoOnly ? 'video-only' : undefined
       );
@@ -3581,6 +3586,9 @@ export function ExportModal({
             previewBoundMax={previewBoundMax}
             firstLyricAnchor={firstLyricAnchor}
             onChangePreviewBufferStartSec={setPreviewBufferStartSec}
+            customExportName={customExportName}
+            onChangeCustomExportName={setCustomExportName}
+            defaultExportName={trackTitle || 'trgvc-export'}
           />
 
           {/* COLUMN 2: HARDWARE ENGINE, SAFE MODE, AI UPSCALE & DELIVERY OPTIMIZER */}

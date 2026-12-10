@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   Image as ImageIcon,
   Layers,
@@ -20,6 +21,10 @@ import {
   STILL_EXPORT_FORMATS,
   type StillExportFormatId,
 } from '../../utils/unifiedExportStudio';
+import {
+  sanitizeExportBaseName,
+  STILL_DELIVERY_PRESETS,
+} from '../../utils/exportOptimizer';
 
 export interface StillFrameExportViewProps {
   config: VisualizerConfig;
@@ -65,6 +70,8 @@ export function StillFrameExportView({
     photoStudioStill?.filename ?? ''
   );
   const [status, setStatus] = useState<'idle' | 'done'>('idle');
+  const [customFilename, setCustomFilename] = useState<string>('');
+  const [copiedFeedback, setCopiedFeedback] = useState<boolean>(false);
   const [exportedResult, setExportedResult] = useState<{
     url: string;
     filename: string;
@@ -76,7 +83,7 @@ export function StillFrameExportView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastUrlRef = useRef<string | null>(null);
 
-  // Sync incoming edited photo from Photoshop Studio
+  // Sync incoming edited photo from Photo Studio
   useEffect(() => {
     if (!photoStudioStill?.imageDataUrl) return;
     let cancelled = false;
@@ -118,12 +125,10 @@ export function StillFrameExportView({
     [dims.width, dims.height, formatId, qualityPct]
   );
 
-  const safeSlug =
-    (uploadedFileName || config.trackTitle || 'trgvc-still')
-      .replace(/\.[^/.]+$/, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || 'trgvc-still';
+  const safeSlug = sanitizeExportBaseName(
+    customFilename || uploadedFileName || config.trackTitle || 'trgvc-still',
+    'trgvc-still'
+  );
   const outputFilename = `${safeSlug}-${exportResolution}.${formatSpec.extension}`;
 
   const drawFrameToCanvas = useCallback(
@@ -240,6 +245,22 @@ export function StillFrameExportView({
     setStatus('done');
   };
 
+  const handleCopyStillToClipboard = async () => {
+    try {
+      const offscreen = document.createElement('canvas');
+      drawFrameToCanvas(offscreen, dims.width, dims.height);
+      const pngBlob = await new Promise<Blob | null>((resolve) =>
+        offscreen.toBlob((b) => resolve(b), 'image/png')
+      );
+      if (!pngBlob || typeof navigator === 'undefined' || !navigator.clipboard?.write) return;
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      setCopiedFeedback(true);
+      window.setTimeout(() => setCopiedFeedback(false), 1800);
+    } catch {
+      // Clipboard API unavailable in restricted iframe/browser context
+    }
+  };
+
   return (
     <div
       data-testid="still-frame-export-view"
@@ -336,6 +357,75 @@ export function StillFrameExportView({
                   ? 'Original loaded background artwork'
                   : `${templateMeta.name} · ${config.trackTitle || 'Studio Frame'}`}
             </p>
+          </div>
+
+          {/* 1-Click Still Delivery Presets */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                Quick Still Presets
+              </span>
+              <span className="text-[10px] text-[#7c8599]">1-Click Spec</span>
+            </div>
+            <div
+              data-testid="still-delivery-presets"
+              className="flex flex-wrap gap-1"
+            >
+              {STILL_DELIVERY_PRESETS.map((preset) => {
+                const active =
+                  config.aspectRatio === preset.aspectRatio &&
+                  exportResolution === preset.resolutionId &&
+                  formatId === preset.formatId;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`still-preset-${preset.id}`}
+                    title={preset.hint}
+                    onClick={() => {
+                      onChangeAspectRatio?.(preset.aspectRatio);
+                      onChangeResolution(preset.resolutionId);
+                      setFormatId(preset.formatId);
+                      setQualityPct(preset.qualityPct);
+                      setStatus('idle');
+                    }}
+                    aria-pressed={active}
+                    className={`px-2 py-1 rounded-[4px] text-[10.5px] font-medium border whitespace-nowrap ${
+                      active
+                        ? 'bg-[#2680eb] border-[#2680eb] text-white font-semibold'
+                        : 'bg-[#070a10] border-[rgba(234,241,255,0.1)] text-[#b8c1d4] hover:border-[rgba(234,241,255,0.24)] hover:text-white'
+                    }`}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Editable Output Filename */}
+          <div className="space-y-1">
+            <label
+              htmlFor="still-output-filename"
+              className="block text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]"
+            >
+              Output Name
+            </label>
+            <input
+              id="still-output-filename"
+              type="text"
+              data-testid="still-output-filename-input"
+              value={customFilename}
+              onChange={(e) => {
+                setCustomFilename(e.target.value);
+                setStatus('idle');
+              }}
+              placeholder={sanitizeExportBaseName(
+                uploadedFileName || config.trackTitle || 'trgvc-still',
+                'trgvc-still'
+              )}
+              className="w-full px-2.5 py-1.5 rounded-[4px] bg-[#070a10] border border-[rgba(234,241,255,0.12)] text-xs font-mono text-[#f5f5f8] placeholder:text-[#5c6578] focus:outline-none focus:border-[#2680eb]"
+            />
           </div>
 
           {/* Still Format Grid */}
@@ -463,9 +553,10 @@ export function StillFrameExportView({
                       onChangeResolution(res.id);
                       setStatus('idle');
                     }}
-                    className={`py-1 px-1.5 rounded text-[11px] font-medium transition-colors ${
+                    aria-pressed={active}
+                    className={`py-1 px-1.5 rounded-[3px] text-[11px] font-medium ${
                       active
-                        ? 'bg-[#172336] text-[#f5f5f8] border border-[#2d8ceb]/75'
+                        ? 'bg-[#2680eb] text-white font-semibold border border-[#2680eb]'
                         : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
                     }`}
                   >
@@ -728,9 +819,22 @@ export function StillFrameExportView({
           </button>
           <button
             type="button"
+            data-testid="still-copy-clipboard-btn"
+            onClick={() => void handleCopyStillToClipboard()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#d6dce8] bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap"
+          >
+            {copiedFeedback ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+            ) : (
+              <Copy className="w-3.5 h-3.5 text-[#74b9ff]" aria-hidden="true" />
+            )}
+            <span>{copiedFeedback ? 'Copied!' : 'Copy PNG'}</span>
+          </button>
+          <button
+            type="button"
             data-testid="still-start-export-btn"
             onClick={() => void handleExportStill()}
-            className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-white bg-[#2680eb] hover:bg-[#3a8ff2] rounded-[5px] transition-colors whitespace-nowrap"
           >
             <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
             <span>

@@ -752,19 +752,34 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
   {
     version: '2.3.0',
-    date: '2026-12-06',
-    title: 'TRGVC Studio v2.3.0 — Broadcast Scopes, Track A1 Waveforms, Render Queue & .trgvc Projects',
+    date: '2026-12-10',
+    title: 'TRGVC Studio v2.3.0 — Optimized Export Studio, +1,000 Video Tools (2,200+ Total), Rebuilt NLE Timeline & Audio Crossfades',
     source: 'local',
     sections: [
       {
         heading: 'Added',
         items: [
+          '+1,000 new executable Video Editing features (Apex 1,000, #1201–#2200) across 20 categories (50 tools each: Magnetic Easy Cut, Audio Crossfades, Audio DSP & EQ, World Cinema LUTs, Camera Log & Tech, Optical VFX Stacks, Transition Choreography, Keyframe Motion FX, Chroma Key Studio, Frame Masks & Blends, Speed & Time Remap, Smart Framing, Broadcast Titles, Social Hooks, B-Roll Staging, Multi-Track Layouts, Beat Grids & Chapters, Creator Viral Packs, Cinema Finishing Packs, and Delivery Specs) expanding the Video Editor to 2,200+ tools via a direct Tools (2.2K) header tab.',
+          'Rebuilt high-visibility Multi-Track NLE Timeline with cursor-anchored scroll-wheel zooming (50%–800%), interactive Sequence Overview Minimap, Track Density presets (Compact / Normal / Tall), live Razor & Snap guides, and Clip Color Label tags.',
+          'Easy Cut & Magnetic Ripple auto-attach: press Q (Cut Left) to trim and magnetically attach flush to the previous clip, W (Cut Right) to pull following clips flush, Extract I/O, Hold freeze-frame insertion, Close Gaps, and magnetic ripple delete across overlay and audio tracks.',
+          'Dedicated per-cut Audio Crossfade between any two adjacent videos (Constant Power +0 dB, Constant Gain Linear, Exponential Smooth, or None) on both hard video cuts and transitions, directly editable on Track A1 cut seams and exported frame-accurately in FFmpeg with zero A/V sync drift.',
           'Real decoded audio waveforms on Track A1 with draggable Fade-In/Fade-Out corner handles, diagonal ramp overlays, and per-clip dB gain & mute controls wired into live playback.',
           'Live 4-mode Broadcast Video Scopes (RGB Parade, Luma Waveform, Vectorscope, Histogram) in Color Grading plus Multi-Keyframe Motion diamond strip with Linear, Ease In-Out, Ease Out, and Bezier curves.',
           'Unified Export Batch Render Queue (+ Queue and 1-click + Social Bundle for 16:9, 9:16, and 1:1) with sequential multi-job rendering and per-item downloads.',
           'Resumable .trgvc video project save/open with an automatic offline Media Relinker modal and a persisted Auto-Proxy toggle in the Project Media Bin for 4K/HEVC/ProRes imports.',
           'Dual-Deck Broadcast Video Switcher (Deck A / Deck B) with Constant-Power equal-power audio crossfades, lossless 48kHz PCM FFmpeg transition seams, and soft peak limiting.',
           'Automated CI lint & unit test gates, npm/Electron caching, and verified SHA256SUMS.txt checksums published alongside Windows setup.exe.',
+        ],
+      },
+      {
+        heading: 'Optimized',
+        items: [
+          'Unified Export Studio: Added 8 one-click Smart Video Delivery Presets (YT 4K60, YT 1080p, Reels 9:16, Square 1:1, HEVC 4K, Discord 10M, ProRes 422, WebM VP9) across Video Export and Visualizer Video.',
+          'Preflight Export Advisor & 1-Click Auto-Optimize: Analyzes GPU readiness, Aggressive Memory Guard throttling, bitrate sweet-spot efficiency, and source upscaling overhead before render.',
+          'Target File Size Cap Solver (10 MB / 25 MB / 50 MB / 100 MB) with 1-click Apply Cap across Video Export and Visualizer Export.',
+          'Custom editable Output Filenames (auto-sanitized) across all 4 Export Studio destinations, plus a Compact Top 6 / All 12 Formats toggle for Video Export.',
+          'Still / Cover Export upgraded with 5 one-click Still Delivery Presets (YT Thumb, 4K PNG, Cover 1:1, Story 9:16, WebP Fast), editable filenames, and 1-click Copy PNG to Clipboard.',
+          'Memoized format timing estimates across Export Studio panels to eliminate redundant per-render recalculations.',
         ],
       },
       {
@@ -789,7 +804,7 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
       },
     ],
     rawNotes:
-      'Decoded Track A1 waveforms & draggable fade handles, live RGB Parade/Waveform/Vectorscope/Histogram scopes, Bezier multi-keyframe motion strip, persistent Video Editor auto-synced to Unified Export Render Queue + Social Bundle, resumable .trgvc projects + Media Relinker + Auto-Proxy, Constant-Power dual-deck transition audio, stbtamas/trgvc-studio updater, and SHA-256 verified Node 24 CI.',
+      'Optimized all Export Studio sections (8 Smart Delivery Presets, Preflight Export Advisor with 1-click Auto-Optimize, Target Size Cap Solver 10/25/50/100MB + Apply Cap, Custom Output Filenames, Top 6 / All 12 Formats toggle, 5 Still Presets + Copy PNG to Clipboard, memoized format estimates), added +1,000 new executable Video Editing features (Apex 1,000, #1201-#2200, expanding Video Editor to 2,200+ tools with a direct Tools (2.2K) tab), rebuilt high-visibility NLE timeline with scroll-wheel zooming (50%-800%), minimap, magnetic Easy Cut (Q/W/Extract/Hold/Close Gaps), per-cut Audio Crossfade (Constant Power/Constant Gain/Exponential), decoded Track A1 waveforms & fade handles, live RGB Parade/Waveform/Vectorscope/Histogram scopes, Bezier multi-keyframe motion strip, persistent Video Editor auto-synced to Unified Export Render Queue + Social Bundle, resumable .trgvc projects + Media Relinker + Auto-Proxy, and SHA-256 verified Node 24 CI.',
   },
   {
     version: '2.2.0',

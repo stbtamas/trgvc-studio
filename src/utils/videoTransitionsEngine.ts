@@ -7,7 +7,7 @@
  *   so users can place Wave between Intro → Main Video AND Dip to Black at the end of the same video.
  */
 
-import type { TimelineClipSlot } from './videoEditorPro200';
+import type { AudioCrossfadeType, TimelineClipSlot } from './videoEditorPro200';
 
 export type VideoTransitionCategory =
   | 'wave'
@@ -992,6 +992,26 @@ export interface TransitionSegmentSpec {
   transitionDurationSec: number;
   transitionOutId?: string;
   transitionOutDurationSec?: number;
+  /** Independent per-cut audio crossfade between previous segment and this segment */
+  audioCrossfadeId?: AudioCrossfadeType;
+  /** Audio crossfade duration in seconds (0.1 .. 4.0) */
+  audioCrossfadeDurationSec?: number;
+}
+
+export function resolveFfmpegAudioCrossfadeCurve(
+  curveId: AudioCrossfadeType | string | null | undefined
+): 'qsin' | 'tri' | 'exp' | null {
+  switch (curveId) {
+    case 'constant-power':
+      return 'qsin';
+    case 'constant-gain':
+      return 'tri';
+    case 'exponential':
+      return 'exp';
+    case 'none':
+    default:
+      return null;
+  }
 }
 
 export interface FfmpegTransitionGraphOptions {
@@ -1050,9 +1070,12 @@ export function buildFfmpegXfadeFilterGraph(
 
   const anyCutTransition = segments.slice(1).some((seg, idx) => {
     const prev = segments[idx];
+    const hasAudioXfade =
+      hasAudio && resolveFfmpegAudioCrossfadeCurve(seg.audioCrossfadeId) !== null;
     return (
       findStudioTransition(seg.transitionInId) !== null ||
-      findStudioTransition(prev.transitionOutId) !== null
+      findStudioTransition(prev.transitionOutId) !== null ||
+      hasAudioXfade
     );
   });
 
@@ -1103,6 +1126,7 @@ export function buildFfmpegXfadeFilterGraph(
     const tr = incomingTr ?? outgoingTr;
     const outV = `vm${i}`;
     const outA = `am${i}`;
+    const explicitAudioCurve = resolveFfmpegAudioCrossfadeCurve(seg.audioCrossfadeId);
 
     if (!tr) {
       // Hard cut (`tr-cut`): use frame-exact `concat` instead of a tiny `xfade`
@@ -1111,9 +1135,24 @@ export function buildFfmpegXfadeFilterGraph(
         `[${currentVideo}][xv${i}]concat=n=2:v=1:a=0,settb=AVTB,setpts=PTS-STARTPTS[${outV}]`
       );
       if (hasAudio) {
-        filterParts.push(
-          `[${currentAudio}][xa${i}]concat=n=2:v=0:a=1,asetpts=PTS-STARTPTS[${outA}]`
-        );
+        if (explicitAudioCurve) {
+          // Non-overlapping `o=0` acrossfade applies the exact Constant Power / Constant Gain /
+          // Exponential curve across the hard video cut while preserving exact total audio duration
+          // (zero A/V lip-sync drift across the entire sequence).
+          const maxAudioDur = Math.max(
+            0.08,
+            Math.min(cumulativeDuration * 0.45, segDur * 0.45)
+          );
+          const reqAudioDur = Math.max(0.1, Math.min(4.0, seg.audioCrossfadeDurationSec || 0.6));
+          const acDur = Number(Math.min(maxAudioDur, reqAudioDur).toFixed(3));
+          filterParts.push(
+            `[${currentAudio}][xa${i}]acrossfade=d=${acDur}:o=0:c1=${explicitAudioCurve}:c2=${explicitAudioCurve},asetpts=PTS-STARTPTS[${outA}]`
+          );
+        } else {
+          filterParts.push(
+            `[${currentAudio}][xa${i}]concat=n=2:v=0:a=1,asetpts=PTS-STARTPTS[${outA}]`
+          );
+        }
       }
       currentVideo = outV;
       currentAudio = outA;
@@ -1142,11 +1181,20 @@ export function buildFfmpegXfadeFilterGraph(
     }
 
     if (hasAudio) {
-      // Broadcast-standard Constant Power (Equal-Power quarter-sine) overlap crossfade:
-      // eliminates the -6 dB mid-transition dip of linear `tri` curves and prevents clicks/pops
-      filterParts.push(
-        `[${currentAudio}][xa${i}]acrossfade=d=${trDur}:o=1:c1=qsin:c2=qsin[${outA}]`
-      );
+      if (seg.audioCrossfadeId === 'none') {
+        // Explicit hard audio cut synced precisely to the overlapped video transition offset
+        const trimPrevA = `atrim_prev_${i}`;
+        filterParts.push(
+          `[${currentAudio}]atrim=0:${offset.toFixed(4)},asetpts=PTS-STARTPTS[${trimPrevA}]`,
+          `[${trimPrevA}][xa${i}]concat=n=2:v=0:a=1,asetpts=PTS-STARTPTS[${outA}]`
+        );
+      } else {
+        // Selected curve (defaults to Constant Power `qsin`) synchronized to the exact video overlap
+        const activeCurve = explicitAudioCurve ?? 'qsin';
+        filterParts.push(
+          `[${currentAudio}][xa${i}]acrossfade=d=${trDur}:o=1:c1=${activeCurve}:c2=${activeCurve}[${outA}]`
+        );
+      }
     }
 
     currentVideo = outV;

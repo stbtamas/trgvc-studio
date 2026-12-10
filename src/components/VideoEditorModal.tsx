@@ -97,6 +97,7 @@ import {
   VIDEO_TRANSCODE_RECIPES,
   VIDEO_TRANSITION_PRESETS,
   VIDEO_VFX_PRESETS,
+  type AudioCrossfadeType,
   type ProVideoFeatureGroup,
   type ProVideoFeatureItem,
   type VideoClipItem,
@@ -135,19 +136,29 @@ import {
   type MultiTrackSelectionIds,
 } from '../utils/videoEditorTimelineActions';
 import {
+  applyAudioCrossfadeToAllCuts,
+  applyAudioCrossfadeToClip,
   computeOverlayRect,
   computeSequenceTotalDurationSec,
+  createFreezeFrameAtPlayhead,
   createNextTimelineTrack,
   DEFAULT_TIMELINE_TRACKS,
   inferTrackKind,
+  magneticCloseTrackGaps,
+  magneticExtractRange,
   moveAudioClip,
   moveOverlayClip,
+  removePositionedWithMagneticRipple,
   removeTimelineTrack,
   reorderClipById,
   resolveActiveVisualLayersAtTime,
+  rippleTrimClipToPlayhead,
+  TIMELINE_MAX_ZOOM_PCT,
+  TIMELINE_MIN_ZOOM_PCT,
   trimAudioClip,
   trimClipEdge,
   trimOverlayClip,
+  updateClipColorTag,
   type AudioTrackClip,
   type BrollOverlayClip,
   type BrollOverlayLayout,
@@ -196,7 +207,15 @@ import {
   type VideoEditorInspectorTabId,
 } from './video-editor/VideoEditorHeader';
 import { VideoEditorVerticalToolbar } from './video-editor/VideoEditorVerticalToolbar';
-import { VideoToolsCatalogPanel } from './video-editor/VideoToolsCatalogPanel';
+import {
+  VideoToolsCatalogPanel,
+  type VideoToolsCatalogMode,
+} from './video-editor/VideoToolsCatalogPanel';
+import {
+  executeVideoApex1000Feature,
+  filterVideoApex1000Features,
+  type VideoApex1000Category,
+} from '../utils/videoEditorApex1000';
 import {
   VideoAudioMixerPanel,
   VideoMotionAndKeyPanel,
@@ -906,9 +925,16 @@ export function VideoEditorModal({
   const [featureSearch, setFeatureSearch] = useState<string>('');
   const [featureGroupFilter, setFeatureGroupFilter] = useState<'all' | ProVideoFeatureGroup>('all');
   const [lastAppliedFeatureId, setLastAppliedFeatureId] = useState<string | null>(null);
-  const [toolsCatalogMode, setToolsCatalogMode] = useState<'master500' | 'ultra500' | 'classic200'>(
-    'master500'
-  );
+  const [toolsCatalogMode, setToolsCatalogMode] = useState<VideoToolsCatalogMode>('apex1000');
+  const [apex1000Category, setApex1000Category] = useState<VideoApex1000Category | 'all'>('all');
+  const [apex1000Search, setApex1000Search] = useState<string>('');
+  const [lastAppliedApex1000Id, setLastAppliedApex1000Id] = useState<string | null>(null);
+  const [pinnedApex1000Ids, setPinnedApex1000Ids] = useState<string[]>([
+    've2200-magnetic-easy-cut-5',
+    've2200-audio-crossfade-master-13',
+    've2200-cinema-luts-world-1',
+    've2200-shorts-reels-creator-1',
+  ]);
   const [master500Category, setMaster500Category] = useState<VideoMaster500Category | 'all'>('all');
   const [master500Search, setMaster500Search] = useState<string>('');
   const [lastAppliedMaster500Id, setLastAppliedMaster500Id] = useState<string | null>(null);
@@ -970,6 +996,7 @@ export function VideoEditorModal({
   const [inOut, setInOut] = useState<TimelineInOutRange>({ inSec: null, outSec: null });
   const [timelineZoomPct, setTimelineZoomPct] = useState<number>(100);
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
+  const [magneticRippleEnabled, setMagneticRippleEnabled] = useState<boolean>(true);
   const [toolMode, setToolMode] = useState<TimelineToolMode>('select');
   const [tracks, setTracks] = useState<TimelineTrackState[]>(() =>
     DEFAULT_TIMELINE_TRACKS.map((t) => ({ ...t }))
@@ -1222,6 +1249,123 @@ export function VideoEditorModal({
     () => filterVideoUltra500Features(ultra500Category, ultra500Search),
     [ultra500Category, ultra500Search]
   );
+
+  const filteredApex1000Features = useMemo(
+    () => filterVideoApex1000Features(apex1000Category, apex1000Search),
+    [apex1000Category, apex1000Search]
+  );
+
+  const handleApplyApex1000Feature = useCallback(
+    (featureId: string) => {
+      const result = executeVideoApex1000Feature(featureId, {
+        clips,
+        selectedClipId: selectedClip?.id ?? selectedClipId,
+        selectedClipIds,
+        playheadSec,
+        brollClips,
+        audioClips,
+        markers,
+        inOut,
+        timelineZoomPct,
+        snapEnabled,
+        magneticRippleEnabled,
+        toolMode,
+        tracks,
+        grade,
+        transform,
+        titleOverlay,
+        exportOptions,
+        perfConfig,
+        audioMixer,
+        chromaKey,
+        frameMask,
+        motionState: motionKeyframes,
+      });
+      if (!result.applied) {
+        showNotice(result.summary);
+        return;
+      }
+      if (
+        result.nextClips ||
+        result.nextBrollClips ||
+        result.nextAudioClips ||
+        result.nextMarkers
+      ) {
+        pushTimelineHistory();
+      }
+      if (result.nextClips) setClips(result.nextClips);
+      if (result.nextSelectedClipId) {
+        setSelectedClipId(result.nextSelectedClipId);
+        setSelectedClipIds([result.nextSelectedClipId]);
+      }
+      if (result.nextSelectedClipIds) setSelectedClipIds(result.nextSelectedClipIds);
+      if (typeof result.nextPlayheadSec === 'number') setPlayheadSec(result.nextPlayheadSec);
+      if (result.nextBrollClips) setBrollClips(result.nextBrollClips);
+      if (result.nextAudioClips) setAudioClips(result.nextAudioClips);
+      if (result.nextMarkers) setMarkers(result.nextMarkers);
+      if (result.nextInOut) setInOut(result.nextInOut);
+      if (typeof result.nextTimelineZoomPct === 'number') {
+        setTimelineZoomPct(result.nextTimelineZoomPct);
+      }
+      if (typeof result.nextSnapEnabled === 'boolean') setSnapEnabled(result.nextSnapEnabled);
+      if (typeof result.nextMagneticRippleEnabled === 'boolean') {
+        setMagneticRippleEnabled(result.nextMagneticRippleEnabled);
+      }
+      if (result.nextToolMode) setToolMode(result.nextToolMode);
+      if (result.nextTracks) setTracks(result.nextTracks);
+      if (result.nextGrade) setGrade(result.nextGrade);
+      if (result.nextTransform) setTransform(result.nextTransform);
+      if (result.nextTitleOverlay) setTitleOverlay(result.nextTitleOverlay);
+      if (result.nextExportOptions) setExportOptions(result.nextExportOptions);
+      if (result.nextPerfConfig) setPerfConfig(result.nextPerfConfig);
+      if (result.nextAudioMixer) setAudioMixer(result.nextAudioMixer);
+      if (result.nextChromaKey) setChromaKey(result.nextChromaKey);
+      if (result.nextFrameMask) setFrameMask(result.nextFrameMask);
+      if (result.nextMotionState) setMotionKeyframes(result.nextMotionState);
+      if (result.downloadFile) {
+        downloadTextArtifact(
+          result.downloadFile.content,
+          result.downloadFile.filename,
+          result.downloadFile.mime
+        );
+      }
+      setLastAppliedApex1000Id(featureId);
+      showNotice(result.summary);
+    },
+    [
+      audioClips,
+      audioMixer,
+      brollClips,
+      chromaKey,
+      clips,
+      exportOptions,
+      frameMask,
+      grade,
+      inOut,
+      magneticRippleEnabled,
+      markers,
+      motionKeyframes,
+      perfConfig,
+      playheadSec,
+      pushTimelineHistory,
+      selectedClip?.id,
+      selectedClipId,
+      selectedClipIds,
+      showNotice,
+      snapEnabled,
+      timelineZoomPct,
+      titleOverlay,
+      toolMode,
+      tracks,
+      transform,
+    ]
+  );
+
+  const togglePinApex1000 = useCallback((featureId: string) => {
+    setPinnedApex1000Ids((prev) =>
+      prev.includes(featureId) ? prev.filter((id) => id !== featureId) : [featureId, ...prev]
+    );
+  }, []);
 
   const filteredMaster500Features = useMemo(
     () => filterVideoMaster500Features(master500Category, master500Search),
@@ -1528,9 +1672,75 @@ export function VideoEditorModal({
       } else if (e.key.toLowerCase() === 'v') {
         setToolMode('select');
         setMultiSelectMode(false);
-      } else if (e.key.toLowerCase() === 'c') {
+      } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey) {
         setToolMode('razor');
         setMultiSelectMode(false);
+      } else if (e.key.toLowerCase() === 'q' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        pushTimelineHistory();
+        const res = rippleTrimClipToPlayhead(clips, playheadRef.current, 'left');
+        if (res.trimmedClipId) {
+          setClips(res.clips);
+          setPlayheadSec(res.newPlayheadSec);
+          showNotice(`Easy Cut Left (${res.removedSec.toFixed(2)}s trimmed · magnetically attached)`);
+        } else {
+          showNotice('Move playhead inside a clip to Ripple Trim Left (Q)');
+        }
+      } else if (e.key.toLowerCase() === 'w' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        pushTimelineHistory();
+        const res = rippleTrimClipToPlayhead(clips, playheadRef.current, 'right');
+        if (res.trimmedClipId) {
+          setClips(res.clips);
+          setPlayheadSec(res.newPlayheadSec);
+          showNotice(`Easy Cut Right (${res.removedSec.toFixed(2)}s trimmed · next clips attached)`);
+        } else {
+          showNotice('Move playhead inside a clip to Ripple Trim Right (W)');
+        }
+      } else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey) {
+        setSnapEnabled((prev) => {
+          showNotice(!prev ? 'Magnetic Snapping: ON' : 'Magnetic Snapping: OFF');
+          return !prev;
+        });
+      } else if (e.key === '\\') {
+        e.preventDefault();
+        setTimelineZoomPct(100);
+        showNotice('Timeline zoomed to fit (100%)');
+      } else if (e.key === '=' || e.key === '+') {
+        e.preventDefault();
+        setTimelineZoomPct((z) => Math.min(TIMELINE_MAX_ZOOM_PCT, z + 25));
+      } else if (e.key === '-' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setTimelineZoomPct((z) => Math.max(TIMELINE_MIN_ZOOM_PCT, z - 25));
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        pushTimelineHistory();
+        const res = splitVideoClipAtTimelineTime(
+          clips,
+          playheadRef.current,
+          `clip-split-${clipCounterRef.current++}`,
+          {
+            transitionInId: 'tr-cut',
+            audioCrossfadeId: 'constant-power',
+            audioCrossfadeDurationSec: 0.35,
+          }
+        );
+        if (res.createdClipId) {
+          setClips(res.clips);
+          setSelectedClipId(res.createdClipId);
+          setSelectedClipIds([res.createdClipId]);
+          showNotice(`Split clip cleanly at ${playheadRef.current.toFixed(2)}s`);
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        if (selectedClip) {
+          pushTimelineHistory();
+          const nextId = `clip-dup-${clipCounterRef.current++}`;
+          setClips((prev) => duplicateVideoClip(prev, selectedClip.id, nextId));
+          setSelectedClipId(nextId);
+          setSelectedClipIds([nextId]);
+          showNotice(`Duplicated "${selectedClip.name}"`);
+        }
       } else if (e.key.toLowerCase() === 'm') {
         pushTimelineHistory();
         setMarkers((prev) => [
@@ -1552,7 +1762,7 @@ export function VideoEditorModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    clips.length,
+    clips,
     exportOptions.fps,
     handleDeleteCurrentSelection,
     handleRedoTimeline,
@@ -5109,6 +5319,7 @@ export function VideoEditorModal({
               inOut={inOut}
               zoomPct={timelineZoomPct}
               snapEnabled={snapEnabled}
+              magneticRippleEnabled={magneticRippleEnabled}
               toolMode={toolMode}
               tracks={tracks}
               titleOverlay={titleOverlay}
@@ -5118,6 +5329,97 @@ export function VideoEditorModal({
               studioTrackTitle={studioTrackTitle}
               hasStudioAudio={Boolean(studioAudioBlob)}
               clipWaveforms={clipWaveforms}
+              onToggleMagneticRipple={() => {
+                setMagneticRippleEnabled((prev) => {
+                  showNotice(
+                    !prev
+                      ? 'Magnetic Auto-Attach: ON — cuts & deletes snap clips flush to previous clip'
+                      : 'Magnetic Auto-Attach: OFF'
+                  );
+                  return !prev;
+                });
+              }}
+              onRippleTrimAtPlayhead={(side) => {
+                pushTimelineHistory();
+                const res = rippleTrimClipToPlayhead(clips, playheadSec, side);
+                if (!res.trimmedClipId) {
+                  showNotice(
+                    side === 'left'
+                      ? 'Move playhead at least 0.25s inside a clip to Cut Left (Q)'
+                      : 'Move playhead at least 0.25s before a clip end to Cut Right (W)'
+                  );
+                  return;
+                }
+                setClips(res.clips);
+                setPlayheadSec(res.newPlayheadSec);
+                showNotice(
+                  side === 'left'
+                    ? `Cut Left (${res.removedSec.toFixed(2)}s) — magnetically attached to previous clip`
+                    : `Cut Right (${res.removedSec.toFixed(2)}s) — next clips magnetically attached`
+                );
+              }}
+              onExtractInOutRange={() => {
+                if (inOut.inSec === null || inOut.outSec === null) return;
+                pushTimelineHistory();
+                const res = magneticExtractRange(
+                  clips,
+                  inOut.inSec,
+                  inOut.outSec,
+                  () => `clip-ext-${clipCounterRef.current++}`
+                );
+                if (res.extractedSec <= 0) return;
+                setClips(res.clips);
+                setPlayheadSec(Math.min(inOut.inSec, inOut.outSec));
+                setInOut({ inSec: null, outSec: null });
+                showNotice(
+                  `Extracted ${res.extractedSec.toFixed(2)}s range — magnetically joined surrounding clips`
+                );
+              }}
+              onFreezeFrameAtPlayhead={() => {
+                pushTimelineHistory();
+                const res = createFreezeFrameAtPlayhead(
+                  clips,
+                  playheadSec,
+                  `clip-hold-${clipCounterRef.current++}`,
+                  `clip-tail-${clipCounterRef.current++}`,
+                  2.0
+                );
+                if (!res.createdClipId) {
+                  showNotice('Add a clip to insert a Hold / Freeze Frame');
+                  return;
+                }
+                setClips(res.clips);
+                setSelectedClipId(res.createdClipId);
+                setSelectedClipIds([res.createdClipId]);
+                showNotice('Inserted 2.0s Hold / Freeze Frame at playhead');
+              }}
+              onMagneticCloseGaps={() => {
+                pushTimelineHistory();
+                setBrollClips((prev) => magneticCloseTrackGaps(prev));
+                setAudioClips((prev) => magneticCloseTrackGaps(prev));
+                showNotice('Magnetically closed all gaps across overlay and audio tracks');
+              }}
+              onUpdateClipAudioCrossfade={(clipId, curve: AudioCrossfadeType, durationSec: number) => {
+                pushTimelineHistory();
+                setClips((prev) => applyAudioCrossfadeToClip(prev, clipId, curve, durationSec));
+                showNotice(
+                  curve === 'none'
+                    ? 'Cleared audio crossfade on cut'
+                    : `Audio Crossfade: ${curve} (${durationSec.toFixed(2)}s)`
+                );
+              }}
+              onApplyAudioCrossfadeAll={(curve: AudioCrossfadeType, durationSec: number) => {
+                pushTimelineHistory();
+                setClips((prev) => applyAudioCrossfadeToAllCuts(prev, curve, durationSec));
+                showNotice(
+                  curve === 'none'
+                    ? 'Cleared audio crossfade on all cuts'
+                    : `Applied ${curve} audio crossfade (${durationSec.toFixed(2)}s) to all ${Math.max(0, clips.length - 1)} cuts`
+                );
+              }}
+              onUpdateClipColorTag={(clipId, colorTag) => {
+                setClips((prev) => updateClipColorTag(prev, clipId, colorTag));
+              }}
               onUpdateClipFade={(clipId, edge, sec) => {
                 setClips((prev) =>
                   prev.map((c) =>
@@ -5196,7 +5498,13 @@ export function VideoEditorModal({
                 const res = splitVideoClipAtTimelineTime(
                   clips,
                   sec,
-                  `clip-split-${clipCounterRef.current++}`
+                  `clip-split-${clipCounterRef.current++}`,
+                  {
+                    transitionInId: magneticRippleEnabled ? 'tr-cut' : 'tr-dissolve',
+                    transitionDurationSec: magneticRippleEnabled ? 0 : 0.5,
+                    audioCrossfadeId: 'constant-power',
+                    audioCrossfadeDurationSec: 0.35,
+                  }
                 );
                 if (!res.createdClipId) {
                   showNotice('Click further inside a clip (at least 0.25s from edges) to split.');
@@ -5205,7 +5513,9 @@ export function VideoEditorModal({
                 setClips(res.clips);
                 setSelectedClipId(res.createdClipId);
                 setSelectedClipIds([res.createdClipId]);
-                showNotice(`Split clip cleanly at ${sec.toFixed(2)}s`);
+                showNotice(
+                  `Split cleanly at ${sec.toFixed(2)}s · magnetically attached with 0.35s Constant Power audio crossfade`
+                );
               }}
               onTrimClipEdge={(clipId, edge, deltaSec) => {
                 setClips((prev) => trimClipEdge(prev, clipId, edge, deltaSec));
@@ -5397,8 +5707,14 @@ export function VideoEditorModal({
               }}
               onRemoveBroll={(brollId) => {
                 pushTimelineHistory();
-                setBrollClips((prev) => prev.filter((ov) => ov.id !== brollId));
-                showNotice('Removed overlay clip');
+                setBrollClips((prev) =>
+                  removePositionedWithMagneticRipple(prev, brollId, magneticRippleEnabled)
+                );
+                showNotice(
+                  magneticRippleEnabled
+                    ? 'Removed overlay clip — following clips magnetically attached'
+                    : 'Removed overlay clip'
+                );
               }}
               onAddAudioToTrack={(targetTrackId) => {
                 const firstAudio = audioAssets[0];
@@ -5431,8 +5747,14 @@ export function VideoEditorModal({
               }}
               onRemoveAudioClip={(audioId) => {
                 pushTimelineHistory();
-                setAudioClips((prev) => prev.filter((ac) => ac.id !== audioId));
-                showNotice('Removed audio track clip');
+                setAudioClips((prev) =>
+                  removePositionedWithMagneticRipple(prev, audioId, magneticRippleEnabled)
+                );
+                showNotice(
+                  magneticRippleEnabled
+                    ? 'Removed audio clip — following clips magnetically attached'
+                    : 'Removed audio track clip'
+                );
               }}
               onDropMediaBinOnTrack={handleDropMediaBinOnTrack}
               onDropFilesOnTrack={(_trackId, files) => {
@@ -5496,7 +5818,9 @@ export function VideoEditorModal({
                           ? 'Audio Mix & EQ'
                           : activeTab === 'titles'
                             ? 'Titles & Graphics'
-                            : 'Export Formats & Queue'}
+                            : activeTab === 'tools'
+                              ? 'Video Editing Tools (2,200+)'
+                              : 'Export Formats & Queue'}
                 </h3>
                 <span className="text-[10px] text-[var(--studio-ink-muted)] truncate">
                   {selectedClip ? selectedClip.name : 'Sequence Master'}
@@ -5883,15 +6207,42 @@ export function VideoEditorModal({
                   onApplyTransitionToTarget={handleApplyTransitionToTarget}
                   onUpdateTargetDuration={handleUpdateTargetDuration}
                   onApplyTransitionToAllCuts={handleApplyTransitionToAllCuts}
+                  onUpdateClipAudioCrossfade={(clipId, curve, durationSec) => {
+                    pushTimelineHistory();
+                    setClips((prev) => applyAudioCrossfadeToClip(prev, clipId, curve, durationSec));
+                    showNotice(
+                      curve === 'none'
+                        ? 'Cleared audio crossfade on cut'
+                        : `Audio Crossfade: ${curve} (${durationSec.toFixed(2)}s)`
+                    );
+                  }}
+                  onApplyAudioCrossfadeAll={(curve, durationSec) => {
+                    pushTimelineHistory();
+                    setClips((prev) => applyAudioCrossfadeToAllCuts(prev, curve, durationSec));
+                    showNotice(
+                      curve === 'none'
+                        ? 'Cleared audio crossfade on all cuts'
+                        : `Applied ${curve} audio crossfade (${durationSec.toFixed(2)}s) to all cuts`
+                    );
+                  }}
                   onPreviewTransitionTarget={handlePreviewTransitionTarget}
                   onLoadMultiClipPack={handleLoadMultiClipStarterPack}
                 />
               )}
 
-              {activeTab === 'effects' && effectsSubMenu === 'profx' && (
+              {(activeTab === 'tools' || (activeTab === 'effects' && effectsSubMenu === 'profx')) && (
                 <VideoToolsCatalogPanel
                   toolsCatalogMode={toolsCatalogMode}
                   onChangeToolsCatalogMode={setToolsCatalogMode}
+                  apex1000Search={apex1000Search}
+                  onChangeApex1000Search={setApex1000Search}
+                  apex1000Category={apex1000Category}
+                  onChangeApex1000Category={setApex1000Category}
+                  filteredApex1000Features={filteredApex1000Features}
+                  pinnedApex1000Ids={pinnedApex1000Ids}
+                  lastAppliedApex1000Id={lastAppliedApex1000Id}
+                  onTogglePinApex1000={togglePinApex1000}
+                  onApplyApex1000Feature={handleApplyApex1000Feature}
                   master500Search={master500Search}
                   onChangeMaster500Search={setMaster500Search}
                   master500Category={master500Category}

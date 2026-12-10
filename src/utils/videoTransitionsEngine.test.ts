@@ -21,6 +21,7 @@ import {
   getTransitionShortLabel,
   parseTransitionDragPayload,
   resolveActiveTransitionAtTime,
+  resolveFfmpegAudioCrossfadeCurve,
   serializeTransitionDragPayload,
   STUDIO_VIDEO_TRANSITIONS,
 } from './videoTransitionsEngine';
@@ -635,3 +636,169 @@ test('hard-cut + outro, stylized Wave intro, and plain concat preserve full vide
     }
   }
 });
+
+test('independent hard-cut Audio Crossfade (Constant Power / Constant Gain / Exponential) preserves exact video+audio duration in real FFmpeg', () => {
+  assert.equal(resolveFfmpegAudioCrossfadeCurve('constant-power'), 'qsin');
+  assert.equal(resolveFfmpegAudioCrossfadeCurve('constant-gain'), 'tri');
+  assert.equal(resolveFfmpegAudioCrossfadeCurve('exponential'), 'exp');
+  assert.equal(resolveFfmpegAudioCrossfadeCurve('none'), null);
+
+  // Hard video cut (`tr-cut`) + Constant Power audio crossfade: triggers graph, uses non-overlapping o=0 acrossfade
+  const hardCutAudioXfade = buildFfmpegXfadeFilterGraph(
+    [
+      { durationSec: 2.0, transitionInId: 'tr-cut', transitionDurationSec: 0 },
+      {
+        durationSec: 2.0,
+        transitionInId: 'tr-cut',
+        transitionDurationSec: 0,
+        audioCrossfadeId: 'constant-power',
+        audioCrossfadeDurationSec: 0.6,
+      },
+    ],
+    true,
+    { width: 160, height: 90, fps: 30 }
+  );
+  assert.equal(hardCutAudioXfade.hasTransitions, true);
+  assert.equal(hardCutAudioXfade.expectedDurationSec, 4);
+  assert.ok(hardCutAudioXfade.filterComplex.includes('concat=n=2:v=1:a=0'));
+  assert.ok(hardCutAudioXfade.filterComplex.includes('acrossfade=d=0.6:o=0:c1=qsin:c2=qsin'));
+
+  // Video transition + Exponential audio crossfade curve
+  const expGraph = buildFfmpegXfadeFilterGraph(
+    [
+      { durationSec: 2.0, transitionInId: 'tr-cut', transitionDurationSec: 0 },
+      {
+        durationSec: 2.0,
+        transitionInId: 'tr-dissolve',
+        transitionDurationSec: 0.5,
+        audioCrossfadeId: 'exponential',
+        audioCrossfadeDurationSec: 0.5,
+      },
+    ],
+    true,
+    { width: 160, height: 90, fps: 30 }
+  );
+  assert.ok(expGraph.filterComplex.includes('acrossfade=d=0.5:o=1:c1=exp:c2=exp'));
+
+  // Video transition + None (hard audio cut synced to offset)
+  const hardAudioGraph = buildFfmpegXfadeFilterGraph(
+    [
+      { durationSec: 2.0, transitionInId: 'tr-cut', transitionDurationSec: 0 },
+      {
+        durationSec: 2.0,
+        transitionInId: 'tr-dissolve',
+        transitionDurationSec: 0.5,
+        audioCrossfadeId: 'none',
+        audioCrossfadeDurationSec: 0,
+      },
+    ],
+    true,
+    { width: 160, height: 90, fps: 30 }
+  );
+  assert.ok(hardAudioGraph.filterComplex.includes('concat=n=2:v=0:a=1'));
+  assert.ok(!hardAudioGraph.filterComplex.includes('acrossfade='));
+
+  const hasFfmpeg =
+    spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0 &&
+    spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
+  if (!hasFfmpeg) return;
+
+  const stamp = `${process.pid}-${Date.now()}`;
+  const seg1 = join(tmpdir(), `trgvc-axf-seg1-${stamp}.mkv`);
+  const seg2 = join(tmpdir(), `trgvc-axf-seg2-${stamp}.mkv`);
+  const outMp4 = join(tmpdir(), `trgvc-axf-out-${stamp}.mp4`);
+
+  try {
+    for (const [seg, color, freq] of [
+      [seg1, 'green', 260],
+      [seg2, 'purple', 390],
+    ] as const) {
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          `color=c=${color}:s=160x90:r=30:d=2`,
+          '-f',
+          'lavfi',
+          '-i',
+          `sine=frequency=${freq}:sample_rate=48000:duration=2`,
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-bf',
+          '0',
+          '-c:a',
+          'pcm_s16le',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
+          '-shortest',
+          seg,
+        ],
+        { timeout: 15000 }
+      );
+    }
+
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        seg1,
+        '-i',
+        seg2,
+        '-filter_complex',
+        hardCutAudioXfade.filterComplex,
+        '-map',
+        '[vout]',
+        '-map',
+        '[aout]',
+        '-r',
+        '30',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        outMp4,
+      ],
+      { timeout: 20000 }
+    );
+
+    const raw = execFileSync(
+      'ffprobe',
+      ['-v', 'error', '-show_streams', '-of', 'json', outMp4],
+      { encoding: 'utf8', timeout: 10000 }
+    );
+    const parsed = JSON.parse(raw) as {
+      streams: Array<{ codec_type: string; duration?: string }>;
+    };
+    const vDur = Number(parsed.streams.find((s) => s.codec_type === 'video')?.duration || 0);
+    const aDur = Number(parsed.streams.find((s) => s.codec_type === 'audio')?.duration || 0);
+    assert.ok(Math.abs(vDur - 4.0) < 0.15, `Expected ~4.0s video, got ${vDur}s`);
+    assert.ok(Math.abs(aDur - 4.0) < 0.15, `Expected ~4.0s audio (zero drift), got ${aDur}s`);
+  } finally {
+    for (const f of [seg1, seg2, outMp4]) {
+      try {
+        unlinkSync(f);
+      } catch {
+        // ignore cleanup
+      }
+    }
+  }
+});
+

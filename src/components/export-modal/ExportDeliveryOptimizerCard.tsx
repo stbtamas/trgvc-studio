@@ -1,10 +1,11 @@
-import { Sliders } from 'lucide-react';
+import { useMemo } from 'react';
+import { Sliders, Zap } from 'lucide-react';
 import type { ExportFps, ExportResolutionId, ExportVideoFormatId } from '../../types';
 import {
-  computeBitrateForTargetFileSizeMb,
   planHardwareEncodingOptimization,
   VIDEO_DELIVERY_PROFILES,
 } from '../../utils/audioVideoProEngine';
+import { solveBitrateForTargetSize } from '../../utils/exportOptimizer';
 
 export interface ExportDeliveryOptimizerCardProps {
   isBusy: boolean;
@@ -49,20 +50,32 @@ export function ExportDeliveryOptimizerCard({
   onChangeVideoFormat,
 }: ExportDeliveryOptimizerCardProps) {
   const clipLenSec = Math.max(1, clipEnd - clipStart);
-  const sizePlan = showAvOptimizer
-    ? computeBitrateForTargetFileSizeMb(exportTargetMb, clipLenSec, 192)
-    : null;
-  const hwPlan = showAvOptimizer
-    ? planHardwareEncodingOptimization({
-        width: dimensions.width,
-        height: dimensions.height,
-        fps: exportFps,
-        cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8,
-        hasWebCodecs,
-        hasServerGpu,
-        darkBackground: true,
-      })
-    : null;
+  const sizePlan = useMemo(
+    () =>
+      showAvOptimizer
+        ? solveBitrateForTargetSize({
+            targetMb: exportTargetMb,
+            durationSec: clipLenSec,
+            fps: exportFps,
+          })
+        : null,
+    [showAvOptimizer, exportTargetMb, clipLenSec, exportFps]
+  );
+  const hwPlan = useMemo(
+    () =>
+      showAvOptimizer
+        ? planHardwareEncodingOptimization({
+            width: dimensions.width,
+            height: dimensions.height,
+            fps: exportFps,
+            cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8,
+            hasWebCodecs,
+            hasServerGpu,
+            darkBackground: true,
+          })
+        : null,
+    [showAvOptimizer, dimensions.width, dimensions.height, exportFps, hasWebCodecs, hasServerGpu]
+  );
 
   return (
     <div
@@ -121,13 +134,13 @@ export function ExportDeliveryOptimizerCard({
             })}
           </div>
 
-          <div className="p-2 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] space-y-1">
+          <div className="p-2 rounded bg-[#0b0e16] border border-[rgba(234,241,255,0.09)] space-y-1.5">
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[10px] font-mono uppercase text-[#8d96aa]">
-                Size Solver ({Math.round(clipLenSec)}s)
+                Size Cap ({Math.round(clipLenSec)}s)
               </span>
               <div className="flex items-center gap-1">
-                {[10, 16, 50, 100].map((mb) => (
+                {[10, 25, 50, 100].map((mb) => (
                   <button
                     key={mb}
                     type="button"
@@ -143,16 +156,26 @@ export function ExportDeliveryOptimizerCard({
                 ))}
               </div>
             </div>
-            <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[#cbd3e3]">
+            <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono tabular-nums text-[#cbd3e3]">
               <span>
-                Bitrate: <strong className="text-[#00d8ff]">{sizePlan.videoBitrateMbps} Mbps</strong>
-              </span>
-              <span>
-                Rec:{' '}
+                <strong className="text-[#00d8ff]">{sizePlan.videoBitrateMbps} Mbps</strong> ·{' '}
                 <strong className="text-[#f5f5f8]">
-                  {sizePlan.recommendedResolution.toUpperCase()}
+                  {sizePlan.recommendedResolution.toUpperCase()} {sizePlan.recommendedFps}p
                 </strong>
               </span>
+              <button
+                type="button"
+                disabled={isBusy}
+                data-testid="export-av-apply-size-btn"
+                onClick={() => {
+                  onChangeResolution(sizePlan.recommendedResolution);
+                  onChangeFps(sizePlan.recommendedFps);
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2680eb] hover:bg-[#3a8ff2] text-white text-[9.5px] font-sans font-semibold transition-colors shrink-0"
+              >
+                <Zap className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>Apply</span>
+              </button>
             </div>
             <p className="text-[9.5px] text-[#8d96aa] leading-snug">
               Advisor: {hwPlan.recommendedWorkers}w · {hwPlan.ringBufferFrames}f buffer (~

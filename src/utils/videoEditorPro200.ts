@@ -325,6 +325,12 @@ export const DEFAULT_VIDEO_TITLE_OVERLAY: VideoTitleOverlaySettings = {
   showSafeGuides: false,
 };
 
+export type AudioCrossfadeType =
+  | 'none'
+  | 'constant-power'
+  | 'constant-gain'
+  | 'exponential';
+
 export interface VideoClipItem {
   id: string;
   name: string;
@@ -344,6 +350,10 @@ export interface VideoClipItem {
   /** Independent outgoing/ending transition (e.g. Dip to Black at the end of a clip or sequence) */
   transitionOutId?: string;
   transitionOutDurationSec?: number;
+  /** Independent per-cut audio crossfade between the previous clip and this clip */
+  audioCrossfadeId?: AudioCrossfadeType;
+  /** Audio crossfade duration in seconds (0.1 .. 4.0) */
+  audioCrossfadeDurationSec?: number;
   vfxId: string;
   /** Multi-effect VFX stack allowing multiple visual filters on the same clip simultaneously */
   vfxIds?: string[];
@@ -1039,7 +1049,13 @@ export function resolveActiveClipAtTimelineTime(
 export function splitVideoClipAtTimelineTime(
   clips: readonly VideoClipItem[],
   timelineTimeSec: number,
-  nextId: string
+  nextId: string,
+  options?: {
+    transitionInId?: string;
+    transitionDurationSec?: number;
+    audioCrossfadeId?: AudioCrossfadeType;
+    audioCrossfadeDurationSec?: number;
+  }
 ): { clips: VideoClipItem[]; createdClipId: string | null } {
   const active = resolveActiveClipAtTimelineTime(clips, timelineTimeSec);
   if (!active) return { clips: [...clips], createdClipId: null };
@@ -1058,12 +1074,26 @@ export function splitVideoClipAtTimelineTime(
     ...slot.clip,
     trimEndSec: splitPoint,
   };
+  const nextTransitionId = options?.transitionInId ?? 'tr-dissolve';
+  const nextTransitionDur =
+    options?.transitionDurationSec ??
+    (nextTransitionId === 'tr-cut' ? 0 : slot.clip.transitionDurationSec || 0.5);
   const secondHalf: VideoClipItem = {
     ...slot.clip,
     id: nextId,
     name: `${slot.clip.name.replace(/\s+\(Part \d+\)$/i, '')} (Part 2)`,
     trimStartSec: splitPoint,
-    transitionInId: 'tr-dissolve',
+    transitionInId: nextTransitionId,
+    transitionDurationSec: nextTransitionDur,
+    ...(options?.audioCrossfadeId !== undefined
+      ? {
+          audioCrossfadeId: options.audioCrossfadeId,
+          audioCrossfadeDurationSec:
+            options.audioCrossfadeId === 'none'
+              ? 0
+              : Math.max(0.1, Math.min(4, options.audioCrossfadeDurationSec ?? 0.5)),
+        }
+      : {}),
   };
 
   const next = [...clips];

@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Film, Headphones, Music, PlayCircle, Sparkles, Upload, Video, Volume2 } from 'lucide-react';
 import type {
   AspectRatioId,
@@ -23,6 +24,10 @@ import {
 } from '../../utils/exportEta';
 import { EXPORT_FPS_OPTIONS, type ExportCapabilities } from '../../utils/hevcExport';
 import { formatTimecode } from '../../utils/lyrics';
+import {
+  sanitizeExportBaseName,
+  SMART_VIDEO_DELIVERY_PRESETS,
+} from '../../utils/exportOptimizer';
 
 export interface ExportFormatPanelProps {
   isAudioOnly: boolean;
@@ -84,6 +89,9 @@ export interface ExportFormatPanelProps {
   previewBoundMax: number;
   firstLyricAnchor: { startSec: number } | null;
   onChangePreviewBufferStartSec: (sec: number) => void;
+  customExportName?: string;
+  onChangeCustomExportName?: (value: string) => void;
+  defaultExportName?: string;
 }
 
 export function ExportFormatPanel({
@@ -134,7 +142,71 @@ export function ExportFormatPanel({
   previewBoundMax,
   firstLyricAnchor,
   onChangePreviewBufferStartSec,
+  customExportName = '',
+  onChangeCustomExportName,
+  defaultExportName = 'trgvc-export',
 }: ExportFormatPanelProps) {
+  const audioFormatEstimates = useMemo(() => {
+    if (!isAudioOnly) return {} as Record<string, ReturnType<typeof estimateExportTiming>>;
+    const map: Record<string, ReturnType<typeof estimateExportTiming>> = {};
+    for (const fmt of EXPORT_AUDIO_FORMATS) {
+      map[fmt.id] = estimateExportTiming({
+        totalFrames: 0,
+        width: dimensions.width,
+        height: dimensions.height,
+        gpuAccelerated: exportGpuAcceleration,
+        streamMode: 'audio-only',
+        audioFormat: fmt.id,
+        clipDurationSec: clipDuration,
+        hasAudioMastering,
+      });
+    }
+    return map;
+  }, [
+    isAudioOnly,
+    dimensions.width,
+    dimensions.height,
+    exportGpuAcceleration,
+    clipDuration,
+    hasAudioMastering,
+  ]);
+
+  const videoFormatEstimates = useMemo(() => {
+    if (isAudioOnly) return {} as Record<string, ReturnType<typeof estimateExportTiming>>;
+    const map: Record<string, ReturnType<typeof estimateExportTiming>> = {};
+    for (const fmt of EXPORT_VIDEO_FORMATS) {
+      map[fmt.id] = estimateExportTiming({
+        totalFrames: plannedTotalFrames,
+        width: dimensions.width,
+        height: dimensions.height,
+        gpuAccelerated: exportGpuAcceleration,
+        hasWebCodecs:
+          fmt.supportsWebCodecsCopy &&
+          Boolean(webCodecsProbe) &&
+          (fmt.id === 'mp4-hevc' || webCodecsProbe?.codec === 'h264'),
+        hasServerGpu: Boolean(capabilities?.gpuAvailable),
+        streamMode,
+        videoFormat: fmt.id,
+        clipDurationSec: clipDuration,
+        hasAudioMastering,
+        aiUpscaleExtraSec: aiUpscaleOverheadSec,
+      });
+    }
+    return map;
+  }, [
+    isAudioOnly,
+    plannedTotalFrames,
+    dimensions.width,
+    dimensions.height,
+    exportGpuAcceleration,
+    webCodecsProbe,
+    capabilities?.gpuAvailable,
+    streamMode,
+    clipDuration,
+    hasAudioMastering,
+    aiUpscaleOverheadSec,
+  ]);
+
   return (
     <div className="lg:col-span-4 p-4 space-y-4 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
       {/* Unified Source Summary & Audio-Track Toggle Strip */}
@@ -227,6 +299,76 @@ export function ExportFormatPanel({
         )}
       </div>
 
+      {/* 1-Click Smart Delivery Presets (Visualizer Video) */}
+      {!isAudioOnly && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+              Smart Delivery Presets
+            </span>
+            <span className="text-[10px] text-[#7c8599]">1-Click Spec</span>
+          </div>
+          <div
+            data-testid="visualizer-export-smart-presets"
+            className="grid grid-cols-4 gap-1"
+          >
+            {SMART_VIDEO_DELIVERY_PRESETS.slice(0, 4).map((preset) => {
+              const active =
+                aspectRatio === preset.visualizerAspect &&
+                exportResolution === preset.resolutionId &&
+                exportFps === preset.visualizerFps &&
+                videoFormat === preset.visualizerFormatId;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  disabled={isBusy}
+                  data-testid={`visualizer-export-preset-${preset.id}`}
+                  title={preset.platformHint}
+                  onClick={() => {
+                    onChangeAspectRatio?.(preset.visualizerAspect);
+                    onChangeResolution(preset.resolutionId);
+                    onChangeFps(preset.visualizerFps);
+                    onChangeVideoFormat(preset.visualizerFormatId);
+                    onChangeAudioQuality(preset.audioQuality);
+                  }}
+                  aria-pressed={active}
+                  className={`px-1.5 py-1.5 rounded-[4px] border text-[10px] font-medium text-center truncate disabled:opacity-50 ${
+                    active
+                      ? 'bg-[#2680eb] border-[#2680eb] text-white font-semibold'
+                      : 'bg-[#07090e] border-[rgba(234,241,255,0.1)] text-[#b8c1d4] hover:border-[rgba(234,241,255,0.24)] hover:text-white'
+                  }`}
+                >
+                  {preset.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Editable Output Filename */}
+      {onChangeCustomExportName && (
+        <div className="space-y-1">
+          <label
+            htmlFor="studio-export-filename"
+            className="block text-[11px] font-mono uppercase tracking-wider text-[#9aa3b5]"
+          >
+            Output Filename
+          </label>
+          <input
+            id="studio-export-filename"
+            type="text"
+            disabled={isBusy}
+            data-testid="export-filename-input"
+            value={customExportName}
+            onChange={(e) => onChangeCustomExportName(e.target.value)}
+            placeholder={sanitizeExportBaseName(defaultExportName, 'trgvc-export')}
+            className="w-full px-2.5 py-1.5 rounded-[4px] bg-[#07090e] border border-[rgba(234,241,255,0.12)] text-xs font-mono text-[#f5f5f8] placeholder:text-[#5c6578] focus:outline-none focus:border-[#2680eb] disabled:opacity-55"
+          />
+        </div>
+      )}
+
       {/* Format Selector */}
       {isAudioOnly ? (
         <div className="space-y-1.5">
@@ -239,16 +381,7 @@ export function ExportFormatPanel({
           <div className="grid grid-cols-2 gap-1.5">
             {EXPORT_AUDIO_FORMATS.map((fmt) => {
               const active = audioFormat === fmt.id;
-              const fmtEst = estimateExportTiming({
-                totalFrames: 0,
-                width: dimensions.width,
-                height: dimensions.height,
-                gpuAccelerated: exportGpuAcceleration,
-                streamMode: 'audio-only',
-                audioFormat: fmt.id,
-                clipDurationSec: clipDuration,
-                hasAudioMastering,
-              });
+              const fmtEst = audioFormatEstimates[fmt.id];
               return (
                 <button
                   key={fmt.id}
@@ -290,22 +423,7 @@ export function ExportFormatPanel({
           <div className="grid grid-cols-2 gap-1.5">
             {EXPORT_VIDEO_FORMATS.map((fmt) => {
               const active = videoFormat === fmt.id;
-              const fmtEst = estimateExportTiming({
-                totalFrames: plannedTotalFrames,
-                width: dimensions.width,
-                height: dimensions.height,
-                gpuAccelerated: exportGpuAcceleration,
-                hasWebCodecs:
-                  fmt.supportsWebCodecsCopy &&
-                  Boolean(webCodecsProbe) &&
-                  (fmt.id === 'mp4-hevc' || webCodecsProbe?.codec === 'h264'),
-                hasServerGpu: Boolean(capabilities?.gpuAvailable),
-                streamMode,
-                videoFormat: fmt.id,
-                clipDurationSec: clipDuration,
-                hasAudioMastering,
-                aiUpscaleExtraSec: aiUpscaleOverheadSec,
-              });
+              const fmtEst = videoFormatEstimates[fmt.id];
               return (
                 <button
                   key={fmt.id}

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AudioWaveform,
   Check,
   GripVertical,
   Play,
@@ -9,7 +10,8 @@ import {
   Trash2,
   Waves,
 } from 'lucide-react';
-import type { TimelineClipSlot } from '../utils/videoEditorPro200';
+import type { AudioCrossfadeType, TimelineClipSlot } from '../utils/videoEditorPro200';
+import { AUDIO_CROSSFADE_PRESETS } from '../utils/videoTransitionAudio';
 import {
   clampTransitionDurationSec,
   formatTransitionDurationWithFrames,
@@ -49,6 +51,12 @@ export interface VideoTransitionsPanelProps {
   onApplyTransitionToAllCuts: (transitionId: string, durationSec: number) => void;
   onPreviewTransitionTarget: (target: TransitionTargetRef) => void;
   onLoadMultiClipPack: () => void;
+  onUpdateClipAudioCrossfade?: (
+    clipId: string,
+    curve: AudioCrossfadeType,
+    durationSec: number
+  ) => void;
+  onApplyAudioCrossfadeAll?: (curve: AudioCrossfadeType, durationSec: number) => void;
 }
 
 function TransitionGlyph({ transitionId }: { transitionId: string }) {
@@ -169,6 +177,8 @@ export function VideoTransitionsPanel({
   onApplyTransitionToAllCuts,
   onPreviewTransitionTarget,
   onLoadMultiClipPack,
+  onUpdateClipAudioCrossfade,
+  onApplyAudioCrossfadeAll,
 }: VideoTransitionsPanelProps) {
   const [category, setCategory] = useState<'all' | VideoTransitionCategory>('all');
   const [search, setSearch] = useState('');
@@ -653,6 +663,101 @@ export function VideoTransitionsPanel({
           })}
         </div>
       </section>
+
+      {/* Dedicated Audio Crossfade Between Clips Section */}
+      {timelineSlots.length >= 2 && (onUpdateClipAudioCrossfade || onApplyAudioCrossfadeAll) && (() => {
+        const activeCutSlot =
+          (activePoint && activePoint.target.edge === 'cut'
+            ? timelineSlots.find((s) => s.clip.id === activePoint.target.clipId)
+            : null) ?? timelineSlots[1];
+        const currentCurve: AudioCrossfadeType = activeCutSlot.clip.audioCrossfadeId ?? 'none';
+        const currentDur =
+          activeCutSlot.clip.audioCrossfadeDurationSec &&
+          activeCutSlot.clip.audioCrossfadeDurationSec >= 0.1
+            ? activeCutSlot.clip.audioCrossfadeDurationSec
+            : 0.6;
+        return (
+          <section
+            data-testid="transitions-panel-audio-crossfade"
+            className="space-y-2 p-2.5 rounded-[4px] bg-[#0c1b18] border border-emerald-500/40"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <AudioWaveform className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <h3 className="text-[11px] font-semibold text-emerald-100 truncate">
+                  Audio Crossfade (Cut → {activeCutSlot.clip.name})
+                </h3>
+              </div>
+              <span className="text-[9.5px] font-mono tabular-nums text-emerald-300 shrink-0">
+                {currentCurve === 'none' ? 'Off' : `${currentDur.toFixed(2)}s`}
+              </span>
+            </div>
+            <p className="text-[9.5px] text-emerald-200/75 leading-snug">
+              Blend audio seamlessly between 2 video clips — works on hard cuts and video transitions with zero A/V sync drift.
+            </p>
+            <div className="grid grid-cols-2 gap-1">
+              {AUDIO_CROSSFADE_PRESETS.map((preset) => {
+                const selected = currentCurve === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`panel-audio-xfade-${preset.id}`}
+                    onClick={() =>
+                      onUpdateClipAudioCrossfade?.(
+                        activeCutSlot.clip.id,
+                        preset.id,
+                        preset.id === 'none' ? 0 : currentDur || preset.defaultDurationSec
+                      )
+                    }
+                    className={`px-2 py-1 rounded-[3px] border text-[10px] font-medium text-left transition-colors ${
+                      selected
+                        ? 'bg-emerald-500/30 border-emerald-300 text-white font-semibold'
+                        : 'bg-[#081210] border-emerald-500/25 text-emerald-200/80 hover:border-emerald-400/60 hover:text-white'
+                    }`}
+                  >
+                    {preset.name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2 pt-0.5">
+              <span className="text-[9.5px] text-emerald-300/80 shrink-0">Duration</span>
+              <input
+                type="range"
+                min={0.15}
+                max={3.0}
+                step={0.05}
+                disabled={currentCurve === 'none'}
+                value={currentDur}
+                onChange={(e) =>
+                  onUpdateClipAudioCrossfade?.(
+                    activeCutSlot.clip.id,
+                    currentCurve === 'none' ? 'constant-power' : currentCurve,
+                    Number(e.target.value)
+                  )
+                }
+                className="flex-1 accent-emerald-400 h-1 cursor-pointer"
+              />
+              {onApplyAudioCrossfadeAll && (
+                <button
+                  type="button"
+                  data-testid="panel-audio-xfade-apply-all"
+                  onClick={() =>
+                    onApplyAudioCrossfadeAll(
+                      currentCurve === 'none' ? 'constant-power' : currentCurve,
+                      currentDur
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-[3px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[9.5px] whitespace-nowrap shrink-0"
+                >
+                  Apply All
+                </button>
+              )}
+            </div>
+          </section>
+        );
+      })()}
     </div>
   );
 }

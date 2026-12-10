@@ -19,6 +19,7 @@ import {
   Square,
   Trash2,
   Upload,
+  Zap,
 } from 'lucide-react';
 import type { ExportResolutionId } from '../types';
 import { EXPORT_RESOLUTIONS } from '../utils/exportResolution';
@@ -68,6 +69,12 @@ import {
   summarizeRenderQueue,
   type VideoRenderQueueItem,
 } from '../utils/exportRenderQueue';
+import {
+  analyzeExportPreflight,
+  sanitizeExportBaseName,
+  SMART_VIDEO_DELIVERY_PRESETS,
+  solveBitrateForTargetSize,
+} from '../utils/exportOptimizer';
 
 async function probeLocalVideoFile(file: File): Promise<{
   durationSec: number;
@@ -183,6 +190,9 @@ export function VideoSequenceExportView({
   const [replaceWithStudioAudio, setReplaceWithStudioAudio] = useState<boolean>(
     Boolean(job?.exportOptions.replaceWithStudioAudio && (job?.studioAudioBlob || studioAudioBlob))
   );
+  const [customOutputName, setCustomOutputName] = useState<string>('');
+  const [showAllFormats, setShowAllFormats] = useState<boolean>(false);
+  const [targetSizeMb, setTargetSizeMb] = useState<number>(25);
   const [isProbingFiles, setIsProbingFiles] = useState<boolean>(false);
 
   const [status, setStatus] = useState<
@@ -350,12 +360,78 @@ export function VideoSequenceExportView({
     ]
   );
 
-  const safeSlug =
-    ((job?.sequenceName || 'video-export')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')) || 'video-export';
+  const safeSlug = sanitizeExportBaseName(
+    customOutputName || job?.sequenceName || 'video-export',
+    'video-export'
+  );
   const outputFilename = `${safeSlug}-${resolutionId}-${fps}fps.${formatSpec.extension}`;
+
+  const primarySourceAsset = job?.assets[0];
+  const preflightReport = useMemo(
+    () =>
+      analyzeExportPreflight({
+        sourceWidth: primarySourceAsset?.width,
+        sourceHeight: primarySourceAsset?.height,
+        targetWidth: targetDims.width,
+        targetHeight: targetDims.height,
+        fps,
+        bitrateMbps,
+        isCpuOnlyFormat,
+        gpuAccelerationEnabled: exportGpuAcceleration,
+        gpuAvailable: Boolean(capabilities?.gpuAvailable),
+        gpuUtilizationMode,
+        guardSensitivity,
+        clipDurationSec: summary.totalDurationSec > 0 ? summary.totalDurationSec : 15,
+      }),
+    [
+      primarySourceAsset?.width,
+      primarySourceAsset?.height,
+      targetDims.width,
+      targetDims.height,
+      fps,
+      bitrateMbps,
+      isCpuOnlyFormat,
+      exportGpuAcceleration,
+      capabilities?.gpuAvailable,
+      gpuUtilizationMode,
+      guardSensitivity,
+      summary.totalDurationSec,
+    ]
+  );
+
+  const sizeSolution = useMemo(
+    () =>
+      solveBitrateForTargetSize({
+        targetMb: targetSizeMb,
+        durationSec: summary.totalDurationSec > 0 ? summary.totalDurationSec : 30,
+        fps,
+      }),
+    [targetSizeMb, summary.totalDurationSec, fps]
+  );
+
+  const handleApplyPreflightAutoOptimize = useCallback(() => {
+    const p = preflightReport.patch;
+    if (p.gpuAccelerationEnabled !== undefined) {
+      onChangeGpuAcceleration(p.gpuAccelerationEnabled);
+    }
+    if (p.guardSensitivity !== undefined) {
+      onChangeGuardSensitivity(p.guardSensitivity);
+    }
+    if (p.resolutionId !== undefined) {
+      setResolutionId(p.resolutionId);
+    }
+    if (p.bitrateMbps !== undefined) {
+      setBitrateMbps(p.bitrateMbps);
+    }
+  }, [preflightReport.patch, onChangeGpuAcceleration, onChangeGuardSensitivity]);
+
+  const visibleVideoFormats = useMemo(() => {
+    if (showAllFormats) return VIDEO_EDITOR_FORMATS;
+    const base = VIDEO_EDITOR_FORMATS.slice(0, 6);
+    if (base.some((f) => f.id === formatId)) return base;
+    const activeFmt = VIDEO_EDITOR_FORMATS.find((f) => f.id === formatId);
+    return activeFmt ? [...base.slice(0, 5), activeFmt] : base;
+  }, [showAllFormats, formatId]);
 
   const handleCancel = useCallback(async () => {
     cancelQueueRef.current = true;
@@ -826,12 +902,12 @@ export function VideoSequenceExportView({
       {/* 3-COLUMN NORMAL VIDEO EXPORT WORKSPACE */}
       <div className="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden studio-scroll grid grid-cols-1 lg:grid-cols-12">
         {/* COLUMN 1: SEQUENCE SPEC, FORMAT, RESOLUTION & BITRATE */}
-        <div className="lg:col-span-4 p-4 space-y-4 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
+        <div className="lg:col-span-4 p-3.5 space-y-2.5 lg:overflow-y-auto studio-scroll lg:border-r border-[rgba(234,241,255,0.09)]">
           {/* Sequence Summary or Direct Video Picker */}
           {job ? (
             <div
               data-testid="video-sequence-summary-card"
-              className="pb-3.5 border-b border-[rgba(234,241,255,0.09)] space-y-2"
+              className="pb-2.5 border-b border-[rgba(234,241,255,0.09)] space-y-1.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#f5f5f8] min-w-0">
@@ -880,18 +956,17 @@ export function VideoSequenceExportView({
           ) : (
             <div
               data-testid="video-sequence-empty-source"
-              className="pb-4 border-b border-[rgba(234,241,255,0.09)] space-y-2.5"
+              className="pb-2.5 border-b border-[rgba(234,241,255,0.09)] space-y-2"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#f5f5f8]">
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#f5f5f8]">
                   <Film className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
                   <span>Video Source</span>
                 </span>
-                <span className="text-[10.5px] font-mono text-[#7e879c]">MP4 · MOV · MKV · WebM</span>
+                <span className="text-[10px] font-mono text-[#7e879c]">MP4 · MOV · MKV · WebM</span>
               </div>
-              <p className="text-[11px] text-[#9aa3b5] leading-relaxed">
-                Select video file(s) to transcode directly with GPU hardware encoding, or open the
-                Video Editor to arrange cuts, color grades, and transitions first.
+              <p className="text-[10.5px] text-[#9aa3b5] leading-snug">
+                Load video file(s) for direct GPU transcoding, or arrange cuts and transitions in Video Editor.
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -899,7 +974,7 @@ export function VideoSequenceExportView({
                   disabled={isProbingFiles}
                   data-testid="video-export-select-files-btn"
                   onClick={() => directFileInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-1.5 flex-1 py-2 px-3 rounded-[5px] bg-[#121c2c] hover:bg-[#192840] border border-[#2d8ceb]/70 text-xs font-semibold text-[#e6f2ff] transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 flex-1 py-1.5 px-2.5 rounded-[5px] bg-[#121c2c] hover:bg-[#192840] border border-[#2d8ceb]/70 text-[11.5px] font-semibold text-[#e6f2ff] transition-colors"
                 >
                   <Upload className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
                   <span>{isProbingFiles ? 'Reading metadata…' : 'Select Video File(s)'}</span>
@@ -909,7 +984,7 @@ export function VideoSequenceExportView({
                     type="button"
                     data-testid="video-export-open-editor-btn"
                     onClick={onOpenVideoEditor}
-                    className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-[5px] bg-[#070a10] hover:bg-[#111724] border border-[rgba(234,241,255,0.14)] text-xs font-medium text-[#cbd5e8] transition-colors whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-[5px] bg-[#070a10] hover:bg-[#111724] border border-[rgba(234,241,255,0.14)] text-[11.5px] font-medium text-[#cbd5e8] transition-colors whitespace-nowrap"
                   >
                     <Layers className="w-3.5 h-3.5 text-[#74b9ff]" aria-hidden="true" />
                     <span>Video Editor</span>
@@ -919,44 +994,135 @@ export function VideoSequenceExportView({
             </div>
           )}
 
-          {/* Video Format & Codec Grid */}
-          <div className="space-y-2">
+          {/* 1-Click Smart Platform Delivery Presets */}
+          <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                Format &amp; Codec
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                Smart Delivery Presets
               </span>
-              <span className="text-[10.5px] font-mono text-[#7c8599]">
-                .{formatSpec.extension.toUpperCase()}
+              <span className="text-[10px] text-[#7c8599]">1-Click Spec</span>
+            </div>
+            <div
+              data-testid="video-export-smart-presets"
+              className="grid grid-cols-4 gap-1"
+            >
+              {SMART_VIDEO_DELIVERY_PRESETS.map((preset) => {
+                const active =
+                  formatId === preset.videoEditorFormatId &&
+                  orientation === preset.orientation &&
+                  resolutionId === preset.resolutionId &&
+                  fps === preset.fps;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={isBusy}
+                    aria-pressed={active}
+                    data-testid={`video-export-preset-${preset.id}`}
+                    title={preset.platformHint}
+                    onClick={() => {
+                      setFormatId(preset.videoEditorFormatId);
+                      setOrientation(preset.orientation);
+                      if (preset.targetMaxMb) {
+                        setTargetSizeMb(preset.targetMaxMb);
+                        const solved = solveBitrateForTargetSize({
+                          targetMb: preset.targetMaxMb,
+                          durationSec: summary.totalDurationSec > 0 ? summary.totalDurationSec : 30,
+                          fps: preset.fps,
+                        });
+                        setResolutionId(solved.recommendedResolution);
+                        setFps(solved.recommendedFps);
+                        setBitrateMbps(Math.max(4, Math.round(solved.videoBitrateMbps)));
+                      } else {
+                        setResolutionId(preset.resolutionId);
+                        setFps(preset.fps);
+                        setBitrateMbps(preset.bitrateMbps);
+                      }
+                    }}
+                    className={`px-1.5 py-1 rounded-[4px] border text-[10px] font-medium text-center truncate disabled:opacity-50 ${
+                      active
+                        ? 'bg-[#2680eb] border-[#2680eb] text-white font-semibold'
+                        : 'bg-[#070a10] border-[rgba(234,241,255,0.1)] text-[#b8c1d4] hover:border-[rgba(234,241,255,0.24)] hover:text-white'
+                    }`}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Output Filename */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="video-export-filename"
+                className="text-[10px] font-mono uppercase tracking-wider text-[#9aa3b5]"
+              >
+                Output Filename
+              </label>
+              <span className="text-[10px] font-mono text-[#74b9ff]">
+                .{formatSpec.extension}
               </span>
             </div>
+            <input
+              id="video-export-filename"
+              type="text"
+              disabled={isBusy}
+              data-testid="video-export-filename-input"
+              value={customOutputName}
+              onChange={(e) => setCustomOutputName(e.target.value)}
+              placeholder={sanitizeExportBaseName(job?.sequenceName || 'video-export', 'video-export')}
+              className="w-full px-2.5 py-1 rounded-[4px] bg-[#070a10] border border-[rgba(234,241,255,0.12)] text-xs font-mono text-[#f5f5f8] placeholder:text-[#5c6578] focus:outline-none focus:border-[#2680eb] disabled:opacity-55"
+            />
+          </div>
+
+          {/* Video Format & Codec Grid (6 Popular or All 12) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                Format &amp; Codec
+              </span>
+              <button
+                type="button"
+                data-testid="video-export-toggle-all-formats"
+                onClick={() => setShowAllFormats((prev) => !prev)}
+                className="text-[10px] font-mono text-[#4da6ff] hover:text-[#82c2ff] transition-colors"
+              >
+                {showAllFormats
+                  ? 'Show Top 6'
+                  : `All ${VIDEO_EDITOR_FORMATS.length} Formats`}
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-1.5">
-              {VIDEO_EDITOR_FORMATS.slice(0, 8).map((fmt) => {
+              {visibleVideoFormats.map((fmt) => {
                 const active = formatId === fmt.id;
                 return (
                   <button
                     key={fmt.id}
                     type="button"
                     disabled={isBusy}
+                    aria-pressed={active}
                     data-testid={`video-export-format-${fmt.id}`}
                     onClick={() => {
                       setFormatId(fmt.id);
                       setBitrateMbps(fmt.defaultBitrateMbps);
                     }}
-                    className={`p-2 rounded-[5px] border text-left transition-colors ${
+                    className={`p-1.5 rounded-[5px] border text-left ${
                       active
                         ? 'bg-[#121c2c] border-[#2d8ceb] text-[#f5f5f8]'
                         : 'bg-[#070a10] border-[rgba(234,241,255,0.09)] text-[#a0a5b4] hover:border-[rgba(234,241,255,0.2)] hover:text-[#f5f5f8]'
                     } disabled:opacity-55`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-[11.5px] font-semibold text-[#f5f5f8] truncate">
+                      <span className="text-[11px] font-semibold text-[#f5f5f8] truncate">
                         {fmt.shortLabel}
                       </span>
                       <span className="text-[9.5px] font-mono text-[#74b9ff] uppercase shrink-0">
                         .{fmt.extension}
                       </span>
                     </div>
-                    <p className="text-[10px] text-[#8d96aa] mt-0.5 line-clamp-1">
+                    <p className="text-[9.5px] text-[#8d96aa] mt-0.5 line-clamp-1">
                       {fmt.description}
                     </p>
                   </button>
@@ -966,13 +1132,13 @@ export function VideoSequenceExportView({
           </div>
 
           {/* Orientation (Horizontal / Vertical / Square / Portrait) + Resolution + FPS + Bitrate */}
-          <div className="space-y-2.5 pt-3 border-t border-[rgba(234,241,255,0.09)]">
-            <div className="space-y-1.5">
+          <div className="space-y-2 pt-2 border-t border-[rgba(234,241,255,0.09)]">
+            <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#9aa3b5]">
                   Orientation &amp; Aspect
                 </span>
-                <span className="text-[10.5px] font-mono text-[#4da6ff]">
+                <span className="text-[10px] font-mono text-[#4da6ff]">
                   {EXPORT_ORIENTATION_OPTIONS.find((o) => o.id === orientation)?.shortLabel}
                 </span>
               </div>
@@ -1020,42 +1186,45 @@ export function VideoSequenceExportView({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
-                Resolution
-              </span>
-              <span
-                data-testid="video-export-resolution-readout"
-                className="text-[11px] font-mono tabular-nums text-[#e6ecf8]"
-              >
-                {targetDims.width}×{targetDims.height} ({orientation})
-              </span>
-            </div>
-            <div className="grid grid-cols-4 gap-1 bg-[#070a10] p-1 rounded-[5px] border border-[rgba(234,241,255,0.09)]">
-              {EXPORT_RESOLUTIONS.map((res) => {
-                const active = resolutionId === res.id;
-                return (
-                  <button
-                    key={res.id}
-                    type="button"
-                    disabled={isBusy}
-                    data-testid={`video-export-res-${res.id}`}
-                    onClick={() => setResolutionId(res.id)}
-                    className={`py-1 px-1.5 rounded text-[11px] font-medium transition-colors ${
-                      active
-                        ? 'bg-[#172336] text-[#f5f5f8] border border-[#2d8ceb]/75'
-                        : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
-                    }`}
-                  >
-                    {res.label}
-                  </button>
-                );
-              })}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                  Resolution
+                </span>
+                <span
+                  data-testid="video-export-resolution-readout"
+                  className="text-[10.5px] font-mono tabular-nums text-[#e6ecf8]"
+                >
+                  {targetDims.width}×{targetDims.height} ({orientation})
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1 bg-[#070a10] p-1 rounded-[5px] border border-[rgba(234,241,255,0.09)]">
+                {EXPORT_RESOLUTIONS.map((res) => {
+                  const active = resolutionId === res.id;
+                  return (
+                    <button
+                      key={res.id}
+                      type="button"
+                      disabled={isBusy}
+                      aria-pressed={active}
+                      data-testid={`video-export-res-${res.id}`}
+                      onClick={() => setResolutionId(res.id)}
+                      className={`py-1 px-1.5 rounded-[3px] text-[11px] font-medium ${
+                        active
+                          ? 'bg-[#2680eb] text-white font-semibold border border-[#2680eb]'
+                          : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
+                      }`}
+                    >
+                      {res.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <div className="space-y-1.5">
-                <span className="block text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
+              <div className="space-y-1">
+                <span className="block text-[10px] font-mono uppercase tracking-wider text-[#9aa3b5]">
                   Frame Rate
                 </span>
                 <div className="grid grid-cols-3 gap-1 bg-[#070a10] p-0.5 rounded-[5px] border border-[rgba(234,241,255,0.09)]">
@@ -1066,10 +1235,11 @@ export function VideoSequenceExportView({
                         key={f}
                         type="button"
                         disabled={isBusy}
+                        aria-pressed={active}
                         onClick={() => setFps(f)}
-                        className={`py-1 rounded text-[10.5px] font-mono tabular-nums font-medium ${
+                        className={`py-1 rounded-[3px] text-[10.5px] font-mono tabular-nums font-medium ${
                           active
-                            ? 'bg-[#172336] text-[#f5f5f8] border border-[#2d8ceb]/75'
+                            ? 'bg-[#2680eb] text-white font-semibold border border-[#2680eb]'
                             : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
                         }`}
                       >
@@ -1080,8 +1250,8 @@ export function VideoSequenceExportView({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10.5px] font-mono">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-mono">
                   <span className="uppercase tracking-wider text-[#9aa3b5]">Bitrate</span>
                   <span className="text-[#74b9ff] tabular-nums">{bitrateMbps} Mbps</span>
                 </div>
@@ -1276,6 +1446,107 @@ export function VideoSequenceExportView({
                   />
                 </div>
               </div>
+            )}
+          </div>
+
+          {/* Target File Size Cap Solver */}
+          <div
+            data-testid="video-export-size-solver"
+            className="pt-3.5 border-t border-[rgba(234,241,255,0.09)] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                Target Size Solver
+              </span>
+              <span className="text-[10px] font-mono tabular-nums text-[#74b9ff]">
+                {Math.round(summary.totalDurationSec > 0 ? summary.totalDurationSec : 30)}s clip
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1 bg-[#070a10] p-0.5 rounded-[5px] border border-[rgba(234,241,255,0.09)]">
+              {[10, 25, 50, 100].map((mb) => (
+                <button
+                  key={mb}
+                  type="button"
+                  disabled={isBusy}
+                  data-testid={`video-export-size-cap-${mb}`}
+                  onClick={() => setTargetSizeMb(mb)}
+                  className={`py-1 rounded text-[10px] font-mono tabular-nums transition-colors ${
+                    targetSizeMb === mb
+                      ? 'bg-[#172336] text-[#8cecff] border border-[#2d8ceb]/65 font-semibold'
+                      : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
+                  }`}
+                >
+                  {mb}MB
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono tabular-nums">
+              <span className="text-[#cbd3e3] truncate">
+                <strong className="text-[#00d8ff]">{sizeSolution.videoBitrateMbps} Mbps</strong> ·{' '}
+                {sizeSolution.recommendedResolution.toUpperCase()} {sizeSolution.recommendedFps}p
+              </span>
+              <button
+                type="button"
+                disabled={isBusy}
+                data-testid="video-export-apply-size-btn"
+                onClick={() => {
+                  setResolutionId(sizeSolution.recommendedResolution);
+                  setFps(sizeSolution.recommendedFps);
+                  setBitrateMbps(Math.max(4, Math.min(120, Math.round(sizeSolution.videoBitrateMbps))));
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#2680eb] hover:bg-[#3a8ff2] text-white text-[10px] font-sans font-semibold transition-colors shrink-0 disabled:opacity-45"
+              >
+                <Zap className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>Apply Cap</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Preflight Export Advisor & 1-Click Auto-Optimize */}
+          <div
+            data-testid="video-export-preflight-advisor"
+            className="pt-3.5 border-t border-[rgba(234,241,255,0.09)] space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className={`text-[10.5px] font-semibold ${
+                  preflightReport.status === 'optimal'
+                    ? 'text-emerald-300'
+                    : preflightReport.status === 'warn'
+                      ? 'text-amber-300'
+                      : 'text-[#74b9ff]'
+                }`}
+              >
+                {preflightReport.headline}
+              </span>
+              {preflightReport.canAutoOptimize && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  data-testid="video-export-auto-optimize-btn"
+                  onClick={handleApplyPreflightAutoOptimize}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#2680eb] hover:bg-[#3a8ff2] text-white text-[10px] font-semibold transition-colors shrink-0 disabled:opacity-45"
+                >
+                  <Zap className="w-2.5 h-2.5" aria-hidden="true" />
+                  <span>Auto-Optimize</span>
+                </button>
+              )}
+            </div>
+            {preflightReport.issues.length > 0 ? (
+              <div className="space-y-1.5">
+                {preflightReport.issues.slice(0, 2).map((issue) => (
+                  <div
+                    key={issue.id}
+                    className="text-[10.5px] leading-snug text-[#9aa3b5]"
+                  >
+                    <span className="text-[#e6ecf8] font-medium">{issue.title}</span> — {issue.detail}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[10.5px] text-[#8d96aa] leading-snug">
+                Hardware encoder, resolution, and bitrate are balanced for fast CFR delivery.
+              </p>
             )}
           </div>
 

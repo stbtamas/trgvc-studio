@@ -1,11 +1,19 @@
 # TRGVC Studio — Multi-Track Video NLE, Photo Darkroom, Audio Visualizer & Unified GPU Export
 
+[![GitHub Release](https://img.shields.io/github/v/release/stbtamas/trgvc-studio?style=flat-square&color=2680eb)](https://github.com/stbtamas/trgvc-studio/releases)
+[![Windows Installer CI](https://img.shields.io/github/actions/workflow/status/stbtamas/trgvc-studio/build-windows-setup.yml?style=flat-square&label=Windows%20setup.exe)](https://github.com/stbtamas/trgvc-studio/actions/workflows/build-windows-setup.yml)
+[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square)](https://www.typescriptlang.org/)
+[![Changelog](https://img.shields.io/badge/Changelog-v2.3.0-1f6feb?style=flat-square)](./CHANGELOG.md)
+
 **TRGVC Studio** (`v2.3.0`) is an independent native Windows desktop and web production workstation unifying four creative studios and one 4K GPU delivery hub:
 
-1. **Multi-Track Video NLE & Motion FX** — instant zero-CPU 50GB+ / 1TB import, optional background **Auto-Proxy** for 4K/HEVC/ProRes, multi-track drag-and-drop (`V1/V2/V3+`, `P1+`, `T1`, `A1/A2/A3+`), **real decoded audio waveforms & draggable Fade-In/Fade-Out handles on Track A1**, reload-free dual-deck transition playback with **Constant-Power equal-power audio crossfades**, **Live Broadcast Video Scopes** (`RGB Parade`, `Luma Waveform`, `Vectorscope`, `Histogram`), **Multi-Keyframe Motion Strip with diamond markers & Bezier easing**, **Resumable `.trgvc` projects with offline Media Relinker**, 36 stackable Optical & Lens VFX, and strict Constant Frame Rate (CFR) anti-stutter GPU export.
+1. **Multi-Track Video NLE & Motion FX (2,200+ Executable Tools)** — instant zero-CPU 50GB+ / 1TB import, optional background **Auto-Proxy** for 4K/HEVC/ProRes, high-visibility multi-track NLE timeline (`V1/V2/V3+`, `P1+`, `T1`, `A1/A2/A3+`) with **cursor-anchored scroll-wheel zoom (`50%–800%`)**, **sequence overview minimap**, **track density presets (`Compact / Normal / Tall`)**, **Easy Cut & Magnetic Ripple auto-attach (`Q` Cut Left, `W` Cut Right, `C` Razor preview guide, `Extract I/O`, `Hold / Freeze Frame`, `Close Gaps`)**, **real decoded audio waveforms, draggable Fade-In/Fade-Out handles & dedicated per-cut Audio Crossfades (`Constant Power`, `Constant Gain`, `Exponential`) on Track A1**, reload-free dual-deck transition playback, **Live Broadcast Video Scopes** (`RGB Parade`, `Luma Waveform`, `Vectorscope`, `Histogram`), **Multi-Keyframe Motion Strip with diamond markers & Bezier easing**, a dedicated **`Tools (2.2K)`** catalog featuring **Apex 1,000 (`#1201–#2200`, 20 categories × 50 tools)** + **Pro NLE (500)** + **Ultra (500)** + **Classic (200)**, **Resumable `.trgvc` projects with offline Media Relinker**, 36 stackable Optical & Lens VFX, and strict Constant Frame Rate (CFR) anti-stutter GPU export.
 2. **Photo Darkroom & Quick Filters** — drag-and-drop **Quick Filters**, **Filter Gallery** (Radial/Motion Blur, Light Leaks, Emboss, Mosaic, Cross-Process), live RGB & Luma Histogram, Input Levels, 8-Band HSL, Composition Guides, non-destructive **History Snapshots**, draggable typography, 4K AI Upscale, and multi-format export.
 3. **Audio Mastering, Visualizer & Essential Lyrics** — 18+ beat-reactive templates, Cinema FX, 3-band EQ, 4-mode dynamics compression, `-14 LUFS` loudness normalization, Flow Mode, AI transcription, and intelligent `<0.5s` adjacent lyric cue merging.
-4. **Unified 4K GPU Export Studio & AI Creative Lab** — auto-synced Video NLE sequence export, **Batch Render Queue** with 1-click **Social Delivery Bundle (`16:9` + `9:16` + `1:1`)**, hardware GPU encoding (`NVENC`, `AMF`, `QSV`, `VideoToolbox`, `VAAPI`), configurable **RAM & GPU Memory Guard** (`Aggressive`, `Standard`, `Relaxed`), plus Lyria 3 music, 4K Image Lab, Video synthesis, and voice transcription.
+4. **Unified 4K GPU Export Studio & AI Creative Lab** — auto-synced Video NLE sequence export, **1-click Smart Platform Delivery Presets** (*YouTube 4K60*, *Reels 9:16*, *Square 1:1*, *HEVC 4K*, *Discord 10 MB*, *ProRes 422*, *WebM VP9*), **Preflight Export Advisor with 1-click `Auto-Optimize`**, **Target File Size Cap Solver (`10/25/50/100 MB` + `Apply Cap`)**, **Custom Editable Output Filenames**, **Still Delivery Presets & `Copy PNG` to Clipboard**, **Batch Render Queue** with 1-click **Social Delivery Bundle (`16:9` + `9:16` + `1:1`)**, hardware GPU encoding (`NVENC`, `AMF`, `QSV`, `VideoToolbox`, `VAAPI`), configurable **RAM & GPU Memory Guard** (`Aggressive`, `Standard`, `Relaxed`), plus Lyria 3 music, 4K Image Lab, Video synthesis, and voice transcription.
+
+> **Latest Release Notes**: See **[CHANGELOG.md](./CHANGELOG.md)** for full version history, or open **[GitHub Releases](https://github.com/stbtamas/trgvc-studio/releases)** to download the latest signed-checksum Windows `setup.exe`.
 
 ---
 
@@ -90,17 +98,21 @@ Open **`http://localhost:3000`** in Chrome or Edge.
 1. **Zero-CPU Instant Import & Auto-Proxy**:
    - Click **Import** (or drag files directly from Windows Explorer / Finder). Large **50 GB+ / 1 TB** `MP4`, `MOV`, `HEVC/H.265`, `ProRes`, `MKV`, and RAW files import instantly without blocking CPU transcoding.
    - Toggle **Auto-Proxy** in the Project Media Bin header to automatically build smooth background H.264 GPU proxies whenever you import 4K, HEVC, ProRes, or large (`>250 MB`) footage.
-2. **Real Audio Waveforms & Draggable Fade Handles on Track A1**:
-   - Track **A1** decodes real audio waveform peaks for every imported video clip.
-   - Drag the amber top-left / top-right **Fade-In** and **Fade-Out** corner handles directly on Track A1 to sculpt smooth audio ramps, or click the inline **dB gain** and **Mute** buttons per clip.
-3. **Broadcast Transition Audio & Dual-Deck Playback**:
+2. **High-Visibility Multi-Track Timeline, Scroll Zoom & Easy Cut Magnetic Ripple**:
+   - Scroll directly over the timecode ruler (or hold `Ctrl`/`Alt` + Mouse Wheel anywhere on the timeline) for **cursor-anchored zooming from `50%` to `800%`**, press **`\`** for instant Fit-to-View, drag the bottom **Sequence Overview Minimap** to pan long edits, and toggle **Track Density** (`Compact`, `Normal`, `Tall`) or clip color tags for instant visual clarity.
+   - Use **Easy Cut & Magnetic Ripple** (enabled by default): press **`Q`** (*Cut Left*) to trim the active clip up to the playhead and **automatically magnetically attach** it flush against the previous clip, press **`W`** (*Cut Right*) to trim the tail and magnetically pull following clips together, press **`C`** for the live **Razor** cut guide, click **`Extract I/O`** to excise an In/Out range without leaving a gap, insert a **`Hold`** freeze frame at the playhead, or click **`Close Gaps`** to pack overlay and audio tracks seamlessly.
+3. **Track A1 Real Waveforms, Fade Handles & Dedicated Audio Crossfades Between Videos**:
+   - Track **A1** decodes real audio waveform peaks for every imported video clip with draggable amber **Fade-In** / **Fade-Out** corner handles and inline **dB gain** / **Mute** controls.
+   - Click any cut seam on Track **A1** (or open **Audio X-Fade** in the timeline toolbar / Transitions panel) to apply seamless **Audio Crossfades** between any two adjacent videos—even on hard video cuts—choosing **Constant Power (`+0 dB`)**, **Constant Gain (Linear)**, **Exponential Smooth**, or **None** with a `0.15s–3.00s` duration slider and **Apply to All Cuts**.
+   - Audio crossfades render live via the reload-free dual-deck preview engine and export frame-accurately in FFmpeg (`48kHz` lossless PCM `acrossfade` with zero A/V sync drift + soft peak limiter).
    - Select any cut between clips, open **Effects & VFX → Transitions**, and pick **Wave**, **Dip to Black**, Cross Dissolve, Slide, Zoom, or Wipe with a `0.15s–4.00s` duration slider.
-   - Reload-free Deck A / Deck B pre-cueing pairs with **Constant-Power equal-power audio crossfades** (`cos/sin` preview + lossless `48kHz` PCM `acrossfade qsin` + soft peak limiter on export) so audio transitions stay smooth with zero pops or volume dips.
    - Use **`J` / `K` / `L`** multi-speed shuttle (`-8×` to `+8×`), `,` / `.` frame stepping, `Full / 1/2 / 1/4` playback resolution scaling, and Global **FX Bypass (`Shift+E`)**.
 4. **Live Broadcast Video Scopes & Multi-Keyframe Motion**:
    - Open **Color Grading** to inspect live **RGB Parade**, **Luma Waveform**, **Vectorscope**, and **Histogram** scopes with IRE/SMPTE graticules and Before/After Split Compare.
    - Open **Effects & VFX → Motion** to place multiple **Keyframe Diamonds** along the clip progress strip with **`Linear`**, **`Ease In-Out`**, **`Ease Out`**, and **`Bezier`** easing curves for Position, Scale, Rotation, and Opacity.
-5. **Save & Resume `.trgvc` Video Projects + Offline Media Relinker**:
+5. **2,200-Tool Video Editing Suite (`Tools (2.2K)` & `Effects & VFX → Library`)**:
+   - Open the **`Tools (2.2K)`** tab in the Video Editor header to browse and one-click apply **2,200 executable video editing tools** organized into 4 suites: **Apex (1,000 · `#1201–#2200`)** across 20 specialized categories (*Magnetic Easy Cut*, *Audio Crossfades*, *Audio DSP & EQ Mix*, *World Cinema LUTs*, *Camera Log & Tech*, *Optical VFX Stacks*, *Transition Choreography*, *Keyframe Motion FX*, *Chroma Key Studio*, *Frame Masks & Blends*, *Speed & Time Remap*, *Smart Framing & Aspect*, *Broadcast Titles*, *Social Hooks & Captions*, *B-Roll & Overlay Stage*, *Multi-Track Layouts*, *Beat Grids & Chapters*, *Creator Viral Packs*, *Cinema Finishing Packs*, and *Delivery & Export Pro*), plus **Pro NLE (500)**, **Ultra (500)**, and **Classic (200)** with live `#number`/keyword search, category filters, and pinned Quick Actions.
+6. **Save & Resume `.trgvc` Video Projects + Offline Media Relinker**:
    - Click **Save .trgvc** in the Video Editor header to download a compact project file preserving every clip, cut, transition, fade, track, color grade, VFX stack, title overlay, and keyframe.
    - Click **Open .trgvc** anytime to resume editing—if source files aren't loaded yet, the built-in **Media Relinker** lets you select the source files once and auto-matches them back onto the timeline.
    - Switching to **Export**, **Photo**, or **Audio** tabs keeps your Video Editor sequence alive in memory and auto-syncs it straight into the Unified Export Studio.
@@ -117,20 +129,26 @@ Open **`http://localhost:3000`** in Chrome or Edge.
 
 ### Studio 4 — Unified 4K GPU Export Studio & Batch Render Queue
 1. **Auto-Synced Multi-Studio Delivery (`Alt+5`)**: Switch directly to **Export** from Video Editor, Visualizer, Audio, or Photo Studio—your active Video NLE sequence automatically syncs into **Video Export** without losing your edits.
-2. **Format, Orientation & Verified CFR GPU Encoding**: Pick `MP4 H.265 (HEVC)`, `MP4 H.264`, `MOV ProRes 422`, `WebM VP9`, `MKV`, `MPEG-TS`, `GIF`, or lossless audio up to **4K UHD (3840×2160) @ 60 FPS** in **Horizontal (`16:9`)**, **Vertical (`9:16`)**, **Square (`1:1`)**, or **Portrait (`4:5`)** with automatic FFmpeg 4.x–8.x Constant Frame Rate (CFR) encoding (`-fps_mode cfr` / `-vsync cfr`), frame-exact multi-clip `concat`/`xfade` mastering, **NVENC / AMF / QSV / VideoToolbox / VAAPI** GPU acceleration, automatic post-export `ffprobe` video/audio duration integrity verification, and HTTP Range-capable disk downloads.
-3. **Batch Render Queue & 1-Click Social Delivery Bundle**:
-   - Click **`+ Queue`** to queue the current format/aspect configuration, or click **`+ Social Bundle`** to queue **16:9 YouTube**, **9:16 TikTok/Reels**, and **1:1 Square** deliverables in one click.
-   - Reorder or remove queued jobs, then click **`Render Queue (N)`** to render and download every deliverable sequentially with live per-job progress.
-4. **RAM & GPU Memory Guard**: Choose **`Aggressive`**, **`Standard`** *(Default)*, or **`Relaxed`** memory ceilings alongside IndexedDB crash recovery checkpoints for reliable long 4K renders.
+2. **1-Click Smart Delivery Presets & Custom Output Filenames**:
+   - Pick any platform preset (*YT 4K60*, *YT 1080p*, *Reels 9:16*, *Square 1:1*, *HEVC 4K*, *Discord 10M*, *ProRes 422*, *WebM VP9*) to configure codec, aspect orientation, resolution, frame rate, and target bitrate in a single click.
+   - Edit the **Output Filename** directly across all four export tabs (*Video Export*, *Visualizer Video*, *Audio Master*, *Still / Cover*)—filenames are automatically sanitized for Windows, macOS, and Linux.
+   - Toggle between the compact **Top 6** formats and **All 12 Formats** (`MP4 H.264/HEVC`, `MOV ProRes 422`, `WebM VP9`, `MKV`, `MPEG-TS`, `GIF`, and lossless audio) with automatic FFmpeg 4.x–8.x Constant Frame Rate (CFR) encoding (`-fps_mode cfr` / `-vsync cfr`), frame-exact multi-clip `concat`/`xfade` mastering, **NVENC / AMF / QSV / VideoToolbox / VAAPI** GPU acceleration, and post-export `ffprobe` A/V duration verification.
+3. **Preflight Export Advisor (`Auto-Optimize`) & Target Size Cap Solver**:
+   - The **Target Size Solver** (`10 MB`, `25 MB`, `50 MB`, `100 MB`) calculates the exact video bitrate, resolution tier, and frame rate to fit strict platform upload caps—click **`Apply Cap`** to snap all settings immediately.
+   - The **Preflight Export Advisor** inspects GPU readiness, Aggressive Memory Guard throttling, bitrate efficiency, and unnecessary source upscaling—click **`Auto-Optimize`** to fix every warning in one click.
+4. **Still / Cover Quick Presets & Clipboard Export**: Switch to **Still / Cover** for 1-click presets (*YT Thumb*, *4K PNG*, *Cover 1:1*, *Story 9:16*, *WebP Fast*), instant canvas preview, direct file export, or 1-click **`Copy PNG`** straight to the system clipboard.
+5. **Batch Render Queue, Social Bundle & RAM/GPU Memory Guard**:
+   - Click **`+ Queue`** to queue the current configuration, or **`+ Social Bundle`** to queue **16:9 YouTube**, **9:16 TikTok/Reels**, and **1:1 Square** deliverables in one click, then click **`Render Queue (N)`** to render sequentially.
+   - Choose **`Aggressive`**, **`Standard`** *(Default)*, or **`Relaxed`** Memory Guard ceilings alongside IndexedDB crash recovery checkpoints for reliable long 4K renders.
 
 ---
 
 ## 3. Complete Feature Reference
 
-- **Multi-Track Video NLE**: Zero-CPU 50GB+/1TB import, persisted **Auto-Proxy** toggle, multi-track timeline (`V1/V2/V3+`, `P1+`, `T1`, `A1/A2/A3+`), **real decoded Track A1 audio waveforms with draggable Fade-In/Fade-Out handles & per-clip gain/mute**, reload-free Dual-Deck transition preview, **Constant-Power transition audio crossfades** & lossless PCM FFmpeg seams, **Live Broadcast Scopes** (`RGB Parade`, `Luma Waveform`, `Vectorscope`, `Histogram`), **Multi-Keyframe Motion Diamond Strip with Bezier easing**, **Resumable `.trgvc` Projects + Media Relinker**, `J/K/L` shuttle, `Full/1/2/1/4` proxy preview, Global FX Bypass, 36 stackable Optical & Lens VFX, Wave & Dip-to-Black transitions (`0.15s–4.00s`), Multi-Select & `Shift+Drag` marquee delete, and strict CFR GPU export.
+- **Multi-Track Video NLE (2,200+ Tools)**: Zero-CPU 50GB+/1TB import, persisted **Auto-Proxy** toggle, rebuilt high-visibility multi-track timeline (`V1/V2/V3+`, `P1+`, `T1`, `A1/A2/A3+`) with **cursor-anchored scroll-wheel zoom (`50%–800%`)**, **sequence overview minimap**, **track density presets**, **clip color labels**, **Easy Cut & Magnetic Ripple auto-attach (`Q` Cut Left, `W` Cut Right, `C` Razor guide, `Extract I/O`, `Hold` freeze frame, `Close Gaps`)**, **real decoded Track A1 audio waveforms with draggable Fade-In/Fade-Out handles, inline gain/mute & dedicated per-cut Audio Crossfades (`Constant Power`, `Constant Gain`, `Exponential`) on hard cuts and transitions**, reload-free Dual-Deck preview, lossless PCM FFmpeg seams, **Live Broadcast Scopes** (`RGB Parade`, `Luma Waveform`, `Vectorscope`, `Histogram`), **Multi-Keyframe Motion Diamond Strip with Bezier easing**, **2,200+-Tool Video Editing Suite** (**Apex 1,000 `#1201–#2200`** across 20 × 50 categories + **Pro NLE 500** + **Ultra 500** + **Classic 200**) via the direct **`Tools (2.2K)`** tab, **Resumable `.trgvc` Projects + Media Relinker**, `J/K/L` shuttle, `Full/1/2/1/4` proxy preview, Global FX Bypass, 36 stackable Optical & Lens VFX, Wave & Dip-to-Black transitions (`0.15s–4.00s`), Multi-Select & `Shift+Drag` marquee delete, and strict CFR GPU export.
 - **Photo Darkroom**: Drag-and-drop Quick Filters, 8 pixel-rendered Filter Gallery presets, non-destructive History Snapshots, live RGB & Luma Histogram, Input Levels, 8-Band HSL, Composition Guides, interactive Text Tool, 4K AI Upscale, and `PNG`/`JPEG`/`WebP`/`AVIF` export.
 - **Audio Mastering, Visualizer & Lyrics**: 18+ beat-reactive templates, 5 waveform styles, Cinema FX, 3-band EQ, compressor, `-14 LUFS` loudness normalization, Album Batch Studio, AI Auto-Lyrics, `.LRC`/`.SRT` export, Flow Mode, and `<0.5s` smart cue merge.
-- **Unified Export Studio**: One full-page 3-column hub for Video, Visualizer, Audio, and Stills, auto-synced with the live Video Editor, **Batch Render Queue + 1-click Social Bundle (`16:9` + `9:16` + `1:1`)**, 4K 60fps GPU hardware encoding, live ETA/FPS/slice telemetry, and **Aggressive / Standard / Relaxed** Memory Guard.
+- **Unified Export Studio**: One full-page 3-column hub for Video, Visualizer, Audio, and Stills, auto-synced with the live Video Editor, **8 Smart Delivery Presets + 5 Still Presets**, **Preflight Export Advisor with 1-click `Auto-Optimize`**, **Target Size Cap Solver (`10/25/50/100 MB` + `Apply Cap`)**, **Custom Output Filenames**, **Compact 6 / All 12 Formats toggle**, **`Copy PNG` to Clipboard**, **Batch Render Queue + 1-click Social Bundle (`16:9` + `9:16` + `1:1`)**, 4K 60fps GPU hardware encoding, live ETA/FPS/slice telemetry, and **Aggressive / Standard / Relaxed** Memory Guard.
 - **AI Creative Lab**: Lyria 3 Music Composer, 4K Image Lab & Upscaling, Video Synthesis, Live Voice, and Mic Transcribe.
 - **Desktop, Projects & Verified Updates**: Native Windows `setup.exe` with `SHA256SUMS.txt`, searchable Changelog Center, portable `.trgvc` & `.json` projects, IndexedDB crash recovery, Hardware Auto-Optimizer, and verified Direct In-App GitHub Updates (`stbtamas/trgvc-studio`).
 
@@ -148,11 +166,15 @@ Press **`?`** for the searchable shortcuts modal or **`Ctrl+K` / `Cmd+K`** for t
 | | `,` / `.` | Step `-1` / `+1` video frame (`Shift` for 10 frames) |
 | | `←` / `→` | Seek backward / forward `5s` (`Shift` for `1s`) |
 | | `L` / `M` | Toggle loop (Visualizer) / Mute audio |
-| **Timeline, Video NLE & Lyrics** | `Shift + Drag` | Marquee multi-select clips on the Video NLE timeline |
-| | `Delete` / `Backspace` | Delete all selected timeline clips simultaneously |
+| **Timeline, Video NLE & Lyrics** | `Wheel` (on ruler) / `Ctrl+Wheel` | Cursor-anchored timeline zoom (`50%–800%`), `\` to Fit, `+`/`-` step zoom |
+| | `Q` / `W` | **Easy Cut Left / Right** with Magnetic Ripple auto-attach to adjacent clip |
+| | `V` / `C` / `Ctrl+K` | Select Tool / Razor Cut Tool (with hover preview guide) / Split at playhead |
+| | `Ctrl+D` | Duplicate selected clip |
+| | `Shift + Drag` | Marquee multi-select clips on the Video NLE timeline |
+| | `Delete` / `Backspace` | Delete all selected timeline clips simultaneously (magnetically attaches remaining clips) |
 | | `Shift + E` | Toggle Global FX Bypass in Program Monitor |
-| | `I` / `O` | Set Trim In / Trim Out at playhead |
-| | `S` / `B` | Split cue at playhead / Add timeline marker |
+| | `I` / `O` | Set Trim In / Trim Out at playhead (enables one-click `Extract I/O`) |
+| | `S` / `B` | Toggle Magnetic Snap (Video NLE) or Split cue (Lyrics) / Add timeline marker |
 | **Stage & History** | `G` / `F` / `P` / `R` | Beat Guide / Cinema Full-Stage / PNG Snapshot / Remix Look |
 | | `Ctrl+K` / `Ctrl+Z` / `Ctrl+Y` | Command Palette / Undo / Redo |
 

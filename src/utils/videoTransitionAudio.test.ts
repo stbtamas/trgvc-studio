@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { buildTimelineLayout, createVideoClip } from './videoEditorPro200';
 import { resolveActiveTransitionAtTime } from './videoTransitionsEngine';
 import {
+  AUDIO_CROSSFADE_PRESETS,
+  computeAudioCrossfadeGains,
   computeConstantPowerGains,
   getStableDeckForSlotIndex,
   resolveDualDeckTransitionPlan,
@@ -184,3 +186,88 @@ test('intro and outro transitions apply smooth Constant Power fade-in and fade-o
   });
   assert.ok(Math.abs(outroPlan.deckA.audioGain - Math.SQRT1_2) < 0.01);
 });
+
+test('computeAudioCrossfadeGains supports Constant Power, Constant Gain, Exponential, and None curves', () => {
+  assert.equal(AUDIO_CROSSFADE_PRESETS.length, 4);
+
+  // Constant Power: cos^2 + sin^2 = 1
+  const cpMid = computeAudioCrossfadeGains(0.5, 'constant-power');
+  assert.ok(Math.abs(cpMid.outgoingGain - Math.SQRT1_2) < 0.002);
+  assert.ok(Math.abs(cpMid.incomingGain - Math.SQRT1_2) < 0.002);
+
+  // Constant Gain (Linear): sum = 1
+  const cgMid = computeAudioCrossfadeGains(0.5, 'constant-gain');
+  assert.equal(cgMid.outgoingGain, 0.5);
+  assert.equal(cgMid.incomingGain, 0.5);
+
+  // Exponential: (1-p)^2 and p^2
+  const expMid = computeAudioCrossfadeGains(0.5, 'exponential');
+  assert.equal(expMid.outgoingGain, 0.25);
+  assert.equal(expMid.incomingGain, 0.25);
+
+  // None: hard switch at midpoint
+  assert.deepEqual(computeAudioCrossfadeGains(0.4, 'none'), { outgoingGain: 1, incomingGain: 0 });
+  assert.deepEqual(computeAudioCrossfadeGains(0.6, 'none'), { outgoingGain: 0, incomingGain: 1 });
+});
+
+test('independent audio crossfade between 2 hard-cut videos smoothly ramps audio while keeping visual cut crisp', () => {
+  const c1 = {
+    ...createVideoClip({
+      id: 'hc-1',
+      name: 'Scene1.mp4',
+      sourceKind: 'upload',
+      fileIndex: 0,
+      durationSec: 10,
+    }),
+    trimEndSec: 8,
+  };
+  const c2 = {
+    ...createVideoClip({
+      id: 'hc-2',
+      name: 'Scene2.mp4',
+      sourceKind: 'upload',
+      fileIndex: 1,
+      durationSec: 10,
+    }),
+    trimStartSec: 2,
+    transitionInId: 'tr-cut',
+    transitionDurationSec: 0,
+    audioCrossfadeId: 'constant-power' as const,
+    audioCrossfadeDurationSec: 0.8,
+  };
+  const slots = buildTimelineLayout([c1, c2]);
+
+  // At cut midpoint (8.0s): no visual transition, but activeAudioCrossfade blends Deck A & Deck B at equal power!
+  const planAtCut = resolveDualDeckTransitionPlan({
+    slots,
+    activeSlot: slots[1],
+    activeSourceTimeSec: 2.0,
+    activeTransition: null,
+    playheadSec: 8.0,
+    isPlaying: true,
+  });
+  assert.equal(planAtCut.outgoingDeck, null);
+  assert.equal(planAtCut.incomingDeck, null);
+  assert.equal(planAtCut.primaryActiveDeck, 'B');
+  assert.ok(planAtCut.activeAudioCrossfade);
+  assert.equal(planAtCut.activeAudioCrossfade.curve, 'constant-power');
+  assert.equal(planAtCut.activeAudioCrossfade.durationSec, 0.8);
+  assert.equal(planAtCut.deckA.shouldPlay, true);
+  assert.equal(planAtCut.deckB.shouldPlay, true);
+  assert.ok(Math.abs(planAtCut.deckA.audioGain - Math.SQRT1_2) < 0.01);
+  assert.ok(Math.abs(planAtCut.deckB.audioGain - Math.SQRT1_2) < 0.01);
+
+  // Far away from the cut (4.0s): normal single-deck playback, no activeAudioCrossfade
+  const planMidClip1 = resolveDualDeckTransitionPlan({
+    slots,
+    activeSlot: slots[0],
+    activeSourceTimeSec: 4.0,
+    activeTransition: null,
+    playheadSec: 4.0,
+    isPlaying: true,
+  });
+  assert.equal(planMidClip1.activeAudioCrossfade ?? null, null);
+  assert.equal(planMidClip1.deckA.audioGain, 1);
+  assert.equal(planMidClip1.deckB.audioGain, 0);
+});
+

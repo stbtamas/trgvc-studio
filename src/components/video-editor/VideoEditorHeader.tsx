@@ -12,6 +12,7 @@ export type VideoEditorInspectorTabId =
   | 'color'
   | 'audio'
   | 'titles'
+  | 'tools'
   | 'export';
 
 export interface VideoEditorHeaderProps {
@@ -44,6 +45,7 @@ const WORKSPACE_SECTIONS: ReadonlyArray<{
   { id: 'color', label: 'Color Grading', testId: 'video-editor-color-tab' },
   { id: 'audio', label: 'Audio Mix', testId: 'video-editor-audio-tab' },
   { id: 'titles', label: 'Graphics & Titles', testId: 'video-editor-titles-tab' },
+  { id: 'tools', label: 'Tools (2.2K)', testId: 'video-editor-tools-tab' },
 ];
 
 export function VideoEditorHeader({
