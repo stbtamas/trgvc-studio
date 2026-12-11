@@ -203,6 +203,10 @@ import {
   type VideoExportJobStatus,
 } from '../utils/videoExportProgress';
 import {
+  buildChapterTimestampList,
+  generateAutoChapterMarkers,
+} from '../utils/studioEverySectionPro';
+import {
   VideoEditorHeader,
   type VideoEditorInspectorTabId,
 } from './video-editor/VideoEditorHeader';
@@ -250,6 +254,79 @@ import {
   type TrgvcProjectDocument,
 } from '../utils/trgvcProjectFile';
 import { MediaRelinkModal } from './video-editor/MediaRelinkModal';
+import { VideoSourceMonitorPanel } from './video-editor/VideoSourceMonitorPanel';
+import { VideoColorWheelsPanel } from './video-editor/VideoColorWheelsPanel';
+import { VideoCaptionsPanel } from './video-editor/VideoCaptionsPanel';
+import {
+  VideoHistoryPanel,
+  VideoMarkersPanel,
+  type VideoHistoryEntryView,
+} from './video-editor/VideoMarkersAndHistoryPanel';
+import { VideoTrackMixerStrip } from './video-editor/VideoTrackMixerStrip';
+import {
+  applyThreePointEdit,
+  computeColorWheelsCssFilter,
+  copyClipAttributes,
+  DEFAULT_COLOR_WHEELS,
+  DEFAULT_PASTE_ATTRIBUTE_MASK,
+  findActiveCaptionAtTime,
+  formatSequenceTimecodeDisplay,
+  getNleToolSpec,
+  NLE_WORKSPACE_PRESETS,
+  pasteClipAttributes,
+  rateStretchClipToDuration,
+  selectTrackForwardFromClip,
+  slipClipContent,
+  SPEED_RAMP_PRESETS,
+  type CaptionVisualStyleId,
+  type CopiedClipAttributes,
+  type ExtendedNleToolId,
+  type MonitorGuideMode,
+  type NleWorkspacePresetId,
+  type PasteAttributeMask,
+  type SourceMonitorClipInput,
+  type SpeedInterpolationMode,
+  type ThreePointEditMode,
+  type TimecodeDisplayFormat,
+  type VideoCaptionCue,
+  type VideoColorWheelsState,
+} from '../utils/videoNleProSuite';
+import { VideoToneCurvesPanel } from './video-editor/VideoToneCurvesPanel';
+import { VideoEssentialSoundPanel } from './video-editor/VideoEssentialSoundPanel';
+import { VideoSmartCutPanel } from './video-editor/VideoSmartCutPanel';
+import { VideoEssentialGraphicsPanel } from './video-editor/VideoEssentialGraphicsPanel';
+import { VideoSpeedRampPanel } from './video-editor/VideoSpeedRampPanel';
+import { VideoCinemaFramePanel } from './video-editor/VideoCinemaFramePanel';
+import { VideoStabilizeReframePanel } from './video-editor/VideoStabilizeReframePanel';
+import { VideoVoiceEnhancePanel } from './video-editor/VideoVoiceEnhancePanel';
+import {
+  applyAutoMontageStyle,
+  applyEssentialSoundProfile,
+  applySmartCutToClips,
+  computeSmartCutPoints,
+  computeToneCurvesCssFilter,
+  DEFAULT_VIDEO_TONE_CURVES,
+  type AutoMontageStyleId,
+  type EssentialSoundRoleId,
+  type LoudnessTargetId,
+  type SmartCutMode,
+  type VideoToneCurvesState,
+} from '../utils/videoNleStudioPlus';
+import {
+  applySpeedRampPresetToClip,
+  applyVoiceCleanupToMixer,
+  computeCinemaMatteGeometry,
+  computeStabilizeMonitorTransform,
+  DEFAULT_CINEMA_FRAME_OVERLAY,
+  DEFAULT_SPEED_RAMP_UI,
+  DEFAULT_STABILIZE_LENS,
+  DEFAULT_VOICE_CLEANUP,
+  type CinemaFrameOverlaySettings,
+  type SpeedRampPresetId,
+  type SpeedRampUiState,
+  type StabilizeLensSettings,
+  type VoiceCleanupSettings,
+} from '../utils/videoNleWave3';
 
 export interface VideoEditorModalProps {
   isOpen: boolean;
@@ -853,9 +930,29 @@ export function VideoEditorModal({
   const isDocked = mode === 'docked';
   const [activeTab, setActiveTab] = useState<InspectorTabId>('edit');
   const [effectsSubMenu, setEffectsSubMenu] = useState<
-    'motion' | 'keying' | 'vfx' | 'transitions' | 'profx'
+    'motion' | 'keying' | 'vfx' | 'stabilize' | 'transitions' | 'profx'
   >('motion');
-  const [colorSubMenu, setColorSubMenu] = useState<'grade' | 'luts'>('grade');
+  const [colorSubMenu, setColorSubMenu] = useState<'grade' | 'curves' | 'luts'>('grade');
+  const [editSubMenu, setEditSubMenu] = useState<'clip' | 'smart' | 'speed'>('clip');
+  const [audioSubMenu, setAudioSubMenu] = useState<'mixer' | 'essential' | 'voice'>('mixer');
+  const [graphicsSubMenu, setGraphicsSubMenu] = useState<'titles' | 'frame'>('titles');
+  const [speedRampUi, setSpeedRampUi] = useState<SpeedRampUiState>(DEFAULT_SPEED_RAMP_UI);
+  const [cinemaFrameOverlay, setCinemaFrameOverlay] = useState<CinemaFrameOverlaySettings>(
+    DEFAULT_CINEMA_FRAME_OVERLAY
+  );
+  const [stabilizeLens, setStabilizeLens] = useState<StabilizeLensSettings>(DEFAULT_STABILIZE_LENS);
+  const [voiceCleanup, setVoiceCleanup] = useState<VoiceCleanupSettings>(DEFAULT_VOICE_CLEANUP);
+  const [compareSplitPct, setCompareSplitPct] = useState<number>(50);
+  const [toneCurves, setToneCurves] = useState<VideoToneCurvesState>(() => ({
+    ...DEFAULT_VIDEO_TONE_CURVES,
+    rgb: { ...DEFAULT_VIDEO_TONE_CURVES.rgb },
+    red: { ...DEFAULT_VIDEO_TONE_CURVES.red },
+    green: { ...DEFAULT_VIDEO_TONE_CURVES.green },
+    blue: { ...DEFAULT_VIDEO_TONE_CURVES.blue },
+  }));
+  const [essentialSoundRole, setEssentialSoundRole] = useState<EssentialSoundRoleId>('dialogue');
+  const [essentialDuckingPct, setEssentialDuckingPct] = useState<number>(25);
+  const [loudnessTarget, setLoudnessTarget] = useState<LoudnessTargetId>('youtube-14');
   const [vfxCatFilter, setVfxCatFilter] = useState<string>('all');
   const [sequenceVfxIds, setSequenceVfxIds] = useState<string[]>([]);
   const [shuttleRate, setShuttleRate] = useState<ShuttleRate>(0);
@@ -998,11 +1095,38 @@ export function VideoEditorModal({
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
   const [magneticRippleEnabled, setMagneticRippleEnabled] = useState<boolean>(true);
   const [toolMode, setToolMode] = useState<TimelineToolMode>('select');
+  const [activeNleTool, setActiveNleTool] = useState<ExtendedNleToolId>('select');
+  const [leftDockTab, setLeftDockTab] = useState<'inspector' | 'source' | 'markers' | 'history'>(
+    'inspector'
+  );
+  const [sourceAssetIndex, setSourceAssetIndex] = useState<number>(0);
+  const [colorWheels, setColorWheels] = useState<VideoColorWheelsState>(() => ({
+    ...DEFAULT_COLOR_WHEELS,
+    shadows: { ...DEFAULT_COLOR_WHEELS.shadows },
+    midtones: { ...DEFAULT_COLOR_WHEELS.midtones },
+    highlights: { ...DEFAULT_COLOR_WHEELS.highlights },
+  }));
+  const [captions, setCaptions] = useState<VideoCaptionCue[]>([]);
+  const [captionStyle, setCaptionStyle] = useState<CaptionVisualStyleId>('broadcast-box');
+  const [captionsBurnIn, setCaptionsBurnIn] = useState<boolean>(true);
+  const [copiedAttrs, setCopiedAttrs] = useState<CopiedClipAttributes | null>(null);
+  const [pasteMask, setPasteMask] = useState<PasteAttributeMask>(() => ({
+    ...DEFAULT_PASTE_ATTRIBUTE_MASK,
+  }));
+  const [speedInterpolation, setSpeedInterpolation] =
+    useState<SpeedInterpolationMode>('frame-blending');
+  const [activeWorkspacePreset, setActiveWorkspacePreset] =
+    useState<NleWorkspacePresetId>('editing');
+  const [timecodeDisplay, setTimecodeDisplay] = useState<TimecodeDisplayFormat>('smpte');
+  const [monitorGuideMode, setMonitorGuideMode] = useState<MonitorGuideMode>('off');
   const [tracks, setTracks] = useState<TimelineTrackState[]>(() =>
     DEFAULT_TIMELINE_TRACKS.map((t) => ({ ...t }))
   );
   const [historyPast, setHistoryPast] = useState<
     Array<{
+      id: string;
+      label: string;
+      timestamp: string;
       clips: VideoClipItem[];
       brollClips: BrollOverlayClip[];
       audioClips: AudioTrackClip[];
@@ -1012,6 +1136,9 @@ export function VideoEditorModal({
   >([]);
   const [historyFuture, setHistoryFuture] = useState<
     Array<{
+      id: string;
+      label: string;
+      timestamp: string;
       clips: VideoClipItem[];
       brollClips: BrollOverlayClip[];
       audioClips: AudioTrackClip[];
@@ -1060,26 +1187,38 @@ export function VideoEditorModal({
     [onNotify]
   );
 
-  const pushTimelineHistory = useCallback(() => {
-    setHistoryPast((prev) => [
-      ...prev.slice(-24),
-      {
-        clips: clips.map((c) => ({ ...c })),
-        brollClips: brollClips.map((b) => ({ ...b })),
-        audioClips: audioClips.map((a) => ({ ...a })),
-        tracks: tracks.map((t) => ({ ...t })),
-        markers: markers.map((m) => ({ ...m })),
-      },
-    ]);
-    setHistoryFuture([]);
-  }, [audioClips, brollClips, clips, markers, tracks]);
+  const pushTimelineHistory = useCallback(
+    (label = 'Timeline Edit') => {
+      const now = new Date();
+      const timestamp = now.toTimeString().slice(0, 8);
+      setHistoryPast((prev) => [
+        ...prev.slice(-24),
+        {
+          id: `hist-${Date.now()}-${prev.length}`,
+          label,
+          timestamp,
+          clips: clips.map((c) => ({ ...c })),
+          brollClips: brollClips.map((b) => ({ ...b })),
+          audioClips: audioClips.map((a) => ({ ...a })),
+          tracks: tracks.map((t) => ({ ...t })),
+          markers: markers.map((m) => ({ ...m })),
+        },
+      ]);
+      setHistoryFuture([]);
+    },
+    [audioClips, brollClips, clips, markers, tracks]
+  );
 
   const handleUndoTimeline = useCallback(() => {
     setHistoryPast((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
+      const now = new Date();
       setHistoryFuture((fut) => [
         {
+          id: `hist-redo-${Date.now()}`,
+          label: last.label,
+          timestamp: now.toTimeString().slice(0, 8),
           clips: clips.map((c) => ({ ...c })),
           brollClips: brollClips.map((b) => ({ ...b })),
           audioClips: audioClips.map((a) => ({ ...a })),
@@ -1094,7 +1233,7 @@ export function VideoEditorModal({
       setTracks(last.tracks);
       setMarkers(last.markers);
       if (last.clips[0]) setSelectedClipId(last.clips[0].id);
-      showNotice('Undid last timeline change');
+      showNotice(`Undid: ${last.label}`);
       return prev.slice(0, -1);
     });
   }, [audioClips, brollClips, clips, markers, showNotice, tracks]);
@@ -1103,9 +1242,13 @@ export function VideoEditorModal({
     setHistoryFuture((prev) => {
       if (prev.length === 0) return prev;
       const [next, ...rest] = prev;
+      const now = new Date();
       setHistoryPast((past) => [
         ...past.slice(-24),
         {
+          id: `hist-undo-${Date.now()}`,
+          label: next.label,
+          timestamp: now.toTimeString().slice(0, 8),
           clips: clips.map((c) => ({ ...c })),
           brollClips: brollClips.map((b) => ({ ...b })),
           audioClips: audioClips.map((a) => ({ ...a })),
@@ -1119,10 +1262,127 @@ export function VideoEditorModal({
       setTracks(next.tracks);
       setMarkers(next.markers);
       if (next.clips[0]) setSelectedClipId(next.clips[0].id);
-      showNotice('Redid timeline change');
+      showNotice(`Redid: ${next.label}`);
       return rest;
     });
   }, [audioClips, brollClips, clips, markers, showNotice, tracks]);
+
+  const handleJumpToHistoryIndex = useCallback(
+    (targetIdx: number) => {
+      if (targetIdx < 0 || targetIdx >= historyPast.length) return;
+      const target = historyPast[targetIdx];
+      if (!target) return;
+      const now = new Date();
+      const currentSnapshot = {
+        id: `hist-jump-${Date.now()}`,
+        label: 'Before History Restore',
+        timestamp: now.toTimeString().slice(0, 8),
+        clips: clips.map((c) => ({ ...c })),
+        brollClips: brollClips.map((b) => ({ ...b })),
+        audioClips: audioClips.map((a) => ({ ...a })),
+        tracks: tracks.map((t) => ({ ...t })),
+        markers: markers.map((m) => ({ ...m })),
+      };
+      const remainingPast = historyPast.slice(0, targetIdx);
+      const movedToFuture = [...historyPast.slice(targetIdx + 1), currentSnapshot];
+      setHistoryPast(remainingPast);
+      setHistoryFuture(movedToFuture);
+      setClips(target.clips);
+      setBrollClips(target.brollClips);
+      setAudioClips(target.audioClips);
+      setTracks(target.tracks);
+      setMarkers(target.markers);
+      if (target.clips[0]) {
+        setSelectedClipId(target.clips[0].id);
+        setSelectedClipIds([target.clips[0].id]);
+      }
+      showNotice(`Restored history state: ${target.label}`);
+    },
+    [audioClips, brollClips, clips, historyPast, markers, showNotice, tracks]
+  );
+
+  const historyEntryViews = useMemo<VideoHistoryEntryView[]>(
+    () =>
+      historyPast.map((entry) => ({
+        id: entry.id,
+        label: entry.label,
+        timestamp: entry.timestamp,
+        clipCount: entry.clips.length,
+      })),
+    [historyPast]
+  );
+
+  const handleSelectNleTool = useCallback(
+    (toolId: ExtendedNleToolId) => {
+      const spec = getNleToolSpec(toolId);
+      setActiveNleTool(toolId);
+      setToolMode(spec.baseTimelineMode);
+      setMultiSelectMode(false);
+      if (toolId === 'type') {
+        setActiveTab('titles');
+        setLeftDockTab('inspector');
+      }
+      showNotice(`${spec.label} (${spec.shortcut}) — ${spec.description}`);
+    },
+    [showNotice]
+  );
+
+  const handleApplyWorkspacePreset = useCallback(
+    (presetId: NleWorkspacePresetId) => {
+      const preset = NLE_WORKSPACE_PRESETS.find((p) => p.id === presetId);
+      if (!preset) return;
+      setActiveWorkspacePreset(presetId);
+      setActiveTab(preset.inspectorTab);
+      setLeftDockTab('inspector');
+      setShowMediaBin(preset.showMediaBin);
+      setTopLeftPx(preset.topLeftPx);
+      setBottomLeftPx(preset.bottomLeftPx);
+      setTopRowPct(preset.topRowPct);
+      showNotice(`Workspace Layout: ${preset.label}`);
+    },
+    [showNotice]
+  );
+
+  const handleThreePointEditFromSource = useCallback(
+    (source: SourceMonitorClipInput, editMode: ThreePointEditMode) => {
+      pushTimelineHistory(editMode === 'insert' ? 'Insert from Source' : 'Overwrite from Source');
+      const nextId = `clip-src-${clipCounterRef.current++}`;
+      const result = applyThreePointEdit(
+        clips,
+        playheadRef.current,
+        source,
+        editMode,
+        nextId
+      );
+      setClips(result.clips);
+      setSelectedClipId(result.insertedClipId);
+      setSelectedClipIds([result.insertedClipId]);
+      setPlayheadSec(result.newPlayheadSec);
+      showNotice(
+        `${editMode === 'insert' ? 'Inserted' : 'Overwrote'} "${source.name}" (${(source.outSec - source.inSec).toFixed(2)}s) at ${formatSequenceTimecodeDisplay(playheadRef.current, exportOptions.fps, timecodeDisplay)}`
+      );
+    },
+    [clips, exportOptions.fps, pushTimelineHistory, showNotice, timecodeDisplay]
+  );
+
+  const handleAutoBalanceColor = useCallback(() => {
+    setGrade((prev) => ({
+      ...prev,
+      presetId: 'custom',
+      brightness: 0.04,
+      contrast: 1.12,
+      saturation: 1.08,
+      temperature: 4,
+    }));
+    setColorWheels({
+      shadows: { x: -0.06, y: -0.05, luma: -4 },
+      midtones: { x: 0.04, y: 0.02, luma: 3 },
+      highlights: { x: 0.05, y: 0.04, luma: 5 },
+      vibrance: 14,
+      fadedFilm: 0,
+    });
+    showNotice('Auto Match balanced exposure, shadows, midtones & vibrance');
+  }, [showNotice]);
 
   useEffect(() => {
     if (!statusMessage) return;
@@ -1669,12 +1929,22 @@ export function VideoEditorModal({
           showNotice(nextBypass ? 'Global FX Bypass: ON (Raw Source)' : 'Global FX Bypass: OFF (Graded + VFX)');
           return { ...prev, bypassColorPreview: nextBypass, bypassVfxPreview: nextBypass };
         });
-      } else if (e.key.toLowerCase() === 'v') {
-        setToolMode('select');
-        setMultiSelectMode(false);
+      } else if (e.key.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey) {
+        handleSelectNleTool('select');
+      } else if (e.key.toLowerCase() === 'a' && !e.ctrlKey && !e.metaKey) {
+        handleSelectNleTool('track-forward');
+      } else if (e.key.toLowerCase() === 'b' && !e.ctrlKey && !e.metaKey) {
+        handleSelectNleTool('ripple');
+      } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {
+        handleSelectNleTool('rate-stretch');
       } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey) {
-        setToolMode('razor');
-        setMultiSelectMode(false);
+        handleSelectNleTool('razor');
+      } else if (e.key.toLowerCase() === 'y' && !e.ctrlKey && !e.metaKey) {
+        handleSelectNleTool('slip');
+      } else if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey) {
+        handleSelectNleTool('hand');
+      } else if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey) {
+        handleSelectNleTool('type');
       } else if (e.key.toLowerCase() === 'q' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         pushTimelineHistory();
@@ -1766,6 +2036,7 @@ export function VideoEditorModal({
     exportOptions.fps,
     handleDeleteCurrentSelection,
     handleRedoTimeline,
+    handleSelectNleTool,
     handleUndoTimeline,
     inOut.inSec,
     inOut.outSec,
@@ -1924,7 +2195,7 @@ export function VideoEditorModal({
     if (!isOpen) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     const active = activePlayheadClip;
@@ -2124,13 +2395,24 @@ export function VideoEditorModal({
       targetCtx.fillStyle = '#05070b';
       targetCtx.fillRect(0, 0, w, h);
 
-      targetCtx.filter =
+      const wheelFilterStr = computeColorWheelsCssFilter(colorWheels);
+      const curveFilterStr = computeToneCurvesCssFilter(toneCurves);
+      const extraColorFilters = [wheelFilterStr, curveFilterStr].filter(Boolean).join(' ');
+      const baseCanvasFilter =
         bypassLook || perfConfig.bypassColorPreview
           ? 'none'
           : buildLiveCanvasFilterString(
               grade,
               perfConfig.bypassVfxPreview ? [] : getClipActiveVfxIds(clipObj)
             );
+      targetCtx.filter =
+        baseCanvasFilter === 'none'
+          ? !extraColorFilters || bypassLook || perfConfig.bypassColorPreview
+            ? 'none'
+            : extraColorFilters
+          : !extraColorFilters
+            ? baseCanvasFilter
+            : `${baseCanvasFilter} ${extraColorFilters}`;
 
       if (!bypassLook) {
         const motionOpacityMul = evaluateMotionOpacityPct(motionKeyframes, clipProgress01) / 100;
@@ -2661,6 +2943,8 @@ export function VideoEditorModal({
     dualDeckPlan,
     playheadSec,
     grade,
+    colorWheels,
+    toneCurves,
     transform,
     titleOverlay,
     exportOptions.fps,
@@ -4586,7 +4870,10 @@ export function VideoEditorModal({
         <VideoEditorHeader
           studioTrackTitle={studioTrackTitle}
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            setLeftDockTab('inspector');
+          }}
           showMediaBin={showMediaBin}
           onToggleMediaBin={() => setShowMediaBin((v) => !v)}
           isImporting={isImporting}
@@ -4597,6 +4884,17 @@ export function VideoEditorModal({
           }
           showSafeGuides={titleOverlay.showSafeGuides}
           showTimecodeBurnIn={titleOverlay.showTimecodeBurnIn}
+          activeWorkspacePreset={activeWorkspacePreset}
+          onApplyWorkspacePreset={handleApplyWorkspacePreset}
+          sequenceFps={exportOptions.fps}
+          onChangeSequenceFps={(fps) => {
+            setExportOptions((prev) => ({ ...prev, fps }));
+            showNotice(`Sequence Frame Rate set to ${fps} fps`);
+          }}
+          timecodeDisplay={timecodeDisplay}
+          onChangeTimecodeDisplay={setTimecodeDisplay}
+          monitorGuideMode={monitorGuideMode}
+          onChangeMonitorGuideMode={setMonitorGuideMode}
           onRunNleAction={runNleAction}
           onOpenExportStudio={handleOpenInExportMediaStudio}
           onSaveProjectFile={handleSaveProjectFile}
@@ -4748,6 +5046,26 @@ export function VideoEditorModal({
               <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#8e8e8e] shrink-0">
                 <button
                   type="button"
+                  data-testid="monitor-compare-toggle"
+                  aria-pressed={compareSplitActive}
+                  onClick={() => {
+                    setCompareSplitActive((v) => {
+                      const next = !v;
+                      showNotice(next ? 'Program Monitor A/B Split Compare: ON' : 'Program Monitor A/B Split Compare: OFF');
+                      return next;
+                    });
+                  }}
+                  title="Toggle A/B Split-Screen Color Compare"
+                  className={`px-1.5 py-0.5 rounded-[2px] border font-semibold ${
+                    compareSplitActive
+                      ? 'bg-[#2680eb]/25 border-[#2680eb] text-[#4da6ff]'
+                      : 'bg-[#161616] border-[#383838] hover:border-[#2680eb] text-[#cccccc]'
+                  }`}
+                >
+                  A/B
+                </button>
+                <button
+                  type="button"
                   data-testid="video-fx-bypass-btn"
                   aria-pressed={perfConfig.bypassColorPreview || perfConfig.bypassVfxPreview}
                   onClick={() => {
@@ -4839,12 +5157,25 @@ export function VideoEditorModal({
                   const primaryDeckNow = dualDeckPlan.primaryActiveDeck;
                   const activeDeckElNow =
                     primaryDeckNow === 'A' ? videoElRef.current : outgoingVideoElRef.current;
-                  const nativeCssFilter = perfConfig.bypassColorPreview
+                  const wheelCssFilter = computeColorWheelsCssFilter(colorWheels);
+                  const curveCssFilter = computeToneCurvesCssFilter(toneCurves);
+                  const extraNativeFilters = [wheelCssFilter, curveCssFilter].filter(Boolean).join(' ');
+                  const baseNativeCssFilter = perfConfig.bypassColorPreview
                     ? 'none'
                     : buildLiveCanvasFilterString(
                         grade,
                         perfConfig.bypassVfxPreview ? [] : getClipActiveVfxIds(activeRenderClip)
                       );
+                  const nativeCssFilter =
+                    baseNativeCssFilter === 'none'
+                      ? !extraNativeFilters || perfConfig.bypassColorPreview
+                        ? 'none'
+                        : extraNativeFilters
+                      : !extraNativeFilters
+                        ? baseNativeCssFilter
+                        : `${baseNativeCssFilter} ${extraNativeFilters}`;
+                  const activeCaptionCue =
+                    captionsBurnIn ? findActiveCaptionAtTime(captions, playheadSec) : null;
                   const zoomScale = Math.max(1, transform.zoomPct / 100);
                   const nativeCssTransform = [
                     transform.rotateDeg !== 0 ? `rotate(${transform.rotateDeg}deg)` : '',
@@ -4981,8 +5312,208 @@ export function VideoEditorModal({
                           ref={canvasRef}
                           data-testid="video-editor-monitor"
                           data-active-transition={activeTransition?.transition.id ?? 'none'}
-                          className="relative z-10 w-full h-full block pointer-events-none"
+                          style={{
+                            transform:
+                              computeStabilizeMonitorTransform(stabilizeLens).cssTransform !== 'none'
+                                ? computeStabilizeMonitorTransform(stabilizeLens).cssTransform
+                                : undefined,
+                          }}
+                          className="relative z-10 w-full h-full block pointer-events-none transition-transform duration-100"
                         />
+
+                        {/* Program Monitor Broadcast Framing Guides (Rule of Thirds / Title Safe / Crosshair) */}
+                        {monitorGuideMode === 'rule-of-thirds' && (
+                          <div
+                            data-testid="monitor-guide-overlay"
+                            className="absolute inset-0 z-15 pointer-events-none"
+                          >
+                            <div className="absolute top-0 bottom-0 left-1/3 w-px bg-white/30" />
+                            <div className="absolute top-0 bottom-0 left-2/3 w-px bg-white/30" />
+                            <div className="absolute left-0 right-0 top-1/3 h-px bg-white/30" />
+                            <div className="absolute left-0 right-0 top-2/3 h-px bg-white/30" />
+                          </div>
+                        )}
+                        {monitorGuideMode === 'safe-area' && (
+                          <div
+                            data-testid="monitor-guide-overlay"
+                            className="absolute inset-0 z-15 pointer-events-none"
+                          >
+                            <div className="absolute inset-[5%] border border-dashed border-sky-400/55" />
+                            <div className="absolute inset-[10%] border border-dashed border-amber-400/65" />
+                          </div>
+                        )}
+                        {monitorGuideMode === 'crosshair' && (
+                          <div
+                            data-testid="monitor-guide-overlay"
+                            className="absolute inset-0 z-15 pointer-events-none flex items-center justify-center"
+                          >
+                            <div className="w-8 h-px bg-amber-300/75" />
+                            <div className="absolute h-8 w-px bg-amber-300/75" />
+                          </div>
+                        )}
+
+                        {/* Cinema Letterbox Matte Bars (2.39:1 / 2.35:1 / 1.85:1 / 4:3) */}
+                        {cinemaFrameOverlay.matteRatio !== 'none' &&
+                          (() => {
+                            const geo = computeCinemaMatteGeometry(cinemaFrameOverlay.matteRatio);
+                            return (
+                              <div
+                                data-testid="monitor-cinema-matte"
+                                data-ratio={cinemaFrameOverlay.matteRatio}
+                                className="absolute inset-0 z-15 pointer-events-none"
+                              >
+                                {geo.barTopBottomPct > 0 && (
+                                  <>
+                                    <div
+                                      className="absolute inset-x-0 top-0 bg-black"
+                                      style={{ height: `${geo.barTopBottomPct}%` }}
+                                    />
+                                    <div
+                                      className="absolute inset-x-0 bottom-0 bg-black"
+                                      style={{ height: `${geo.barTopBottomPct}%` }}
+                                    />
+                                  </>
+                                )}
+                                {geo.pillarLeftRightPct > 0 && (
+                                  <>
+                                    <div
+                                      className="absolute inset-y-0 left-0 bg-black"
+                                      style={{ width: `${geo.pillarLeftRightPct}%` }}
+                                    />
+                                    <div
+                                      className="absolute inset-y-0 right-0 bg-black"
+                                      style={{ width: `${geo.pillarLeftRightPct}%` }}
+                                    />
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                        {/* Cinema Composition & 9:16 Social Safe Guides */}
+                        {cinemaFrameOverlay.guide !== 'none' && (
+                          <div
+                            data-testid="monitor-cinema-guide"
+                            data-guide={cinemaFrameOverlay.guide}
+                            className="absolute inset-0 z-15 pointer-events-none"
+                          >
+                            {cinemaFrameOverlay.guide === 'thirds' && (
+                              <>
+                                <div className="absolute top-0 bottom-0 left-1/3 w-px bg-white/35" />
+                                <div className="absolute top-0 bottom-0 left-2/3 w-px bg-white/35" />
+                                <div className="absolute left-0 right-0 top-1/3 h-px bg-white/35" />
+                                <div className="absolute left-0 right-0 top-2/3 h-px bg-white/35" />
+                              </>
+                            )}
+                            {cinemaFrameOverlay.guide === 'golden' && (
+                              <>
+                                <div className="absolute top-0 bottom-0 left-[38.2%] w-px bg-amber-300/45" />
+                                <div className="absolute top-0 bottom-0 left-[61.8%] w-px bg-amber-300/45" />
+                                <div className="absolute left-0 right-0 top-[38.2%] h-px bg-amber-300/45" />
+                                <div className="absolute left-0 right-0 top-[61.8%] h-px bg-amber-300/45" />
+                              </>
+                            )}
+                            {cinemaFrameOverlay.guide === 'crosshair' && (
+                              <div className="w-full h-full flex items-center justify-center">
+                                <div className="w-10 h-px bg-sky-300/75" />
+                                <div className="absolute h-10 w-px bg-sky-300/75" />
+                                <div className="absolute w-4 h-4 rounded-full border border-sky-300/60" />
+                              </div>
+                            )}
+                            {cinemaFrameOverlay.guide === 'social-9x16' && (
+                              <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[31.6%] border-x border-dashed border-[#31a8ff]/85 bg-[#31a8ff]/[0.04]">
+                                <span className="absolute top-1.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-[2px] bg-black/75 text-[8.5px] font-mono text-[#7bc4ff] whitespace-nowrap">
+                                  9:16 REELS SAFE
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Broadcast Channel Bug Watermark */}
+                        {cinemaFrameOverlay.watermarkEnabled &&
+                          cinemaFrameOverlay.watermarkText.trim() && (
+                            <div
+                              data-testid="monitor-cinema-watermark"
+                              style={{ opacity: cinemaFrameOverlay.watermarkOpacityPct / 100 }}
+                              className={`absolute z-20 pointer-events-none px-2 py-0.5 rounded-[3px] bg-black/50 border border-white/15 text-[10px] font-semibold tracking-[0.14em] uppercase text-white shadow-sm ${
+                                cinemaFrameOverlay.watermarkCorner === 'top-left'
+                                  ? compareSplitActive
+                                    ? 'top-9 left-3'
+                                    : 'top-3 left-3'
+                                  : cinemaFrameOverlay.watermarkCorner === 'top-right'
+                                    ? compareSplitActive
+                                      ? 'top-9 right-3'
+                                      : 'top-3 right-3'
+                                    : cinemaFrameOverlay.watermarkCorner === 'bottom-left'
+                                      ? compareSplitActive
+                                        ? 'bottom-9 left-3'
+                                        : 'bottom-3 left-3'
+                                      : compareSplitActive
+                                        ? 'bottom-9 right-3'
+                                        : 'bottom-3 right-3'
+                              }`}
+                            >
+                              {cinemaFrameOverlay.watermarkText.trim()}
+                            </div>
+                          )}
+
+                        {/* Interactive Program Monitor A/B Split Compare Wipe */}
+                        {compareSplitActive && (
+                          <div
+                            data-testid="monitor-ab-compare-divider"
+                            className="absolute inset-0 z-20 pointer-events-none"
+                          >
+                            <div
+                              style={{ left: `${compareSplitPct}%` }}
+                              className="absolute top-0 bottom-0 w-[1.5px] bg-[#4da6ff] shadow-[0_0_8px_rgba(77,166,255,0.8)]"
+                            >
+                              <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-[#131822]/95 border border-[#4da6ff] flex items-center justify-center text-[9px] font-bold text-[#7bc4ff] shadow">
+                                ⇆
+                              </div>
+                            </div>
+                            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-[2px] bg-black/75 border border-white/15 text-[9.5px] font-mono uppercase tracking-wider text-white/85">
+                              Original {compareSplitPct}%
+                            </span>
+                            <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-[2px] bg-[#2680eb]/85 border border-[#4da6ff]/50 text-[9.5px] font-mono uppercase tracking-wider text-white">
+                              Graded
+                            </span>
+                            <input
+                              type="range"
+                              aria-label="Drag A/B split compare divider"
+                              data-testid="monitor-ab-split-range"
+                              min={10}
+                              max={90}
+                              step={1}
+                              value={compareSplitPct}
+                              onChange={(e) => setCompareSplitPct(Number(e.target.value))}
+                              className="pointer-events-auto absolute inset-x-0 bottom-2 mx-auto w-[46%] h-1.5 accent-[#31a8ff] opacity-85 hover:opacity-100 cursor-ew-resize"
+                            />
+                          </div>
+                        )}
+
+                        {/* Live Caption / Subtitle Burn-In Overlay */}
+                        {activeCaptionCue && (
+                          <div
+                            data-testid="monitor-caption-overlay"
+                            className="absolute inset-x-4 bottom-5 z-20 flex justify-center pointer-events-none"
+                          >
+                            <span
+                              className={
+                                captionStyle === 'broadcast-box'
+                                  ? 'px-3 py-1 rounded-[3px] bg-black/80 text-white text-[13px] font-medium text-center leading-snug max-w-[90%] shadow'
+                                  : captionStyle === 'social-pop'
+                                    ? 'px-3 py-1 rounded-[4px] bg-amber-400 text-[#0c0d10] text-[14px] font-extrabold uppercase tracking-wide text-center leading-snug max-w-[90%] shadow-md'
+                                    : captionStyle === 'minimal-lower'
+                                      ? 'px-2.5 py-0.5 text-white/95 text-[12px] tracking-wide bg-black/45 rounded-[2px] text-center max-w-[90%]'
+                                      : 'px-2 py-0.5 text-white text-[14px] font-bold text-center leading-snug max-w-[90%] [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_8px_rgba(0,0,0,0.9)]'
+                              }
+                            >
+                              {activeCaptionCue.text}
+                            </span>
+                          </div>
+                        )}
+
                         {clips.length === 0 && brollClips.length === 0 && audioClips.length === 0 && (
                           <div
                             data-testid="video-monitor-empty-state"
@@ -4995,17 +5526,28 @@ export function VideoEditorModal({
                               No media on timeline
                             </p>
                             <p className="text-[11px] text-[#8d96a8] mt-1 max-w-xs leading-relaxed">
-                              Import video, picture, or audio files into the Project Bin or drag them onto the timeline to start editing.
+                              Import video, picture, or audio files into the Project Bin or load a sample multi-clip sequence to start editing.
                             </p>
-                            <button
-                              type="button"
-                              data-testid="video-monitor-import-btn"
-                              onClick={() => fileInputRef.current?.click()}
-                              className="mt-3.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[#2d8ceb] hover:bg-[#3a98f5] text-white text-[11.5px] font-semibold transition-colors"
-                            >
-                              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>Import Video / Media</span>
-                            </button>
+                            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+                              <button
+                                type="button"
+                                data-testid="video-monitor-import-btn"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[#2d8ceb] hover:bg-[#3a98f5] text-white text-[11.5px] font-semibold transition-colors"
+                              >
+                                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Import Video / Media</span>
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="video-monitor-load-demo-btn"
+                                onClick={handleLoadMultiClipStarterPack}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#22252d] hover:bg-[#2c303a] border border-[#3a3f4b] text-[#e4e8f0] text-[11.5px] font-medium transition-colors"
+                              >
+                                <Clapperboard className="w-3.5 h-3.5 text-[#4da6ff]" aria-hidden="true" />
+                                <span>Load Demo Sequence</span>
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -5064,15 +5606,15 @@ export function VideoEditorModal({
 
             {/* Authentic Premiere Pro CC Program Transport Bar */}
             <div className="h-9 px-3 border-t border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 shrink-0">
-              {/* Left: Iconic Premiere Blue SMPTE Timecode */}
+              {/* Left: Broadcast Blue Timecode (SMPTE / Frames / Seconds) */}
               <span
                 data-testid="video-editor-timecode"
                 className="font-mono tabular-nums text-[12px] font-semibold text-[#2d8ceb] shrink-0"
               >
-                {computeSmpteFromSec(playheadSec, exportOptions.fps)}
+                {formatSequenceTimecodeDisplay(playheadSec, exportOptions.fps, timecodeDisplay)}
               </span>
 
-              {/* Center: Classic Premiere Transport Controls */}
+              {/* Center: Broadcast Transport Controls */}
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -5089,6 +5631,22 @@ export function VideoEditorModal({
                   className="px-1.5 py-0.5 rounded-[2px] text-[11px] font-mono text-[#a3a3a3] hover:text-white hover:bg-[#323232]"
                 >
                   {'}'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayheadSec(inOut.inSec ?? 0)}
+                  title="Go to In Point (Home)"
+                  className="px-1 py-0.5 rounded-[2px] text-[10px] font-mono text-[#8e8e8e] hover:text-white hover:bg-[#323232]"
+                >
+                  |&lt;
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayheadSec(inOut.outSec ?? totalDurationSec)}
+                  title="Go to Out Point (End)"
+                  className="px-1 py-0.5 rounded-[2px] text-[10px] font-mono text-[#8e8e8e] hover:text-white hover:bg-[#323232]"
+                >
+                  &gt;|
                 </button>
                 <button
                   type="button"
@@ -5243,19 +5801,20 @@ export function VideoEditorModal({
                 </button>
               </div>
 
-              {/* Right: Sequence Total Duration SMPTE */}
+              {/* Right: Sequence Total Duration */}
               <span className="font-mono tabular-nums text-[11px] text-[#9d9d9d] shrink-0">
-                {computeSmpteFromSec(
+                {formatSequenceTimecodeDisplay(
                   clips.length === 0 && brollClips.length === 0 && audioClips.length === 0
                     ? 0
                     : totalDurationSec,
-                  exportOptions.fps
+                  exportOptions.fps,
+                  timecodeDisplay
                 )}
               </span>
             </div>
           </section>
 
-          {/* QUADRANT 4 (BOTTOM-RIGHT): PREMIERE VERTICAL TOOL STRIP + MULTI-TRACK TIMELINE */}
+          {/* QUADRANT 4 (BOTTOM-RIGHT): VERTICAL NLE TOOL STRIP + MULTI-TRACK TIMELINE */}
           <div
             data-testid="video-timeline-pane"
             className={`lg:col-start-1 lg:row-start-3 lg:justify-self-start lg:h-full ${
@@ -5264,9 +5823,11 @@ export function VideoEditorModal({
                 : 'lg:w-full'
             } min-h-0 min-w-0 flex border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden`}
           >
-            {/* Premiere Pro CC Vertical Editing Tool Bar */}
+            {/* Broadcast 8-Tool Vertical Editing Rail */}
             <VideoEditorVerticalToolbar
               toolMode={toolMode}
+              activeNleTool={activeNleTool}
+              onSelectNleTool={handleSelectNleTool}
               multiSelectMode={multiSelectMode}
               snapEnabled={snapEnabled}
               canDeleteSelection={
@@ -5274,21 +5835,16 @@ export function VideoEditorModal({
                 selectedOverlayIds.length > 0 ||
                 selectedAudioIds.length > 0
               }
-              onSelectPointerTool={() => {
-                setToolMode('select');
-                setMultiSelectMode(false);
-              }}
+              onSelectPointerTool={() => handleSelectNleTool('select')}
               onToggleMultiSelectMode={() => {
                 setToolMode('select');
+                setActiveNleTool('select');
                 setMultiSelectMode((m) => !m);
               }}
-              onSelectRazorTool={() => {
-                setToolMode('razor');
-                setMultiSelectMode(false);
-              }}
+              onSelectRazorTool={() => handleSelectNleTool('razor')}
               onToggleSnap={() => setSnapEnabled((s) => !s)}
               onAddMarker={() => {
-                pushTimelineHistory();
+                pushTimelineHistory('Add Marker');
                 const mk: TimelineMarker = {
                   id: `mk-${Date.now()}`,
                   timeSec: Number(playheadSec.toFixed(2)),
@@ -5453,7 +6009,13 @@ export function VideoEditorModal({
               }}
               onSelectClip={(clipId, additive) => {
                 setSelectedClipId(clipId);
-                if (additive) {
+                if (activeNleTool === 'track-forward') {
+                  const forwardIds = selectTrackForwardFromClip(clips, clipId);
+                  setSelectedClipIds(forwardIds);
+                  setSelectedOverlayIds([]);
+                  setSelectedAudioIds([]);
+                  showNotice(`Track Select Forward: ${forwardIds.length} clip${forwardIds.length === 1 ? '' : 's'} selected`);
+                } else if (additive) {
                   setSelectedClipIds((prev) => toggleMultiSelectionId(prev, clipId));
                 } else {
                   setSelectedClipIds([clipId]);
@@ -5804,7 +6366,49 @@ export function VideoEditorModal({
             data-testid="video-effects-pane"
             className="lg:col-start-1 lg:row-start-1 lg:justify-self-start lg:w-[var(--ve-top-left-px)] lg:h-full flex flex-col min-h-0 min-w-0 border border-[var(--studio-border)] bg-[var(--studio-panel)] overflow-hidden"
           >
+            {/* Docked Broadcast NLE Panel Tab Bar (Inspector | Source | Markers | History) */}
+            <div
+              data-testid="quadrant1-dock-tabs"
+              className="h-8 px-1.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center gap-0.5 shrink-0"
+            >
+              {(
+                [
+                  { id: 'inspector', label: 'Inspector', testId: 'dock-tab-inspector' },
+                  { id: 'source', label: 'Source', testId: 'dock-tab-source' },
+                  {
+                    id: 'markers',
+                    label: markers.length > 0 ? `Markers (${markers.length})` : 'Markers',
+                    testId: 'dock-tab-markers',
+                  },
+                  {
+                    id: 'history',
+                    label: historyPast.length > 0 ? `History (${historyPast.length})` : 'History',
+                    testId: 'dock-tab-history',
+                  },
+                ] as const
+              ).map((tab) => {
+                const active = leftDockTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={tab.testId}
+                    aria-pressed={active}
+                    onClick={() => setLeftDockTab(tab.id)}
+                    className={`h-full px-2 text-[10.5px] font-medium border-t-2 whitespace-nowrap transition-colors ${
+                      active
+                        ? 'border-t-[#2d8ceb] bg-[#1d1d1d] text-[#e4e4e4] font-semibold'
+                        : 'border-t-transparent text-[#8e8e8e] hover:text-[#d8d8d8] hover:bg-[#2a2a2a]/60'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Clean Contextual Section Bar */}
+            {leftDockTab === 'inspector' && (
             <div className="px-3 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] shrink-0 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
@@ -5818,9 +6422,11 @@ export function VideoEditorModal({
                           ? 'Audio Mix & EQ'
                           : activeTab === 'titles'
                             ? 'Titles & Graphics'
-                            : activeTab === 'tools'
-                              ? 'Video Editing Tools (2,200+)'
-                              : 'Export Formats & Queue'}
+                            : activeTab === 'captions'
+                              ? 'Captions & Subtitles'
+                              : activeTab === 'tools'
+                                ? 'Video Editing Tools (2,200+)'
+                                : 'Export Formats & Queue'}
                 </h3>
                 <span className="text-[10px] text-[var(--studio-ink-muted)] truncate">
                   {selectedClip ? selectedClip.name : 'Sequence Master'}
@@ -5832,14 +6438,15 @@ export function VideoEditorModal({
                 <nav
                   aria-label="Video effects categories"
                   data-testid="video-effects-submenu"
-                  className="grid grid-cols-5 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  className="grid grid-cols-3 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   {(
                     [
                       { id: 'motion', label: 'Motion', testId: 'video-fx-sub-motion' },
-                      { id: 'keying', label: 'Key/Mask', testId: 'video-fx-sub-keying' },
+                      { id: 'keying', label: 'Key / Mask', testId: 'video-fx-sub-keying' },
                       { id: 'vfx', label: 'Lens FX', testId: 'video-fx-sub-vfx' },
-                      { id: 'transitions', label: 'Trans', testId: 'video-fx-sub-transitions' },
+                      { id: 'stabilize', label: 'Stabilize', testId: 'video-fx-sub-stabilize' },
+                      { id: 'transitions', label: 'Transitions', testId: 'video-fx-sub-transitions' },
                       { id: 'profx', label: 'Library', testId: 'video-fx-sub-profx' },
                     ] as const
                   ).map((sub) => {
@@ -5851,7 +6458,7 @@ export function VideoEditorModal({
                         data-testid={sub.testId}
                         aria-current={active ? 'page' : undefined}
                         onClick={() => setEffectsSubMenu(sub.id)}
-                        className={`py-1 px-1 rounded-[3px] text-[10.5px] font-medium whitespace-nowrap truncate ${
+                        className={`py-1 px-1.5 rounded-[3px] text-[10.5px] font-medium whitespace-nowrap truncate ${
                           active
                             ? 'bg-[var(--studio-accent)] text-white font-semibold'
                             : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/40'
@@ -5864,42 +6471,242 @@ export function VideoEditorModal({
                 </nav>
               )}
 
-              {/* Clean Color Sub-Menu (Grade & Scopes | 40 Cinema LUTs) */}
+              {/* Clean Editing Sub-Menu (Clip Controls | Smart Cut | Speed Ramp) */}
+              {activeTab === 'edit' && (
+                <nav
+                  aria-label="Editing workspace sections"
+                  data-testid="video-edit-submenu"
+                  className="grid grid-cols-3 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                >
+                  <button
+                    type="button"
+                    data-testid="video-edit-sub-clip"
+                    onClick={() => setEditSubMenu('clip')}
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      editSubMenu === 'clip'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Clip Controls
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="video-edit-sub-smart"
+                    onClick={() => setEditSubMenu('smart')}
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      editSubMenu === 'smart'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Smart Cut
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="video-edit-sub-speed"
+                    onClick={() => setEditSubMenu('speed')}
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      editSubMenu === 'speed'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Speed Ramp
+                  </button>
+                </nav>
+              )}
+
+              {/* Clean Audio Sub-Menu (Track Mixer | Essential | Voice & Clean) */}
+              {activeTab === 'audio' && (
+                <nav
+                  aria-label="Audio workspace sections"
+                  data-testid="video-audio-submenu"
+                  className="grid grid-cols-3 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                >
+                  <button
+                    type="button"
+                    data-testid="video-audio-sub-mixer"
+                    onClick={() => setAudioSubMenu('mixer')}
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      audioSubMenu === 'mixer'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Track Mixer
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="video-audio-sub-essential"
+                    onClick={() => setAudioSubMenu('essential')}
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      audioSubMenu === 'essential'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Essential
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="video-audio-sub-voice"
+                    onClick={() => setAudioSubMenu('voice')}
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      audioSubMenu === 'voice'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Voice &amp; Clean
+                  </button>
+                </nav>
+              )}
+
+              {/* Clean Color Sub-Menu (Wheels & Grade | RGB Curves | 40 LUTs) */}
               {activeTab === 'color' && (
                 <nav
                   aria-label="Color workspace sections"
                   data-testid="video-color-submenu"
-                  className="grid grid-cols-2 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  className="grid grid-cols-3 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   <button
                     type="button"
                     data-testid="video-color-sub-grade"
                     onClick={() => setColorSubMenu('grade')}
-                    className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       colorSubMenu === 'grade'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
-                    Scopes &amp; Color Grade
+                    Wheels &amp; Grade
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="video-color-sub-curves"
+                    onClick={() => setColorSubMenu('curves')}
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      colorSubMenu === 'curves'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    RGB Curves
                   </button>
                   <button
                     type="button"
                     data-testid="video-color-sub-luts"
                     onClick={() => setColorSubMenu('luts')}
-                    className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       colorSubMenu === 'luts'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
-                    40 Cinema LUTs
+                    40 LUTs
+                  </button>
+                </nav>
+              )}
+
+              {/* Clean Graphics Sub-Menu (Titles & Graphics | Frame & Guides) */}
+              {activeTab === 'titles' && (
+                <nav
+                  aria-label="Graphics workspace sections"
+                  data-testid="video-graphics-submenu"
+                  className="grid grid-cols-2 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                >
+                  <button
+                    type="button"
+                    data-testid="video-graphics-sub-titles"
+                    onClick={() => setGraphicsSubMenu('titles')}
+                    className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      graphicsSubMenu === 'titles'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Titles &amp; Graphics
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="video-graphics-sub-frame"
+                    onClick={() => setGraphicsSubMenu('frame')}
+                    className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                      graphicsSubMenu === 'frame'
+                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
+                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                    }`}
+                  >
+                    Frame &amp; Guides
                   </button>
                 </nav>
               )}
             </div>
+            )}
 
             <div className="flex-1 overflow-y-auto studio-scroll p-2.5 space-y-3 bg-[var(--studio-panel)]">
+              {/* DOCKED SOURCE MONITOR (3-POINT INSERT / OVERWRITE EDITING) */}
+              {leftDockTab === 'source' && (
+                <VideoSourceMonitorPanel
+                  assets={mediaBinItems}
+                  fps={exportOptions.fps}
+                  selectedAssetIndex={sourceAssetIndex}
+                  onSelectAssetIndex={setSourceAssetIndex}
+                  onThreePointEdit={handleThreePointEditFromSource}
+                  onTriggerImport={() => void handleTriggerVideoImport()}
+                />
+              )}
+
+              {/* DOCKED MARKERS MANAGER & YOUTUBE CHAPTERS */}
+              {leftDockTab === 'markers' && (
+                <VideoMarkersPanel
+                  markers={markers}
+                  playheadSec={playheadSec}
+                  fps={exportOptions.fps}
+                  onAddMarker={(label, color) => {
+                    pushTimelineHistory('Add Marker');
+                    const mk: TimelineMarker = {
+                      id: `mk-${Date.now()}`,
+                      timeSec: Number(playheadSec.toFixed(2)),
+                      label,
+                      color,
+                    };
+                    setMarkers((prev) => [...prev, mk].sort((a, b) => a.timeSec - b.timeSec));
+                    showNotice(`Added marker "${label}" at ${mk.timeSec.toFixed(2)}s`);
+                  }}
+                  onUpdateMarker={(id, patch) => {
+                    setMarkers((prev) =>
+                      prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
+                    );
+                  }}
+                  onRemoveMarker={(id) => {
+                    pushTimelineHistory('Delete Marker');
+                    setMarkers((prev) => prev.filter((m) => m.id !== id));
+                  }}
+                  onJumpToTime={(sec) => {
+                    setIsPlaying(false);
+                    setShuttleRate(0);
+                    setPlayheadSec(sec);
+                  }}
+                  onNotify={showNotice}
+                />
+              )}
+
+              {/* DOCKED VISUAL EDIT HISTORY PANEL */}
+              {leftDockTab === 'history' && (
+                <VideoHistoryPanel
+                  pastEntries={historyEntryViews}
+                  futureCount={historyFuture.length}
+                  currentClipCount={clips.length}
+                  onUndo={handleUndoTimeline}
+                  onRedo={handleRedoTimeline}
+                  onJumpToPastIndex={handleJumpToHistoryIndex}
+                />
+              )}
+
+              {leftDockTab === 'inspector' && (
+                <>
               {/* SECTION 2: SEPARATED VIDEO EFFECTS STUDIO */}
               {activeTab === 'effects' && effectsSubMenu === 'motion' && (
                 <VideoMotionAndKeyPanel
@@ -5934,6 +6741,23 @@ export function VideoEditorModal({
                   onChangeChromaKey={setChromaKey}
                   frameMask={frameMask}
                   onChangeFrameMask={setFrameMask}
+                />
+              )}
+
+              {activeTab === 'effects' && effectsSubMenu === 'stabilize' && (
+                <VideoStabilizeReframePanel
+                  settings={stabilizeLens}
+                  transform={transform}
+                  onChangeSettings={setStabilizeLens}
+                  onApplyAutoReframe={(aspect, zoomPct, fitMode) => {
+                    setTransform((prev) => ({
+                      ...prev,
+                      targetAspect: aspect,
+                      zoomPct,
+                      fitMode,
+                    }));
+                    showNotice(`Auto-Reframed sequence to ${aspect}`);
+                  }}
                 />
               )}
 
@@ -6271,16 +7095,212 @@ export function VideoEditorModal({
                 />
               )}
 
-              {/* SECTION 4: VIDEO AUDIO MIXER & 3-BAND EQ */}
-              {activeTab === 'audio' && (
-                <VideoAudioMixerPanel
+              {/* SECTION 4: BROADCAST AUDIO TRACK MIXER + 3-BAND EQ / ESSENTIAL SOUND */}
+              {activeTab === 'audio' && audioSubMenu === 'mixer' && (
+                <div className="space-y-3">
+                  <VideoTrackMixerStrip
+                    tracks={tracks}
+                    masterGainPct={Math.max(
+                      0,
+                      Math.min(200, Math.round(Math.pow(10, audioMixer.masterGainDb / 20) * 100))
+                    )}
+                    onChangeTrackVolume={(trackId, volumePct) =>
+                      setTracks((prev) =>
+                        prev.map((t) => (t.id === trackId ? { ...t, volumePct } : t))
+                      )
+                    }
+                    onToggleTrack={(trackId, prop) =>
+                      setTracks((prev) =>
+                        prev.map((t) => (t.id === trackId ? { ...t, [prop]: !t[prop] } : t))
+                      )
+                    }
+                    onChangeMasterGain={(gainPct) =>
+                      setAudioMixer((prev) => ({
+                        ...prev,
+                        masterGainDb:
+                          gainPct <= 0
+                            ? -24
+                            : Number(
+                                Math.max(-24, Math.min(12, 20 * Math.log10(gainPct / 100))).toFixed(
+                                  1
+                                )
+                              ),
+                      }))
+                    }
+                  />
+                  <VideoAudioMixerPanel
+                    mixer={audioMixer}
+                    onChangeMixer={setAudioMixer}
+                  />
+                </div>
+              )}
+              {activeTab === 'audio' && audioSubMenu === 'essential' && (
+                <VideoEssentialSoundPanel
+                  activeRole={essentialSoundRole}
+                  duckingPct={essentialDuckingPct}
+                  loudnessTarget={loudnessTarget}
+                  onApplyRole={(role, duck, loud) => {
+                    setEssentialSoundRole(role);
+                    setAudioMixer((prev) => applyEssentialSoundProfile(prev, role, duck, loud));
+                    showNotice(`Applied Essential Sound: ${role.toUpperCase()} (${loud})`);
+                  }}
+                  onChangeDucking={setEssentialDuckingPct}
+                  onChangeLoudness={setLoudnessTarget}
+                />
+              )}
+              {activeTab === 'audio' && audioSubMenu === 'voice' && (
+                <VideoVoiceEnhancePanel
+                  voice={voiceCleanup}
                   mixer={audioMixer}
-                  onChangeMixer={setAudioMixer}
+                  onChangeVoice={(next) => {
+                    setVoiceCleanup(next);
+                    setAudioMixer((prev) => applyVoiceCleanupToMixer(prev, next));
+                  }}
+                  onResetVoice={() => {
+                    setVoiceCleanup(DEFAULT_VOICE_CLEANUP);
+                    setAudioMixer((prev) => applyVoiceCleanupToMixer(prev, DEFAULT_VOICE_CLEANUP));
+                    showNotice('Reset Voice Cleanup DSP');
+                  }}
                 />
               )}
 
-              {/* SECTION 1: EDIT & CLIP CONTROLS */}
-              {activeTab === 'edit' && !selectedClip && (
+              {/* SECTION 5B: CAPTIONS & SUBTITLES (.SRT / .VTT + LIVE BURN-IN) */}
+              {activeTab === 'captions' && (
+                <VideoCaptionsPanel
+                  captions={captions}
+                  captionStyle={captionStyle}
+                  burnInEnabled={captionsBurnIn}
+                  playheadSec={playheadSec}
+                  fps={exportOptions.fps}
+                  onChangeCaptions={setCaptions}
+                  onChangeStyle={setCaptionStyle}
+                  onToggleBurnIn={() => setCaptionsBurnIn((v) => !v)}
+                  onSeek={(sec) => {
+                    setIsPlaying(false);
+                    setShuttleRate(0);
+                    setPlayheadSec(sec);
+                  }}
+                  onNotify={showNotice}
+                />
+              )}
+
+              {/* SECTION 1: SMART CUT & AUTO-MONTAGE ASSISTANT */}
+              {activeTab === 'edit' && editSubMenu === 'smart' && (
+                <VideoSmartCutPanel
+                  clipCount={clips.length}
+                  totalDurationSec={totalDurationSec}
+                  markerCount={markers.length}
+                  onRunSmartCut={(mode: SmartCutMode, value: number, beatsPerCut?: number) => {
+                    const points = computeSmartCutPoints(
+                      totalDurationSec,
+                      mode,
+                      value,
+                      beatsPerCut ?? 4
+                    );
+                    if (points.length === 0) {
+                      showNotice('Sequence is too short to auto-split at this interval.');
+                      return;
+                    }
+                    pushTimelineHistory(
+                      mode === 'bpm' ? `Smart Cut (${value} BPM)` : `Smart Cut (${value}s)`
+                    );
+                    const res = applySmartCutToClips(
+                      clips,
+                      points,
+                      `clip-smart-${clipCounterRef.current++}`
+                    );
+                    if (res.cutsApplied > 0) {
+                      setClips(res.clips);
+                      showNotice(
+                        `Smart Cut applied ${res.cutsApplied} beat-aligned cut${res.cutsApplied === 1 ? '' : 's'} with audio crossfades`
+                      );
+                    } else {
+                      showNotice('No new cut points needed on current sequence.');
+                    }
+                  }}
+                  onApplyAutoMontage={(styleId: AutoMontageStyleId) => {
+                    pushTimelineHistory(`Auto-Montage: ${styleId}`);
+                    setClips((prev) => applyAutoMontageStyle(prev, styleId));
+                    showNotice(`Applied 1-click Auto-Montage style across ${clips.length} clips`);
+                  }}
+                  onQuickAction={(action) => {
+                    if (action === 'normalize-audio') {
+                      runNleAction('nle-normalize-vol');
+                    } else if (action === 'reverse-clip') {
+                      runNleAction('nle-reverse-clip');
+                    } else if (action === 'crossfade-all') {
+                      pushTimelineHistory('Crossfade All Cuts');
+                      setClips((prev) =>
+                        prev.map((c) => ({
+                          ...c,
+                          audioCrossfadeId: 'constant-power',
+                          audioCrossfadeDurationSec: 0.45,
+                        }))
+                      );
+                      showNotice('Applied 0.45s Constant Power audio crossfades to all cuts');
+                    } else if (action === 'fade-all') {
+                      pushTimelineHistory('Fade Intro & Outro');
+                      setClips((prev) =>
+                        prev.map((c, idx) => ({
+                          ...c,
+                          fadeInSec: idx === 0 ? 0.8 : c.fadeInSec,
+                          fadeOutSec: idx === prev.length - 1 ? 0.8 : c.fadeOutSec,
+                        }))
+                      );
+                      showNotice('Applied smooth 0.8s Intro & Outro fades');
+                    }
+                  }}
+                  onGenerateAutoChapters={(intervalSec) => {
+                    const nextMarkers = generateAutoChapterMarkers(
+                      totalDurationSec,
+                      intervalSec,
+                      markers
+                    );
+                    const added = nextMarkers.length - markers.length;
+                    setMarkers(nextMarkers);
+                    showNotice(
+                      added > 0
+                        ? `Added ${added} Auto-Chapter marker${added === 1 ? '' : 's'} (every ${intervalSec}s)`
+                        : `Chapter markers already cover this sequence at ${intervalSec}s intervals`
+                    );
+                  }}
+                  onCopyChapterTimestamps={() => {
+                    const list = buildChapterTimestampList(markers);
+                    if (!list) return;
+                    if (navigator.clipboard?.writeText) {
+                      void navigator.clipboard.writeText(list).catch(() => {});
+                    }
+                    showNotice(`Copied ${markers.length} chapter timestamp${markers.length === 1 ? '' : 's'} to clipboard`);
+                  }}
+                />
+              )}
+
+              {/* SECTION 1C: SPEED RAMP & OPTICAL MOTION CURVES */}
+              {activeTab === 'edit' && editSubMenu === 'speed' && (
+                <VideoSpeedRampPanel
+                  selectedClip={selectedClip}
+                  rampUi={speedRampUi}
+                  onChangeRampUi={setSpeedRampUi}
+                  onApplyPreset={(presetId: SpeedRampPresetId) => {
+                    if (!selectedClip) return;
+                    pushTimelineHistory(`Speed Ramp: ${presetId}`);
+                    setSpeedRampUi((prev) => ({ ...prev, presetId }));
+                    updateSelectedClip((c) => applySpeedRampPresetToClip(c, presetId));
+                    showNotice(`Applied speed ramp preset: ${presetId}`);
+                  }}
+                  onUpdateClipSpeed={(spd: number) => {
+                    if (!selectedClip) return;
+                    updateSelectedClip((c) => ({ ...c, speed: spd }));
+                  }}
+                  onToggleReverse={() => {
+                    if (!selectedClip) return;
+                    runNleAction('nle-reverse-clip');
+                  }}
+                />
+              )}
+
+              {/* SECTION 1B: EDIT & CLIP CONTROLS */}
+              {activeTab === 'edit' && editSubMenu === 'clip' && !selectedClip && (
                 <div className="p-4 rounded-[5px] bg-[var(--studio-bg)] border border-dashed border-[var(--studio-border)] text-center space-y-2.5">
                   <p className="text-xs font-semibold text-[var(--studio-ink)]">
                     No clip selected
@@ -6299,7 +7319,7 @@ export function VideoEditorModal({
                   </div>
                 </div>
               )}
-              {activeTab === 'edit' && selectedClip && (
+              {activeTab === 'edit' && editSubMenu === 'clip' && selectedClip && (
                 <>
                   {/* Trim Section */}
                   <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
@@ -6414,6 +7434,188 @@ export function VideoEditorModal({
                           {sp}×
                         </button>
                       ))}
+                    </div>
+
+                    {/* Rate Stretch (R) & Speed Ramp Presets + Time Interpolation */}
+                    <div className="pt-1.5 border-t border-[var(--studio-border)] space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold text-[var(--studio-ink-muted)]">
+                          Rate Stretch Target (R)
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[3, 5, 8, 12].map((sec) => (
+                            <button
+                              key={sec}
+                              type="button"
+                              data-testid={`rate-stretch-${sec}s`}
+                              onClick={() => {
+                                pushTimelineHistory(`Rate Stretch to ${sec}s`);
+                                setClips((prev) =>
+                                  rateStretchClipToDuration(prev, selectedClip.id, sec)
+                                );
+                                showNotice(`Rate Stretched clip to ${sec}.0s`);
+                              }}
+                              className="px-1.5 py-0.5 rounded-[2px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-mono text-[var(--studio-ink)]"
+                            >
+                              {sec}s
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] text-[var(--studio-ink-muted)]">
+                          Time Interpolation
+                        </span>
+                        <select
+                          aria-label="Time interpolation mode"
+                          data-testid="speed-interpolation-select"
+                          value={speedInterpolation}
+                          onChange={(e) => {
+                            const val = e.target.value as SpeedInterpolationMode;
+                            setSpeedInterpolation(val);
+                            showNotice(`Time Interpolation: ${val.replace('-', ' ')}`);
+                          }}
+                          className="px-1.5 py-0.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10px] text-[var(--studio-ink)]"
+                        >
+                          <option value="frame-sampling">Frame Sampling</option>
+                          <option value="frame-blending">Frame Blending</option>
+                          <option value="optical-flow">Optical Flow (Smooth)</option>
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1">
+                        {SPEED_RAMP_PRESETS.slice(0, 4).map((ramp) => (
+                          <button
+                            key={ramp.id}
+                            type="button"
+                            onClick={() => {
+                              pushTimelineHistory(`Speed Ramp: ${ramp.label}`);
+                              updateSelectedClip((c) => ({ ...c, speed: ramp.speed }));
+                              setSpeedInterpolation(ramp.interpolation);
+                              showNotice(`Applied ${ramp.label} (${ramp.speed}× · ${ramp.interpolation})`);
+                            }}
+                            title={ramp.hint}
+                            className="px-2 py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] text-left truncate text-[var(--studio-ink-secondary)] hover:text-white"
+                          >
+                            {ramp.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Slip Content (Y) & Copy / Paste Clip Attributes */}
+                  <section
+                    data-testid="video-slip-and-attributes-panel"
+                    className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
+                        Slip (Y) &amp; Copy Attributes
+                      </h3>
+                      <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">
+                        {selectedClip.trimStartSec.toFixed(1)}s–{selectedClip.trimEndSec.toFixed(1)}s
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1">
+                      {[-0.5, -0.1, 0.1, 0.5].map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          data-testid={`slip-clip-${delta}`}
+                          onClick={() => {
+                            pushTimelineHistory(`Slip Clip ${delta > 0 ? `+${delta}s` : `${delta}s`}`);
+                            setClips((prev) => slipClipContent(prev, selectedClip.id, delta));
+                            showNotice(`Slipped source window ${delta > 0 ? `+${delta}s` : `${delta}s`} (duration locked)`);
+                          }}
+                          className="py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-mono text-[var(--studio-ink)]"
+                        >
+                          {delta > 0 ? `+${delta}s` : `${delta}s`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="pt-2 border-t border-[var(--studio-border)] space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="copy-clip-attributes-btn"
+                          onClick={() => {
+                            setCopiedAttrs(copyClipAttributes(selectedClip));
+                            showNotice(`Copied attributes from "${selectedClip.name}"`);
+                          }}
+                          className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink)]"
+                        >
+                          <Copy className="w-3 h-3 text-[#4da6ff]" aria-hidden="true" />
+                          <span>Copy Attributes</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="paste-clip-attributes-btn"
+                          disabled={!copiedAttrs}
+                          onClick={() => {
+                            if (!copiedAttrs) return;
+                            pushTimelineHistory('Paste Attributes');
+                            setClips((prev) =>
+                              pasteClipAttributes(prev, [selectedClip.id], copiedAttrs, pasteMask)
+                            );
+                            showNotice(`Pasted attributes from "${copiedAttrs.sourceClipName}"`);
+                          }}
+                          className="flex-1 py-1 px-2 rounded-[3px] bg-[#2680eb] hover:bg-[#3b91f5] text-white text-[10.5px] font-semibold disabled:opacity-35"
+                        >
+                          Paste to Clip
+                        </button>
+                      </div>
+
+                      {copiedAttrs && (
+                        <div className="space-y-1.5">
+                          <div className="grid grid-cols-2 gap-1 text-[10px] text-[var(--studio-ink-muted)]">
+                            {(
+                              [
+                                { key: 'speed', label: 'Speed & Reverse' },
+                                { key: 'audio', label: 'Gain & Fades' },
+                                { key: 'transitions', label: 'Transitions' },
+                                { key: 'vfx', label: 'VFX Stack' },
+                              ] as const
+                            ).map((item) => (
+                              <label key={item.key} className="inline-flex items-center gap-1.5 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={pasteMask[item.key]}
+                                  onChange={(e) =>
+                                    setPasteMask((prev) => ({ ...prev, [item.key]: e.target.checked }))
+                                  }
+                                  className="accent-[#2680eb]"
+                                />
+                                <span>{item.label}</span>
+                              </label>
+                            ))}
+                          </div>
+                          {clips.length > 1 && (
+                            <button
+                              type="button"
+                              data-testid="paste-attributes-all-btn"
+                              onClick={() => {
+                                pushTimelineHistory('Paste Attributes to All Clips');
+                                setClips((prev) =>
+                                  pasteClipAttributes(
+                                    prev,
+                                    prev.map((c) => c.id),
+                                    copiedAttrs,
+                                    pasteMask
+                                  )
+                                );
+                                showNotice(`Applied attributes to all ${clips.length} timeline clips`);
+                              }}
+                              className="w-full py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium text-[#4da6ff]"
+                            >
+                              Paste Attributes to All {clips.length} Clips
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </section>
 
@@ -6683,6 +7885,12 @@ export function VideoEditorModal({
                     }
                   />
                   {colorSubMenu === 'grade' && (
+                    <>
+                    <VideoColorWheelsPanel
+                      wheels={colorWheels}
+                      onChangeWheels={setColorWheels}
+                      onAutoBalanceColor={handleAutoBalanceColor}
+                    />
                     <section className="space-y-2 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                       <div className="flex items-center justify-between">
                         <h3 className="text-[11px] font-semibold text-[var(--studio-ink)]">
@@ -6732,6 +7940,16 @@ export function VideoEditorModal({
                         </label>
                       ))}
                     </section>
+                    </>
+                  )}
+
+                  {/* RGB Tone Curves & Secondary Color Finish */}
+                  {colorSubMenu === 'curves' && (
+                    <VideoToneCurvesPanel
+                      curves={toneCurves}
+                      onChangeCurves={setToneCurves}
+                      onNotify={showNotice}
+                    />
                   )}
 
                   {/* 40 Cinema Color Grades (Dedicated LUTs sub-tab) */}
@@ -6792,9 +8010,24 @@ export function VideoEditorModal({
                 </>
               )}
 
-              {/* TAB 3: TITLES & TRANSITIONS */}
-              {activeTab === 'titles' && (
+              {/* TAB 3: TITLES, ESSENTIAL GRAPHICS & CINEMA FRAME GUIDES */}
+              {activeTab === 'titles' && graphicsSubMenu === 'frame' && (
+                <VideoCinemaFramePanel
+                  settings={cinemaFrameOverlay}
+                  onChange={setCinemaFrameOverlay}
+                />
+              )}
+              {activeTab === 'titles' && graphicsSubMenu === 'titles' && (
                 <>
+                  <VideoEssentialGraphicsPanel
+                    onApplyTemplate={(tpl) => {
+                      setTitleOverlay((prev) => ({
+                        ...prev,
+                        ...tpl.patch,
+                      }));
+                      showNotice(`Applied graphic template: ${tpl.label}`);
+                    }}
+                  />
                   <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
@@ -7260,6 +8493,8 @@ export function VideoEditorModal({
                     </button>
                   </div>
                 </div>
+              )}
+                </>
               )}
             </div>
           </aside>

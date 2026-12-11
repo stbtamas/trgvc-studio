@@ -24,6 +24,7 @@ import {
   type AlbumMetadata,
   type AlbumTrackItem,
 } from '../utils/albumBatchEngine';
+import { buildFullAlbumCatalogCsv, type RawFileTagEntry } from '../utils/audioAlbumCreator';
 import { createZipBuffer, type ZipEntryInput } from '../utils/zipBuilder';
 
 export interface AlbumBatchRouteDeps {
@@ -284,23 +285,34 @@ function sanitizeIncomingTrack(raw: Partial<AlbumTrackItem>, fallbackName: strin
     coverArtOverrideUrl: null,
     coverArtOverrideName: null,
     metadata: {
-      title: sanitizeMetadataValue(rawMeta.title || fallbackName),
-      artist: sanitizeMetadataValue(rawMeta.artist || DEFAULT_ALBUM_METADATA.albumArtist),
-      album: sanitizeMetadataValue(rawMeta.album || DEFAULT_ALBUM_METADATA.albumTitle),
-      albumArtist: sanitizeMetadataValue(rawMeta.albumArtist || DEFAULT_ALBUM_METADATA.albumArtist),
+      title: sanitizeMetadataValue(rawMeta.title ?? fallbackName),
+      artist: sanitizeMetadataValue(rawMeta.artist ?? ''),
+      album: sanitizeMetadataValue(rawMeta.album ?? ''),
+      albumArtist: sanitizeMetadataValue(rawMeta.albumArtist ?? ''),
       trackNumber: Math.max(1, Math.min(999, Math.floor(Number(rawMeta.trackNumber ?? index + 1)))),
       trackTotal: Math.max(1, Math.min(999, Math.floor(Number(rawMeta.trackTotal ?? 1)))),
       discNumber: Math.max(1, Math.min(99, Math.floor(Number(rawMeta.discNumber ?? 1)))),
       discTotal: Math.max(1, Math.min(99, Math.floor(Number(rawMeta.discTotal ?? 1)))),
-      year: sanitizeMetadataValue(rawMeta.year || '2026', 16),
-      genre: sanitizeMetadataValue(rawMeta.genre || 'Electronic', 80),
-      composer: sanitizeMetadataValue(rawMeta.composer || '', 120),
-      publisher: sanitizeMetadataValue(rawMeta.publisher || '', 120),
-      isrc: sanitizeMetadataValue(rawMeta.isrc || '', 24),
+      year: sanitizeMetadataValue(rawMeta.year ?? '', 16),
+      genre: sanitizeMetadataValue(rawMeta.genre ?? '', 80),
+      composer: sanitizeMetadataValue(rawMeta.composer ?? '', 120),
+      lyricist: sanitizeMetadataValue(rawMeta.lyricist ?? '', 120),
+      producer: sanitizeMetadataValue(rawMeta.producer ?? '', 120),
+      featuredArtists: sanitizeMetadataValue(rawMeta.featuredArtists ?? '', 120),
+      language: sanitizeMetadataValue(rawMeta.language ?? '', 32),
+      upc: sanitizeMetadataValue(rawMeta.upc ?? '', 24),
+      catalogNumber: sanitizeMetadataValue(rawMeta.catalogNumber ?? '', 48),
+      pLine: sanitizeMetadataValue(rawMeta.pLine ?? '', 160),
+      explicitAdvisory:
+        rawMeta.explicitAdvisory === 'clean' || rawMeta.explicitAdvisory === 'explicit'
+          ? rawMeta.explicitAdvisory
+          : 'not-explicit',
+      publisher: sanitizeMetadataValue(rawMeta.publisher ?? '', 120),
+      isrc: sanitizeMetadataValue(rawMeta.isrc ?? '', 24),
       bpm: rawMeta.bpm ? Math.round(clampNum(Number(rawMeta.bpm), 30, 300, 120)) : null,
-      musicalKey: sanitizeMetadataValue(rawMeta.musicalKey || '', 24),
-      copyright: sanitizeMetadataValue(rawMeta.copyright || '', 160),
-      comment: sanitizeMetadataValue(rawMeta.comment || '', 240),
+      musicalKey: sanitizeMetadataValue(rawMeta.musicalKey ?? '', 24),
+      copyright: sanitizeMetadataValue(rawMeta.copyright ?? '', 160),
+      comment: sanitizeMetadataValue(rawMeta.comment ?? '', 240),
     },
     audioEdit: {
       ...DEFAULT_TRACK_AUDIO_EDIT,
@@ -375,6 +387,9 @@ function sanitizeExportOptions(raw: Partial<AlbumBatchExportOptions>): AlbumBatc
     fastStartMoov: raw.fastStartMoov !== false,
     twoPassVideo: Boolean(raw.twoPassVideo),
     stripSourceJunkTags: raw.stripSourceJunkTags !== false,
+    stripEncoderAndChapters: raw.stripEncoderAndChapters !== false,
+    stripCoverArtExif: raw.stripCoverArtExif !== false,
+    includeCatalogCsv: raw.includeCatalogCsv !== false,
   };
 }
 
@@ -391,7 +406,11 @@ async function processSingleBatchMedia(
   const safeName = sanitizeFilenameSegment(outputFilename, `output.${spec.ext}`);
   const outputPath = assertInsideDir(workDir, path.join(workDir, safeName));
   const metaArgs = buildAlbumTrackFfmpegMetadataArgs(item);
-  const stripMapArgs = options.stripSourceJunkTags ? ['-map_metadata', '-1'] : [];
+  const stripMapArgs = options.stripSourceJunkTags
+    ? options.stripEncoderAndChapters !== false
+      ? ['-map_metadata', '-1', '-map_chapters', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact']
+      : ['-map_metadata', '-1', '-map_chapters', '-1']
+    : [];
   const trimDur = Math.max(0.2, Number((item.trimEndSec - item.trimStartSec).toFixed(3)));
   const trimArgs =
     item.kind === 'image'
@@ -562,6 +581,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
           let height: number | undefined;
           let codec = '';
           const tags: Record<string, string> = {};
+          const rawTagEntries: RawFileTagEntry[] = [];
 
           if (probe.code === 0 && probe.stdout) {
             try {
@@ -573,6 +593,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
                   width?: number;
                   height?: number;
                   duration?: string;
+                  tags?: Record<string, string>;
                 }>;
               };
               const fmtDur = Number(parsed.format?.duration ?? 0);
@@ -594,7 +615,20 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
               }
               const rawTags = parsed.format?.tags ?? {};
               for (const [k, v] of Object.entries(rawTags)) {
-                tags[k.toLowerCase()] = sanitizeMetadataValue(v, 200);
+                const cleanVal = sanitizeMetadataValue(v, 240);
+                tags[k.toLowerCase()] = cleanVal;
+                if (cleanVal) {
+                  rawTagEntries.push({ scope: 'format', key: k, value: cleanVal });
+                }
+              }
+              for (const stream of streams) {
+                const sTags = stream.tags ?? {};
+                for (const [k, v] of Object.entries(sTags)) {
+                  const cleanVal = sanitizeMetadataValue(v, 240);
+                  if (cleanVal) {
+                    rawTagEntries.push({ scope: 'stream', key: k, value: cleanVal });
+                  }
+                }
               }
             } catch {
               // fallback to defaults
@@ -608,6 +642,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
             width,
             height,
             codec,
+            rawTags: rawTagEntries,
             tags: {
               title: tags.title || '',
               artist: tags.artist || '',
@@ -684,17 +719,42 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
         const albumMeta: AlbumMetadata = {
           ...DEFAULT_ALBUM_METADATA,
           ...(parsedManifest.albumMeta ?? {}),
-          albumTitle: sanitizeMetadataValue(
-            parsedManifest.albumMeta?.albumTitle || DEFAULT_ALBUM_METADATA.albumTitle,
-            140
-          ),
-          albumArtist: sanitizeMetadataValue(
-            parsedManifest.albumMeta?.albumArtist || DEFAULT_ALBUM_METADATA.albumArtist,
-            120
-          ),
+          albumTitle: sanitizeMetadataValue(parsedManifest.albumMeta?.albumTitle ?? '', 140),
+          albumArtist: sanitizeMetadataValue(parsedManifest.albumMeta?.albumArtist ?? '', 120),
+          comment: sanitizeMetadataValue(parsedManifest.albumMeta?.comment ?? '', 240),
         };
         const exportOptions = sanitizeExportOptions(parsedManifest.exportOptions ?? {});
         const responseMode = parsedManifest.mode === 'single' ? 'single' : 'zip';
+
+        // Strip EXIF & AI metadata from album cover art before embedding or bundling
+        let effectiveCoverPath: string | null = coverFile?.path ?? null;
+        if (coverFile && exportOptions.stripCoverArtExif !== false) {
+          const cleanedCoverPath = assertInsideDir(workDir, path.join(workDir, 'clean_cover.jpg'));
+          const coverCleanRes = await runSpawnCapture(
+            ffmpegBin,
+            [
+              '-y',
+              '-hide_banner',
+              '-loglevel',
+              'error',
+              '-i',
+              coverFile.path,
+              '-frames:v',
+              '1',
+              '-map_metadata',
+              '-1',
+              '-fflags',
+              '+bitexact',
+              '-q:v',
+              '2',
+              cleanedCoverPath,
+            ],
+            30_000
+          );
+          if (coverCleanRes.code === 0) {
+            effectiveCoverPath = cleanedCoverPath;
+          }
+        }
 
         const sanitizedItems = mediaFiles.map((file, idx) =>
           sanitizeIncomingTrack(parsedManifest.items?.[idx] ?? {}, file.originalname, idx)
@@ -716,7 +776,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
           const rendered = await processSingleBatchMedia(
             ffmpegBin,
             mediaFiles[0].path,
-            coverFile?.path ?? null,
+            effectiveCoverPath,
             sanitizedItems[0],
             exportOptions,
             workDir,
@@ -754,7 +814,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
             processSingleBatchMedia(
               ffmpegBin,
               file.path,
-              coverFile?.path ?? null,
+              effectiveCoverPath,
               sanitizedItems[idx],
               exportOptions,
               workDir,
@@ -768,9 +828,12 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
           zipEntries.push({ name: rendered.outName, data });
         }
 
-        if (coverFile && exportOptions.embedCoverArt) {
-          const coverBytes = await fs.promises.readFile(coverFile.path);
-          const coverExt = sanitizeFilenameSegment(path.extname(coverFile.originalname).slice(1) || 'png', 'png');
+        if (effectiveCoverPath && exportOptions.embedCoverArt) {
+          const coverBytes = await fs.promises.readFile(effectiveCoverPath);
+          const coverExt =
+            effectiveCoverPath.endsWith('.jpg')
+              ? 'jpg'
+              : sanitizeFilenameSegment(path.extname(coverFile?.originalname || '.png').slice(1) || 'png', 'png');
           zipEntries.push({ name: `Cover.${coverExt}`, data: coverBytes });
         }
 
@@ -788,11 +851,23 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
           });
         }
 
+        if (exportOptions.includeCatalogCsv !== false) {
+          zipEntries.push({
+            name: 'album-catalog.csv',
+            data: Buffer.from(buildFullAlbumCatalogCsv(albumMeta, sanitizedItems), 'utf8'),
+          });
+        }
+
         if (exportOptions.includeManifestJson) {
           const manifestJson = JSON.stringify(
             {
               studio: 'TRGVC Studio',
               exportedAt: new Date().toISOString(),
+              scrubReport: {
+                strippedSourceMetadata: exportOptions.stripSourceJunkTags,
+                strippedEncoderAndChapters: exportOptions.stripEncoderAndChapters !== false,
+                strippedCoverArtExif: Boolean(effectiveCoverPath && exportOptions.stripCoverArtExif !== false),
+              },
               album: albumMeta,
               exportOptions,
               tracks: sanitizedItems.map((it, idx) => ({
@@ -802,7 +877,6 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
                 trimEndSec: it.trimEndSec,
                 metadata: it.metadata,
                 audioEdit: it.audioEdit,
-                videoEdit: it.videoEdit,
               })),
             },
             null,

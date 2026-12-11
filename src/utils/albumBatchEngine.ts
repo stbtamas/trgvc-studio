@@ -51,6 +51,14 @@ export interface TrackMetadata {
   musicalKey: string;
   copyright: string;
   comment: string;
+  featuredArtists?: string;
+  lyricist?: string;
+  producer?: string;
+  language?: string;
+  upc?: string;
+  catalogNumber?: string;
+  pLine?: string;
+  explicitAdvisory?: 'not-explicit' | 'clean' | 'explicit';
 }
 
 export interface TrackAudioEditSettings {
@@ -135,6 +143,9 @@ export interface AlbumBatchExportOptions {
   fastStartMoov: boolean;
   twoPassVideo: boolean;
   stripSourceJunkTags: boolean;
+  stripEncoderAndChapters?: boolean;
+  stripCoverArtExif?: boolean;
+  includeCatalogCsv?: boolean;
 }
 
 export interface AlbumFormatSpec {
@@ -323,6 +334,9 @@ export const DEFAULT_ALBUM_EXPORT_OPTIONS: AlbumBatchExportOptions = {
   fastStartMoov: true,
   twoPassVideo: false,
   stripSourceJunkTags: true,
+  stripEncoderAndChapters: true,
+  stripCoverArtExif: true,
+  includeCatalogCsv: true,
 };
 
 export function clampNum(value: number, min: number, max: number, fallback: number): number {
@@ -641,9 +655,13 @@ export function resolveTrackOutputFormat(
 
 export function buildAlbumTrackFfmpegMetadataArgs(item: AlbumTrackItem): string[] {
   const m = item.metadata;
+  const fullArtist =
+    m.featuredArtists && m.featuredArtists.trim()
+      ? `${sanitizeMetadataValue(m.artist)} feat. ${sanitizeMetadataValue(m.featuredArtists)}`
+      : sanitizeMetadataValue(m.artist);
   const pairs: Array<[string, string]> = [
     ['title', sanitizeMetadataValue(m.title)],
-    ['artist', sanitizeMetadataValue(m.artist)],
+    ['artist', fullArtist],
     ['album', sanitizeMetadataValue(m.album)],
     ['album_artist', sanitizeMetadataValue(m.albumArtist)],
     ['track', `${Math.max(1, Math.floor(m.trackNumber || 1))}/${Math.max(1, Math.floor(m.trackTotal || 1))}`],
@@ -651,9 +669,14 @@ export function buildAlbumTrackFfmpegMetadataArgs(item: AlbumTrackItem): string[
     ['date', sanitizeMetadataValue(m.year, 16)],
     ['genre', sanitizeMetadataValue(m.genre, 80)],
     ['composer', sanitizeMetadataValue(m.composer, 120)],
+    ['lyricist', sanitizeMetadataValue(m.lyricist || '', 120)],
+    ['producer', sanitizeMetadataValue(m.producer || '', 120)],
     ['publisher', sanitizeMetadataValue(m.publisher, 120)],
     ['copyright', sanitizeMetadataValue(m.copyright, 160)],
     ['comment', sanitizeMetadataValue(m.comment, 240)],
+    ['language', sanitizeMetadataValue(m.language || '', 32)],
+    ['UPC', sanitizeMetadataValue(m.upc || '', 24)],
+    ['CATALOGNUMBER', sanitizeMetadataValue(m.catalogNumber || '', 48)],
     ['TBPM', m.bpm && Number.isFinite(m.bpm) ? String(Math.round(clampNum(m.bpm, 30, 300, 120))) : ''],
     ['TKEY', sanitizeMetadataValue(m.musicalKey, 24)],
     ['TSRC', sanitizeMetadataValue(m.isrc, 24)],

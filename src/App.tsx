@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Clapperboard, Download, FileText, Loader2, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { AudioMasteringWorkspace } from './components/AudioMasteringWorkspace';
+import { createDemoStudioAudioWavBytes } from './utils/studioCrossSuitePro';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { ExportModal } from './components/ExportModal';
 import { InspectorSidebar } from './components/InspectorSidebar';
@@ -4223,6 +4224,9 @@ export default function App() {
     setIsExportOpen(false);
   }, [setActiveSection, setIsAiStudioOpen, setIsExportOpen, setIsVideoEditorOpen, setShowHomeLauncher]);
 
+  const [audioInitialMenu, setAudioInitialMenu] = useState<'mastering' | 'album'>('mastering');
+  const [audioInitialMenuRequestKey, setAudioInitialMenuRequestKey] = useState<number>(0);
+
   const handleLaunchFromHome = useCallback(
     (target: StudioLaunchTarget) => {
       if (target.section !== 'export') {
@@ -4230,7 +4234,10 @@ export default function App() {
       }
       setShowHomeLauncher(false);
       setActiveSection(target.section);
-      if (target.section === 'video') {
+      if (target.section === 'audio') {
+        setAudioInitialMenu(target.initialMenu ?? 'mastering');
+        setAudioInitialMenuRequestKey((k) => k + 1);
+      } else if (target.section === 'video') {
         setVideoSubMode(target.videoSubMode);
         if (target.aspectRatio) {
           setConfig((prev) => ({ ...prev, aspectRatio: target.aspectRatio! }));
@@ -4776,6 +4783,8 @@ export default function App() {
           {!showHomeLauncher && activeSection === 'audio' && (
             <div className="flex-1 min-w-0 min-h-0 flex">
               <AudioMasteringWorkspace
+                initialMenuSection={audioInitialMenu}
+                initialMenuRequestKey={audioInitialMenuRequestKey}
                 config={config}
                 hasAudio={Boolean(audioBlob)}
                 hasLyrics={cues.length > 0}
@@ -4796,6 +4805,18 @@ export default function App() {
                 subscribeBeatMetrics={subscribeBeatMetrics}
                 onUpdateConfig={(patch) => updateConfigWithHistory(patch)}
                 onTriggerUploadAudio={() => globalAudioUploadRef.current?.click()}
+                onLoadDemoAudio={() => {
+                  const wavBytes = createDemoStudioAudioWavBytes(10, 22050);
+                  const demoFile = new File(
+                    [wavBytes.buffer as ArrayBuffer],
+                    'TRGVC-Studio-Demo-120BPM.wav',
+                    { type: 'audio/wav' }
+                  );
+                  void handleUploadFile(demoFile);
+                }}
+                onLoadAudioFileToMastering={(file) => {
+                  void handleUploadFile(file);
+                }}
                 onTogglePlay={() => void handleTogglePlay()}
                 onSeek={handleSeek}
                 onToggleMute={handleToggleMute}

@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
+import { AiPromptTemplatesBar } from './ai/AiPromptTemplatesBar';
 import type { LyricCue } from '../types';
 import {
   base64ToBlob,
@@ -1483,6 +1484,11 @@ export function AIStudioSuiteModal({
                         placeholder="Describe genre, BPM, instruments, vocals/instrumental, and mood..."
                         className="w-full px-3 py-2.5 text-xs leading-relaxed rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] focus:outline-none focus:border-[var(--studio-accent)] resize-none"
                       />
+                      <AiPromptTemplatesBar
+                        category="music"
+                        currentPrompt={musicPrompt}
+                        onUpdatePrompt={setMusicPrompt}
+                      />
                     </div>
 
                     {/* Quick Starter Prompts */}
@@ -1974,6 +1980,11 @@ export function AIStudioSuiteModal({
                         placeholder="Describe subject movement, lighting, camera motion, and atmosphere..."
                         className="w-full px-3 py-2 text-xs leading-relaxed rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] focus:outline-none focus:border-[var(--studio-accent)] resize-none"
                       />
+                      <AiPromptTemplatesBar
+                        category="video"
+                        currentPrompt={videoPrompt}
+                        onUpdatePrompt={setVideoPrompt}
+                      />
                     </div>
 
                     <div className="grid grid-cols-3 gap-2">
@@ -2438,6 +2449,11 @@ export function AIStudioSuiteModal({
                             : 'Describe the cover art, lighting, texture, and composition...'
                         }
                         className="w-full px-3 py-2 text-xs leading-relaxed rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] focus:outline-none focus:border-[var(--studio-accent)] resize-none"
+                      />
+                      <AiPromptTemplatesBar
+                        category="image"
+                        currentPrompt={imagePrompt}
+                        onUpdatePrompt={setImagePrompt}
                       />
                     </div>
 

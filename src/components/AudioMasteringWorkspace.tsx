@@ -29,8 +29,16 @@ import {
   DEFAULT_STUDIO_PANEL_LAYOUT,
   PANEL_LAYOUT_RESET_EVENT,
 } from '../utils/panelLayout';
+import { AudioGenreMasterPanel } from './audio/AudioGenreMasterPanel';
+import { AudioAlbumCreatorPanel } from './audio/AudioAlbumCreatorPanel';
+import { AudioMasteringAdvisorBar } from './audio/AudioMasteringAdvisorBar';
+import {
+  applyAudioGenrePreset,
+  type AudioGenrePresetId,
+} from '../utils/studioCrossSuitePro';
+import { DEFAULT_AUDIO_MASTER } from '../utils/audioMaster';
 
-export type AudioStudioMenuSectionId = 'mastering' | 'trim' | 'metadata';
+export type AudioStudioMenuSectionId = 'mastering' | 'album' | 'presets' | 'trim' | 'metadata';
 
 export interface AudioMasteringWorkspaceProps {
   config: VisualizerConfig;
@@ -55,6 +63,8 @@ export interface AudioMasteringWorkspaceProps {
   subscribeBeatMetrics: (listener: (metrics: AudioMetrics) => void) => () => void;
   onUpdateConfig: (patch: Partial<VisualizerConfig>) => void;
   onTriggerUploadAudio: () => void;
+  onLoadDemoAudio?: () => void;
+  onLoadAudioFileToMastering?: (file: File) => void;
   onTogglePlay: () => void;
   onSeek: (timeSec: number) => void;
   onToggleMute: () => void;
@@ -64,6 +74,8 @@ export interface AudioMasteringWorkspaceProps {
   onOpenAlbumBatch: () => void;
   onSendToVideoVisualizer: () => void;
   lyricsPanelSlot: ReactNode;
+  initialMenuSection?: AudioStudioMenuSectionId;
+  initialMenuRequestKey?: number;
 }
 
 /**
@@ -91,6 +103,8 @@ export function AudioMasteringWorkspace({
   subscribeBeatMetrics,
   onUpdateConfig,
   onTriggerUploadAudio,
+  onLoadDemoAudio,
+  onLoadAudioFileToMastering,
   onTogglePlay,
   onSeek,
   onToggleMute,
@@ -100,8 +114,18 @@ export function AudioMasteringWorkspace({
   onOpenAlbumBatch,
   onSendToVideoVisualizer,
   lyricsPanelSlot,
+  initialMenuSection,
+  initialMenuRequestKey,
 }: AudioMasteringWorkspaceProps) {
-  const [activeMenu, setActiveMenu] = useState<AudioStudioMenuSectionId>('mastering');
+  const [activeMenu, setActiveMenu] = useState<AudioStudioMenuSectionId>(
+    initialMenuSection ?? 'mastering'
+  );
+  useEffect(() => {
+    if (initialMenuSection) {
+      setActiveMenu(initialMenuSection);
+    }
+  }, [initialMenuSection, initialMenuRequestKey]);
+  const [activeGenreId, setActiveGenreId] = useState<AudioGenrePresetId | null>(null);
   const [rightLyricsPx, setRightLyricsPx] = useState<number>(
     DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx
   );
@@ -142,7 +166,7 @@ export function AudioMasteringWorkspace({
     musicalKey: keyLabel || '',
   });
 
-  const showResizableDeck = activeMenu !== 'metadata' && hasAudio;
+  const showResizableDeck = activeMenu !== 'metadata' && activeMenu !== 'album' && hasAudio;
 
   return (
     <div
@@ -169,6 +193,8 @@ export function AudioMasteringWorkspace({
               {(
                 [
                   { id: 'mastering', label: 'Mastering', icon: Sliders },
+                  { id: 'album', label: 'Album Creator', icon: Disc3 },
+                  { id: 'presets', label: 'Genre & Targets', icon: Music2 },
                   { id: 'trim', label: 'Trim & Loops', icon: Scissors },
                   { id: 'metadata', label: 'Release Metadata', icon: FileBadge2 },
                 ] as const
@@ -202,6 +228,25 @@ export function AudioMasteringWorkspace({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="audio-master-bypass-btn"
+              onClick={() => {
+                const cur = config.audioMaster ?? DEFAULT_AUDIO_MASTER;
+                onUpdateConfig({
+                  audioMaster: { ...cur, bypass: !cur.bypass },
+                });
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                config.audioMaster?.bypass
+                  ? 'bg-amber-500/15 border-amber-400/60 text-amber-300'
+                  : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
+              }`}
+              title="Compare dry original audio against your active mastering chain"
+            >
+              <span>{config.audioMaster?.bypass ? 'Dry Bypass' : 'Master ON'}</span>
+            </button>
+
             <button
               type="button"
               onClick={onTriggerUploadAudio}
@@ -481,7 +526,7 @@ export function AudioMasteringWorkspace({
             showResizableDeck ? 'pt-3' : ''
           } space-y-5`}
         >
-          {activeMenu !== 'metadata' && !hasAudio && (
+          {activeMenu !== 'metadata' && activeMenu !== 'album' && !hasAudio && (
             <div className="space-y-0">
               <div
                 data-testid="audio-studio-empty-state"
@@ -496,7 +541,7 @@ export function AudioMasteringWorkspace({
                     Import an audio track to begin mastering
                   </h2>
                   <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Drop an MP3, WAV, FLAC, M4A, or OGG file anywhere, or browse from your computer to adjust EQ, compression, official release metadata, and full-song lyrics.
+                    Drop an MP3, WAV, FLAC, M4A, or OGG file anywhere, or open Album Creator to import a full album, scrub existing AI/software metadata, and export clean tagged masters.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -508,6 +553,26 @@ export function AudioMasteringWorkspace({
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Import Audio File</span>
                   </button>
+                  <button
+                    type="button"
+                    data-testid="audio-empty-open-album-btn"
+                    onClick={() => setActiveMenu('album')}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                  >
+                    <Disc3 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                    <span>Open Album Creator</span>
+                  </button>
+                  {onLoadDemoAudio && (
+                    <button
+                      type="button"
+                      data-testid="audio-load-demo-btn"
+                      onClick={onLoadDemoAudio}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                    >
+                      <Music2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                      <span>Load Demo Track</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveMenu('metadata')}
@@ -561,12 +626,61 @@ export function AudioMasteringWorkspace({
                   Release Metadata →
                 </button>
               </div>
+              <AudioMasteringAdvisorBar
+                audioMaster={config.audioMaster ?? DEFAULT_AUDIO_MASTER}
+                durationSec={duration}
+                onApplySafeMasteringFix={(patch) => {
+                  const cur = config.audioMaster ?? DEFAULT_AUDIO_MASTER;
+                  onUpdateConfig({
+                    audioMaster: {
+                      ...cur,
+                      ...patch,
+                    },
+                  });
+                }}
+              />
               <AudioMasteringSection
                 audioMaster={config.audioMaster}
                 onUpdateConfig={onUpdateConfig}
                 showExtendedDsp
               />
             </section>
+          )}
+
+          {/* SECTION 1A: DEDICATED ALBUM CREATOR & DEEP METADATA SCRUBBER (mounted persistently so switching to Mastering keeps album tracks) */}
+          <div className={activeMenu === 'album' ? 'block' : 'hidden'}>
+            <AudioAlbumCreatorPanel
+              onSendTrackToMastering={
+                onLoadAudioFileToMastering
+                  ? (file) => {
+                      onLoadAudioFileToMastering(file);
+                      setActiveMenu('mastering');
+                    }
+                  : undefined
+              }
+            />
+          </div>
+
+          {/* SECTION 1B: GENRE MASTERING CHAINS & STREAMING LOUDNESS PREVIEW */}
+          {activeMenu === 'presets' && (
+            <AudioGenreMasterPanel
+              audioMaster={config.audioMaster ?? DEFAULT_AUDIO_MASTER}
+              activeGenreId={activeGenreId}
+              onApplyGenre={(presetId) => {
+                setActiveGenreId(presetId);
+                const cur = config.audioMaster ?? DEFAULT_AUDIO_MASTER;
+                onUpdateConfig({
+                  audioMaster: applyAudioGenrePreset(cur, presetId),
+                });
+              }}
+              onResetTransparent={() => {
+                setActiveGenreId('transparent');
+                const cur = config.audioMaster ?? DEFAULT_AUDIO_MASTER;
+                onUpdateConfig({
+                  audioMaster: applyAudioGenrePreset(cur, 'transparent'),
+                });
+              }}
+            />
           )}
 
           {/* SECTION 2: TRIM, LOOPS & VISUALIZER HANDOFF */}
@@ -634,34 +748,38 @@ export function AudioMasteringWorkspace({
         </div>
       </div>
 
-      <PanelResizeHandle
-        orientation="vertical"
-        ariaLabel="Resize audio workstation and synced lyrics panel"
-        testId="audio-resize-lyrics"
-        valueNow={rightLyricsPx}
-        valueMin={240}
-        valueMax={600}
-        onDragStart={() => {
-          lyricsDragStartRef.current = rightLyricsPx;
-        }}
-        onDragDelta={(deltaPx) => {
-          setRightLyricsPx(applyPaneDelta(lyricsDragStartRef.current, deltaPx, -1, 240, 600));
-        }}
-        onReset={() => setRightLyricsPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx)}
-        onKeyboardStep={(stepPx) =>
-          setRightLyricsPx((prev) => applyPaneDelta(prev, stepPx, -1, 240, 600))
-        }
-        className="hidden lg:flex"
-      />
+      {activeMenu !== 'album' && (
+        <>
+          <PanelResizeHandle
+            orientation="vertical"
+            ariaLabel="Resize audio workstation and synced lyrics panel"
+            testId="audio-resize-lyrics"
+            valueNow={rightLyricsPx}
+            valueMin={240}
+            valueMax={600}
+            onDragStart={() => {
+              lyricsDragStartRef.current = rightLyricsPx;
+            }}
+            onDragDelta={(deltaPx) => {
+              setRightLyricsPx(applyPaneDelta(lyricsDragStartRef.current, deltaPx, -1, 240, 600));
+            }}
+            onReset={() => setRightLyricsPx(DEFAULT_STUDIO_PANEL_LAYOUT.audioRightLyricsPx)}
+            onKeyboardStep={(stepPx) =>
+              setRightLyricsPx((prev) => applyPaneDelta(prev, stepPx, -1, 240, 600))
+            }
+            className="hidden lg:flex"
+          />
 
-      {/* RIGHT COLUMN: Essential Lyrics & Full-Song AI Transcription */}
-      <div
-        data-testid="audio-lyrics-pane"
-        style={{ '--audio-right-px': `${rightLyricsPx}px` } as React.CSSProperties}
-        className="w-full lg:w-[var(--audio-right-px)] shrink-0 min-h-0 flex flex-col"
-      >
-        {lyricsPanelSlot}
-      </div>
+          {/* RIGHT COLUMN: Essential Lyrics & Full-Song Transcription */}
+          <div
+            data-testid="audio-lyrics-pane"
+            style={{ '--audio-right-px': `${rightLyricsPx}px` } as React.CSSProperties}
+            className="w-full lg:w-[var(--audio-right-px)] shrink-0 min-h-0 flex flex-col"
+          >
+            {lyricsPanelSlot}
+          </div>
+        </>
+      )}
     </div>
   );
 }

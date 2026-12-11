@@ -45,6 +45,15 @@ import {
   type PhotoEditSnapshot,
 } from '../utils/proEditEngine';
 import { StudioModuleIcon } from './StudioModuleIcon';
+import { PhotoSmartFinishPanel } from './picture-editor/PhotoSmartFinishPanel';
+import {
+  PhotoColorSplitTonePanel,
+  PhotoDeliverySizesPanel,
+} from './picture-editor/PhotoColorSplitTonePanel';
+import {
+  computeAutoPhotoDevelopPatch,
+  type PhotoSmartRecipeId,
+} from '../utils/studioCrossSuitePro';
 import {
   applyLocalSuperResSharpenRgba,
   applyPhotoPresetWithStrength,
@@ -1041,6 +1050,7 @@ export function PictureEditorWorkspace({
   const [activeTool, setActiveTool] = useState<PhotoshopToolId>('move');
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('develop');
   const [presetCategory, setPresetCategory] = useState<PhotoPresetCategory | 'all'>('all');
+  const [activeSmartRecipeId, setActiveSmartRecipeId] = useState<PhotoSmartRecipeId | null>(null);
 
   const [selectedLayerRef, setSelectedLayerRef] = useState<{
     kind: 'text' | 'shape';
@@ -3544,15 +3554,92 @@ export function PictureEditorWorkspace({
                   Drop PNG, JPG, WebP, or AVIF images here or import from your computer to start editing.
                 </p>
               </div>
-              <button
-                type="button"
-                data-testid="picture-empty-import-btn"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
-              >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Import Photos</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  data-testid="picture-empty-import-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Import Photos</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="picture-load-demo-btn"
+                  onClick={() => {
+                    const c = document.createElement('canvas');
+                    c.width = 1600;
+                    c.height = 1066;
+                    const ctx = c.getContext('2d');
+                    if (!ctx) return;
+                    // Rich golden-hour coastal horizon studio test photograph
+                    const sky = ctx.createLinearGradient(0, 0, 0, 680);
+                    sky.addColorStop(0, '#0f1b3d');
+                    sky.addColorStop(0.45, '#3b4c80');
+                    sky.addColorStop(0.78, '#d97757');
+                    sky.addColorStop(1, '#fbbf67');
+                    ctx.fillStyle = sky;
+                    ctx.fillRect(0, 0, 1600, 1066);
+
+                    // Glowing sun disc
+                    const sun = ctx.createRadialGradient(1080, 560, 18, 1080, 560, 290);
+                    sun.addColorStop(0, 'rgba(255,248,225,0.98)');
+                    sun.addColorStop(0.32, 'rgba(253,186,116,0.55)');
+                    sun.addColorStop(1, 'rgba(251,146,60,0)');
+                    ctx.fillStyle = sun;
+                    ctx.fillRect(760, 240, 640, 640);
+
+                    // Distant mountain ridge silhouette
+                    ctx.fillStyle = '#252846';
+                    ctx.beginPath();
+                    ctx.moveTo(0, 670);
+                    ctx.lineTo(240, 530);
+                    ctx.lineTo(520, 615);
+                    ctx.lineTo(840, 490);
+                    ctx.lineTo(1210, 600);
+                    ctx.lineTo(1600, 520);
+                    ctx.lineTo(1600, 720);
+                    ctx.lineTo(0, 720);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    // Reflective ocean water plane
+                    const sea = ctx.createLinearGradient(0, 660, 0, 1066);
+                    sea.addColorStop(0, '#1e2742');
+                    sea.addColorStop(0.5, '#152038');
+                    sea.addColorStop(1, '#0b101e');
+                    ctx.fillStyle = sea;
+                    ctx.fillRect(0, 665, 1600, 401);
+
+                    // Warm sun shimmer on water
+                    for (let i = 0; i < 28; i++) {
+                      const y = 680 + i * 13;
+                      const w = Math.max(36, 260 - i * 6);
+                      ctx.fillStyle = `rgba(254, 215, 140, ${(0.42 - i * 0.012).toFixed(3)})`;
+                      ctx.fillRect(1080 - w / 2, y, w, 4);
+                    }
+
+                    // Foreground minimalist architectural pier
+                    ctx.fillStyle = '#0c0f18';
+                    ctx.fillRect(0, 860, 620, 206);
+                    ctx.fillStyle = '#38bdf8';
+                    ctx.fillRect(140, 860, 380, 4);
+
+                    c.toBlob((blob) => {
+                      if (!blob) return;
+                      const file = new File([blob], 'TRGVC-Sample-Golden-Horizon.png', {
+                        type: 'image/png',
+                      });
+                      void handleImportFiles([file]);
+                    }, 'image/png');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] text-xs font-medium transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                  <span>Load Sample Photo</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -4090,6 +4177,11 @@ export function PictureEditorWorkspace({
                   onChange={(hueShiftDeg) => updateActiveSettings({ hueShiftDeg })}
                 />
               </div>
+
+              <PhotoColorSplitTonePanel
+                settings={settings}
+                onApplyPatch={(patch, label) => updateActiveSettings(patch, label)}
+              />
 
               {/* RGB Color Balance */}
               <div className="pt-3 border-t border-[var(--studio-border)] space-y-2.5">
@@ -4674,6 +4766,25 @@ export function PictureEditorWorkspace({
 
           {inspectorTab === 'looks' && (
             <>
+              <PhotoSmartFinishPanel
+                activeCropAspect={settings.cropAspect}
+                activeRecipeId={activeSmartRecipeId}
+                onApplyAutoTone={() => {
+                  const patch = computeAutoPhotoDevelopPatch(histogram);
+                  setActiveSmartRecipeId(null);
+                  updateActiveSettings((cur) => ({ ...cur, ...patch }), 'Smart Auto Tone');
+                  onNotify?.('Applied Smart Auto Tone & Exposure Balance');
+                }}
+                onApplyRecipe={(recipe) => {
+                  setActiveSmartRecipeId(recipe.id);
+                  updateActiveSettings((cur) => ({ ...cur, ...recipe.patch }), `Look: ${recipe.label}`);
+                  onNotify?.(`Applied Smart Finish look: ${recipe.label}`);
+                }}
+                onSelectAspect={(aspect) => {
+                  updateActiveSettings((cur) => ({ ...cur, cropAspect: aspect }), `Crop ${aspect}`);
+                  onNotify?.(`Frame aspect set to ${aspect === 'free' ? 'Original' : aspect}`);
+                }}
+              />
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
@@ -4853,17 +4964,26 @@ export function PictureEditorWorkspace({
           )}
 
           {inspectorTab === 'resize' && activePhoto && (
-            <PictureResizeUpscalePanel
-              width={activePhoto.width}
-              height={activePhoto.height}
-              isAiUpscaling={isAiUpscaling}
-              aiUpscaleError={aiUpscaleError}
-              onApplyImageResize={handleApplyImageResize}
-              onApplyCanvasResize={handleApplyCanvasResize}
-              onRunLocalSuperRes={handleRunLocalSuperRes}
-              onRunLocalTargetUpscale={handleRunLocalTargetUpscale}
-              onRunGeminiAiUpscale={handleRunGeminiAiUpscale}
-            />
+            <>
+              <PictureResizeUpscalePanel
+                width={activePhoto.width}
+                height={activePhoto.height}
+                isAiUpscaling={isAiUpscaling}
+                aiUpscaleError={aiUpscaleError}
+                onApplyImageResize={handleApplyImageResize}
+                onApplyCanvasResize={handleApplyCanvasResize}
+                onRunLocalSuperRes={handleRunLocalSuperRes}
+                onRunLocalTargetUpscale={handleRunLocalTargetUpscale}
+                onRunGeminiAiUpscale={handleRunGeminiAiUpscale}
+              />
+              <PhotoDeliverySizesPanel
+                currentWidth={activePhoto.width}
+                currentHeight={activePhoto.height}
+                onApplyTargetSize={(w, h) => {
+                  handleApplyImageResize(w, h, 'high', 'cover');
+                }}
+              />
+            </>
           )}
 
           {/* Pinned Quick Export CTA at bottom of inspector */}

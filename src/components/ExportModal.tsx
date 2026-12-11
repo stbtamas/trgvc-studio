@@ -29,6 +29,7 @@ import { ASPECT_RATIOS, VISUALIZER_TEMPLATES } from '../constants/presets';
 import { ExportFormatPanel } from './export-modal/ExportFormatPanel';
 import { MemoryGuardPanel } from './export-modal/MemoryGuardPanel';
 import { ExportDeliveryOptimizerCard } from './export-modal/ExportDeliveryOptimizerCard';
+import { ExportSpecComplianceBar } from './export-modal/ExportSpecComplianceBar';
 import { StillFrameExportView } from './export-modal/StillFrameExportView';
 import { StudioModuleIcon } from './StudioModuleIcon';
 import {
@@ -3532,6 +3533,29 @@ export function ExportModal({
           />
         ) : (
         <>
+        <ExportSpecComplianceBar
+          isAudioOnly={isAudioOnly}
+          resolution={exportResolution}
+          aspectRatio={config.aspectRatio}
+          fps={exportFps}
+          audioFormat={audioFormat}
+          disabled={isBusy}
+          onApplyProfile={(profile) => {
+            if (profile.streamMode === 'audio-only') {
+              setStreamMode('audio-only');
+              setActiveTab('audio-master');
+              if (profile.audioFormat) {
+                setAudioFormat(profile.audioFormat);
+              }
+            } else {
+              setStreamMode('both');
+              setActiveTab('visualizer');
+              if (profile.aspectRatio) onChangeAspectRatio?.(profile.aspectRatio);
+              if (profile.resolution) onChangeResolution(profile.resolution);
+              if (profile.fps) onChangeFps(profile.fps);
+            }
+          }}
+        />
         {/* WIDE 3-COLUMN UNIFIED STUDIO BODY (Visualizer Video & Audio Master) */}
         <div
           data-testid="export-wide-grid"

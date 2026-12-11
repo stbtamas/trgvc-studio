@@ -36,9 +36,10 @@ import {
 import type { AuthModalMode } from './AuthModal';
 import { StudioModuleIcon, type StudioModuleIconKind } from './StudioModuleIcon';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
+import { START_HUB_QUICK_WORKFLOWS } from '../utils/studioCrossSuitePro';
 
 export type StudioLaunchTarget =
-  | { section: 'audio' }
+  | { section: 'audio'; initialMenu?: 'mastering' | 'album' }
   | { section: 'video'; videoSubMode: 'editor' | 'visualizer'; aspectRatio?: '16:9' | '9:16' | '1:1' }
   | { section: 'picture' }
   | { section: 'ai' }
@@ -73,8 +74,8 @@ export interface StudioHomeLauncherProps {
 }
 
 /**
- * Authentic Adobe Premiere Pro / Photoshop / After Effects Start Workspace.
- * Left CC navigation rail with quick Horizontal (16:9) / Vertical (9:16) / Square (1:1)
+ * TRGVC Studio Start Workspace.
+ * Left workstation navigation rail with quick Horizontal (16:9) / Vertical (9:16) / Square (1:1)
  * sequence presets + docked dark-charcoal studio launch grid.
  */
 export function StudioHomeLauncher({
@@ -139,7 +140,7 @@ export function StudioHomeLauncher({
       data-testid="studio-home-launcher"
       className="flex-1 min-h-0 flex flex-col bg-[var(--studio-frame)] text-[var(--studio-ink)] overflow-hidden"
     >
-      {/* Adobe Creative Cloud Application Title Bar */}
+      {/* TRGVC Studio Application Title Bar */}
       <header className="h-11 px-4 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <TrgvcBrandMark size="sm" showWordmark />
@@ -579,6 +580,54 @@ export function StudioHomeLauncher({
               )}
             </div>
 
+            {/* Clean Quick Start Workflows Strip */}
+            <div
+              data-testid="home-quick-workflows"
+              className="grid grid-cols-2 lg:grid-cols-5 gap-2"
+            >
+              {START_HUB_QUICK_WORKFLOWS.map((wf) => (
+                <button
+                  key={wf.id}
+                  type="button"
+                  data-testid={`home-workflow-${wf.id}`}
+                  onClick={() => onLaunch(wf.target)}
+                  className="group flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 text-left transition-colors"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11.5px] font-semibold text-[var(--studio-ink)] truncate">
+                      {wf.label}
+                    </div>
+                    <div className="text-[10px] font-mono text-[var(--studio-ink-muted)] truncate">
+                      {wf.meta}
+                    </div>
+                  </div>
+                  <ArrowRight
+                    className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] group-hover:text-[var(--studio-accent-strong)] shrink-0 transition-colors"
+                    aria-hidden="true"
+                  />
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="home-workflow-album-creator"
+                onClick={() => onLaunch({ section: 'audio', initialMenu: 'album' })}
+                className="group flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 text-left transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-semibold text-[var(--studio-ink)] truncate">
+                    Create Clean Album
+                  </div>
+                  <div className="text-[10px] font-mono text-[var(--studio-ink-muted)] truncate">
+                    Scrub AI Tags · ZIP
+                  </div>
+                </div>
+                <ArrowRight
+                  className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] group-hover:text-[var(--studio-accent-strong)] shrink-0 transition-colors"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+
             {/* 5 Docked TRGVC Studio Workspace Tiles */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {/* 1. VIDEO STUDIO */}
@@ -595,7 +644,7 @@ export function StudioHomeLauncher({
                 </div>
                 <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
                   <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Multi-track NLE timeline, 36 stackable Optical &amp; Lens VFX presets, Pro Color scopes, transitions, and Chroma Key.
+                    Multi-track NLE with Smart Cut, Speed Ramp curves, Warp Stabilizer, RGB Curves &amp; Color Wheels, Essential Sound, Cinema Frame Guides, and 2,200+ tools.
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
                     <button
@@ -634,7 +683,7 @@ export function StudioHomeLauncher({
                 </div>
                 <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
                   <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Darkroom engine with 8-Band HSL, RGB curves, layers, Filter Gallery (Radial/Motion Blur, Light Leaks, Emboss, Mosaic), and 4K AI Upscale.
+                    Darkroom engine with 1-Click Auto Tone, 8 Split-Tone Color Harmonies, Smart Look Recipes, 8-Band HSL, RGB curves, 1-click delivery sizes, and 4K AI Upscale.
                   </p>
                   <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
                     <button
@@ -665,7 +714,7 @@ export function StudioHomeLauncher({
                 </div>
                 <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
                   <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    One destination for Video, Visualizer, Audio Master, and Still / Cover exports with Horizontal 16:9, Vertical 9:16, GPU encoding, and live ETA.
+                    One destination for Video, Visualizer, Audio Master, and Still exports with Live Delivery Spec Compliance, GPU encoding, Batch Queue, and live ETA.
                   </p>
                   <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
                     <button
@@ -696,13 +745,13 @@ export function StudioHomeLauncher({
                 </div>
                 <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
                   <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Master tracks with EQ, dynamics, stereo imaging, LUFS metering, release metadata (ISRC/UPC/DDEX), and synced lyrics.
+                    Full Album Creator with deep AI-metadata scrubbing, Batch Title Tools, 8 Genre Mastering Chains, Live Headroom Advisor, A/B dry bypass, and synced lyrics.
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
                     <button
                       type="button"
                       data-testid="home-launch-audio"
-                      onClick={() => onLaunch({ section: 'audio' })}
+                      onClick={() => onLaunch({ section: 'audio', initialMenu: 'mastering' })}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
                       <StudioModuleIcon kind="audio" size="xs" variant="glyph" />
@@ -710,12 +759,12 @@ export function StudioHomeLauncher({
                     </button>
                     <button
                       type="button"
-                      data-testid="home-launch-album-batch"
-                      onClick={onOpenAlbumBatch}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors whitespace-nowrap"
+                      data-testid="home-launch-album-creator"
+                      onClick={() => onLaunch({ section: 'audio', initialMenu: 'album' })}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium text-[var(--studio-accent-strong)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors whitespace-nowrap"
                     >
                       <Disc3 className="w-3 h-3" aria-hidden="true" />
-                      <span>Album Batch</span>
+                      <span>Album Creator</span>
                     </button>
                   </div>
                 </div>
@@ -735,7 +784,7 @@ export function StudioHomeLauncher({
                 </div>
                 <div className="p-3.5 flex flex-col justify-between gap-3 flex-1">
                   <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Compose tracks, generate 4K cover art, synthesize video clips, transcribe lyrics, and build release kits—or jump straight to studio tools.
+                    Compose tracks, generate 4K cover art, synthesize video clips with 1-click Studio Style Enhancers, transcribe lyrics, and build release kits.
                   </p>
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--studio-border)]">
                     <button
