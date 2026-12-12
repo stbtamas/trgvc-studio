@@ -37,7 +37,14 @@ import {
   Timestamp,
   where,
 } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isTransientFirestoreNetworkError,
+  OperationType,
+} from '../firebase';
 import type { LyricCue, TimelineMarker, VisualizerConfig } from '../types';
 import {
   normalizeFirestoreDocId,
@@ -189,8 +196,24 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           });
         }
         setProfileReadyUid(u.uid);
+        setCloudError(null);
         return true;
       } catch (err) {
+        if (isTransientFirestoreNetworkError(err)) {
+          setCloudError('Cloud sync is offline — it will reconnect automatically when back online.');
+          if (typeof window !== 'undefined') {
+            window.addEventListener(
+              'online',
+              () => {
+                if (auth.currentUser?.uid === u.uid) {
+                  void ensureUserProfile(auth.currentUser);
+                }
+              },
+              { once: true }
+            );
+          }
+          return false;
+        }
         setCloudError('Signed in, but cloud profile sync is temporarily unavailable.');
         try {
           handleFirestoreError(err, OperationType.WRITE, profilePath);
@@ -284,8 +307,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         });
         next.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
         setCloudProjects(next);
+        setCloudError(null);
       },
       (error) => {
+        if (isTransientFirestoreNetworkError(error)) {
+          setCloudError('Cloud projects sync paused while offline — reconnecting automatically.');
+          return;
+        }
         setCloudError('Cloud projects sync paused due to permissions or network.');
         try {
           handleFirestoreError(error, OperationType.LIST, projectsPath);
@@ -320,8 +348,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         });
         next.sort((a, b) => b.createdAtMs - a.createdAtMs);
         setAiCreations(next);
+        setCloudError(null);
       },
       (error) => {
+        if (isTransientFirestoreNetworkError(error)) {
+          return;
+        }
         try {
           handleFirestoreError(error, OperationType.LIST, creationsPath);
         } catch {

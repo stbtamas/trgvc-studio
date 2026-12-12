@@ -82,7 +82,8 @@ export type BrollOverlayLayout =
   | 'split-left'
   | 'split-right'
   | 'full-blend'
-  | 'full-fit';
+  | 'full-fit'
+  | 'free';
 
 export interface BrollOverlayClip {
   id: string;
@@ -99,11 +100,70 @@ export interface BrollOverlayClip {
   demoPictureStyle?: 'sunset-card' | 'studio-badge' | 'neon-frame';
   startSec: number;
   durationSec: number;
+  /** Offset into the source media when trimmed or split (seconds). */
+  sourceOffsetSec?: number;
+  /** Full uncropped duration of the source media (seconds). */
+  sourceDurationSec?: number;
   layout: BrollOverlayLayout;
   opacityPct: number;
   scalePct: number;
+  /** Free transform bounding box (percent of canvas) used when layout === 'free' or dragged/resized on canvas */
+  xPct?: number;
+  yPct?: number;
+  widthPct?: number;
+  heightPct?: number;
   colorTag: string;
 }
+
+export type GaussianBlurTarget = 'all' | 'v1' | 'v2';
+export type GaussianBlurDimensions = 'both' | 'horizontal' | 'vertical';
+export type GaussianBlurScope = 'full' | 'portion';
+export type GaussianBlurMaskShape = 'full-frame' | 'rect' | 'ellipse';
+
+export interface GaussianBlurClip {
+  id: string;
+  name: string;
+  startSec: number;
+  durationSec: number;
+  /** 'full' spans the entire sequence length automatically; 'portion' applies strictly from startSec..startSec+durationSec */
+  timeScope: GaussianBlurScope;
+  /** Premiere Pro Blurriness parameter (0..100 px) */
+  blurriness: number;
+  /** Premiere Pro Blur Dimensions ('both' | 'horizontal' | 'vertical') */
+  dimensions: GaussianBlurDimensions;
+  /** Which video layer(s) to blur when multiple videos are on the timeline */
+  targetLayer: GaussianBlurTarget;
+  /** Spatial coverage: full frame or draggable/resizable portion mask */
+  maskShape: GaussianBlurMaskShape;
+  /** Mask bounding box in % of canvas (left edge X, top edge Y, width, height) */
+  maskXPct: number;
+  maskYPct: number;
+  maskWidthPct: number;
+  maskHeightPct: number;
+  /** Soft edge feather in px (0..60) */
+  maskFeatherPx: number;
+  /** Invert mask: keep inside sharp & blur surrounding background */
+  invertMask: boolean;
+  enabled: boolean;
+}
+
+export interface NormalizedCanvasBoxPct {
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+}
+
+export type InteractiveBoxHandle =
+  | 'move'
+  | 'nw'
+  | 'n'
+  | 'ne'
+  | 'e'
+  | 'se'
+  | 's'
+  | 'sw'
+  | 'w';
 
 export interface AudioTrackClip {
   id: string;
@@ -111,11 +171,41 @@ export interface AudioTrackClip {
   name: string;
   sourceKind: 'upload' | 'studio' | 'demo';
   audioUrl?: string;
+  /** Links back to the imported Media Bin audio asset holding the File/Blob for real FFmpeg export. */
+  audioAssetId?: string;
+  /** Resolved index into uploaded extraAudio files during export. */
+  fileIndex?: number;
   startSec: number;
   durationSec: number;
+  /** Offset into the source audio file where this clip starts playing (seconds). */
+  sourceOffsetSec?: number;
+  /** Total duration of the original un-trimmed source audio file (seconds). */
+  sourceDurationSec?: number;
+  /** Smooth fade-in duration on this audio clip (seconds). */
+  fadeInSec?: number;
+  /** Smooth fade-out duration on this audio clip (seconds). */
+  fadeOutSec?: number;
+  /** Optional decoded waveform peak bars (0..1) for accurate timeline display. */
+  waveformPeaks?: number[];
   volumePct: number;
   muted: boolean;
   colorTag: string;
+}
+
+export type TitleClipPosition = 'lower-left' | 'lower-center' | 'center' | 'top-center';
+
+export interface TitleTrackClip {
+  id: string;
+  trackId: TimelineTrackId;
+  headline: string;
+  subtitle: string;
+  position: TitleClipPosition;
+  templateId?: string;
+  accentColor: string;
+  fontSize: number;
+  startSec: number;
+  durationSec: number;
+  hidden?: boolean;
 }
 
 export interface TimelineInOutRange {
@@ -278,13 +368,28 @@ export function computeTimelineRulerTicks(
 export function collectTimelineSnapTargets(
   clips: readonly VideoClipItem[],
   markers: readonly TimelineMarker[],
-  inOut: TimelineInOutRange
+  inOut: TimelineInOutRange,
+  overlays: readonly BrollOverlayClip[] = [],
+  audioClips: readonly AudioTrackClip[] = [],
+  titleClips: readonly TitleTrackClip[] = []
 ): number[] {
   const set = new Set<number>([0]);
   const slots = buildTimelineLayout(clips);
   for (const s of slots) {
     set.add(Number(s.timelineStartSec.toFixed(3)));
     set.add(Number(s.timelineEndSec.toFixed(3)));
+  }
+  for (const ov of overlays) {
+    set.add(Number(Math.max(0, ov.startSec).toFixed(3)));
+    set.add(Number(Math.max(0, ov.startSec + ov.durationSec).toFixed(3)));
+  }
+  for (const ac of audioClips) {
+    set.add(Number(Math.max(0, ac.startSec).toFixed(3)));
+    set.add(Number(Math.max(0, ac.startSec + ac.durationSec).toFixed(3)));
+  }
+  for (const tc of titleClips) {
+    set.add(Number(Math.max(0, tc.startSec).toFixed(3)));
+    set.add(Number(Math.max(0, tc.startSec + tc.durationSec).toFixed(3)));
   }
   for (const m of markers) {
     set.add(Number(m.timeSec.toFixed(3)));
@@ -385,7 +490,8 @@ export function moveOverlayClip(
 }
 
 /**
- * Trims a V2/V3/Picture overlay clip's start or end edge non-destructively (min 0.4s duration).
+ * Trims a V2/V3/Picture overlay clip's start or end edge non-destructively (min 0.25s duration).
+ * Preserves sourceOffsetSec when trimming the head of a video overlay.
  */
 export function trimOverlayClip(
   overlays: readonly BrollOverlayClip[],
@@ -393,21 +499,163 @@ export function trimOverlayClip(
   edge: 'in' | 'out',
   deltaSec: number
 ): BrollOverlayClip[] {
-  const MIN_DUR = 0.4;
+  const MIN_DUR = 0.25;
   return overlays.map((ov) => {
     if (ov.id !== clipId) return ov;
+    const prevOffset = Math.max(0, ov.sourceOffsetSec ?? 0);
     if (edge === 'in') {
       const endSec = ov.startSec + ov.durationSec;
-      const nextStart = Math.max(0, Math.min(endSec - MIN_DUR, ov.startSec + deltaSec));
+      const minDeltaFromStart = -ov.startSec;
+      const minDeltaFromSource = ov.mediaKind === 'picture' ? -Infinity : -prevOffset;
+      const maxDelta = ov.durationSec - MIN_DUR;
+      const appliedDelta = Math.max(
+        Math.max(minDeltaFromStart, minDeltaFromSource),
+        Math.min(maxDelta, deltaSec)
+      );
+      const nextStart = Math.max(0, ov.startSec + appliedDelta);
+      const nextDur = Math.max(MIN_DUR, endSec - nextStart);
+      const nextOffset =
+        ov.mediaKind === 'picture'
+          ? prevOffset
+          : Math.max(0, prevOffset + (nextStart - ov.startSec));
       return {
         ...ov,
         startSec: Number(nextStart.toFixed(3)),
-        durationSec: Number((endSec - nextStart).toFixed(3)),
+        durationSec: Number(nextDur.toFixed(3)),
+        ...(ov.mediaKind === 'picture' ? {} : { sourceOffsetSec: Number(nextOffset.toFixed(3)) }),
       };
     }
-    const nextDur = Math.max(MIN_DUR, ov.durationSec + deltaSec);
+    const maxDurFromSource =
+      ov.mediaKind !== 'picture' && typeof ov.sourceDurationSec === 'number' && ov.sourceDurationSec > 0
+        ? Math.max(MIN_DUR, ov.sourceDurationSec - prevOffset)
+        : Infinity;
+    const nextDur = Math.max(MIN_DUR, Math.min(maxDurFromSource, ov.durationSec + deltaSec));
     return { ...ov, durationSec: Number(nextDur.toFixed(3)) };
   });
+}
+
+/**
+ * Splits a V2/V3/Picture overlay clip at a timeline timestamp into two independently editable clips.
+ */
+export function splitOverlayClipAtTime(
+  overlays: readonly BrollOverlayClip[],
+  timeSec: number,
+  nextId: string,
+  targetClipId?: string
+): { overlays: BrollOverlayClip[]; createdClipId: string | null } {
+  const MIN_PART = 0.25;
+  const idx = overlays.findIndex((ov) => {
+    if (targetClipId && ov.id !== targetClipId) return false;
+    return timeSec > ov.startSec + MIN_PART && timeSec < ov.startSec + ov.durationSec - MIN_PART;
+  });
+  if (idx < 0) return { overlays: [...overlays], createdClipId: null };
+
+  const orig = overlays[idx];
+  const cutOffset = Number((timeSec - orig.startSec).toFixed(3));
+  const rightDur = Number((orig.durationSec - cutOffset).toFixed(3));
+  if (cutOffset < MIN_PART || rightDur < MIN_PART) {
+    return { overlays: [...overlays], createdClipId: null };
+  }
+
+  const baseName = orig.name.replace(/\s+\(Part \d+\)$/i, '');
+  const prevSourceOffset = Math.max(0, orig.sourceOffsetSec ?? 0);
+  const firstHalf: BrollOverlayClip = {
+    ...orig,
+    durationSec: cutOffset,
+  };
+  const secondHalf: BrollOverlayClip = {
+    ...orig,
+    id: nextId,
+    name: `${baseName} (Part 2)`,
+    startSec: Number(timeSec.toFixed(3)),
+    durationSec: rightDur,
+    sourceOffsetSec:
+      orig.mediaKind === 'picture'
+        ? prevSourceOffset
+        : Number((prevSourceOffset + cutOffset).toFixed(3)),
+  };
+
+  const next = [...overlays];
+  next.splice(idx, 1, firstHalf, secondHalf);
+  return { overlays: next, createdClipId: secondHalf.id };
+}
+
+/**
+ * Easy-Cut Q/W ripple trim on an overlay clip relative to the playhead.
+ */
+export function rippleTrimOverlayClipToPlayhead(
+  overlays: readonly BrollOverlayClip[],
+  clipId: string,
+  playheadSec: number,
+  side: 'left' | 'right'
+): {
+  overlays: BrollOverlayClip[];
+  trimmedClipId: string | null;
+  removedSec: number;
+  newPlayheadSec: number;
+} {
+  const MIN_DUR = 0.25;
+  const idx = overlays.findIndex((ov) => ov.id === clipId);
+  if (idx < 0) {
+    return { overlays: [...overlays], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+  const orig = overlays[idx];
+  const endSec = orig.startSec + orig.durationSec;
+  if (playheadSec <= orig.startSec + 0.04 || playheadSec >= endSec - 0.04) {
+    return { overlays: [...overlays], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+
+  const next = [...overlays];
+  if (side === 'left') {
+    const cut = Number((playheadSec - orig.startSec).toFixed(3));
+    const remain = Number((endSec - playheadSec).toFixed(3));
+    if (remain < MIN_DUR) {
+      return { overlays: [...overlays], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+    }
+    const prevOffset = Math.max(0, orig.sourceOffsetSec ?? 0);
+    next[idx] = {
+      ...orig,
+      startSec: Number(playheadSec.toFixed(3)),
+      durationSec: remain,
+      ...(orig.mediaKind === 'picture'
+        ? {}
+        : { sourceOffsetSec: Number((prevOffset + cut).toFixed(3)) }),
+    };
+    return { overlays: next, trimmedClipId: orig.id, removedSec: cut, newPlayheadSec: Number(playheadSec.toFixed(3)) };
+  }
+
+  const keep = Number((playheadSec - orig.startSec).toFixed(3));
+  const removed = Number((endSec - playheadSec).toFixed(3));
+  if (keep < MIN_DUR) {
+    return { overlays: [...overlays], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+  next[idx] = {
+    ...orig,
+    durationSec: keep,
+  };
+  return { overlays: next, trimmedClipId: orig.id, removedSec: removed, newPlayheadSec: Number(playheadSec.toFixed(3)) };
+}
+
+/**
+ * Duplicates a V2/V3/Picture overlay clip immediately after the original on the same track.
+ */
+export function duplicateOverlayClip(
+  overlays: readonly BrollOverlayClip[],
+  clipId: string,
+  nextId: string
+): { overlays: BrollOverlayClip[]; createdClipId: string | null } {
+  const idx = overlays.findIndex((ov) => ov.id === clipId);
+  if (idx < 0) return { overlays: [...overlays], createdClipId: null };
+  const orig = overlays[idx];
+  const copy: BrollOverlayClip = {
+    ...orig,
+    id: nextId,
+    name: `${orig.name} (Copy)`,
+    startSec: Number((orig.startSec + orig.durationSec).toFixed(3)),
+  };
+  const next = [...overlays];
+  next.splice(idx + 1, 0, copy);
+  return { overlays: next, createdClipId: copy.id };
 }
 
 /**
@@ -432,7 +680,8 @@ export function moveAudioClip(
 }
 
 /**
- * Trims an Audio track clip's duration (min 0.4s).
+ * Trims an Audio track clip's in/out edges non-destructively (min 0.25s).
+ * Dragging the left ('in') edge advances sourceOffsetSec so playback & export start at the exact cut point.
  */
 export function trimAudioClip(
   audioClips: readonly AudioTrackClip[],
@@ -440,23 +689,393 @@ export function trimAudioClip(
   edge: 'in' | 'out',
   deltaSec: number
 ): AudioTrackClip[] {
-  const MIN_DUR = 0.4;
+  const MIN_DUR = 0.25;
   return audioClips.map((ac) => {
     if (ac.id !== clipId) return ac;
+    const prevOffset = Math.max(0, ac.sourceOffsetSec ?? 0);
+    const sourceMax =
+      typeof ac.sourceDurationSec === 'number' && Number.isFinite(ac.sourceDurationSec) && ac.sourceDurationSec > 0
+        ? ac.sourceDurationSec
+        : null;
+
     if (edge === 'in') {
       const endSec = ac.startSec + ac.durationSec;
-      const nextStart = Math.max(0, Math.min(endSec - MIN_DUR, ac.startSec + deltaSec));
+      const minDelta = Math.max(-ac.startSec, -prevOffset);
+      const maxDelta = ac.durationSec - MIN_DUR;
+      const appliedDelta = Math.max(minDelta, Math.min(maxDelta, deltaSec));
+      const nextStart = Number(Math.max(0, ac.startSec + appliedDelta).toFixed(3));
+      const nextDur = Number(Math.max(MIN_DUR, endSec - nextStart).toFixed(3));
+      const nextOffset = Number(Math.max(0, prevOffset + (nextStart - ac.startSec)).toFixed(3));
       return {
         ...ac,
-        startSec: Number(nextStart.toFixed(3)),
-        durationSec: Number((endSec - nextStart).toFixed(3)),
+        startSec: nextStart,
+        durationSec: nextDur,
+        sourceOffsetSec: nextOffset,
+        fadeInSec: Math.min(ac.fadeInSec ?? 0, Number((nextDur * 0.45).toFixed(2))),
+        fadeOutSec: Math.min(ac.fadeOutSec ?? 0, Number((nextDur * 0.45).toFixed(2))),
       };
     }
+
+    const maxAllowedDur =
+      sourceMax !== null ? Math.max(MIN_DUR, sourceMax - prevOffset) : Infinity;
+    const nextDur = Number(
+      Math.max(MIN_DUR, Math.min(maxAllowedDur, ac.durationSec + deltaSec)).toFixed(3)
+    );
     return {
       ...ac,
-      durationSec: Number(Math.max(MIN_DUR, ac.durationSec + deltaSec).toFixed(3)),
+      durationSec: nextDur,
+      fadeInSec: Math.min(ac.fadeInSec ?? 0, Number((nextDur * 0.45).toFixed(2))),
+      fadeOutSec: Math.min(ac.fadeOutSec ?? 0, Number((nextDur * 0.45).toFixed(2))),
     };
   });
+}
+
+/**
+ * Splits an A2/A3+ audio clip at a timeline timestamp into two seamlessly continuous pieces.
+ * The right piece advances its sourceOffsetSec so playback continues from the exact cut point.
+ */
+export function splitAudioClipAtTime(
+  audioClips: readonly AudioTrackClip[],
+  timeSec: number,
+  nextId: string,
+  targetClipId?: string
+): { audioClips: AudioTrackClip[]; createdClipId: string | null } {
+  const MIN_PART = 0.25;
+  const idx = audioClips.findIndex((ac) => {
+    if (targetClipId && ac.id !== targetClipId) return false;
+    return timeSec > ac.startSec + MIN_PART && timeSec < ac.startSec + ac.durationSec - MIN_PART;
+  });
+  if (idx < 0) return { audioClips: [...audioClips], createdClipId: null };
+
+  const orig = audioClips[idx];
+  const cutOffset = Number((timeSec - orig.startSec).toFixed(3));
+  const rightDur = Number((orig.durationSec - cutOffset).toFixed(3));
+  if (cutOffset < MIN_PART || rightDur < MIN_PART) {
+    return { audioClips: [...audioClips], createdClipId: null };
+  }
+
+  const prevSourceOffset = Math.max(0, orig.sourceOffsetSec ?? 0);
+  const baseName = orig.name.replace(/\s+\(Part \d+\)$/i, '');
+  const firstHalf: AudioTrackClip = {
+    ...orig,
+    durationSec: cutOffset,
+    fadeInSec: Math.min(orig.fadeInSec ?? 0, Number((cutOffset * 0.45).toFixed(2))),
+    fadeOutSec: 0,
+  };
+  const secondHalf: AudioTrackClip = {
+    ...orig,
+    id: nextId,
+    name: `${baseName} (Part 2)`,
+    startSec: Number(timeSec.toFixed(3)),
+    durationSec: rightDur,
+    sourceOffsetSec: Number((prevSourceOffset + cutOffset).toFixed(3)),
+    fadeInSec: 0,
+    fadeOutSec: Math.min(orig.fadeOutSec ?? 0, Number((rightDur * 0.45).toFixed(2))),
+  };
+
+  const next = [...audioClips];
+  next.splice(idx, 1, firstHalf, secondHalf);
+  return { audioClips: next, createdClipId: secondHalf.id };
+}
+
+/**
+ * Easy-Cut Q/W ripple trim on an A2/A3+ audio clip relative to the playhead.
+ * - 'left' (Q): trims everything before playhead (advancing sourceOffsetSec & startSec).
+ * - 'right' (W): trims everything after playhead (shortening durationSec).
+ */
+export function rippleTrimAudioClipToPlayhead(
+  audioClips: readonly AudioTrackClip[],
+  clipId: string,
+  playheadSec: number,
+  side: 'left' | 'right'
+): {
+  audioClips: AudioTrackClip[];
+  trimmedClipId: string | null;
+  removedSec: number;
+  newPlayheadSec: number;
+} {
+  const MIN_DUR = 0.25;
+  const idx = audioClips.findIndex((ac) => ac.id === clipId);
+  if (idx < 0) {
+    return { audioClips: [...audioClips], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+  const orig = audioClips[idx];
+  const endSec = orig.startSec + orig.durationSec;
+  if (playheadSec <= orig.startSec + 0.04 || playheadSec >= endSec - 0.04) {
+    return { audioClips: [...audioClips], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+
+  const next = [...audioClips];
+  if (side === 'left') {
+    const cut = Number((playheadSec - orig.startSec).toFixed(3));
+    const remain = Number((endSec - playheadSec).toFixed(3));
+    if (remain < MIN_DUR) {
+      return { audioClips: [...audioClips], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+    }
+    const prevOffset = Math.max(0, orig.sourceOffsetSec ?? 0);
+    next[idx] = {
+      ...orig,
+      startSec: Number(playheadSec.toFixed(3)),
+      durationSec: remain,
+      sourceOffsetSec: Number((prevOffset + cut).toFixed(3)),
+      fadeInSec: Math.min(orig.fadeInSec ?? 0, Number((remain * 0.45).toFixed(2))),
+      fadeOutSec: Math.min(orig.fadeOutSec ?? 0, Number((remain * 0.45).toFixed(2))),
+    };
+    return {
+      audioClips: next,
+      trimmedClipId: orig.id,
+      removedSec: cut,
+      newPlayheadSec: Number(playheadSec.toFixed(3)),
+    };
+  }
+
+  const keep = Number((playheadSec - orig.startSec).toFixed(3));
+  const removed = Number((endSec - playheadSec).toFixed(3));
+  if (keep < MIN_DUR) {
+    return { audioClips: [...audioClips], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+  next[idx] = {
+    ...orig,
+    durationSec: keep,
+    fadeInSec: Math.min(orig.fadeInSec ?? 0, Number((keep * 0.45).toFixed(2))),
+    fadeOutSec: Math.min(orig.fadeOutSec ?? 0, Number((keep * 0.45).toFixed(2))),
+  };
+  return {
+    audioClips: next,
+    trimmedClipId: orig.id,
+    removedSec: removed,
+    newPlayheadSec: Number(playheadSec.toFixed(3)),
+  };
+}
+
+/**
+ * Sets an explicit [sourceInSec .. sourceOutSec] cut range inside an audio file
+ * so the user can directly extract any exact piece of an imported audio track.
+ */
+export function updateAudioClipSourceRange(
+  audioClips: readonly AudioTrackClip[],
+  clipId: string,
+  sourceInSec: number,
+  sourceOutSec: number
+): AudioTrackClip[] {
+  const MIN_DUR = 0.25;
+  return audioClips.map((ac) => {
+    if (ac.id !== clipId) return ac;
+    const maxDur =
+      typeof ac.sourceDurationSec === 'number' && Number.isFinite(ac.sourceDurationSec) && ac.sourceDurationSec > 0
+        ? ac.sourceDurationSec
+        : Math.max((ac.sourceOffsetSec ?? 0) + ac.durationSec, sourceOutSec);
+    const clampedIn = Math.max(0, Math.min(Math.max(0, maxDur - MIN_DUR), sourceInSec));
+    const clampedOut = Math.max(clampedIn + MIN_DUR, Math.min(maxDur, sourceOutSec));
+    const nextDur = Number((clampedOut - clampedIn).toFixed(3));
+    return {
+      ...ac,
+      sourceOffsetSec: Number(clampedIn.toFixed(3)),
+      durationSec: nextDur,
+      fadeInSec: Math.min(ac.fadeInSec ?? 0, Number((nextDur * 0.45).toFixed(2))),
+      fadeOutSec: Math.min(ac.fadeOutSec ?? 0, Number((nextDur * 0.45).toFixed(2))),
+    };
+  });
+}
+
+/**
+ * Duplicates an A2/A3+ audio clip immediately after the original on the same track.
+ */
+export function duplicateAudioClip(
+  audioClips: readonly AudioTrackClip[],
+  clipId: string,
+  nextId: string
+): { audioClips: AudioTrackClip[]; createdClipId: string | null } {
+  const idx = audioClips.findIndex((ac) => ac.id === clipId);
+  if (idx < 0) return { audioClips: [...audioClips], createdClipId: null };
+  const orig = audioClips[idx];
+  const copy: AudioTrackClip = {
+    ...orig,
+    id: nextId,
+    name: `${orig.name} (Copy)`,
+    startSec: Number((orig.startSec + orig.durationSec).toFixed(3)),
+  };
+  const next = [...audioClips];
+  next.splice(idx + 1, 0, copy);
+  return { audioClips: next, createdClipId: copy.id };
+}
+
+/**
+ * Updates fade-in or fade-out duration on an A2/A3+ audio clip, clamped to 45% of its duration.
+ */
+export function updateAudioClipFade(
+  audioClips: readonly AudioTrackClip[],
+  clipId: string,
+  edge: 'in' | 'out',
+  seconds: number
+): AudioTrackClip[] {
+  return audioClips.map((ac) => {
+    if (ac.id !== clipId) return ac;
+    const maxFade = Number(Math.max(0, Math.min(8, ac.durationSec * 0.45)).toFixed(2));
+    const safeSec = Number(Math.max(0, Math.min(maxFade, Number.isFinite(seconds) ? seconds : 0)).toFixed(2));
+    return edge === 'in'
+      ? { ...ac, fadeInSec: safeSec }
+      : { ...ac, fadeOutSec: safeSec };
+  });
+}
+
+/**
+ * Moves a T1 Title clip horizontally along the timeline.
+ */
+export function moveTitleClip(
+  titleClips: readonly TitleTrackClip[],
+  clipId: string,
+  nextStartSec: number
+): TitleTrackClip[] {
+  const clampedStart = Number(Math.max(0, nextStartSec).toFixed(3));
+  return titleClips.map((tc) =>
+    tc.id === clipId ? { ...tc, startSec: clampedStart } : tc
+  );
+}
+
+/**
+ * Trims a T1 Title clip's start or end edge non-destructively (min 0.25s).
+ */
+export function trimTitleClip(
+  titleClips: readonly TitleTrackClip[],
+  clipId: string,
+  edge: 'in' | 'out',
+  deltaSec: number
+): TitleTrackClip[] {
+  const MIN_DUR = 0.25;
+  return titleClips.map((tc) => {
+    if (tc.id !== clipId) return tc;
+    if (edge === 'in') {
+      const endSec = tc.startSec + tc.durationSec;
+      const nextStart = Math.max(0, Math.min(endSec - MIN_DUR, tc.startSec + deltaSec));
+      return {
+        ...tc,
+        startSec: Number(nextStart.toFixed(3)),
+        durationSec: Number(Math.max(MIN_DUR, endSec - nextStart).toFixed(3)),
+      };
+    }
+    const nextDur = Math.max(MIN_DUR, tc.durationSec + deltaSec);
+    return { ...tc, durationSec: Number(nextDur.toFixed(3)) };
+  });
+}
+
+/**
+ * Splits a T1 Title clip at a timeline timestamp into two independently editable title blocks.
+ */
+export function splitTitleClipAtTime(
+  titleClips: readonly TitleTrackClip[],
+  timeSec: number,
+  nextId: string,
+  targetClipId?: string
+): { titleClips: TitleTrackClip[]; createdClipId: string | null } {
+  const MIN_PART = 0.25;
+  const idx = titleClips.findIndex((tc) => {
+    if (targetClipId && tc.id !== targetClipId) return false;
+    return timeSec > tc.startSec + MIN_PART && timeSec < tc.startSec + tc.durationSec - MIN_PART;
+  });
+  if (idx < 0) return { titleClips: [...titleClips], createdClipId: null };
+
+  const orig = titleClips[idx];
+  const leftDur = Number((timeSec - orig.startSec).toFixed(3));
+  const rightDur = Number((orig.durationSec - leftDur).toFixed(3));
+  if (leftDur < MIN_PART || rightDur < MIN_PART) {
+    return { titleClips: [...titleClips], createdClipId: null };
+  }
+
+  const baseHeadline = orig.headline.replace(/\s+\(Part \d+\)$/i, '');
+  const firstHalf: TitleTrackClip = { ...orig, durationSec: leftDur };
+  const secondHalf: TitleTrackClip = {
+    ...orig,
+    id: nextId,
+    headline: `${baseHeadline} (Part 2)`,
+    startSec: Number(timeSec.toFixed(3)),
+    durationSec: rightDur,
+  };
+  const next = [...titleClips];
+  next.splice(idx, 1, firstHalf, secondHalf);
+  return { titleClips: next, createdClipId: secondHalf.id };
+}
+
+/**
+ * Easy-Cut Q/W trim on a T1 Title clip relative to the playhead.
+ */
+export function rippleTrimTitleClipToPlayhead(
+  titleClips: readonly TitleTrackClip[],
+  clipId: string,
+  playheadSec: number,
+  side: 'left' | 'right'
+): {
+  titleClips: TitleTrackClip[];
+  trimmedClipId: string | null;
+  removedSec: number;
+  newPlayheadSec: number;
+} {
+  const MIN_DUR = 0.25;
+  const idx = titleClips.findIndex((tc) => tc.id === clipId);
+  if (idx < 0) {
+    return { titleClips: [...titleClips], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+  const orig = titleClips[idx];
+  const endSec = orig.startSec + orig.durationSec;
+  if (playheadSec <= orig.startSec + 0.04 || playheadSec >= endSec - 0.04) {
+    return { titleClips: [...titleClips], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+  const next = [...titleClips];
+  if (side === 'left') {
+    const remain = Number((endSec - playheadSec).toFixed(3));
+    if (remain < MIN_DUR) {
+      return { titleClips: [...titleClips], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+    }
+    const cut = Number((playheadSec - orig.startSec).toFixed(3));
+    next[idx] = { ...orig, startSec: Number(playheadSec.toFixed(3)), durationSec: remain };
+    return { titleClips: next, trimmedClipId: orig.id, removedSec: cut, newPlayheadSec: Number(playheadSec.toFixed(3)) };
+  }
+  const keep = Number((playheadSec - orig.startSec).toFixed(3));
+  if (keep < MIN_DUR) {
+    return { titleClips: [...titleClips], trimmedClipId: null, removedSec: 0, newPlayheadSec: playheadSec };
+  }
+  const removed = Number((endSec - playheadSec).toFixed(3));
+  next[idx] = { ...orig, durationSec: keep };
+  return { titleClips: next, trimmedClipId: orig.id, removedSec: removed, newPlayheadSec: Number(playheadSec.toFixed(3)) };
+}
+
+/**
+ * Duplicates a T1 Title clip immediately after the original.
+ */
+export function duplicateTitleClip(
+  titleClips: readonly TitleTrackClip[],
+  clipId: string,
+  nextId: string
+): { titleClips: TitleTrackClip[]; createdClipId: string | null } {
+  const idx = titleClips.findIndex((tc) => tc.id === clipId);
+  if (idx < 0) return { titleClips: [...titleClips], createdClipId: null };
+  const orig = titleClips[idx];
+  const copy: TitleTrackClip = {
+    ...orig,
+    id: nextId,
+    headline: `${orig.headline} (Copy)`,
+    startSec: Number((orig.startSec + orig.durationSec).toFixed(3)),
+  };
+  const next = [...titleClips];
+  next.splice(idx + 1, 0, copy);
+  return { titleClips: next, createdClipId: copy.id };
+}
+
+/**
+ * Resolves the topmost visible T1 Title clip active at timeSec.
+ */
+export function resolveActiveTitleClipAtTime(
+  titleClips: readonly TitleTrackClip[],
+  timeSec: number
+): TitleTrackClip | null {
+  for (let i = titleClips.length - 1; i >= 0; i -= 1) {
+    const tc = titleClips[i];
+    if (tc.hidden) continue;
+    if (timeSec >= tc.startSec && timeSec <= tc.startSec + tc.durationSec) {
+      return tc;
+    }
+  }
+  return null;
 }
 
 /**
@@ -512,9 +1131,28 @@ export function computeOverlayRect(
   layout: BrollOverlayLayout,
   canvasW: number,
   canvasH: number,
-  scalePct: number
+  scalePct: number,
+  freeBox?: { xPct?: number; yPct?: number; widthPct?: number; heightPct?: number }
 ): { x: number; y: number; w: number; h: number } {
-  const s = Math.max(0.18, Math.min(0.85, scalePct / 100));
+  if (
+    layout === 'free' &&
+    freeBox &&
+    typeof freeBox.widthPct === 'number' &&
+    typeof freeBox.heightPct === 'number'
+  ) {
+    const xPct = typeof freeBox.xPct === 'number' ? freeBox.xPct : 25;
+    const yPct = typeof freeBox.yPct === 'number' ? freeBox.yPct : 25;
+    const wPct = Math.max(8, Math.min(180, freeBox.widthPct));
+    const hPct = Math.max(8, Math.min(180, freeBox.heightPct));
+    return {
+      x: Math.round((xPct / 100) * canvasW),
+      y: Math.round((yPct / 100) * canvasH),
+      w: Math.max(16, Math.round((wPct / 100) * canvasW)),
+      h: Math.max(16, Math.round((hPct / 100) * canvasH)),
+    };
+  }
+
+  const s = Math.max(0.12, Math.min(1.0, scalePct / 100));
   const pad = Math.round(Math.min(canvasW, canvasH) * 0.04);
   const pipW = Math.round(canvasW * s);
   const pipH = Math.round(canvasH * s);
@@ -537,6 +1175,153 @@ export function computeOverlayRect(
     default:
       return { x: 0, y: 0, w: canvasW, h: canvasH };
   }
+}
+
+/**
+ * Resolves a BrollOverlayClip's current canvas box in normalized percentages (0..100).
+ * Used to initialize direct on-canvas drag/resize handles smoothly from any preset layout.
+ */
+export function resolveOverlayBoxPct(
+  clip: Pick<BrollOverlayClip, 'layout' | 'scalePct' | 'xPct' | 'yPct' | 'widthPct' | 'heightPct'>
+): NormalizedCanvasBoxPct {
+  if (
+    clip.layout === 'free' &&
+    typeof clip.xPct === 'number' &&
+    typeof clip.yPct === 'number' &&
+    typeof clip.widthPct === 'number' &&
+    typeof clip.heightPct === 'number'
+  ) {
+    return {
+      xPct: clip.xPct,
+      yPct: clip.yPct,
+      wPct: clip.widthPct,
+      hPct: clip.heightPct,
+    };
+  }
+  const rect = computeOverlayRect(clip.layout, 1000, 1000, clip.scalePct);
+  return {
+    xPct: Number((rect.x / 10).toFixed(2)),
+    yPct: Number((rect.y / 10).toFixed(2)),
+    wPct: Number((rect.w / 10).toFixed(2)),
+    hPct: Number((rect.h / 10).toFixed(2)),
+  };
+}
+
+/**
+ * Resolves a V1 VideoClipItem's independent free frame box in normalized canvas percentages.
+ * Defaults to full-frame (0, 0, 100, 100).
+ */
+export function computeClipFrameRectPct(
+  clip: Pick<VideoClipItem, 'frameXPct' | 'frameYPct' | 'frameWidthPct' | 'frameHeightPct'> | null | undefined
+): NormalizedCanvasBoxPct {
+  if (!clip) return { xPct: 0, yPct: 0, wPct: 100, hPct: 100 };
+  const wPct = typeof clip.frameWidthPct === 'number' ? Math.max(8, Math.min(200, clip.frameWidthPct)) : 100;
+  const hPct = typeof clip.frameHeightPct === 'number' ? Math.max(8, Math.min(200, clip.frameHeightPct)) : 100;
+  const xPct = typeof clip.frameXPct === 'number' ? Math.max(-80, Math.min(95, clip.frameXPct)) : (100 - wPct) / 2;
+  const yPct = typeof clip.frameYPct === 'number' ? Math.max(-80, Math.min(95, clip.frameYPct)) : (100 - hPct) / 2;
+  return {
+    xPct: Number(xPct.toFixed(2)),
+    yPct: Number(yPct.toFixed(2)),
+    wPct: Number(wPct.toFixed(2)),
+    hPct: Number(hPct.toFixed(2)),
+  };
+}
+
+export function isClipFrameCustomTransformed(
+  clip: Pick<VideoClipItem, 'frameXPct' | 'frameYPct' | 'frameWidthPct' | 'frameHeightPct'> | null | undefined
+): boolean {
+  if (!clip) return false;
+  const box = computeClipFrameRectPct(clip);
+  return (
+    Math.abs(box.xPct) > 0.05 ||
+    Math.abs(box.yPct) > 0.05 ||
+    Math.abs(box.wPct - 100) > 0.05 ||
+    Math.abs(box.hPct - 100) > 0.05
+  );
+}
+
+/**
+ * Pure interactive box move/resize math (Premiere Pro Motion / Free Transform).
+ * Supports free movement, 8-handle resizing, optional aspect lock on corners, and center snap guides.
+ */
+export function applyInteractiveBoxDrag(
+  startBox: NormalizedCanvasBoxPct,
+  handle: InteractiveBoxHandle,
+  deltaXPct: number,
+  deltaYPct: number,
+  options?: { lockAspect?: boolean; minSizePct?: number; maxSizePct?: number; snapCenterTolerancePct?: number }
+): { box: NormalizedCanvasBoxPct; snappedCenterX: boolean; snappedCenterY: boolean } {
+  const minSize = options?.minSizePct ?? 8;
+  const maxSize = options?.maxSizePct ?? 180;
+  const snapTol = options?.snapCenterTolerancePct ?? 1.4;
+  const lockAspect = options?.lockAspect ?? false;
+
+  let x = startBox.xPct;
+  let y = startBox.yPct;
+  let w = startBox.wPct;
+  let h = startBox.hPct;
+  let snappedCenterX = false;
+  let snappedCenterY = false;
+
+  if (handle === 'move') {
+    x = Math.max(-80, Math.min(95, startBox.xPct + deltaXPct));
+    y = Math.max(-80, Math.min(95, startBox.yPct + deltaYPct));
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    if (Math.abs(cx - 50) <= snapTol) {
+      x = 50 - w / 2;
+      snappedCenterX = true;
+    }
+    if (Math.abs(cy - 50) <= snapTol) {
+      y = 50 - h / 2;
+      snappedCenterY = true;
+    }
+  } else {
+    const right = startBox.xPct + startBox.wPct;
+    const bottom = startBox.yPct + startBox.hPct;
+    const aspect = startBox.wPct / Math.max(1, startBox.hPct);
+    const isCorner = handle === 'nw' || handle === 'ne' || handle === 'se' || handle === 'sw';
+
+    if (handle.includes('e')) {
+      w = Math.max(minSize, Math.min(maxSize, startBox.wPct + deltaXPct));
+    }
+    if (handle.includes('w')) {
+      const nextW = Math.max(minSize, Math.min(maxSize, startBox.wPct - deltaXPct));
+      x = right - nextW;
+      w = nextW;
+    }
+    if (handle.includes('s')) {
+      h = Math.max(minSize, Math.min(maxSize, startBox.hPct + deltaYPct));
+    }
+    if (handle.includes('n')) {
+      const nextH = Math.max(minSize, Math.min(maxSize, startBox.hPct - deltaYPct));
+      y = bottom - nextH;
+      h = nextH;
+    }
+
+    if (lockAspect && isCorner) {
+      const scaleFromW = w / Math.max(1, startBox.wPct);
+      const scaleFromH = h / Math.max(1, startBox.hPct);
+      const chosenScale = Math.abs(scaleFromW - 1) >= Math.abs(scaleFromH - 1) ? scaleFromW : scaleFromH;
+      const lockedW = Math.max(minSize, Math.min(maxSize, startBox.wPct * chosenScale));
+      const lockedH = Math.max(minSize, Math.min(maxSize, lockedW / Math.max(0.1, aspect)));
+      if (handle.includes('w')) x = right - lockedW;
+      if (handle.includes('n')) y = bottom - lockedH;
+      w = lockedW;
+      h = lockedH;
+    }
+  }
+
+  return {
+    box: {
+      xPct: Number(x.toFixed(2)),
+      yPct: Number(y.toFixed(2)),
+      wPct: Number(w.toFixed(2)),
+      hPct: Number(h.toFixed(2)),
+    },
+    snappedCenterX,
+    snappedCenterY,
+  };
 }
 
 /**
@@ -1112,4 +1897,256 @@ export function updateClipColorTag(
 ): VideoClipItem[] {
   return clips.map((c) => (c.id === clipId ? { ...c, colorTag } : c));
 }
+
+// ============================================================================
+// Premiere Pro–Style Gaussian Blur Effect Clips (Portion / Full Length + Mask)
+// ============================================================================
+
+export function createGaussianBlurClip(
+  id: string,
+  options?: Partial<GaussianBlurClip> & { totalDurationSec?: number }
+): GaussianBlurClip {
+  const totalDur = Math.max(1, options?.totalDurationSec ?? 8);
+  const timeScope: GaussianBlurScope = options?.timeScope ?? 'portion';
+  const startSec = timeScope === 'full' ? 0 : Math.max(0, Number((options?.startSec ?? 0).toFixed(2)));
+  const durationSec =
+    timeScope === 'full'
+      ? Number(totalDur.toFixed(2))
+      : Number(Math.max(0.25, Math.min(600, options?.durationSec ?? Math.min(3, totalDur))).toFixed(2));
+  return {
+    id,
+    name: options?.name ?? 'Gaussian Blur',
+    startSec,
+    durationSec,
+    timeScope,
+    blurriness: Math.max(0, Math.min(100, options?.blurriness ?? 28)),
+    dimensions: options?.dimensions ?? 'both',
+    targetLayer: options?.targetLayer ?? 'v1',
+    maskShape: options?.maskShape ?? 'full-frame',
+    maskXPct: options?.maskXPct ?? 28,
+    maskYPct: options?.maskYPct ?? 28,
+    maskWidthPct: options?.maskWidthPct ?? 44,
+    maskHeightPct: options?.maskHeightPct ?? 42,
+    maskFeatherPx: Math.max(0, Math.min(60, options?.maskFeatherPx ?? 14)),
+    invertMask: options?.invertMask ?? false,
+    enabled: options?.enabled ?? true,
+  };
+}
+
+export function moveGaussianBlurClip(
+  blurs: readonly GaussianBlurClip[],
+  blurId: string,
+  nextStartSec: number
+): GaussianBlurClip[] {
+  const clamped = Number(Math.max(0, nextStartSec).toFixed(2));
+  return blurs.map((b) =>
+    b.id === blurId ? { ...b, startSec: clamped, timeScope: 'portion' } : b
+  );
+}
+
+export function trimGaussianBlurClip(
+  blurs: readonly GaussianBlurClip[],
+  blurId: string,
+  edge: 'in' | 'out',
+  targetTimeSec: number
+): GaussianBlurClip[] {
+  const minDur = 0.25;
+  return blurs.map((b) => {
+    if (b.id !== blurId) return b;
+    const end = b.startSec + b.durationSec;
+    if (edge === 'in') {
+      const nextStart = Math.max(0, Math.min(end - minDur, targetTimeSec));
+      return {
+        ...b,
+        timeScope: 'portion',
+        startSec: Number(nextStart.toFixed(2)),
+        durationSec: Number((end - nextStart).toFixed(2)),
+      };
+    }
+    const nextEnd = Math.max(b.startSec + minDur, targetTimeSec);
+    return {
+      ...b,
+      timeScope: 'portion',
+      durationSec: Number((nextEnd - b.startSec).toFixed(2)),
+    };
+  });
+}
+
+export function splitGaussianBlurClipAtTime(
+  blurs: readonly GaussianBlurClip[],
+  timelineSec: number,
+  newBlurId: string,
+  targetId?: string,
+  totalDurationSec = 10
+): { blurs: GaussianBlurClip[]; createdBlurId: string | null } {
+  const minSlice = 0.25;
+  const idx = blurs.findIndex((b) => {
+    if (targetId && b.id !== targetId) return false;
+    const effStart = b.timeScope === 'full' ? 0 : b.startSec;
+    const effDur = b.timeScope === 'full' ? Math.max(totalDurationSec, b.durationSec) : b.durationSec;
+    return timelineSec > effStart + minSlice && timelineSec < effStart + effDur - minSlice;
+  });
+  if (idx < 0) return { blurs: [...blurs], createdBlurId: null };
+  const target = blurs[idx];
+  const effStart = target.timeScope === 'full' ? 0 : target.startSec;
+  const effEnd = effStart + (target.timeScope === 'full' ? Math.max(totalDurationSec, target.durationSec) : target.durationSec);
+  const leftDur = Number((timelineSec - effStart).toFixed(2));
+  const rightDur = Number((effEnd - timelineSec).toFixed(2));
+  const left: GaussianBlurClip = {
+    ...target,
+    timeScope: 'portion',
+    startSec: Number(effStart.toFixed(2)),
+    durationSec: leftDur,
+  };
+  const right: GaussianBlurClip = {
+    ...target,
+    id: newBlurId,
+    name: `${target.name.replace(/\s+\(Part \d+\)$/i, '')} (Part 2)`,
+    timeScope: 'portion',
+    startSec: Number(timelineSec.toFixed(2)),
+    durationSec: rightDur,
+  };
+  const next = [...blurs];
+  next.splice(idx, 1, left, right);
+  return { blurs: next, createdBlurId: newBlurId };
+}
+
+export function setGaussianBlurScope(
+  blurs: readonly GaussianBlurClip[],
+  blurId: string,
+  scope: GaussianBlurScope,
+  totalDurationSec: number,
+  playheadSec = 0
+): GaussianBlurClip[] {
+  const safeTotal = Math.max(0.5, totalDurationSec);
+  return blurs.map((b) => {
+    if (b.id !== blurId) return b;
+    if (scope === 'full') {
+      return {
+        ...b,
+        timeScope: 'full',
+        startSec: 0,
+        durationSec: Number(safeTotal.toFixed(2)),
+      };
+    }
+    const portionDur = Number(Math.max(0.5, Math.min(safeTotal, Math.min(3, safeTotal * 0.45))).toFixed(2));
+    const portionStart = Number(
+      Math.max(0, Math.min(safeTotal - portionDur, playheadSec)).toFixed(2)
+    );
+    return {
+      ...b,
+      timeScope: 'portion',
+      startSec: portionStart,
+      durationSec: portionDur,
+    };
+  });
+}
+
+export function duplicateGaussianBlurClip(
+  blurs: readonly GaussianBlurClip[],
+  blurId: string,
+  newBlurId: string
+): { blurs: GaussianBlurClip[]; createdBlurId: string | null } {
+  const target = blurs.find((b) => b.id === blurId);
+  if (!target) return { blurs: [...blurs], createdBlurId: null };
+  const copy: GaussianBlurClip = {
+    ...target,
+    id: newBlurId,
+    name: `${target.name.replace(/\s+\(Copy\)$/i, '')} (Copy)`,
+    timeScope: 'portion',
+    startSec: Number((target.startSec + target.durationSec + 0.1).toFixed(2)),
+  };
+  return { blurs: [...blurs, copy], createdBlurId: newBlurId };
+}
+
+export function resolveActiveGaussianBlursAtTime(
+  blurs: readonly GaussianBlurClip[],
+  timeSec: number,
+  totalDurationSec: number,
+  layer: GaussianBlurTarget
+): GaussianBlurClip[] {
+  const safeTotal = Math.max(0.1, totalDurationSec);
+  return blurs.filter((b) => {
+    if (!b.enabled || b.blurriness <= 0.1) return false;
+    if (b.targetLayer !== layer) return false;
+    if (b.timeScope === 'full') return timeSec >= 0 && timeSec <= safeTotal + 0.05;
+    return timeSec >= b.startSec && timeSec < b.startSec + b.durationSec;
+  });
+}
+
+/**
+ * Computes effective Gaussian blur sigma/radius in CSS pixels for Canvas 2D rendering.
+ * Premiere Pro's Blurriness (0..100) maps smoothly to 0..32px visual blur radius.
+ */
+export function computeGaussianBlurRadiusPx(blurriness: number): number {
+  const clamped = Math.max(0, Math.min(100, blurriness));
+  return Number((clamped * 0.32).toFixed(2));
+}
+
+/**
+ * Builds FFmpeg filtergraph segments for full-frame or rectangular-portion Gaussian blur
+ * with exact temporal enable='between(t,start,end)' support (or full length).
+ */
+export function buildFfmpegGaussianBlurFilterSteps(
+  blurs: readonly GaussianBlurClip[],
+  width: number,
+  height: number,
+  totalDurationSec: number,
+  inLabel: string
+): { filterSteps: string[]; outLabel: string } {
+  const active = blurs.filter((b) => b.enabled && b.blurriness > 0.25);
+  if (active.length === 0) return { filterSteps: [], outLabel: inLabel };
+
+  const filterSteps: string[] = [];
+  let curLabel = inLabel;
+  const safeW = Math.max(16, Math.round(width));
+  const safeH = Math.max(16, Math.round(height));
+
+  active.forEach((b, idx) => {
+    const sigma = Math.max(0.5, Math.min(36, Number((b.blurriness * 0.35).toFixed(2))));
+    const sigmaV = b.dimensions === 'horizontal' ? 0 : sigma;
+    const sigmaH = b.dimensions === 'vertical' ? 0 : sigma;
+    const gblurExpr = `gblur=sigma=${sigmaH}:sigmaV=${sigmaV}`;
+    const enableClause =
+      b.timeScope === 'full'
+        ? ''
+        : `:enable='between(t,${Math.max(0, b.startSec).toFixed(3)},${Math.max(
+            b.startSec + 0.1,
+            Math.min(totalDurationSec + 1, b.startSec + b.durationSec)
+          ).toFixed(3)})'`;
+    const nextLabel = `[gb_out_${idx}]`;
+
+    if (b.maskShape === 'full-frame') {
+      filterSteps.push(`${curLabel}${gblurExpr}${enableClause}${nextLabel}`);
+    } else {
+      const rx = Math.max(0, Math.min(safeW - 16, Math.round((b.maskXPct / 100) * safeW)));
+      const ry = Math.max(0, Math.min(safeH - 16, Math.round((b.maskYPct / 100) * safeH)));
+      const rw = Math.max(16, Math.min(safeW - rx, Math.round((b.maskWidthPct / 100) * safeW)));
+      const rh = Math.max(16, Math.min(safeH - ry, Math.round((b.maskHeightPct / 100) * safeH)));
+      const baseLbl = `[gb_base_${idx}]`;
+      const cropLbl = `[gb_crop_${idx}]`;
+      const patchLbl = `[gb_patch_${idx}]`;
+      if (b.invertMask) {
+        // Blur entire frame, then overlay sharp unblurred region back on top
+        filterSteps.push(
+          `${curLabel}split=2${baseLbl}${cropLbl}`,
+          `${baseLbl}${gblurExpr}${enableClause}[gb_bg_${idx}]`,
+          `${cropLbl}crop=${rw}:${rh}:${rx}:${ry}${patchLbl}`,
+          `[gb_bg_${idx}]${patchLbl}overlay=${rx}:${ry}${enableClause}${nextLabel}`
+        );
+      } else {
+        // Blur only the selected portion region and overlay cleanly onto the video
+        filterSteps.push(
+          `${curLabel}split=2${baseLbl}${cropLbl}`,
+          `${cropLbl}crop=${rw}:${rh}:${rx}:${ry},${gblurExpr}${patchLbl}`,
+          `${baseLbl}${patchLbl}overlay=${rx}:${ry}${enableClause}${nextLabel}`
+        );
+      }
+    }
+    curLabel = nextLabel;
+  });
+
+  return { filterSteps, outLabel: curLabel };
+}
+
 

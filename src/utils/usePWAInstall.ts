@@ -429,98 +429,109 @@ export function useAppAutoUpdate() {
     setInstallProgress(INITIAL_INSTALL_PROGRESS);
   }, []);
 
-  const installUpdate = useCallback(async () => {
-    // 1. If only a Service Worker web bundle update is pending, reload straight into it
-    if (swUpdateReady && !serverUpdate.updateAvailable) {
-      setInstallProgress({
-        status: 'installing',
-        percent: 90,
-        message: 'Applying updated studio bundle...',
-      });
-      await applySwUpdate();
-      return { ok: true };
-    }
-
-    const targetUrl =
-      serverUpdate.installerUrl || serverUpdate.downloadUrl || serverUpdate.zipDownloadUrl || '';
-    const version = serverUpdate.latestVersion || APP_VERSION;
-    const assetName = serverUpdate.assetName || '';
-
-    if (!targetUrl) {
-      setInstallProgress({
-        status: 'error',
-        percent: 0,
-        message: 'No downloadable GitHub release asset found for this version.',
-      });
-      return { ok: false };
-    }
-
-    if (!isAllowedGithubDownloadUrl(targetUrl)) {
-      setInstallProgress({
-        status: 'error',
-        percent: 0,
-        message: 'Blocked update URL: downloads must come from official HTTPS GitHub Releases.',
-      });
-      return { ok: false };
-    }
-
-    // 2. Native Electron Windows Desktop path: download + verify + launch installer directly
-    const bridge = getTrgvcDesktopBridge();
-    if (bridge?.installGithubUpdate) {
-      setInstallProgress({
-        status: 'downloading',
-        percent: 8,
-        message: `Downloading TRGVC Studio v${version} from GitHub...`,
-      });
-      try {
-        const result = await bridge.installGithubUpdate({
-          downloadUrl: targetUrl,
-          version,
-          assetName,
-        });
-        if (!result.ok) {
-          setInstallProgress({
-            status: 'error',
-            percent: 0,
-            message: result.error || 'GitHub update installation failed.',
-          });
-          return { ok: false };
-        }
+  const installUpdate = useCallback(
+    async (mode: 'in-place' | 'interactive' = 'in-place') => {
+      // 1. If only a Service Worker web bundle update is pending, reload straight into it
+      if (swUpdateReady && !serverUpdate.updateAvailable) {
         setInstallProgress({
-          status: 'ready',
-          percent: 100,
-          message:
-            result.message ||
-            `TRGVC Studio v${version} installer launched. Studio will close to complete the upgrade.`,
-          filePath: result.filePath,
+          status: 'installing',
+          percent: 90,
+          message: 'Applying updated studio bundle...',
         });
+        await applySwUpdate();
         return { ok: true };
-      } catch (err) {
+      }
+
+      const targetUrl =
+        serverUpdate.installerUrl || serverUpdate.downloadUrl || serverUpdate.zipDownloadUrl || '';
+      const version = serverUpdate.latestVersion || APP_VERSION;
+      const assetName = serverUpdate.assetName || '';
+
+      if (!targetUrl) {
         setInstallProgress({
           status: 'error',
           percent: 0,
-          message: cleanIpcErrorMessage(err, 'Unable to launch native installer.'),
+          message: 'No downloadable GitHub release asset found for this version.',
         });
         return { ok: false };
       }
-    }
 
-    // 3. Local desktop Express backend path: stream download & launch on localhost
-    setInstallProgress({
-      status: 'downloading',
-      percent: 10,
-      message: `Starting direct download of TRGVC Studio v${version}...`,
-    });
-    try {
-      const res = await fetch('/api/app/update-install', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          downloadUrl: targetUrl,
-          version,
-          assetName,
-        }),
+      if (!isAllowedGithubDownloadUrl(targetUrl)) {
+        setInstallProgress({
+          status: 'error',
+          percent: 0,
+          message: 'Blocked update URL: downloads must come from official HTTPS GitHub Releases.',
+        });
+        return { ok: false };
+      }
+
+      // 2. Native Electron Windows Desktop path: silent in-place update (or optional interactive wizard)
+      const bridge = getTrgvcDesktopBridge();
+      if (bridge?.installGithubUpdate) {
+        setInstallProgress({
+          status: 'downloading',
+          percent: 8,
+          message:
+            mode === 'in-place'
+              ? `Downloading TRGVC Studio v${version} for in-place update...`
+              : `Downloading TRGVC Studio v${version} from GitHub...`,
+        });
+        try {
+          const result = await bridge.installGithubUpdate({
+            downloadUrl: targetUrl,
+            version,
+            assetName,
+            mode,
+          });
+          if (!result.ok) {
+            setInstallProgress({
+              status: 'error',
+              percent: 0,
+              message: result.error || 'GitHub update installation failed.',
+            });
+            return { ok: false };
+          }
+          setInstallProgress({
+            status: 'ready',
+            percent: 100,
+            message:
+              result.message ||
+              (mode === 'in-place'
+                ? `Updating TRGVC Studio to v${version} in place — restarting automatically with your profile & icon intact.`
+                : `TRGVC Studio v${version} installer launched. Studio will close to complete the upgrade.`),
+            filePath: result.filePath,
+          });
+          return { ok: true };
+        } catch (err) {
+          setInstallProgress({
+            status: 'error',
+            percent: 0,
+            message: cleanIpcErrorMessage(err, 'Unable to start native in-place update.'),
+          });
+          return { ok: false };
+        }
+      }
+
+      // 3. Local desktop Express backend path: stream download & apply silent in-place update on localhost
+      setInstallProgress({
+        status: 'downloading',
+        percent: 10,
+        message:
+          mode === 'in-place'
+            ? `Downloading TRGVC Studio v${version} for silent in-place update...`
+            : `Starting direct download of TRGVC Studio v${version}...`,
       });
+      try {
+        const res = await fetch('/api/app/update-install', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            downloadUrl: targetUrl,
+            version,
+            assetName,
+            mode,
+          }),
+        });
 
       if (res.ok) {
         if (pollTimerRef.current !== null) {

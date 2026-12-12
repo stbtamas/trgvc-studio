@@ -17,6 +17,8 @@ const desktopSecurity = require('../../electron/desktopSecurity.cjs') as {
   sanitizeSaveFilename: (name: string, fallback?: string) => string;
   resolveAllowedAppFolder: (folderKey: string, installDir: string) => string | null;
   isAllowedWindowAction: (action: string) => boolean;
+  buildSilentInPlaceNsisArgs: (installDir?: string) => string[];
+  getPreservedDesktopQuitStorages: () => string[];
 };
 
 test('isAllowedAppOrigin permits only local embedded studio origin matching active port', () => {
@@ -170,4 +172,32 @@ test('isAllowedWindowAction enforces strict window control allowlist', () => {
   assert.equal(desktopSecurity.isAllowedWindowAction('close'), true);
   assert.equal(desktopSecurity.isAllowedWindowAction('exec-shell'), false);
 });
+
+test('buildSilentInPlaceNsisArgs produces silent in-place upgrade flags targeting existing install dir', () => {
+  assert.deepEqual(
+    desktopSecurity.buildSilentInPlaceNsisArgs('C:\\Users\\Demo\\AppData\\Local\\Programs\\TRGVC Studio\\'),
+    ['/S', '--updated', '--force-run', '/D=C:\\Users\\Demo\\AppData\\Local\\Programs\\TRGVC Studio']
+  );
+  // Rejects unsafe or non-Windows paths for /D= while preserving silent flags
+  assert.deepEqual(desktopSecurity.buildSilentInPlaceNsisArgs('/linux/path'), [
+    '/S',
+    '--updated',
+    '--force-run',
+  ]);
+  assert.deepEqual(desktopSecurity.buildSilentInPlaceNsisArgs('C:\\Bad"Path\\App'), [
+    '/S',
+    '--updated',
+    '--force-run',
+  ]);
+});
+
+test('getPreservedDesktopQuitStorages never wipes localstorage, indexdb, or cookies on exit/update', () => {
+  const cleared = desktopSecurity.getPreservedDesktopQuitStorages();
+  assert.ok(cleared.includes('cachestorage'));
+  assert.ok(cleared.includes('shadercache'));
+  assert.equal(cleared.includes('localstorage'), false);
+  assert.equal(cleared.includes('indexdb'), false);
+  assert.equal(cleared.includes('cookies'), false);
+});
+
 

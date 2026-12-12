@@ -259,6 +259,33 @@ function isAllowedWindowAction(action) {
   return typeof action === 'string' && ALLOWED_WINDOW_ACTIONS.has(action);
 }
 
+/**
+ * Builds NSIS command-line arguments for a silent in-place Windows update that:
+ * - Skips the full reinstall wizard (`/S`)
+ * - Signals an in-place upgrade (`--updated`) so shortcuts, pinned icons, and AppData stay intact
+ * - Automatically relaunches TRGVC Studio when finished (`--force-run`)
+ * - Targets the existing installation folder (`/D=<installDir>`, must be last & unquoted per NSIS)
+ */
+function buildSilentInPlaceNsisArgs(installDir) {
+  const args = ['/S', '--updated', '--force-run'];
+  if (typeof installDir === 'string') {
+    const cleaned = installDir.replace(/[\r\n\x00]/g, '').trim().replace(/[\\/]+$/, '');
+    if (cleaned && /^[a-zA-Z]:[\\/]/.test(cleaned) && !cleaned.includes('"')) {
+      args.push(`/D=${cleaned}`);
+    }
+  }
+  return args;
+}
+
+/**
+ * Returns ONLY volatile Chromium cache storages safe to clear on app exit.
+ * Intentionally excludes `localstorage`, `indexdb` (Firebase Auth login tokens),
+ * `cookies`, and `serviceworkers` so users never get signed out across restarts or updates.
+ */
+function getPreservedDesktopQuitStorages() {
+  return ['cachestorage', 'shadercache'];
+}
+
 module.exports = {
   isAllowedAppOrigin,
   isAllowedAuthPopupUrl,
@@ -273,4 +300,6 @@ module.exports = {
   sanitizeSaveFilename,
   resolveAllowedAppFolder,
   isAllowedWindowAction,
+  buildSilentInPlaceNsisArgs,
+  getPreservedDesktopQuitStorages,
 };

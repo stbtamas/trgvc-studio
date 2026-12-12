@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.0';
+export const APP_VERSION = '2.3.1';
 export const DEFAULT_GITHUB_REPO = 'stbtamas/trgvc-studio';
 
 export interface ChangelogSection {
@@ -750,6 +750,34 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.3.1',
+    date: '2026-12-12',
+    title: 'TRGVC Studio v2.3.1 — Seamless In-Place Updates, Premiere-Style Gaussian Blur, Free Video Move/Resize, Multi-Track Audio Mix & DistroKid Auto Audio Tune',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'Seamless In-Place Windows Updates (No Reinstall, Keep Login Profile & Icon): 1-click Update & Restart installs silently in place (/S --updated --force-run) with automatic UAC elevation fallback and optional Full Installer Wizard, preserves Firebase Auth login & studio preferences across app exits and restarts (stable localhost port 3000 retry + NSIS pre-upgrade profile backup/restore), and keeps Desktop and Taskbar icons right where you placed them.',
+          'Premiere-Style Gaussian Blur (FX · Gauss) & Dual-Video Layer Targeting: Dedicated FX · Gauss timeline lane supporting Full Video Length or Portion on Timeline (move, trim, Razor/Ctrl+K split, duplicate, delete), multi-video layer targeting (V1 Main, V2 Overlay, or All Layers) with live dual-video V1 + V2 playback, Blurriness (0–100 px), Horizontal/Vertical dimensions, Full Frame or draggable Box/Ellipse masks with feather & invert, and frame-accurate FFmpeg gblur export.',
+          'Interactive Free Move & Resize on Program Monitor: Drag and resize V1 Main clips, V2/V3/P1 Overlays (Free Transform), and Gaussian Blur Masks directly on the Program Monitor with 8 unclipped corner/edge handles, Shift proportional lock, center-snap alignment guides, and floating HUD with Reset.',
+          'Video Editor Free Multi-Track Audio Editing & Export Mix Modes: Freely cut, slice/split (C / Ctrl+K), trim, move, and layer added audio tracks on A2/A3+, and export with Original + Added Audio, Added Audio Only, or Original Video Audio Only via FFmpeg multi-track audio mixing.',
+          'Audio Studio 1-Click Auto Audio Tune (DistroKid / Streaming Master): Fine-tunes single tracks or every song in an album with one click for Apple Music, Spotify, and YouTube Music distribution (-14 LUFS, -1.0 dBTP true-peak safety, and balanced tonal polish).',
+        ],
+      },
+      {
+        heading: 'Fixed',
+        items: [
+          'Fixed Audio Studio Input Spectrum Visualizer not animating during live track playback.',
+          'Fixed Video Editor exports dropping added A2/A3+ audio tracks; exports now mix original video audio and added timeline audio cleanly with exact trim and offset timing.',
+          'Fixed Windows in-app updates logging users out or resetting desktop icons by preserving IndexedDB/LocalStorage auth tokens on exit and guarding NSIS upgrade uninstall hooks.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Seamless in-place Windows updates preserving login profile and desktop/taskbar icons, Premiere-style Gaussian Blur (FX · Gauss lane, multi-video layer targeting, draggable masks, FFmpeg gblur export), interactive free on-monitor video move/resize + dual-video playback, free multi-track audio slicing/trimming + Original + Added Audio export mix, Audio Studio 1-click DistroKid Auto Audio Tune, and live Input Spectrum Visualizer fix (642 passing unit tests).',
+  },
   {
     version: '2.3.0',
     date: '2026-12-11',

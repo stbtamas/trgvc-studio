@@ -543,13 +543,26 @@ try {
   }
 
   # Direct native executable shortcuts (ZERO browser / ZERO wscript launcher!)
+  # Preserve an existing Desktop shortcut pointing to the same executable so Windows keeps icon placement
   if (-not $NoDesktopShortcut) {
-    New-ShortcutFile `
-      -ShortcutPath (Join-Path $desktopDir 'TRGVC Studio.lnk') `
-      -TargetPath $NativeExePath `
-      -Arguments '' `
-      -WorkingDirectory $InstallDir `
-      -Description 'Launch TRGVC Studio (Native Windows Desktop App)'
+    $desktopShortcutPath = Join-Path $desktopDir 'TRGVC Studio.lnk'
+    $shouldCreateDesktopShortcut = $true
+    if (Test-Path -LiteralPath $desktopShortcutPath) {
+      try {
+        $existingDesktopSc = $wshShell.CreateShortcut($desktopShortcutPath)
+        if ($existingDesktopSc.TargetPath -ieq $NativeExePath) {
+          $shouldCreateDesktopShortcut = $false
+        }
+      } catch {}
+    }
+    if ($shouldCreateDesktopShortcut) {
+      New-ShortcutFile `
+        -ShortcutPath $desktopShortcutPath `
+        -TargetPath $NativeExePath `
+        -Arguments '' `
+        -WorkingDirectory $InstallDir `
+        -Description 'Launch TRGVC Studio (Native Windows Desktop App)'
+    }
   }
 
   New-ShortcutFile `

@@ -20,6 +20,8 @@ const {
   isAllowedLocalDesktopAuthUrl,
   resolveAllowedAppFolder,
   sanitizeSaveFilename,
+  buildSilentInPlaceNsisArgs,
+  getPreservedDesktopQuitStorages,
 } = require('./desktopSecurity.cjs');
 const https = require('node:https');
 const os = require('node:os');
@@ -229,8 +231,15 @@ function allocateFreeLoopbackPort() {
 
 async function selectDesktopPort() {
   const preferred = Number(process.env.PORT) || 3000;
-  if (preferred > 0 && preferred < 65536 && (await checkPortFree(preferred))) {
-    return preferred;
+  if (preferred > 0 && preferred < 65536) {
+    // Retry briefly for the preferred stable port so app restarts right after an in-place
+    // update keep the exact same http://localhost:3000 origin (preserving Firebase Auth login)
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (await checkPortFree(preferred)) {
+        return preferred;
+      }
+      await new Promise((r) => setTimeout(r, 125));
+    }
   }
   return allocateFreeLoopbackPort();
 }
@@ -1168,33 +1177,39 @@ function registerIpcHandlers() {
         }
 
         if (process.platform === 'win32') {
+          const requestedMode = payload.mode === 'interactive' ? 'interactive' : 'in-place';
+          const silentArgs = buildSilentInPlaceNsisArgs(INSTALL_ROOT_DIR);
+
           sendProgress({
             status: 'installing',
             percent: 98,
-            message: `Preparing TRGVC Studio v${version} installer...`,
+            message:
+              requestedMode === 'in-place'
+                ? `Applying silent in-place update to v${version} (keeping your login, profile & icon)...`
+                : `Preparing TRGVC Studio v${version} setup installer...`,
           });
 
           // Brief pause so Windows Defender finishes scanning the newly downloaded .exe
           await new Promise((r) => setTimeout(r, 350));
 
-          // Stop embedded server before launching installer so install folder files are unlocked
+          // Stop embedded server before launching updater so install folder files and port 3000 are unlocked
           stopEmbeddedBackend();
+          await new Promise((r) => setTimeout(r, 250));
 
-          // Prefer shell.openPath (ShellExecuteW) so UAC / SmartScreen prompts work natively on Windows
-          const openErr = await shell.openPath(destPath);
-          if (openErr) {
-            await new Promise((resolve, reject) => {
-              const child = spawn(destPath, [], {
+          const spawnDetachedExe = (exePath, args) =>
+            new Promise((resolve, reject) => {
+              const child = spawn(exePath, args, {
                 cwd: tempRoot,
                 detached: true,
                 stdio: 'ignore',
+                windowsHide: true,
                 shell: false,
               });
               let settled = false;
               child.once('error', (err) => {
                 if (!settled) {
                   settled = true;
-                  reject(new Error(`Unable to start installer: ${err.message}`));
+                  reject(err);
                 }
               });
               child.once('spawn', () => {
@@ -1205,9 +1220,53 @@ function registerIpcHandlers() {
                 }
               });
             });
+
+          let usedInPlaceSilent = false;
+          if (requestedMode === 'in-place') {
+            let installDirWritable = false;
+            try {
+              fs.accessSync(INSTALL_ROOT_DIR, fs.constants.W_OK);
+              installDirWritable = true;
+            } catch {
+              installDirWritable = false;
+            }
+
+            try {
+              if (installDirWritable) {
+                // Zero-wizard silent in-place update directly into existing install dir with auto-relaunch
+                await spawnDetachedExe(destPath, silentArgs);
+                usedInPlaceSilent = true;
+              } else {
+                // Install dir is UAC-protected (e.g., Program Files): request single UAC elevation for silent in-place update
+                const psExe = destPath.replace(/'/g, "''");
+                const psArgList = silentArgs.map((a) => `'${a.replace(/'/g, "''")}'`).join(',');
+                await spawnDetachedExe('powershell.exe', [
+                  '-NoProfile',
+                  '-WindowStyle',
+                  'Hidden',
+                  '-Command',
+                  `Start-Process -FilePath '${psExe}' -ArgumentList @(${psArgList}) -Verb RunAs`,
+                ]);
+                usedInPlaceSilent = true;
+              }
+            } catch {
+              usedInPlaceSilent = false;
+            }
           }
 
-          const launchMessage = `TRGVC Studio v${version} installer launched — studio will close so the upgrade can complete.`;
+          if (!usedInPlaceSilent) {
+            // Interactive fallback if explicitly requested or if silent launch was blocked
+            const openErr = await shell.openPath(destPath);
+            if (openErr) {
+              await spawnDetachedExe(destPath, []).catch((err) => {
+                throw new Error(`Unable to start installer: ${err.message}`);
+              });
+            }
+          }
+
+          const launchMessage = usedInPlaceSilent
+            ? `Updating TRGVC Studio to v${version} in place — studio will restart automatically with your profile & icon intact.`
+            : `TRGVC Studio v${version} installer launched — studio will close so the upgrade can complete.`;
           sendProgress({
             status: 'ready',
             percent: 100,
@@ -1218,11 +1277,11 @@ function registerIpcHandlers() {
             isShuttingDown = true;
             stopEmbeddedBackend();
             app.quit();
-          }, 1200);
+          }, 900);
           return {
             ok: true,
             launched: true,
-            mode: 'installer',
+            mode: usedInPlaceSilent ? 'in-place' : 'installer',
             filePath: destPath,
             message: launchMessage,
           };
@@ -1297,17 +1356,13 @@ async function clearDesktopSessionDataOnClose() {
   try {
     const defaultSess = session.defaultSession;
     if (!defaultSess) return;
+    // Clear ONLY volatile shader/HTTP caches on exit.
+    // NEVER wipe localstorage, indexdb (Firebase Auth login tokens), or cookies so the user
+    // stays signed in and keeps their profile & studio preferences across restarts and updates.
     await Promise.race([
       Promise.allSettled([
         defaultSess.clearStorageData({
-          storages: [
-            'localstorage',
-            'indexdb',
-            'websql',
-            'cachestorage',
-            'shadercache',
-            'serviceworkers',
-          ],
+          storages: getPreservedDesktopQuitStorages(),
         }),
         defaultSess.clearCache(),
       ]),

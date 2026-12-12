@@ -52,6 +52,18 @@ import {
   type VideoExportPhase,
   type VideoExportSliceStatus,
 } from '../utils/videoExportProgress';
+import {
+  buildMultiTrackAudioMixFilterGraph,
+  resolveAudioTrackMixPlan,
+  sanitizeAudioMixMode,
+  sanitizeExportableAudioClips,
+  sanitizeExportableAudioTracks,
+  type ExportableTimelineTrack,
+} from '../utils/videoAudioMixFfmpeg';
+import {
+  buildFfmpegGaussianBlurFilterSteps,
+  type GaussianBlurClip,
+} from '../utils/videoTimelinePro';
 
 export interface VideoEditorRouteDeps {
   ffmpegBin: string;
@@ -699,6 +711,9 @@ async function streamFileWithHttpRange(
 function sanitizeManifest(raw: unknown): {
   clips: VideoClipItem[];
   mediaIds: Array<string | null>;
+  rawAudioClips: unknown[];
+  audioTracks: ExportableTimelineTrack[];
+  gaussianBlurs: GaussianBlurClip[];
   grade: VideoColorGradeSettings;
   transform: VideoTransformSettings;
   exportOptions: VideoEditorExportOptions;
@@ -747,6 +762,7 @@ function sanitizeManifest(raw: unknown): {
     ...DEFAULT_VIDEO_EXPORT_OPTIONS,
     ...rawExport,
     formatId: formatSpec.id,
+    audioMixMode: sanitizeAudioMixMode(rawExport.audioMixMode ?? parsed.audioMixMode),
     width: Math.max(256, Math.min(7680, Math.round(Number(rawExport.width) || 1920))),
     height: Math.max(256, Math.min(4320, Math.round(Number(rawExport.height) || 1080))),
     fps: safeFps,
@@ -818,9 +834,45 @@ function sanitizeManifest(raw: unknown): {
   const gpuUtilizationMode: 'balanced' | 'max-gpu' =
     parsed.gpuUtilizationMode === 'balanced' ? 'balanced' : 'max-gpu';
 
+  const rawAudioClips: unknown[] = Array.isArray(parsed.audioClips)
+    ? parsed.audioClips.slice(0, 64)
+    : [];
+  const audioTracks = sanitizeExportableAudioTracks(parsed.tracks);
+
+  const rawGaussianBlurs = Array.isArray(parsed.gaussianBlurs) ? parsed.gaussianBlurs : [];
+  const gaussianBlurs: GaussianBlurClip[] = rawGaussianBlurs
+    .filter((b): b is Partial<GaussianBlurClip> => Boolean(b && typeof b === 'object'))
+    .slice(0, 24)
+    .map((b, idx) => ({
+      id: typeof b.id === 'string' && b.id ? b.id : `gauss-${idx}`,
+      name: typeof b.name === 'string' && b.name ? b.name : `Gaussian Blur ${idx + 1}`,
+      enabled: b.enabled !== false,
+      targetLayer:
+        b.targetLayer === 'v1' || b.targetLayer === 'v2' || b.targetLayer === 'all'
+          ? b.targetLayer
+          : 'all',
+      timeScope: b.timeScope === 'full' ? 'full' : 'portion',
+      startSec: Math.max(0, Number(b.startSec) || 0),
+      durationSec: Math.max(0.25, Math.min(36000, Number(b.durationSec) || 3)),
+      blurriness: Math.max(0, Math.min(100, Number(b.blurriness) || 24)),
+      dimensions:
+        b.dimensions === 'horizontal' || b.dimensions === 'vertical' ? b.dimensions : 'both',
+      maskShape:
+        b.maskShape === 'rect' || b.maskShape === 'ellipse' ? b.maskShape : 'full-frame',
+      maskXPct: Math.max(0, Math.min(95, Number(b.maskXPct ?? 20))),
+      maskYPct: Math.max(0, Math.min(95, Number(b.maskYPct ?? 20))),
+      maskWidthPct: Math.max(5, Math.min(100, Number(b.maskWidthPct ?? 60))),
+      maskHeightPct: Math.max(5, Math.min(100, Number(b.maskHeightPct ?? 60))),
+      maskFeatherPx: Math.max(0, Math.min(100, Number(b.maskFeatherPx ?? 14))),
+      invertMask: Boolean(b.invertMask),
+    }));
+
   return {
     clips,
     mediaIds,
+    rawAudioClips,
+    audioTracks,
+    gaussianBlurs,
     grade,
     transform,
     exportOptions,
@@ -1403,6 +1455,7 @@ export function registerVideoEditorRoutes(
     clipCount: number;
     uploadedFiles: Express.Multer.File[];
     audioFile: Express.Multer.File | null;
+    extraAudioFiles: Express.Multer.File[];
     activeProcs: Set<ChildProcess>;
     cancelled: boolean;
     cleaned: boolean;
@@ -1430,6 +1483,9 @@ export function registerVideoEditorRoutes(
     }
     if (job.audioFile?.path) {
       void fs.promises.unlink(job.audioFile.path).catch(() => undefined);
+    }
+    for (const f of job.extraAudioFiles) {
+      void fs.promises.unlink(f.path).catch(() => undefined);
     }
     void fs.promises.rm(job.workDir, { recursive: true, force: true }).catch(() => undefined);
   };
@@ -1511,11 +1567,13 @@ export function registerVideoEditorRoutes(
   ): {
     uploadedVideoFiles: Express.Multer.File[];
     audioFile: Express.Multer.File | null;
+    extraAudioFiles: Express.Multer.File[];
     resolvedSources: Array<{ path: string; originalname: string }>;
   } => {
     const files = req.files as Record<string, Express.Multer.File[]> | undefined;
     const uploadedVideoFiles = [...(files?.video ?? []), ...(files?.videos ?? [])];
     const audioFile = files?.audio?.[0] ?? null;
+    const extraAudioFiles = [...(files?.extraAudio ?? [])];
     const resolvedSources: Array<{ path: string; originalname: string }> = [];
     let uploadCursor = 0;
 
@@ -1542,13 +1600,37 @@ export function registerVideoEditorRoutes(
       }
     }
 
-    return { uploadedVideoFiles, audioFile, resolvedSources };
+    return { uploadedVideoFiles, audioFile, extraAudioFiles, resolvedSources };
+  };
+
+  const buildFormatAudioCodecArgs = (formatId: string): string[] => {
+    switch (formatId) {
+      case 'webm-vp9':
+        return ['-c:a', 'libopus', '-b:a', '256k'];
+      case 'mov-studio':
+      case 'mov-prores':
+        return ['-c:a', 'pcm_s24le'];
+      case 'mkv-hevc':
+        return ['-c:a', 'flac'];
+      case 'avi-mjpeg':
+        return ['-c:a', 'pcm_s16le'];
+      case 'ts-mpeg':
+        return ['-c:a', 'aac', '-b:a', '256k', '-f', 'mpegts'];
+      case 'mp4-av1':
+        return ['-c:a', 'aac', '-b:a', '192k'];
+      case 'mp4-hevc':
+      case 'mp4-h264':
+      case 'mkv-h264':
+      default:
+        return ['-c:a', 'aac', '-b:a', '320k'];
+    }
   };
 
   const executeVideoEditorRender = async (params: {
     manifest: ReturnType<typeof sanitizeManifest>;
     resolvedSources: Array<{ path: string; originalname: string }>;
     audioFile: Express.Multer.File | null;
+    extraAudioFiles: Express.Multer.File[];
     workDir: string;
     job: VideoExportJobRecord | null;
   }): Promise<{
@@ -1559,7 +1641,7 @@ export function registerVideoEditorRoutes(
     encoderLabel: string;
     sizeBytes: number;
   }> => {
-    const { manifest, resolvedSources, audioFile, workDir, job } = params;
+    const { manifest, resolvedSources, audioFile, extraAudioFiles, workDir, job } = params;
     const isCancelled = () => Boolean(job?.cancelled);
     const activeProcs = job?.activeProcs;
 
@@ -1670,7 +1752,11 @@ export function registerVideoEditorRoutes(
       ((clips[0].transitionInId && clips[0].transitionInId !== 'tr-cut') ||
         (clips[0].transitionOutId && clips[0].transitionOutId !== 'tr-cut'));
 
-    if (clips.length === 1 && !hasSingleClipEdgeTransitions) {
+    const hasActiveGaussianBlurs = manifest.gaussianBlurs.some(
+      (gb) => gb.enabled && gb.blurriness > 0.25 && gb.targetLayer !== 'v2'
+    );
+
+    if (clips.length === 1 && !hasSingleClipEdgeTransitions && !hasActiveGaussianBlurs) {
       const clip = clips[0];
       const sourceFile =
         resolvedSources[Math.min(clip.fileIndex, resolvedSources.length - 1)] ?? resolvedSources[0];
@@ -2460,6 +2546,22 @@ export function registerVideoEditorRoutes(
         const activeGraph = transitionGraph.hasTransitions ? transitionGraph : plainConcatGraph!;
         let filterComplex = activeGraph.filterComplex;
         let videoMap = activeGraph.videoOutLabel;
+
+        if (hasActiveGaussianBlurs) {
+          const applicableBlurs = manifest.gaussianBlurs.filter((gb) => gb.targetLayer !== 'v2');
+          const gbRes = buildFfmpegGaussianBlurFilterSteps(
+            applicableBlurs,
+            manifest.exportOptions.width,
+            manifest.exportOptions.height,
+            finalTotalDur,
+            videoMap
+          );
+          if (gbRes.filterSteps.length > 0) {
+            filterComplex += `;${gbRes.filterSteps.join(';')}`;
+            videoMap = gbRes.outLabel;
+          }
+        }
+
         if (spec.id === 'gif-hq') {
           filterComplex += `;${videoMap}fps=${Math.min(24, targetFps)},split[gs0][gs1];[gs0]palettegen=max_colors=256:stats_mode=diff[gp];[gs1][gp]paletteuse=dither=floyd_steinberg[gout]`;
           videoMap = '[gout]';
@@ -2593,6 +2695,114 @@ export function registerVideoEditorRoutes(
       }
     }
 
+    // Multi-track Audio Mix Pass (lossless `-c:v copy` video mux with A1 original + A2/A3+ added clips)
+    if (spec.supportsAudio && !useReplacementAudio) {
+      const sanitizedExtraClips = sanitizeExportableAudioClips(
+        manifest.rawAudioClips,
+        extraAudioFiles.length
+      );
+      const audioMixMode = sanitizeAudioMixMode(manifest.exportOptions.audioMixMode);
+      const hasTrackMixAdjustments = manifest.audioTracks.some(
+        (t) =>
+          (t.kind === 'audio' || t.id.startsWith('a')) &&
+          (t.muted || t.solo || (typeof t.volumePct === 'number' && Math.abs(t.volumePct - 100) > 0.5))
+      );
+
+      if (
+        sanitizedExtraClips.length > 0 ||
+        audioMixMode === 'added-only' ||
+        hasTrackMixAdjustments
+      ) {
+        const encodedProbe = await probeMediaFile(ffprobeBin, outputPath, `output.${spec.extension}`);
+        const mixPlan = resolveAudioTrackMixPlan({
+          audioClips: sanitizedExtraClips,
+          tracks: manifest.audioTracks,
+          audioMixMode,
+          hasOriginalAudio: encodedProbe.hasAudio,
+        });
+
+        const needsAudioMixPass =
+          mixPlan.audibleExtraClips.length > 0 ||
+          (encodedProbe.hasAudio &&
+            (!mixPlan.includeOriginalAudio || Math.abs(mixPlan.originalTrackGain - 1) > 0.005));
+
+        if (needsAudioMixPass) {
+          if (isCancelled()) throw new Error('Export cancelled.');
+          const mixLabel =
+            mixPlan.includeOriginalAudio && mixPlan.audibleExtraClips.length > 0
+              ? `Mixing original video audio + ${mixPlan.audibleExtraClips.length} added audio clip${mixPlan.audibleExtraClips.length === 1 ? '' : 's'}...`
+              : mixPlan.audibleExtraClips.length > 0
+                ? `Muxing ${mixPlan.audibleExtraClips.length} added audio clip${mixPlan.audibleExtraClips.length === 1 ? '' : 's'}...`
+                : 'Applying timeline audio track mix...';
+          updateJobTelemetry(job, {
+            phase: 'muxing',
+            progressPct: 95,
+            activeSegmentLabel: 'Multi-Track Audio Mix',
+            statusMessage: mixLabel,
+          });
+          pushJobEvent(job, 'muxing', mixLabel);
+
+          const mixInputArgs: string[] = ['-y', '-i', outputPath];
+          const extraInputIndexByFileIndex = new Map<number, number>();
+          let nextInputIdx = 1;
+          for (const clip of mixPlan.audibleExtraClips) {
+            if (!extraInputIndexByFileIndex.has(clip.audioFileIndex)) {
+              const extraFile = extraAudioFiles[clip.audioFileIndex];
+              if (extraFile?.path && fs.existsSync(extraFile.path)) {
+                mixInputArgs.push('-i', extraFile.path);
+                extraInputIndexByFileIndex.set(clip.audioFileIndex, nextInputIdx++);
+              }
+            }
+          }
+
+          const mixDurSec = Math.max(0.2, encodedProbe.durationSec || totalTimelineSec);
+          const mixGraph = buildMultiTrackAudioMixFilterGraph({
+            baseAudioStreamLabel: encodedProbe.hasAudio ? '[0:a:0]' : null,
+            includeOriginalAudio: mixPlan.includeOriginalAudio,
+            originalTrackGain: mixPlan.originalTrackGain,
+            extraClips: mixPlan.audibleExtraClips,
+            extraInputIndexByFileIndex,
+            totalDurationSec: mixDurSec,
+          });
+
+          const mixedPath = path.join(workDir, `output-mixed.${spec.extension}`);
+          const mixArgs: string[] = [...mixInputArgs];
+          if (mixGraph.filterParts.length > 0 && mixGraph.audioOutLabel) {
+            mixArgs.push(
+              '-filter_complex',
+              mixGraph.filterParts.join(';'),
+              '-map',
+              '0:v:0',
+              '-map',
+              mixGraph.audioOutLabel,
+              '-c:v',
+              'copy',
+              ...buildFormatAudioCodecArgs(spec.id)
+            );
+          } else {
+            mixArgs.push('-map', '0:v:0', '-c:v', 'copy', '-an');
+          }
+          if (spec.extension === 'mp4' || spec.extension === 'mov') {
+            mixArgs.push('-movflags', '+faststart');
+          }
+          mixArgs.push(mixedPath);
+
+          const mixRun = await runSpawnWithProgress(ffmpegBin, mixArgs, {
+            timeoutMs: exportTimeoutMs,
+            activeProcs,
+            isCancelled,
+          });
+          if (mixRun.cancelled || isCancelled()) throw new Error('Export cancelled.');
+          if (mixRun.code !== 0) {
+            throw new Error(
+              `Multi-track audio mix failed (${spec.shortLabel}): ${mixRun.stderr.slice(-400) || mixRun.error?.message}`
+            );
+          }
+          await fs.promises.rename(mixedPath, outputPath);
+        }
+      }
+    }
+
     const stat = await fs.promises.stat(outputPath);
     if (!stat || stat.size < 256) {
       throw new Error('Exported video file was empty.');
@@ -2620,20 +2830,22 @@ export function registerVideoEditorRoutes(
       { name: 'video', maxCount: 128 },
       { name: 'videos', maxCount: 128 },
       { name: 'audio', maxCount: 1 },
+      { name: 'extraAudio', maxCount: 64 },
     ]),
     async (req: Request, res: Response) => {
       pruneVideoExportJobs();
       const manifest = sanitizeManifest(req.body?.manifest);
-      const { uploadedVideoFiles, audioFile, resolvedSources } = resolveRequestVideoSources(
-        req,
-        manifest
-      );
+      const { uploadedVideoFiles, audioFile, extraAudioFiles, resolvedSources } =
+        resolveRequestVideoSources(req, manifest);
 
       if (resolvedSources.length === 0) {
         for (const f of uploadedVideoFiles) {
           void fs.promises.unlink(f.path).catch(() => undefined);
         }
         if (audioFile?.path) void fs.promises.unlink(audioFile.path).catch(() => undefined);
+        for (const f of extraAudioFiles) {
+          void fs.promises.unlink(f.path).catch(() => undefined);
+        }
         res.status(400).json({ error: 'No source video provided for Video Editor export.' });
         return;
       }
@@ -2674,6 +2886,7 @@ export function registerVideoEditorRoutes(
         clipCount: totalClips,
         uploadedFiles: uploadedVideoFiles,
         audioFile,
+        extraAudioFiles,
         activeProcs: new Set(),
         cancelled: false,
         cleaned: false,
@@ -2720,6 +2933,7 @@ export function registerVideoEditorRoutes(
         manifest,
         resolvedSources,
         audioFile,
+        extraAudioFiles,
         workDir,
         job: jobRecord,
       })
@@ -2768,6 +2982,10 @@ export function registerVideoEditorRoutes(
             void fs.promises.unlink(jobRecord.audioFile.path).catch(() => undefined);
             jobRecord.audioFile = null;
           }
+          for (const f of jobRecord.extraAudioFiles) {
+            void fs.promises.unlink(f.path).catch(() => undefined);
+          }
+          jobRecord.extraAudioFiles = [];
         })
         .catch((err) => {
           if (jobRecord.cancelled) {
@@ -2922,19 +3140,21 @@ export function registerVideoEditorRoutes(
       { name: 'video', maxCount: 128 },
       { name: 'videos', maxCount: 128 },
       { name: 'audio', maxCount: 1 },
+      { name: 'extraAudio', maxCount: 64 },
     ]),
     async (req: Request, res: Response) => {
       const manifest = sanitizeManifest(req.body?.manifest);
-      const { uploadedVideoFiles, audioFile, resolvedSources } = resolveRequestVideoSources(
-        req,
-        manifest
-      );
+      const { uploadedVideoFiles, audioFile, extraAudioFiles, resolvedSources } =
+        resolveRequestVideoSources(req, manifest);
 
       if (resolvedSources.length === 0) {
         for (const f of uploadedVideoFiles) {
           void fs.promises.unlink(f.path).catch(() => undefined);
         }
         if (audioFile?.path) void fs.promises.unlink(audioFile.path).catch(() => undefined);
+        for (const f of extraAudioFiles) {
+          void fs.promises.unlink(f.path).catch(() => undefined);
+        }
         res.status(400).json({ error: 'No source video provided for Video Editor export.' });
         return;
       }
@@ -2947,6 +3167,9 @@ export function registerVideoEditorRoutes(
         if (audioFile?.path) {
           void fs.promises.unlink(audioFile.path).catch(() => undefined);
         }
+        for (const f of extraAudioFiles) {
+          void fs.promises.unlink(f.path).catch(() => undefined);
+        }
         void fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => undefined);
       };
 
@@ -2955,6 +3178,7 @@ export function registerVideoEditorRoutes(
           manifest,
           resolvedSources,
           audioFile,
+          extraAudioFiles,
           workDir,
           job: null,
         });

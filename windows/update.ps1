@@ -54,7 +54,10 @@ if ([string]::IsNullOrWhiteSpace($ManifestUrl)) {
   exit 0
 }
 
-$pkgPath = Join-Path $InstallDir 'package.json'
+$pkgPath = Join-Path $InstallDir 'resources\app\package.json'
+if (-not (Test-Path $pkgPath)) {
+  $pkgPath = Join-Path $InstallDir 'package.json'
+}
 $currentVerStr = '1.0.0'
 if (Test-Path $pkgPath) {
   try {
@@ -93,15 +96,26 @@ try {
 $remoteVerRaw = $null
 $downloadUrl = $null
 
-if ($manifest.version -and $manifest.downloadUrl) {
+$isNsisInstaller = $false
+
+if ($manifest.version -and ($manifest.installerUrl -or $manifest.downloadUrl)) {
   $remoteVerRaw = [string]$manifest.version
-  $downloadUrl = [string]$manifest.downloadUrl
+  $downloadUrl = if ($manifest.installerUrl) { [string]$manifest.installerUrl } else { [string]$manifest.downloadUrl }
+  if ($downloadUrl -match '\.exe(\?|$)') {
+    $isNsisInstaller = $true
+  }
 } elseif ($manifest.tag_name) {
   $remoteVerRaw = [string]$manifest.tag_name
   if ($manifest.assets) {
-    $zipAsset = $manifest.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
-    if ($zipAsset -and $zipAsset.browser_download_url) {
-      $downloadUrl = [string]$zipAsset.browser_download_url
+    $exeAsset = $manifest.assets | Where-Object { $_.name -like '*.exe' } | Select-Object -First 1
+    if ($exeAsset -and $exeAsset.browser_download_url) {
+      $downloadUrl = [string]$exeAsset.browser_download_url
+      $isNsisInstaller = $true
+    } else {
+      $zipAsset = $manifest.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
+      if ($zipAsset -and $zipAsset.browser_download_url) {
+        $downloadUrl = [string]$zipAsset.browser_download_url
+      }
     }
   }
   if (-not $downloadUrl -and $manifest.zipball_url) {
@@ -138,9 +152,21 @@ Write-Host "[..] Updating TRGVC Studio v$currentVerStr -> v$($remoteVer.ToString
 $workDir = Join-Path $env:TEMP ('trgvc-update-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 
+$keepWorkDirForInstaller = $false
+
 try {
-  $pkgPath = Join-Path $workDir 'update-package.bin'
-  Invoke-WebRequest -Uri $downloadUrl -Headers @{ 'User-Agent' = 'TRGVC-Studio-Updater' } -OutFile $pkgPath -TimeoutSec 120
+  $pkgPath = Join-Path $workDir (if ($isNsisInstaller) { 'setup.exe' } else { 'update-package.bin' })
+  Invoke-WebRequest -Uri $downloadUrl -Headers @{ 'User-Agent' = 'TRGVC-Studio-Updater' } -OutFile $pkgPath -TimeoutSec 180
+
+  # Fast silent in-place NSIS upgrade: preserves login profile, settings, .env, and Desktop/Taskbar icon placement
+  if ($isNsisInstaller) {
+    Write-Host "[..] Applying seamless in-place update v$($remoteVer.ToString()) (keeping profile, login & icon)..." -ForegroundColor Cyan
+    $cleanInstallDir = $InstallDir.TrimEnd('\')
+    $nsisArgs = @('/S', '--updated', '--force-run', "/D=$cleanInstallDir")
+    Start-Process -FilePath $pkgPath -ArgumentList $nsisArgs -WorkingDirectory $workDir
+    $keepWorkDirForInstaller = $true
+    exit 0
+  }
 
   $extractDir = Join-Path $workDir 'extracted'
   New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
@@ -256,5 +282,7 @@ try {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir 'windows\launch.ps1')
   }
 } finally {
-  Remove-Item -Path $workDir -Recurse -Force -ErrorAction SilentlyContinue
+  if (-not $keepWorkDirForInstaller) {
+    Remove-Item -Path $workDir -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }

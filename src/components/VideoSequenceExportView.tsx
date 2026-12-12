@@ -38,6 +38,7 @@ import {
   VIDEO_EDITOR_FORMATS,
   type VideoEditorFormatId,
   type VideoEditorGpuBackend,
+  type VideoExportAudioMixMode,
 } from '../utils/videoEditorPro200';
 import {
   mapVideoEditorDimensionsToResolutionId,
@@ -190,6 +191,9 @@ export function VideoSequenceExportView({
   const [replaceWithStudioAudio, setReplaceWithStudioAudio] = useState<boolean>(
     Boolean(job?.exportOptions.replaceWithStudioAudio && (job?.studioAudioBlob || studioAudioBlob))
   );
+  const [audioMixMode, setAudioMixMode] = useState<VideoExportAudioMixMode>(
+    job?.exportOptions.audioMixMode ?? 'mix'
+  );
   const [customOutputName, setCustomOutputName] = useState<string>('');
   const [showAllFormats, setShowAllFormats] = useState<boolean>(false);
   const [targetSizeMb, setTargetSizeMb] = useState<number>(25);
@@ -234,6 +238,7 @@ export function VideoSequenceExportView({
     setReplaceWithStudioAudio(
       Boolean(job.exportOptions.replaceWithStudioAudio && (job.studioAudioBlob || studioAudioBlob))
     );
+    setAudioMixMode(job.exportOptions.audioMixMode ?? 'mix');
   }, [job?.id]);
 
   useEffect(() => {
@@ -312,6 +317,7 @@ export function VideoSequenceExportView({
             videoTrackCount: 0,
             pictureTrackCount: 0,
             audioTrackCount: 0,
+            addedAudioClipCount: 0,
             zeroCopySourceCount: 0,
             transitionNames: [] as string[],
           },
@@ -476,6 +482,74 @@ export function VideoSequenceExportView({
     setRenderQueue((prev) => bundle.reduce((acc, item) => enqueueRenderQueueItem(acc, item), prev));
   };
 
+  const appendTimelineExtraAudioToFormData = useCallback(
+    (formData: FormData, effectiveStudioAudio: Blob | null) => {
+      const serializedAudioClips: Array<{
+        id: string;
+        trackId: string;
+        audioFileIndex: number;
+        startSec: number;
+        sourceOffsetSec: number;
+        durationSec: number;
+        volumePct: number;
+        fadeInSec: number;
+        fadeOutSec: number;
+        muted: boolean;
+      }> = [];
+      if (!job?.audioClips || job.audioClips.length === 0) {
+        return serializedAudioClips;
+      }
+      const assetMap = new Map(
+        (job.audioAssets ?? []).map((asset) => [asset.id, asset])
+      );
+      const uploadedKeyToIndex = new Map<string, number>();
+      let nextExtraAudioIndex = 0;
+
+      for (const clip of job.audioClips) {
+        let key: string | null = null;
+        let payload: Blob | null = null;
+        let uploadName = `${clip.name || 'audio-track'}.wav`;
+
+        if (clip.audioAssetId && assetMap.has(clip.audioAssetId)) {
+          const matched = assetMap.get(clip.audioAssetId)!;
+          if (matched.file) {
+            key = `asset:${matched.id}`;
+            payload = matched.file;
+            uploadName = matched.file.name || matched.name || uploadName;
+          }
+        } else if (clip.sourceKind === 'studio' && effectiveStudioAudio) {
+          key = 'studio:master';
+          payload = effectiveStudioAudio;
+          uploadName = 'studio-track.wav';
+        }
+
+        if (!key || !payload) continue;
+        let audioFileIndex = uploadedKeyToIndex.get(key);
+        if (audioFileIndex === undefined) {
+          audioFileIndex = nextExtraAudioIndex++;
+          uploadedKeyToIndex.set(key, audioFileIndex);
+          formData.append('extraAudio', payload, uploadName);
+        }
+
+        serializedAudioClips.push({
+          id: clip.id,
+          trackId: clip.trackId,
+          audioFileIndex,
+          startSec: clip.startSec,
+          sourceOffsetSec: clip.sourceOffsetSec ?? 0,
+          durationSec: clip.durationSec,
+          volumePct: clip.volumePct,
+          fadeInSec: clip.fadeInSec ?? 0,
+          fadeOutSec: clip.fadeOutSec ?? 0,
+          muted: Boolean(clip.muted),
+        });
+      }
+
+      return serializedAudioClips;
+    },
+    [job]
+  );
+
   const runQueueItemExport = async (item: VideoRenderQueueItem): Promise<{
     downloadUrl: string | null;
     filename: string;
@@ -525,11 +599,20 @@ export function VideoSequenceExportView({
     if (item.replaceWithStudioAudio && effectiveStudioAudio) {
       formData.append('audio', effectiveStudioAudio, 'studio-master-audio.wav');
     }
+    const serializedAudioClips = appendTimelineExtraAudioToFormData(formData, effectiveStudioAudio);
 
     const itemSlug = `${safeSlug}-${item.orientation.replace(':', 'x')}-${item.resolutionId}`;
     const manifest = {
       clips: exportClips,
       mediaIds,
+      audioClips: serializedAudioClips,
+      tracks: (job.tracks ?? []).map((t) => ({
+        id: t.id,
+        kind: t.kind,
+        muted: Boolean(t.muted),
+        solo: Boolean(t.solo),
+        volumePct: t.volumePct ?? 100,
+      })),
       grade: job.grade,
       transform: {
         ...job.transform,
@@ -543,6 +626,7 @@ export function VideoSequenceExportView({
         fps: item.fps,
         bitrateMbps: item.bitrateMbps,
         replaceWithStudioAudio: Boolean(item.replaceWithStudioAudio && effectiveStudioAudio),
+        audioMixMode,
       },
       filename: itemSlug,
       gpuAcceleration: exportGpuAcceleration,
@@ -727,10 +811,19 @@ export function VideoSequenceExportView({
       if (replaceWithStudioAudio && effectiveStudioAudio) {
         formData.append('audio', effectiveStudioAudio, 'studio-master-audio.wav');
       }
+      const serializedAudioClips = appendTimelineExtraAudioToFormData(formData, effectiveStudioAudio);
 
       const manifest = {
         clips: exportClips,
         mediaIds,
+        audioClips: serializedAudioClips,
+        tracks: (job.tracks ?? []).map((t) => ({
+          id: t.id,
+          kind: t.kind,
+          muted: Boolean(t.muted),
+          solo: Boolean(t.solo),
+          volumePct: t.volumePct ?? 100,
+        })),
         grade: job.grade,
         transform: {
           ...job.transform,
@@ -744,6 +837,7 @@ export function VideoSequenceExportView({
           fps,
           bitrateMbps,
           replaceWithStudioAudio: Boolean(replaceWithStudioAudio && effectiveStudioAudio),
+          audioMixMode,
         },
         filename: safeSlug,
         gpuAcceleration: exportGpuAcceleration,
@@ -1268,6 +1362,59 @@ export function VideoSequenceExportView({
                 />
               </div>
             </div>
+
+            {formatSpec.supportsAudio && (
+              <div
+                data-testid="video-export-audio-mix-mode"
+                className="space-y-1.5 pt-2 border-t border-[rgba(234,241,255,0.08)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#9aa3b5]">
+                    Audio Track Export Mix
+                  </span>
+                  <span className="text-[10px] font-mono text-emerald-300">
+                    {summary.addedAudioClipCount > 0
+                      ? `${summary.addedAudioClipCount} Added Clip${summary.addedAudioClipCount === 1 ? '' : 's'}`
+                      : 'Video Audio Ready'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1 bg-[#070a10] p-0.5 rounded-[5px] border border-[rgba(234,241,255,0.09)]">
+                  {(
+                    [
+                      { id: 'mix', label: 'Original + Added' },
+                      { id: 'added-only', label: 'Added Only' },
+                      { id: 'original-only', label: 'Original Only' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = audioMixMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={isBusy}
+                        aria-pressed={active}
+                        data-testid={`video-export-audio-mix-${opt.id}`}
+                        onClick={() => setAudioMixMode(opt.id)}
+                        className={`py-1 px-1 rounded-[3px] text-[10px] font-medium truncate transition-colors ${
+                          active
+                            ? 'bg-emerald-600 text-white font-semibold border border-emerald-400'
+                            : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-[#7c8599] leading-snug">
+                  {audioMixMode === 'mix'
+                    ? 'Mixes original video sound together with all trimmed A2/A3+ audio lane clips.'
+                    : audioMixMode === 'added-only'
+                      ? 'Mutes original camera audio and exports only your added timeline audio clips.'
+                      : 'Exports only the original video sound and skips added audio lanes.'}
+                </p>
+              </div>
+            )}
 
             {(job?.studioAudioBlob || studioAudioBlob) && formatSpec.supportsAudio && (
               <label className="flex items-center justify-between gap-2 pt-1.5 text-[11px] text-[#cbd3e3] cursor-pointer">

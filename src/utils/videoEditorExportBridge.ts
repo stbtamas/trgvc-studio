@@ -7,9 +7,20 @@ import {
   type VideoEditorFormatId,
   type VideoTransformSettings,
 } from './videoEditorPro200';
-import type { TimelineTrackState } from './videoTimelinePro';
+import type {
+  AudioTrackClip,
+  BrollOverlayClip,
+  TimelineTrackState,
+} from './videoTimelinePro';
 import { STUDIO_VIDEO_TRANSITIONS } from './videoTransitionsEngine';
 import type { ExportResolutionId, ExportVideoFormatId } from '../types';
+
+export interface VideoEditorExportAudioAssetRef {
+  id: string;
+  name: string;
+  file: File | null;
+  durationSec: number;
+}
 
 export interface VideoEditorExportAssetRef {
   fileIndex?: number;
@@ -34,7 +45,10 @@ export interface VideoEditorExportJob {
   transform: VideoTransformSettings;
   exportOptions: VideoEditorExportOptions;
   tracks?: readonly TimelineTrackState[];
+  brollClips?: BrollOverlayClip[];
   brollClipsCount?: number;
+  audioClips?: AudioTrackClip[];
+  audioAssets?: VideoEditorExportAudioAssetRef[];
   audioClipsCount?: number;
   studioAudioBlob: Blob | null;
   studioTrackTitle?: string;
@@ -51,6 +65,7 @@ export interface VideoEditorExportJob {
 export interface VideoSequenceExportSummary {
   sequenceName: string;
   clipCount: number;
+  addedAudioClipCount: number;
   transitionCount: number;
   transitionNames: string[];
   trackCount: number;
@@ -122,6 +137,7 @@ export function summarizeVideoSequenceForExportModal(
   return {
     sequenceName: job.sequenceName || job.studioTrackTitle || 'Sequence 01',
     clipCount: job.clips.length,
+    addedAudioClipCount: job.audioClips?.length ?? job.audioClipsCount ?? 0,
     transitionCount,
     transitionNames,
     trackCount,

@@ -255,9 +255,11 @@ export function WindowsInstallerModal({
             <li className="flex items-start gap-2">
               <ShieldCheck className="w-3.5 h-3.5 mt-0.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
               <span>
-                Re-running <code className="font-mono text-[#d0d6e4]">{activeFilename}</code>{' '}
-                upgrades smoothly in place while preserving your saved{' '}
-                <code className="font-mono text-[#d0d6e4]">.env</code> and settings.
+                <strong className="text-[#f5f5f8]">Seamless In-Place Updates:</strong> Future
+                updates install silently with one click (<em>Update &amp; Restart</em>) — no
+                reinstall wizard, keeping your signed-in profile, saved{' '}
+                <code className="font-mono text-[#d0d6e4]">.env</code>, settings, and Desktop or
+                Taskbar icon right where you placed them.
               </span>
             </li>
           </ul>
@@ -290,9 +292,9 @@ export function WindowsInstallerModal({
               {swUpdateReady
                 ? 'A newer studio bundle has been downloaded and is ready to activate.'
                 : serverUpdate.updateAvailable
-                  ? `Update v${serverUpdate.latestVersion} is ready to install.`
+                  ? `Update v${serverUpdate.latestVersion} is ready — install silently in place from the Update Center without losing your profile or icon.`
                   : serverUpdate.message ||
-                    'Auto-updates active: native desktop installs check automatically on launch.'}
+                    'Seamless in-place updates active: native desktop installs check automatically on launch and update without reinstalling.'}
             </p>
             {(swUpdateReady || (serverUpdate.updateAvailable && serverUpdate.downloadUrl)) && (
               <div className="flex flex-wrap items-center gap-2 pt-0.5">

@@ -44,7 +44,7 @@ interface UpdateCenterModalProps {
   installProgress: UpdateInstallProgress;
   onCheckForUpdates: () => void;
   onSaveGithubConfig: (githubRepo: string, autoCheck: boolean) => Promise<{ ok: boolean; error?: string }>;
-  onInstallUpdate: () => Promise<{ ok: boolean }>;
+  onInstallUpdate: (mode?: 'in-place' | 'interactive') => Promise<{ ok: boolean }>;
   onApplySwUpdate: () => void;
 }
 
@@ -488,7 +488,7 @@ export function UpdateCenterModal({
                     <p className="text-[11px] text-[var(--studio-ink-secondary)] leading-relaxed">
                       {serverUpdate.message ||
                         (hasGithubUpdate
-                          ? 'Ready to download and install directly without re-configuring anything.'
+                          ? 'Updates silently in place and restarts automatically — no reinstall wizard, keeps your login profile and desktop/taskbar icon.'
                           : `Connected to ${usingBuiltInRepo ? 'built-in' : 'custom'} release channel (${activeRepo}).`)}
                     </p>
                   </div>
@@ -540,12 +540,22 @@ export function UpdateCenterModal({
                       </div>
                     )}
 
+                    <div
+                      data-testid="update-center-in-place-notice"
+                      className="flex items-start gap-2 px-3 py-2 rounded-[3px] bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-emerald-200 leading-snug"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>
+                        <strong>Seamless In-Place Update:</strong> applies directly to your existing folder and restarts automatically — your profile login, settings, API key, and taskbar/desktop icon stay untouched.
+                      </span>
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <button
                         type="button"
                         data-testid="update-center-install-btn"
                         disabled={isInstalling}
-                        onClick={() => void onInstallUpdate()}
+                        onClick={() => void onInstallUpdate('in-place')}
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[3px] bg-[#2680eb] hover:bg-[#3b91f5] disabled:opacity-60 text-xs font-semibold text-white"
                       >
                         {isInstalling ? (
@@ -555,9 +565,20 @@ export function UpdateCenterModal({
                         )}
                         <span>
                           {isInstalling
-                            ? `Updating (${installProgress.percent}%)...`
-                            : `Update Now to v${serverUpdate.latestVersion}`}
+                            ? `Updating in place (${installProgress.percent}%)...`
+                            : `Update & Restart (v${serverUpdate.latestVersion})`}
                         </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="update-center-manual-installer-btn"
+                        disabled={isInstalling}
+                        onClick={() => void onInstallUpdate('interactive')}
+                        title="Download and open the full setup wizard manually"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50"
+                      >
+                        <span>Full Installer Wizard</span>
                       </button>
 
                       {serverUpdate.changelogUrl && (
@@ -595,11 +616,11 @@ export function UpdateCenterModal({
                       type="button"
                       data-testid="update-center-reinstall-btn"
                       disabled={isInstalling}
-                      onClick={() => void onInstallUpdate()}
+                      onClick={() => void onInstallUpdate('in-place')}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50"
                     >
                       <Download className="w-3.5 h-3.5 text-[#4da6ff]" aria-hidden="true" />
-                      <span>Reinstall v{serverUpdate.latestVersion}</span>
+                      <span>Repair In-Place (v{serverUpdate.latestVersion})</span>
                     </button>
                     {serverUpdate.changelogUrl && (
                       <a
@@ -759,7 +780,7 @@ export function UpdateCenterModal({
               <div className="flex items-start gap-2 text-[10.5px] text-[var(--studio-ink-muted)] px-1">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
-                  Downloads are verified against official HTTPS GitHub Releases and checked for valid Windows installer headers before launching.
+                  Downloads are verified against official HTTPS GitHub Releases and applied silently in place so your profile, login session, API key, and pinned desktop/taskbar icons remain preserved.
                 </span>
               </div>
             </div>

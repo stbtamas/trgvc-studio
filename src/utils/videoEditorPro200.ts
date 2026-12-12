@@ -357,8 +357,15 @@ export interface VideoClipItem {
   vfxId: string;
   /** Multi-effect VFX stack allowing multiple visual filters on the same clip simultaneously */
   vfxIds?: string[];
+  /** Optional independent on-canvas free transform box (percentage of canvas 0..100). Defaults to full frame (0, 0, 100, 100). */
+  frameXPct?: number;
+  frameYPct?: number;
+  frameWidthPct?: number;
+  frameHeightPct?: number;
   colorTag: string;
 }
+
+export type VideoExportAudioMixMode = 'mix' | 'added-only' | 'original-only';
 
 export interface VideoEditorExportOptions {
   formatId: VideoEditorFormatId;
@@ -367,6 +374,8 @@ export interface VideoEditorExportOptions {
   fps: 24 | 25 | 30 | 50 | 60;
   bitrateMbps: number;
   replaceWithStudioAudio: boolean;
+  /** Controls how original video audio (A1) and added timeline audio tracks (A2/A3+) are exported. */
+  audioMixMode?: VideoExportAudioMixMode;
   audioFadeInSec: number;
   audioFadeOutSec: number;
   deinterlace: boolean;
@@ -381,6 +390,7 @@ export const DEFAULT_VIDEO_EXPORT_OPTIONS: VideoEditorExportOptions = {
   fps: 30,
   bitrateMbps: 18,
   replaceWithStudioAudio: false,
+  audioMixMode: 'mix',
   audioFadeInSec: 0,
   audioFadeOutSec: 0,
   deinterlace: false,

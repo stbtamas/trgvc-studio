@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.3.1] - 2026-12-12
+
+### Added
+- **Seamless In-Place Windows Desktop Updates (No Reinstall, Keep Login Profile & Icon)**:
+  - **1-Click `Update & Restart`**: In-app GitHub updates on Windows now run silently in place (`/S --updated --force-run /D=<installDir>`) with automatic UAC elevation fallback for protected folders—no manual setup wizard, plus an optional **Full Installer Wizard** button if you ever want to change folders.
+  - **Persistent Sign-In & Profile Preservation**: Stopped clearing Electron `localstorage` and `indexdb` (Firebase Auth tokens and studio preferences) on app close, added localhost port `3000` retry stabilization across restarts so your auth origin never shifts, and added NSIS pre-upgrade profile backup/restore (`customInit` / `customInstall`) with an `${IfNot} ${isUpdated}` uninstall guard so upgrades from both older and new builds never wipe your profile, `.env`, or settings.
+  - **Preserved Desktop & Taskbar Icon Placement**: Switched NSIS `createDesktopShortcut` from `always` to `true`, set `deleteAppDataOnUninstall: false`, guarded Desktop shortcut recreation in `windows/install.ps1` when it already targets `TRGVC Studio.exe`, and upgraded `windows/update.ps1` to support silent in-place NSIS `.exe` upgrades.
+- **Premiere-Style Gaussian Blur (`FX · Gauss`), Dual-Video Playback & Free On-Monitor Move/Resize**:
+  - **Dedicated `FX · Gauss` Timeline Lane**: Apply Gaussian Blur across the **Full Video Length** or any **Portion on Timeline** (`Add Portion`, movable, edge-trimmable, Razor/`Ctrl+K` splittable, `Ctrl+D` duplicatable, and Delete-removable).
+  - **Multi-Video Layer Targeting & Directional Blur**: When working with 2 videos on the timeline, target **V1 Main**, **V2 Overlay**, or **All Layers** independently (e.g., blur V1 background while keeping V2 crisp, or blur V2 only) with Blurriness (`0–100 px`), Blur Dimensions (`Horizontal & Vertical`, `Horizontal Only`, `Vertical Only`), and Full Frame or draggable/resizable **Portion Box / Portion Ellipse** masks with Mask Feather and Invert Mask—rendered live on the Program Monitor and exported frame-accurately via FFmpeg `gblur` (`enable='between(t,...)'` + optional mask).
+  - **Interactive Free Move & Resize on Program Monitor (`MonitorTransformOverlay`)**: Drag and resize **V1 Main clips**, **V2/V3/P1 Overlays** (`Free Transform` layout), and **Gaussian Blur Masks** directly on the Program Monitor with 8 unclipped corner/edge handles, `Shift` proportional resize lock, center-snap alignment guides, floating dimension/position HUD with Reset, and live dual-video (`V1` + `V2`) synchronized playback.
+- **Video Editor Free Multi-Track Audio Editing & Export Audio Mix Modes**:
+  - **Full Per-Layer Audio Timeline Freedom**: Freely slice/split (`C` / `Ctrl+K`), trim start/end edges (`Q` / `W` or handles), move/reposition, duplicate, mute, gain-adjust, and delete imported audio files on `A2/A3+` alongside every video, photo, and title layer.
+  - **Video Export Audio Mix Modes**: Choose **`Original + Added Audio`**, **`Added Audio Only`**, or **`Original Video Audio Only`** in Video Export, wired into server-side FFmpeg multi-track `amix` mastering so added audio lanes export cleanly together with (or replacing) the original video soundtrack.
+- **Audio Studio — 1-Click Auto Audio Tune (DistroKid / Streaming Master) & Live Input Spectrum Fix**:
+  - **1-Click Auto Audio Tune for DistroKid, Spotify, Apple Music & YouTube Music**: Automatically analyzes and fine-tunes single tracks or every song across an entire album in one click to streaming-ready loudness (`-14 LUFS`), true-peak safety (`-1.0 dBTP`), and balanced tonal polish for seamless upload through DistroKid.
+
+### Fixed
+- **Audio Studio Live Input Spectrum Visualizer**: Fixed the Audio Studio input spectrum visualizer so real-time frequency bars animate accurately during live playback and auditioning.
+- **Video Export Missing Added Audio Lanes**: Fixed Video Editor exports previously dropping added `A2/A3+` audio tracks; exports now honor your selected Audio Mix Mode (`Original + Added Audio` by default) with accurate timeline offset and trim alignment.
+- **Windows Update Logging Out Users & Resetting Icons**: Fixed Electron exit cleanup wiping Firebase Auth storage and legacy NSIS uninstaller hooks resetting profile data and desktop shortcuts during in-app updates.
+
+---
+
 ## [2.3.0] - 2026-12-11
 
 ### Added

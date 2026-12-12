@@ -54,7 +54,7 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  createDesktopShortcut: always
+  createDesktopShortcut: true
   createStartMenuShortcut: true
   menuCategory: TRGVC Studio
   shortcutName: TRGVC Studio
@@ -64,6 +64,6 @@ nsis:
   uninstallerIcon: build-resources/icon.ico
   installerHeaderIcon: build-resources/icon.ico
   runAfterFinish: true
-  deleteAppDataOnUninstall: true
+  deleteAppDataOnUninstall: false
   warningsAsErrors: false
   include: build-resources/installer.nsh

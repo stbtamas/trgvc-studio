@@ -845,6 +845,8 @@ export function registerUpdateRoutes(
         ? req.body.version.replace(/[^0-9a-zA-Z._-]/g, '')
         : 'latest';
     const assetName = typeof req.body?.assetName === 'string' ? req.body.assetName.trim() : '';
+    const updateMode: 'in-place' | 'interactive' =
+      req.body?.mode === 'interactive' ? 'interactive' : 'in-place';
 
     if (!isAllowedGithubDownloadUrl(downloadUrl)) {
       res.status(400).json({
@@ -950,22 +952,41 @@ export function registerUpdateRoutes(
         }
 
         if (process.platform === 'win32' && isExe) {
+          const isInPlace = updateMode === 'in-place';
+          const installDir = (process.env.TRGVC_ENV_DIR || process.cwd())
+            .replace(/[\r\n\x00]/g, '')
+            .trim()
+            .replace(/[\\/]+$/, '');
+          const nsisArgs = isInPlace
+            ? [
+                '/S',
+                '--updated',
+                '--force-run',
+                ...(installDir && /^[a-zA-Z]:[\\/]/.test(installDir) && !installDir.includes('"')
+                  ? [`/D=${installDir}`]
+                  : []),
+              ]
+            : [];
+
           activeUpdateInstallJob = {
             status: 'installing',
             percent: 98,
             version,
             assetName: safeName,
             filePath: destPath,
-            message: `Launching TRGVC Studio v${version} setup installer...`,
+            message: isInPlace
+              ? `Applying silent in-place update to v${version} (keeping your login, profile & icon)...`
+              : `Launching TRGVC Studio v${version} setup installer...`,
             updatedAt: new Date().toISOString(),
           };
 
           await new Promise((r) => setTimeout(r, 300));
           await new Promise<void>((resolve, reject) => {
-            const child = spawn(destPath, [], {
+            const child = spawn(destPath, nsisArgs, {
               cwd: tempDir,
               detached: true,
               stdio: 'ignore',
+              windowsHide: isInPlace,
               shell: false,
             });
             let settled = false;
@@ -991,7 +1012,9 @@ export function registerUpdateRoutes(
             assetName: safeName,
             filePath: destPath,
             launched: true,
-            message: `TRGVC Studio v${version} installer launched! Follow the setup window to complete your upgrade.`,
+            message: isInPlace
+              ? `Updating TRGVC Studio to v${version} in place — studio will restart automatically with your profile & icon intact.`
+              : `TRGVC Studio v${version} installer launched! Follow the setup window to complete your upgrade.`,
             updatedAt: new Date().toISOString(),
           };
           return;

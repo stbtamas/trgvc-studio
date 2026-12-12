@@ -4,37 +4,66 @@ import { createVideoClip } from './videoEditorPro200';
 import {
   applyAudioCrossfadeToAllCuts,
   applyAudioCrossfadeToClip,
+  applyInteractiveBoxDrag,
   buildDeterministicWaveformBars,
+  buildFfmpegGaussianBlurFilterSteps,
   collectTimelineSnapTargets,
+  computeClipFrameRectPct,
   computeCursorAnchoredZoom,
+  computeGaussianBlurRadiusPx,
   computeOverlayRect,
   computeSequenceTotalDurationSec,
   computeTimelineRulerTicks,
   createFreezeFrameAtPlayhead,
+  createGaussianBlurClip,
   createNextTimelineTrack,
   DEFAULT_TIMELINE_TRACKS,
+  duplicateAudioClip,
+  duplicateGaussianBlurClip,
+  duplicateOverlayClip,
+  duplicateTitleClip,
   exportMarkersAsChaptersText,
   getDefaultTrackRowHeightPx,
+  isClipFrameCustomTransformed,
   magneticCloseTrackGaps,
   magneticExtractRange,
   magneticSnapPositionedStart,
   moveAudioClip,
+  moveGaussianBlurClip,
   moveOverlayClip,
+  moveTitleClip,
   removePositionedWithMagneticRipple,
   removeTimelineTrack,
   reorderClipById,
+  resolveActiveGaussianBlursAtTime,
   resolveActiveOverlayAtTime,
+  resolveActiveTitleClipAtTime,
   resolveActiveVisualLayersAtTime,
+  resolveOverlayBoxPct,
+  rippleTrimAudioClipToPlayhead,
   rippleTrimClipToPlayhead,
+  rippleTrimOverlayClipToPlayhead,
+  rippleTrimTitleClipToPlayhead,
+  setGaussianBlurScope,
   snapTimeToTargets,
+  splitAudioClipAtTime,
+  splitGaussianBlurClipAtTime,
+  splitOverlayClipAtTime,
+  splitTitleClipAtTime,
   TIMELINE_MAX_ZOOM_PCT,
   TIMELINE_MIN_ZOOM_PCT,
+  trimAudioClip,
   trimClipEdge,
+  trimGaussianBlurClip,
   trimOverlayClip,
+  trimTitleClip,
+  updateAudioClipFade,
+  updateAudioClipSourceRange,
   updateClipColorTag,
   type AudioTrackClip,
   type BrollOverlayClip,
   type TimelineMarker,
+  type TitleTrackClip,
 } from './videoTimelinePro';
 
 test('computeTimelineRulerTicks adapts tick density smoothly to zoom and duration', () => {
@@ -350,5 +379,289 @@ test('createFreezeFrameAtPlayhead, applyAudioCrossfade helpers, and updateClipCo
   assert.equal(recolored[0].colorTag, '#ec4899');
   assert.equal(recolored[1].colorTag, c2.colorTag);
 });
+
+test('audio layer split, edge trim, Q/W ripple trim, source range cut, and duplicate preserve exact sourceOffsetSec', () => {
+  const initial: AudioTrackClip[] = [
+    {
+      id: 'ac-song',
+      trackId: 'a2',
+      name: 'Background Music.mp3',
+      sourceKind: 'upload',
+      startSec: 1.0,
+      durationSec: 12.0,
+      sourceOffsetSec: 0,
+      sourceDurationSec: 30.0,
+      fadeInSec: 0.5,
+      fadeOutSec: 0.6,
+      volumePct: 90,
+      muted: false,
+      colorTag: '#10b981',
+    },
+  ];
+
+  // Razor split at timeline 4.5s (3.5s into the clip)
+  const splitRes = splitAudioClipAtTime(initial, 4.5, 'ac-song-p2', 'ac-song');
+  assert.equal(splitRes.createdClipId, 'ac-song-p2');
+  assert.equal(splitRes.audioClips.length, 2);
+  assert.equal(splitRes.audioClips[0].startSec, 1.0);
+  assert.equal(splitRes.audioClips[0].durationSec, 3.5);
+  assert.equal(splitRes.audioClips[0].sourceOffsetSec, 0);
+  assert.equal(splitRes.audioClips[1].startSec, 4.5);
+  assert.equal(splitRes.audioClips[1].durationSec, 8.5);
+  assert.equal(splitRes.audioClips[1].sourceOffsetSec, 3.5);
+
+  // Left-edge trim advances sourceOffsetSec cleanly
+  const trimmedHead = trimAudioClip(splitRes.audioClips, 'ac-song-p2', 'in', 2.0);
+  assert.equal(trimmedHead[1].startSec, 6.5);
+  assert.equal(trimmedHead[1].durationSec, 6.5);
+  assert.equal(trimmedHead[1].sourceOffsetSec, 5.5);
+
+  // Easy-cut Q (left) and W (right) on audio clip
+  const qCut = rippleTrimAudioClipToPlayhead(trimmedHead, 'ac-song-p2', 8.0, 'left');
+  assert.equal(qCut.trimmedClipId, 'ac-song-p2');
+  assert.equal(qCut.audioClips[1].startSec, 8.0);
+  assert.equal(qCut.audioClips[1].durationSec, 5.0);
+  assert.equal(qCut.audioClips[1].sourceOffsetSec, 7.0);
+
+  const wCut = rippleTrimAudioClipToPlayhead(qCut.audioClips, 'ac-song-p2', 11.0, 'right');
+  assert.equal(wCut.trimmedClipId, 'ac-song-p2');
+  assert.equal(wCut.audioClips[1].durationSec, 3.0);
+
+  // Explicit source range picker cuts exact [14.0s .. 18.5s] piece of the song
+  const ranged = updateAudioClipSourceRange(initial, 'ac-song', 14.0, 18.5);
+  assert.equal(ranged[0].sourceOffsetSec, 14.0);
+  assert.equal(ranged[0].durationSec, 4.5);
+
+  // Duplicate places copy flush right after original
+  const duped = duplicateAudioClip(ranged, 'ac-song', 'ac-song-copy');
+  assert.equal(duped.createdClipId, 'ac-song-copy');
+  assert.equal(duped.audioClips.length, 2);
+  assert.equal(duped.audioClips[1].startSec, 5.5);
+  assert.equal(duped.audioClips[1].sourceOffsetSec, 14.0);
+});
+
+test('overlay layer split, Q/W ripple trim, and duplicate work on V2/V3/P1 tracks', () => {
+  const overlays: BrollOverlayClip[] = [
+    {
+      id: 'ov-1',
+      trackId: 'v2',
+      mediaKind: 'video',
+      name: 'B-Roll.mp4',
+      sourceKind: 'upload',
+      fileIndex: 0,
+      startSec: 2.0,
+      durationSec: 8.0,
+      sourceOffsetSec: 1.0,
+      sourceDurationSec: 20.0,
+      layout: 'pip-br',
+      opacityPct: 90,
+      scalePct: 40,
+      colorTag: '#a855f7',
+    },
+  ];
+
+  const splitOv = splitOverlayClipAtTime(overlays, 5.0, 'ov-2', 'ov-1');
+  assert.equal(splitOv.createdClipId, 'ov-2');
+  assert.equal(splitOv.overlays.length, 2);
+  assert.equal(splitOv.overlays[0].durationSec, 3.0);
+  assert.equal(splitOv.overlays[1].startSec, 5.0);
+  assert.equal(splitOv.overlays[1].durationSec, 5.0);
+  assert.equal(splitOv.overlays[1].sourceOffsetSec, 4.0);
+
+  const qOv = rippleTrimOverlayClipToPlayhead(splitOv.overlays, 'ov-2', 6.5, 'left');
+  assert.equal(qOv.overlays[1].startSec, 6.5);
+  assert.equal(qOv.overlays[1].durationSec, 3.5);
+  assert.equal(qOv.overlays[1].sourceOffsetSec, 5.5);
+
+  const dupOv = duplicateOverlayClip(qOv.overlays, 'ov-2', 'ov-3');
+  assert.equal(dupOv.createdClipId, 'ov-3');
+  assert.equal(dupOv.overlays[2].startSec, 10.0);
+});
+
+test('T1 title clips move, trim, split, Q/W cut, duplicate, resolve active title, and contribute snap targets', () => {
+  const initial: TitleTrackClip[] = [
+    {
+      id: 't-1',
+      trackId: 't1',
+      headline: 'Opening Title',
+      subtitle: 'Chapter 1',
+      position: 'lower-left',
+      accentColor: '#38bdf8',
+      fontSize: 44,
+      startSec: 1.0,
+      durationSec: 6.0,
+    },
+  ];
+
+  const moved = moveTitleClip(initial, 't-1', 2.0);
+  assert.equal(moved[0].startSec, 2.0);
+
+  const trimmedIn = trimTitleClip(moved, 't-1', 'in', 1.0);
+  assert.equal(trimmedIn[0].startSec, 3.0);
+  assert.equal(trimmedIn[0].durationSec, 5.0);
+
+  const splitRes = splitTitleClipAtTime(trimmedIn, 5.5, 't-2', 't-1');
+  assert.equal(splitRes.createdClipId, 't-2');
+  assert.equal(splitRes.titleClips.length, 2);
+  assert.equal(splitRes.titleClips[0].durationSec, 2.5);
+  assert.equal(splitRes.titleClips[1].startSec, 5.5);
+  assert.equal(splitRes.titleClips[1].durationSec, 2.5);
+  assert.equal(splitRes.titleClips[1].headline, 'Opening Title (Part 2)');
+
+  const qTitle = rippleTrimTitleClipToPlayhead(splitRes.titleClips, 't-2', 6.5, 'left');
+  assert.equal(qTitle.trimmedClipId, 't-2');
+  assert.equal(qTitle.titleClips[1].startSec, 6.5);
+  assert.equal(qTitle.titleClips[1].durationSec, 1.5);
+
+  const dupTitle = duplicateTitleClip(qTitle.titleClips, 't-2', 't-3');
+  assert.equal(dupTitle.createdClipId, 't-3');
+  assert.equal(dupTitle.titleClips[2].startSec, 8.0);
+
+  assert.equal(resolveActiveTitleClipAtTime(dupTitle.titleClips, 4.0)?.id, 't-1');
+  assert.equal(resolveActiveTitleClipAtTime(dupTitle.titleClips, 7.0)?.id, 't-2');
+  assert.equal(resolveActiveTitleClipAtTime(dupTitle.titleClips, 0.5), null);
+
+  const snapTargets = collectTimelineSnapTargets([], [], { inSec: null, outSec: null }, [], [], dupTitle.titleClips);
+  assert.ok(snapTargets.includes(3));
+  assert.ok(snapTargets.includes(5.5));
+  assert.ok(snapTargets.includes(9.5));
+
+  const audio: AudioTrackClip[] = [
+    {
+      id: 'ac-fade',
+      trackId: 'a2',
+      name: 'SFX.wav',
+      sourceKind: 'upload',
+      startSec: 0,
+      durationSec: 4.0,
+      volumePct: 100,
+      muted: false,
+      colorTag: '#10b981',
+    },
+  ];
+  const faded = updateAudioClipFade(updateAudioClipFade(audio, 'ac-fade', 'in', 3.0), 'ac-fade', 'out', 0.8);
+  assert.equal(faded[0].fadeInSec, 1.8);
+  assert.equal(faded[0].fadeOutSec, 0.8);
+});
+
+test('Gaussian blur clips support Full Length vs Portion, multi-layer targeting (V1/V2/All), split/trim, and FFmpeg filters', () => {
+  const b1 = createGaussianBlurClip('gb-1', {
+    timeScope: 'portion',
+    startSec: 1.5,
+    durationSec: 4.0,
+    blurriness: 40,
+    dimensions: 'both',
+    targetLayer: 'v1',
+    totalDurationSec: 12,
+  });
+
+  // Portion only active between 1.5s and 5.5s on V1
+  assert.equal(resolveActiveGaussianBlursAtTime([b1], 1.0, 12, 'v1').length, 0);
+  assert.equal(resolveActiveGaussianBlursAtTime([b1], 3.0, 12, 'v1').length, 1);
+  assert.equal(resolveActiveGaussianBlursAtTime([b1], 3.0, 12, 'v2').length, 0);
+  assert.equal(resolveActiveGaussianBlursAtTime([b1], 6.0, 12, 'v1').length, 0);
+
+  // Switch to Full Length -> active everywhere across timeline
+  const fullBlurs = setGaussianBlurScope([b1], 'gb-1', 'full', 12, 3.0);
+  assert.equal(fullBlurs[0].timeScope, 'full');
+  assert.equal(fullBlurs[0].startSec, 0);
+  assert.equal(fullBlurs[0].durationSec, 12);
+  assert.equal(resolveActiveGaussianBlursAtTime(fullBlurs, 10.5, 12, 'v1').length, 1);
+
+  // Split full-length blur into 2 editable portion segments
+  const splitRes = splitGaussianBlurClipAtTime(fullBlurs, 5.0, 'gb-2', 'gb-1', 12);
+  assert.equal(splitRes.createdBlurId, 'gb-2');
+  assert.equal(splitRes.blurs.length, 2);
+  assert.equal(splitRes.blurs[0].durationSec, 5.0);
+  assert.equal(splitRes.blurs[1].startSec, 5.0);
+  assert.equal(splitRes.blurs[1].durationSec, 7.0);
+
+  // Move, trim, and duplicate
+  const moved = moveGaussianBlurClip(splitRes.blurs, 'gb-1', 0.5);
+  assert.equal(moved[0].startSec, 0.5);
+  const trimmed = trimGaussianBlurClip(moved, 'gb-1', 'out', 3.5);
+  assert.equal(trimmed[0].durationSec, 3.0);
+  const duped = duplicateGaussianBlurClip(trimmed, 'gb-1', 'gb-3');
+  assert.equal(duped.createdBlurId, 'gb-3');
+  assert.equal(duped.blurs.length, 3);
+
+  // Radius & FFmpeg filter builder (full frame portion + masked portion)
+  assert.equal(computeGaussianBlurRadiusPx(50), 16);
+  const ffFull = buildFfmpegGaussianBlurFilterSteps([trimmed[0]], 1920, 1080, 12, '[v0]');
+  assert.equal(ffFull.filterSteps.length, 1);
+  assert.ok(ffFull.filterSteps[0].includes('gblur=sigma='));
+  assert.ok(ffFull.filterSteps[0].includes("enable='between(t,0.500,3.500)'"));
+
+  const maskedBlur = createGaussianBlurClip('gb-mask', {
+    timeScope: 'full',
+    blurriness: 35,
+    dimensions: 'horizontal',
+    maskShape: 'rect',
+    maskXPct: 20,
+    maskYPct: 25,
+    maskWidthPct: 40,
+    maskHeightPct: 30,
+    invertMask: false,
+    totalDurationSec: 12,
+  });
+  const ffMask = buildFfmpegGaussianBlurFilterSteps([maskedBlur], 1920, 1080, 12, '[v0]');
+  assert.equal(ffMask.filterSteps.length, 3);
+  assert.ok(ffMask.filterSteps[1].includes('sigmaV=0'));
+  assert.ok(ffMask.filterSteps[2].includes('overlay='));
+});
+
+test('Free interactive video transform supports moving, 8-handle resizing, center snapping, and V1/V2 rect resolution', () => {
+  const startBox = { xPct: 20, yPct: 20, wPct: 40, hPct: 40 };
+
+  // Move near center -> snaps cleanly to xPct=30, yPct=30 (center at 50/50)
+  const moved = applyInteractiveBoxDrag(startBox, 'move', 9.5, 10.2);
+  assert.equal(moved.snappedCenterX, true);
+  assert.equal(moved.snappedCenterY, true);
+  assert.equal(moved.box.xPct, 30);
+  assert.equal(moved.box.yPct, 30);
+
+  // Resize from SE corner freely
+  const resizedSE = applyInteractiveBoxDrag(startBox, 'se', 15, -10);
+  assert.equal(resizedSE.box.wPct, 55);
+  assert.equal(resizedSE.box.hPct, 30);
+  assert.equal(resizedSE.box.xPct, 20);
+  assert.equal(resizedSE.box.yPct, 20);
+
+  // Resize from NW corner with aspect lock
+  const resizedNW = applyInteractiveBoxDrag(startBox, 'nw', -10, -4, { lockAspect: true });
+  assert.equal(resizedNW.box.wPct, 50);
+  assert.equal(resizedNW.box.hPct, 50);
+  assert.equal(resizedNW.box.xPct, 10);
+  assert.equal(resizedNW.box.yPct, 10);
+
+  // Free overlay rect resolution
+  const freeRect = computeOverlayRect('free', 1000, 500, 34, {
+    xPct: 10,
+    yPct: 20,
+    widthPct: 50,
+    heightPct: 60,
+  });
+  assert.deepEqual(freeRect, { x: 100, y: 100, w: 500, h: 300 });
+
+  const resolvedPct = resolveOverlayBoxPct({
+    layout: 'free',
+    scalePct: 34,
+    xPct: 12,
+    yPct: 18,
+    widthPct: 48,
+    heightPct: 44,
+  });
+  assert.deepEqual(resolvedPct, { xPct: 12, yPct: 18, wPct: 48, hPct: 44 });
+
+  // V1 per-clip free frame transform defaults and detection
+  const v1Clip = createVideoClip({ id: 'v1-a', name: 'Clip A', sourceKind: 'demo', fileIndex: 0, durationSec: 5 });
+  assert.equal(isClipFrameCustomTransformed(v1Clip), false);
+  assert.deepEqual(computeClipFrameRectPct(v1Clip), { xPct: 0, yPct: 0, wPct: 100, hPct: 100 });
+  const shrunkV1 = { ...v1Clip, frameXPct: 15, frameYPct: 10, frameWidthPct: 60, frameHeightPct: 60 };
+  assert.equal(isClipFrameCustomTransformed(shrunkV1), true);
+  assert.deepEqual(computeClipFrameRectPct(shrunkV1), { xPct: 15, yPct: 10, wPct: 60, hPct: 60 });
+});
+
+
 
 

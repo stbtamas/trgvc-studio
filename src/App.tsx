@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clapperboard, Download, FileText, Loader2, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, Clapperboard, Download, FileText, Loader2, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { AudioMasteringWorkspace } from './components/AudioMasteringWorkspace';
 import { createDemoStudioAudioWavBytes } from './utils/studioCrossSuitePro';
@@ -5547,7 +5547,7 @@ export default function App() {
             void autoUpdate.checkForUpdates();
           }}
           onSaveGithubConfig={(repo, autoCheck) => autoUpdate.saveGithubConfig(repo, autoCheck)}
-          onInstallUpdate={() => autoUpdate.installUpdate()}
+          onInstallUpdate={(mode) => autoUpdate.installUpdate(mode)}
           onApplySwUpdate={() => {
             void autoUpdate.applySwUpdate();
           }}
@@ -5908,9 +5908,20 @@ export default function App() {
 
                   {/* Prompt Body + Changelog */}
                   <div className="p-5 space-y-4">
-                    <p className="text-xs text-[#cbd3e3] leading-relaxed">
-                      A newer version of TRGVC Studio is ready. Would you like to download and install it now?
-                    </p>
+                    <div className="space-y-2">
+                      <p className="text-xs text-[#cbd3e3] leading-relaxed">
+                        A newer version of TRGVC Studio is ready. Update seamlessly in place and restart automatically.
+                      </p>
+                      <div
+                        data-testid="in-place-update-badge"
+                        className="flex items-start gap-2 px-3 py-2 rounded-md bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-emerald-200 leading-snug"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>
+                          <strong>No reinstall needed:</strong> updates silently in place while keeping your signed-in profile, settings, and desktop/taskbar icon intact.
+                        </span>
+                      </div>
+                    </div>
 
                     <div
                       data-testid="app-update-prompt-changelog"
@@ -6008,7 +6019,7 @@ export default function App() {
                               ? `Updating ${autoUpdate.installProgress.percent}%`
                               : autoUpdate.swUpdateReady && !isGithubUpdate
                                 ? 'Reload Now'
-                                : 'Update Now'}
+                                : 'Update & Restart'}
                           </span>
                         </button>
                       </div>

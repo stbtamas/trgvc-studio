@@ -74,7 +74,15 @@ export interface TrgvcDesktopBridge {
     downloadUrl: string;
     version?: string;
     assetName?: string;
-  }) => Promise<{ ok: boolean; launched?: boolean; filePath?: string; error?: string; message?: string }>;
+    mode?: 'in-place' | 'interactive';
+  }) => Promise<{
+    ok: boolean;
+    launched?: boolean;
+    mode?: 'in-place' | 'installer' | 'downloaded';
+    filePath?: string;
+    error?: string;
+    message?: string;
+  }>;
   onWindowStateChange: (callback: (state: TrgvcDesktopWindowState) => void) => () => void;
   onOpenApiKeyModal?: (callback: () => void) => () => void;
   onOpenUpdateModal?: (callback: () => void) => () => void;

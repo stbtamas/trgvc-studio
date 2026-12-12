@@ -33,6 +33,10 @@ export interface MediaBinAssetItem {
   sizeBytes?: number;
   ingestMode?: 'direct' | 'proxy' | 'desktop-zero-copy' | 'metadata-only';
   previewUrl?: string;
+  /** Original uploaded File reference for imported audio/picture assets so exports include them. */
+  file?: File;
+  /** Optional decoded waveform peaks (0..1) for audio assets. */
+  waveformPeaks?: number[];
   demoPictureStyle?: 'sunset-card' | 'studio-badge' | 'neon-frame';
 }
 

@@ -11,6 +11,7 @@ import {
   Check,
   CheckSquare,
   Copy,
+  Droplets,
   Eye,
   EyeOff,
   Film,
@@ -62,12 +63,14 @@ import {
   TIMELINE_MIN_ZOOM_PCT,
   type AudioTrackClip,
   type BrollOverlayClip,
+  type GaussianBlurClip,
   type TimelineInOutRange,
   type TimelineMarker,
   type TimelineToolMode,
   type TimelineTrackDensity,
   type TimelineTrackId,
   type TimelineTrackState,
+  type TitleTrackClip,
 } from '../utils/videoTimelinePro';
 import {
   AUDIO_CROSSFADE_PRESETS,
@@ -100,9 +103,11 @@ export interface VideoTimelineProProps {
   selectedClipIds: string[];
   selectedOverlayIds?: string[];
   selectedAudioIds?: string[];
+  selectedTitleIds?: string[];
   multiSelectMode?: boolean;
   brollClips: BrollOverlayClip[];
   audioClips?: AudioTrackClip[];
+  titleClips?: TitleTrackClip[];
   markers: TimelineMarker[];
   inOut: TimelineInOutRange;
   zoomPct: number;
@@ -118,8 +123,12 @@ export interface VideoTimelineProProps {
   hasStudioAudio: boolean;
   onSeek: (sec: number) => void;
   onSelectClip: (clipId: string, shiftKey: boolean) => void;
-  onSplitAtTime: (sec: number) => void;
-  onRippleTrimAtPlayhead?: (side: 'left' | 'right') => void;
+  onSplitAtTime: (sec: number, forceV1?: boolean) => void;
+  onRippleTrimAtPlayhead?: (
+    side: 'left' | 'right',
+    atTimeSec?: number,
+    target?: { kind: 'v1' | 'overlay' | 'audio' | 'title'; id: string }
+  ) => void;
   onExtractInOutRange?: () => void;
   onFreezeFrameAtPlayhead?: () => void;
   onMagneticCloseGaps?: () => void;
@@ -171,6 +180,27 @@ export interface VideoTimelineProProps {
   ) => void;
   onTrimAudioClip?: (audioId: string, edge: 'in' | 'out', deltaSec: number) => void;
   onRemoveAudioClip?: (audioId: string) => void;
+  onSplitAudioClipAtTime?: (audioId: string, timeSec: number) => void;
+  onSplitOverlayClipAtTime?: (overlayId: string, timeSec: number) => void;
+  onUpdateAudioClipGain?: (audioId: string, volumePct: number) => void;
+  onToggleAudioClipMute?: (audioId: string) => void;
+  onUpdateAudioClipFade?: (audioId: string, edge: 'in' | 'out', sec: number) => void;
+  onAddTitleClip?: (atSec?: number) => void;
+  onMoveTitleClip?: (titleId: string, nextStartSec: number) => void;
+  onTrimTitleClip?: (titleId: string, edge: 'in' | 'out', deltaSec: number) => void;
+  onSplitTitleClipAtTime?: (titleId: string, timeSec: number) => void;
+  onRemoveTitleClip?: (titleId: string) => void;
+  onToggleTitleSelection?: (titleId: string, additive: boolean) => void;
+  gaussianBlurs?: GaussianBlurClip[];
+  selectedGaussianBlurId?: string | null;
+  onAddGaussianBlur?: (scope?: 'portion' | 'full', atSec?: number) => void;
+  onSelectGaussianBlur?: (blurId: string | null) => void;
+  onMoveGaussianBlur?: (blurId: string, nextStartSec: number) => void;
+  onTrimGaussianBlur?: (blurId: string, edge: 'in' | 'out', deltaSec: number) => void;
+  onSplitGaussianBlurAtTime?: (blurId: string, timeSec: number) => void;
+  onRemoveGaussianBlur?: (blurId: string) => void;
+  onToggleGaussianBlurScope?: (blurId: string) => void;
+  onDuplicateClipByTarget?: (kind: 'v1' | 'overlay' | 'audio' | 'title', id: string) => void;
   onDropMediaBinOnTrack?: (
     trackId: TimelineTrackId,
     payload: MediaBinDragPayload,
@@ -209,6 +239,7 @@ const LAYOUT_SHORT: Record<BrollOverlayClip['layout'], string> = {
   'split-right': 'Split R',
   'full-fit': 'Full',
   'full-blend': 'Blend',
+  free: 'Free',
 };
 
 const DEFAULT_TRACK_HEADER_W = DEFAULT_STUDIO_PANEL_LAYOUT.videoEditorTrackHeaderPx;
@@ -222,9 +253,11 @@ export function VideoTimelinePro({
   selectedClipIds,
   selectedOverlayIds = [],
   selectedAudioIds = [],
+  selectedTitleIds = [],
   multiSelectMode = false,
   brollClips,
   audioClips = [],
+  titleClips = [],
   markers,
   inOut,
   zoomPct,
@@ -281,6 +314,27 @@ export function VideoTimelinePro({
   onMoveAudioClip,
   onTrimAudioClip,
   onRemoveAudioClip,
+  onSplitAudioClipAtTime,
+  onSplitOverlayClipAtTime,
+  onUpdateAudioClipGain,
+  onToggleAudioClipMute,
+  onUpdateAudioClipFade,
+  onAddTitleClip,
+  onMoveTitleClip,
+  onTrimTitleClip,
+  onSplitTitleClipAtTime,
+  onRemoveTitleClip,
+  onToggleTitleSelection,
+  gaussianBlurs = [],
+  selectedGaussianBlurId = null,
+  onAddGaussianBlur,
+  onSelectGaussianBlur,
+  onMoveGaussianBlur,
+  onTrimGaussianBlur,
+  onSplitGaussianBlurAtTime,
+  onRemoveGaussianBlur,
+  onToggleGaussianBlurScope,
+  onDuplicateClipByTarget,
   onDropMediaBinOnTrack,
   onDropFilesOnTrack,
   onReorderTracks,
@@ -339,6 +393,32 @@ export function VideoTimelinePro({
 
   // Clip color picker state
   const [colorPickerClipId, setColorPickerClipId] = useState<string | null>(null);
+
+  // Universal right-click context menu for any timeline layer clip (V1, V2/V3/P1, T1, A1, A2/A3+)
+  const [clipContextMenu, setClipContextMenu] = useState<{
+    x: number;
+    y: number;
+    kind: 'v1' | 'overlay' | 'audio' | 'title';
+    id: string;
+    name: string;
+    clickTimeSec: number;
+    muted?: boolean;
+    locked?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!clipContextMenu) return;
+    const closeMenu = () => setClipContextMenu(null);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') closeMenu();
+    };
+    window.addEventListener('pointerdown', closeMenu);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', closeMenu);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [clipContextMenu]);
 
   useEffect(() => {
     const handleReset = () => {
@@ -505,8 +585,12 @@ export function VideoTimelinePro({
   };
 
   const totalSelectedCount =
-    selectedClipIds.length + selectedOverlayIds.length + selectedAudioIds.length;
-  const totalTimelineItemCount = clips.length + brollClips.length + audioClips.length;
+    selectedClipIds.length +
+    selectedOverlayIds.length +
+    selectedAudioIds.length +
+    selectedTitleIds.length;
+  const totalTimelineItemCount =
+    clips.length + brollClips.length + audioClips.length + titleClips.length;
 
   const safeTotal = Math.max(0.5, totalDurationSec);
   const ticks = useMemo(
@@ -514,8 +598,8 @@ export function VideoTimelinePro({
     [safeTotal, zoomPct]
   );
   const snapTargets = useMemo(
-    () => collectTimelineSnapTargets(clips, markers, inOut),
-    [clips, markers, inOut]
+    () => collectTimelineSnapTargets(clips, markers, inOut, brollClips, audioClips, titleClips),
+    [clips, markers, inOut, brollClips, audioClips, titleClips]
   );
 
   const activeAudioCrossfadeCount = useMemo(
@@ -559,6 +643,43 @@ export function VideoTimelinePro({
       const rawNext = edge === 'in' ? initialSec + deltaSec : initialSec - deltaSec;
       const nextSec = Math.round(Math.max(0, Math.min(maxFadeSec, rawNext)) * 20) / 20;
       onUpdateClipFade(clip.id, edge, nextSec);
+    };
+
+    const onUp = () => {
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const startAudioClipFadeDrag = (
+    ac: AudioTrackClip,
+    edge: 'in' | 'out',
+    clipEl: HTMLElement | null,
+    e: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    if (!onUpdateAudioClipFade || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const initialSec = edge === 'in' ? (ac.fadeInSec ?? 0) : (ac.fadeOutSec ?? 0);
+    const clipWidthPx = Math.max(40, clipEl?.getBoundingClientRect().width ?? 160);
+    const maxFadeSec = Math.max(0, Math.min(8, ac.durationSec * 0.45));
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'ew-resize';
+
+    const onMove = (ev: PointerEvent) => {
+      const dxPx = ev.clientX - startX;
+      const deltaSec = (dxPx / clipWidthPx) * ac.durationSec;
+      const rawNext = edge === 'in' ? initialSec + deltaSec : initialSec - deltaSec;
+      const nextSec = Math.round(Math.max(0, Math.min(maxFadeSec, rawNext)) * 20) / 20;
+      onUpdateAudioClipFade(ac.id, edge, nextSec);
     };
 
     const onUp = () => {
@@ -1031,9 +1152,9 @@ export function VideoTimelinePro({
           <button
             type="button"
             data-testid="video-editor-split-btn"
-            disabled={v1Locked || clips.length === 0}
+            disabled={totalTimelineItemCount === 0}
             onClick={() => onSplitAtTime(playheadSec)}
-            title="Split clip at current playhead (Ctrl+K)"
+            title="Split selected layer clip (V1, V2/P1, or A2/A3+) at current playhead (Ctrl+K)"
             className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10.5px] font-medium text-[#e6edf8] disabled:opacity-35 whitespace-nowrap"
           >
             <Scissors className="w-3 h-3 text-[#4db5ff]" />
@@ -1049,9 +1170,9 @@ export function VideoTimelinePro({
               <button
                 type="button"
                 data-testid="timeline-ripple-trim-left-btn"
-                disabled={v1Locked || clips.length === 0}
+                disabled={totalTimelineItemCount === 0}
                 onClick={() => onRippleTrimAtPlayhead('left')}
-                title="Easy Cut Left (Q) — trim start of clip to playhead & magnetically attach to previous clip"
+                title="Easy Cut Left (Q) — trim start of selected clip (Video, Overlay, or Audio) to playhead"
                 className="inline-flex items-center gap-1 px-1.5 py-1 bg-[#212836] hover:bg-emerald-900/50 text-[10px] font-medium text-[#dbe7f7] hover:text-emerald-200 disabled:opacity-35 whitespace-nowrap border-r border-[#313c50]"
               >
                 <ArrowLeftToLine className="w-3 h-3 text-emerald-400" />
@@ -1061,9 +1182,9 @@ export function VideoTimelinePro({
               <button
                 type="button"
                 data-testid="timeline-ripple-trim-right-btn"
-                disabled={v1Locked || clips.length === 0}
+                disabled={totalTimelineItemCount === 0}
                 onClick={() => onRippleTrimAtPlayhead('right')}
-                title="Easy Cut Right (W) — trim end of clip to playhead & magnetically pull next clips flush"
+                title="Easy Cut Right (W) — trim end of selected clip (Video, Overlay, or Audio) to playhead"
                 className="inline-flex items-center gap-1 px-1.5 py-1 bg-[#212836] hover:bg-emerald-900/50 text-[10px] font-medium text-[#dbe7f7] hover:text-emerald-200 disabled:opacity-35 whitespace-nowrap"
               >
                 <ArrowRightToLine className="w-3 h-3 text-emerald-400" />
@@ -1101,6 +1222,23 @@ export function VideoTimelinePro({
             </button>
           )}
 
+          {onAddGaussianBlur && (
+            <button
+              type="button"
+              data-testid="timeline-add-gauss-btn"
+              onClick={() => onAddGaussianBlur('portion', playheadSec)}
+              title="Add Premiere-style Gaussian Blur FX clip (Portion or Full Length, V1/V2/All, Frame or Mask)"
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-[3px] border text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                gaussianBlurs.length > 0
+                  ? 'bg-indigo-500/20 border-indigo-400/70 text-indigo-200 hover:bg-indigo-500/30'
+                  : 'bg-[#212836] hover:bg-indigo-950/60 border-[#313c50] hover:border-indigo-400/60 text-[#c8d5e8] hover:text-indigo-200'
+              }`}
+            >
+              <Droplets className="w-3 h-3 text-indigo-400" />
+              <span>Gauss{gaussianBlurs.length > 0 ? ` (${gaussianBlurs.length})` : ''}</span>
+            </button>
+          )}
+
           {/* Dedicated Audio Crossfade Quick-Apply Trigger */}
           {(onUpdateClipAudioCrossfade || onApplyAudioCrossfadeAll) && (
             <button
@@ -1135,9 +1273,9 @@ export function VideoTimelinePro({
           <button
             type="button"
             data-testid="video-editor-duplicate-btn"
-            disabled={v1Locked || clips.length === 0}
+            disabled={totalTimelineItemCount === 0}
             onClick={onDuplicateClip}
-            title="Duplicate selected clip (Ctrl+D)"
+            title="Duplicate selected clip on any layer (Ctrl+D)"
             aria-label="Duplicate selected clip"
             className="p-1.5 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-35"
           >
@@ -1189,13 +1327,13 @@ export function VideoTimelinePro({
           <button
             type="button"
             data-testid="timeline-delete-selected-btn"
-            disabled={(totalSelectedCount === 0 && clips.length === 0) || v1Locked}
+            disabled={totalSelectedCount === 0 && totalTimelineItemCount === 0}
             onClick={onDeleteSelectedClip}
             title={
               totalSelectedCount > 1
                 ? `Ripple Delete ${totalSelectedCount} selected items (Delete / Backspace)`
                 : magneticRippleEnabled
-                  ? 'Magnetic Ripple Delete — removes clip and automatically attaches adjacent clips (Delete)'
+                  ? 'Magnetic Ripple Delete — removes selected clip on any layer (Delete)'
                   : 'Delete selected clip from timeline (Delete)'
             }
             aria-label={
@@ -1657,6 +1795,169 @@ export function VideoTimelinePro({
 
           {/* Dynamic Track Rows Container */}
           <div className="relative flex-1 flex flex-col">
+            {/* Premiere Pro–Style FX Gaussian Blur Adjustment / Portion Track */}
+            {gaussianBlurs.length > 0 && (
+              <div
+                data-testid="timeline-row-fx-gauss"
+                style={{ height: '32px' }}
+                className="flex shrink-0 border-b border-[#263042]"
+              >
+                <div
+                  style={{ width: trackHeaderPx, minWidth: trackHeaderPx }}
+                  className="sticky left-0 z-20 px-2 bg-[#141729] border-r border-[#2a3245] flex items-center justify-between gap-1 shrink-0"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-1 h-4 rounded-full bg-indigo-400 shrink-0" />
+                    <Droplets className="w-3 h-3 text-indigo-300 shrink-0" />
+                    <span className="text-[10px] font-mono font-bold text-indigo-200 truncate">
+                      FX · Gauss
+                    </span>
+                  </div>
+                  {onAddGaussianBlur && (
+                    <button
+                      type="button"
+                      data-testid="timeline-fx-gauss-plus-btn"
+                      onClick={() => onAddGaussianBlur('portion', playheadSec)}
+                      title="Add another Gaussian Blur portion at playhead"
+                      className="px-1 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/50 text-[9px] font-mono text-indigo-200"
+                    >
+                      +
+                    </button>
+                  )}
+                </div>
+                <div
+                  data-testid="timeline-track-fx-gauss"
+                  className="flex-1 bg-[#0e1020] relative overflow-hidden"
+                >
+                  {gaussianBlurs.map((gb) => {
+                    const effStart = gb.timeScope === 'full' ? 0 : gb.startSec;
+                    const effDur = gb.timeScope === 'full' ? safeTotal : gb.durationSec;
+                    const leftPct = Math.max(0, Math.min(96, (effStart / safeTotal) * 100));
+                    const widthPct = Math.max(
+                      5,
+                      Math.min(100 - leftPct, (effDur / safeTotal) * 100)
+                    );
+                    const isBlurSel = selectedGaussianBlurId === gb.id;
+                    const targetBadge =
+                      gb.targetLayer === 'v1' ? 'V1' : gb.targetLayer === 'v2' ? 'V2' : 'ALL';
+                    return (
+                      <div
+                        key={gb.id}
+                        data-testid={`timeline-gauss-${gb.id}`}
+                        onPointerDown={(e) => {
+                          if (toolMode === 'razor') return;
+                          onSelectGaussianBlur?.(gb.id);
+                          startPositionedItemDrag(
+                            e,
+                            gb.id,
+                            effStart,
+                            effDur,
+                            'fx-gauss',
+                            false,
+                            'visual',
+                            (nextStart) => onMoveGaussianBlur?.(gb.id, nextStart)
+                          );
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (toolMode === 'razor' && onSplitGaussianBlurAtTime) {
+                            onSplitGaussianBlurAtTime(gb.id, clientXToTimeSec(e.clientX, true));
+                            return;
+                          }
+                          onSelectGaussianBlur?.(gb.id);
+                        }}
+                        style={{
+                          left: `calc(${leftPct}% + 1px)`,
+                          width: `calc(${widthPct}% - 2px)`,
+                        }}
+                        title={`${gb.name} · ${gb.blurriness}px (${targetBadge} · ${
+                          gb.timeScope === 'full' ? 'Full Length' : `${effStart.toFixed(1)}s–${(effStart + effDur).toFixed(1)}s`
+                        }) — Drag to move, pull edges to trim portion, or click to edit`}
+                        className={`group absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 select-none overflow-hidden transition-colors ${
+                          toolMode === 'razor' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+                        } ${
+                          isBlurSel
+                            ? 'bg-indigo-600/40 border-indigo-300 text-white shadow-[0_0_0_1px_rgba(165,180,252,0.55)]'
+                            : 'bg-indigo-950/80 border-indigo-400/55 text-indigo-100 hover:border-indigo-300'
+                        } ${gb.enabled ? '' : 'opacity-45'}`}
+                      >
+                        {/* Left Edge Trim Handle */}
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            startPositionedTrimDrag(e, 'in', false, (edge, deltaSec) =>
+                              onTrimGaussianBlur?.(gb.id, edge, deltaSec)
+                            );
+                          }}
+                          title="Drag left edge to trim Gaussian Blur start"
+                          className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-indigo-300/0 group-hover:bg-indigo-300/65 transition-colors z-10"
+                        />
+                        {/* Right Edge Trim Handle */}
+                        <div
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            startPositionedTrimDrag(e, 'out', false, (edge, deltaSec) =>
+                              onTrimGaussianBlur?.(gb.id, edge, deltaSec)
+                            );
+                          }}
+                          title="Drag right edge to trim Gaussian Blur end"
+                          className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-indigo-300/0 group-hover:bg-indigo-300/65 transition-colors z-10"
+                        />
+
+                        <div className="flex items-center gap-1 min-w-0">
+                          <Droplets className="w-3 h-3 text-indigo-300 shrink-0" />
+                          <span className="text-[10px] font-semibold truncate">
+                            Gauss {Math.round(gb.blurriness)}px
+                          </span>
+                          <span className="px-1 py-0.2 rounded bg-black/40 border border-indigo-400/40 text-[8.5px] font-mono text-indigo-200 shrink-0">
+                            {targetBadge}
+                          </span>
+                          <span className="text-[9px] font-mono text-indigo-300/90 shrink-0">
+                            {gb.timeScope === 'full' ? 'Full' : `${effDur.toFixed(1)}s`}
+                          </span>
+                          {gb.maskShape !== 'full-frame' && (
+                            <span className="px-1 rounded bg-amber-500/20 border border-amber-400/40 text-[8px] font-mono text-amber-200 shrink-0">
+                              Mask
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          {onToggleGaussianBlurScope && (
+                            <button
+                              type="button"
+                              data-testid={`timeline-gauss-scope-${gb.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleGaussianBlurScope(gb.id);
+                              }}
+                              title="Toggle between Full Length and Portion"
+                              className="px-1 py-0.5 rounded bg-black/35 hover:bg-indigo-500/40 text-[8.5px] font-mono text-indigo-200"
+                            >
+                              {gb.timeScope === 'full' ? 'Portion' : 'Full'}
+                            </button>
+                          )}
+                          {onRemoveGaussianBlur && (
+                            <button
+                              type="button"
+                              data-testid={`timeline-gauss-delete-${gb.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRemoveGaussianBlur(gb.id);
+                              }}
+                              title="Remove Gaussian Blur"
+                              className="p-0.5 rounded hover:bg-rose-500/35 text-indigo-200 hover:text-rose-200"
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {tracks.map((track) => {
               const kind = track.kind ?? inferTrackKind(track);
               const shortCode = track.shortLabel || track.id.toUpperCase();
@@ -2008,6 +2309,21 @@ export function VideoTimelinePro({
                                 data-selectable-clip-kind="v1"
                                 data-selectable-clip-id={slot.clip.id}
                                 data-selected={isMultiSelected ? 'true' : 'false'}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onSelectClip(slot.clip.id, false);
+                                  setClipContextMenu({
+                                    x: e.clientX,
+                                    y: e.clientY,
+                                    kind: 'v1',
+                                    id: slot.clip.id,
+                                    name: slot.clip.name,
+                                    clickTimeSec: clientXToTimeSec(e.clientX, true),
+                                    muted: slot.clip.muted,
+                                    locked: v1Locked,
+                                  });
+                                }}
                                 draggable={toolMode === 'select' && !multiSelectMode && !v1Locked}
                                 onDragStart={(e) => {
                                   if (toolMode !== 'select' || multiSelectMode || e.shiftKey || v1Locked) {
@@ -2075,7 +2391,7 @@ export function VideoTimelinePro({
                                   if (toolMode === 'razor' && !v1Locked) {
                                     const clickSec = clientXToTimeSec(e.clientX, false);
                                     onSeek(clickSec);
-                                    onSplitAtTime(clickSec);
+                                    onSplitAtTime(clickSec, true);
                                     return;
                                   }
                                   const additive = multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey;
@@ -2499,8 +2815,16 @@ export function VideoTimelinePro({
                               data-selectable-clip-kind="overlay"
                               data-selectable-clip-id={ov.id}
                               data-selected={isOvSelected ? 'true' : 'false'}
+                              onPointerMove={(e) => {
+                                if (toolMode === 'razor') {
+                                  setHoverTimeSec(clientXToTimeSec(e.clientX, false));
+                                }
+                              }}
+                              onPointerLeave={() => {
+                                if (toolMode === 'razor') setHoverTimeSec(null);
+                              }}
                               onPointerDown={(e) => {
-                                if (multiSelectMode || e.shiftKey || !onMoveOverlayClip) return;
+                                if (toolMode === 'razor' || multiSelectMode || e.shiftKey || !onMoveOverlayClip) return;
                                 startPositionedItemDrag(
                                   e,
                                   ov.id,
@@ -2513,29 +2837,50 @@ export function VideoTimelinePro({
                                     onMoveOverlayClip(ov.id, nextSec, targetTrackId)
                                 );
                               }}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onToggleOverlaySelection?.(ov.id, false);
+                                setClipContextMenu({
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                  kind: 'overlay',
+                                  id: ov.id,
+                                  name: ov.name,
+                                  clickTimeSec: clientXToTimeSec(e.clientX, true),
+                                  locked: track.locked,
+                                });
+                              }}
                               onClick={(e) => {
                                 if (marqueeJustFinishedRef.current) return;
-                                if (
-                                  onToggleOverlaySelection &&
-                                  (multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey)
-                                ) {
-                                  e.stopPropagation();
-                                  onToggleOverlaySelection(ov.id, true);
+                                e.stopPropagation();
+                                if (toolMode === 'razor') {
+                                  if (!track.locked && onSplitOverlayClipAtTime) {
+                                    const cutTime = clientXToTimeSec(e.clientX, true);
+                                    onSplitOverlayClipAtTime(ov.id, cutTime);
+                                  }
+                                  return;
+                                }
+                                if (onToggleOverlaySelection) {
+                                  const additive = multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey;
+                                  onToggleOverlaySelection(ov.id, additive);
                                 }
                               }}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                              className={`absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
+                              className={`group/ov absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
                                 track.locked
                                   ? 'cursor-not-allowed'
-                                  : multiSelectMode
-                                    ? 'cursor-pointer'
-                                    : 'cursor-grab active:cursor-grabbing'
+                                  : toolMode === 'razor'
+                                    ? 'cursor-crosshair'
+                                    : multiSelectMode
+                                      ? 'cursor-pointer'
+                                      : 'cursor-grab active:cursor-grabbing'
                               } ${
                                 isOvSelected
                                   ? 'bg-[#1a3354] border-[#2d8ceb] ring-1 ring-[#2d8ceb]/75'
                                   : isPicItem
-                                    ? 'bg-violet-950/85 border-violet-400/65'
-                                    : 'bg-purple-950/80 border-purple-400/60'
+                                    ? 'bg-violet-950/85 border-violet-400/65 hover:border-violet-300'
+                                    : 'bg-purple-950/80 border-purple-400/60 hover:border-purple-300'
                               }`}
                             >
                               {!track.locked && onTrimOverlayClip && (
@@ -2566,16 +2911,7 @@ export function VideoTimelinePro({
                                   />
                                 </>
                               )}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  if (multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey) return;
-                                  e.stopPropagation();
-                                  onCycleBrollLayout(ov.id);
-                                }}
-                                title="Drag horizontally or across V2/V3/P1 tracks · Click to cycle PiP / Split / Blend layout"
-                                className="min-w-0 text-left flex items-center gap-1.5 text-[10px] text-purple-100 hover:text-white truncate"
-                              >
+                              <div className="min-w-0 flex items-center gap-1.5 text-[10px] text-purple-100 truncate">
                                 {(multiSelectMode || totalSelectedCount > 1) && (
                                   <span
                                     aria-hidden="true"
@@ -2589,21 +2925,57 @@ export function VideoTimelinePro({
                                   </span>
                                 )}
                                 <span className="font-semibold truncate">{ov.name}</span>
-                                <span className="font-mono tabular-nums text-[9px] text-purple-300 shrink-0">
-                                  {LAYOUT_SHORT[ov.layout]} · {ov.durationSec.toFixed(1)}s
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onCycleBrollLayout(ov.id);
+                                  }}
+                                  title="Click to cycle PiP / Split / Full / Blend layout"
+                                  className="px-1 py-0.5 rounded-[2px] bg-purple-900/70 hover:bg-purple-700/80 border border-purple-400/40 font-mono tabular-nums text-[8.5px] text-purple-200 shrink-0"
+                                >
+                                  {LAYOUT_SHORT[ov.layout]}
+                                </button>
+                                <span className="font-mono tabular-nums text-[9px] text-purple-300/90 shrink-0">
+                                  {ov.durationSec.toFixed(1)}s
                                 </span>
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${ov.name}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onRemoveBroll(ov.id);
-                                }}
-                                className="text-purple-300/75 hover:text-red-300 text-[10px] font-bold px-0.5 shrink-0"
-                              >
-                                ×
-                              </button>
+                              </div>
+                              <div className="relative z-10 flex items-center gap-0.5 shrink-0">
+                                {!track.locked && onSplitOverlayClipAtTime && (
+                                  <button
+                                    type="button"
+                                    data-testid={`timeline-broll-split-${ov.id}`}
+                                    aria-label={`Split ${ov.name}`}
+                                    title="Split overlay at playhead (or midpoint)"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const inside =
+                                        playheadSec > ov.startSec + 0.25 &&
+                                        playheadSec < ov.startSec + ov.durationSec - 0.25;
+                                      const cutAt = inside
+                                        ? playheadSec
+                                        : ov.startSec + ov.durationSec / 2;
+                                      onSplitOverlayClipAtTime(ov.id, cutAt);
+                                    }}
+                                    className={`p-0.5 rounded-[2px] text-purple-200 hover:text-amber-300 hover:bg-black/35 transition-opacity ${
+                                      isOvSelected ? 'opacity-100' : 'opacity-0 group-hover/ov:opacity-100'
+                                    }`}
+                                  >
+                                    <Scissors className="w-2.5 h-2.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${ov.name}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onRemoveBroll(ov.id);
+                                  }}
+                                  className="text-purple-300/75 hover:text-red-300 text-[10px] font-bold px-0.5 shrink-0"
+                                >
+                                  ×
+                                </button>
+                              </div>
                             </div>
                           );
                         })
@@ -2611,29 +2983,216 @@ export function VideoTimelinePro({
                     </div>
                   )}
 
-                  {/* C) TITLES TRACK (T1) */}
+                  {/* C) TITLES & LOWER-THIRDS TRACK (T1) — MOVABLE, TRIMMABLE, SPLITTABLE TITLE CLIPS */}
                   {isT1 && (
                     <div
                       data-testid="timeline-track-t1"
-                      className={`flex-1 border-b border-[#252d3c] bg-[#0e131c] relative flex items-center px-1 ${
+                      data-track-lane-id="t1"
+                      data-track-lane-kind="title"
+                      data-track-locked={track.locked ? 'true' : 'false'}
+                      className={`flex-1 border-b border-[#252d3c] bg-[#0e131c] relative flex items-center px-1 overflow-hidden ${
                         track.visible ? '' : 'opacity-40'
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={onOpenTitlesTab}
-                        className={`h-5 px-2.5 rounded-[3px] border text-[10px] flex items-center gap-2 transition-colors max-w-full truncate ${
-                          titleOverlay.enabled
-                            ? 'w-full bg-sky-950/75 border-sky-400/50 text-sky-100 hover:border-sky-300'
-                            : 'bg-transparent border-transparent text-[#7c8ca6] hover:text-sky-300 hover:bg-sky-500/10'
-                        }`}
-                      >
-                        <span className="font-medium truncate">
-                          {titleOverlay.enabled
-                            ? `${titleOverlay.headline || 'Untitled Title'} · ${titleOverlay.position}`
-                            : '+ Add title or lower-third graphic (Track T1)'}
-                        </span>
-                      </button>
+                      {titleClips.length === 0 ? (
+                        <div className="flex items-center gap-1.5 w-full">
+                          <button
+                            type="button"
+                            data-testid="timeline-add-title-btn"
+                            disabled={track.locked}
+                            onClick={() => {
+                              if (onAddTitleClip) {
+                                onAddTitleClip(playheadSec);
+                              } else {
+                                onOpenTitlesTab();
+                              }
+                            }}
+                            className={`h-5 px-2.5 rounded-[3px] border text-[10px] flex items-center gap-1.5 transition-colors max-w-full truncate disabled:opacity-40 ${
+                              titleOverlay.enabled
+                                ? 'bg-sky-950/75 border-sky-400/50 text-sky-100 hover:border-sky-300'
+                                : 'bg-transparent border-transparent text-[#7c8ca6] hover:text-sky-300 hover:bg-sky-500/10'
+                            }`}
+                          >
+                            <Plus className="w-3 h-3 shrink-0" />
+                            <span className="font-medium truncate">
+                              {titleOverlay.enabled
+                                ? `${titleOverlay.headline || 'Untitled Title'} · ${titleOverlay.position} (Click to add movable T1 clip)`
+                                : 'Add movable Title / Lower-Third clip on Track T1'}
+                            </span>
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          {titleClips.map((tc) => {
+                            const leftPct = Math.max(0, Math.min(96, (tc.startSec / safeTotal) * 100));
+                            const widthPct = Math.max(
+                              5,
+                              Math.min(100 - leftPct, (tc.durationSec / safeTotal) * 100)
+                            );
+                            const isTitleSelected = selectedTitleIds.includes(tc.id);
+                            return (
+                              <div
+                                key={tc.id}
+                                data-testid={`timeline-title-${tc.id}`}
+                                data-selectable-clip-kind="title"
+                                data-selectable-clip-id={tc.id}
+                                data-selected={isTitleSelected ? 'true' : 'false'}
+                                onPointerMove={(e) => {
+                                  if (toolMode === 'razor') {
+                                    setHoverTimeSec(clientXToTimeSec(e.clientX, false));
+                                  }
+                                }}
+                                onPointerLeave={() => {
+                                  if (toolMode === 'razor') setHoverTimeSec(null);
+                                }}
+                                onPointerDown={(e) => {
+                                  if (toolMode === 'razor' || multiSelectMode || e.shiftKey || !onMoveTitleClip) return;
+                                  startPositionedItemDrag(
+                                    e,
+                                    tc.id,
+                                    tc.startSec,
+                                    tc.durationSec,
+                                    tc.trackId,
+                                    track.locked,
+                                    'visual',
+                                    (nextSec) => onMoveTitleClip(tc.id, nextSec)
+                                  );
+                                }}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onToggleTitleSelection?.(tc.id, false);
+                                  setClipContextMenu({
+                                    x: e.clientX,
+                                    y: e.clientY,
+                                    kind: 'title',
+                                    id: tc.id,
+                                    name: tc.headline || 'Title',
+                                    clickTimeSec: clientXToTimeSec(e.clientX, true),
+                                    locked: track.locked,
+                                  });
+                                }}
+                                onClick={(e) => {
+                                  if (marqueeJustFinishedRef.current) return;
+                                  e.stopPropagation();
+                                  if (toolMode === 'razor') {
+                                    if (!track.locked && onSplitTitleClipAtTime) {
+                                      const cutTime = clientXToTimeSec(e.clientX, true);
+                                      onSplitTitleClipAtTime(tc.id, cutTime);
+                                    }
+                                    return;
+                                  }
+                                  if (onToggleTitleSelection) {
+                                    const additive = multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey;
+                                    onToggleTitleSelection(tc.id, additive);
+                                  }
+                                }}
+                                style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                                className={`group/title absolute top-0.5 bottom-0.5 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
+                                  track.locked
+                                    ? 'cursor-not-allowed'
+                                    : toolMode === 'razor'
+                                      ? 'cursor-crosshair'
+                                      : 'cursor-grab active:cursor-grabbing'
+                                } ${
+                                  tc.hidden
+                                    ? 'bg-[#171d26] border-[#334054] opacity-55'
+                                    : isTitleSelected
+                                      ? 'bg-sky-900/90 border-sky-300 ring-1 ring-sky-400/80 text-white'
+                                      : 'bg-sky-950/85 border-sky-500/55 hover:border-sky-300 text-sky-100'
+                                }`}
+                              >
+                                {!track.locked && onTrimTitleClip && (
+                                  <>
+                                    <div
+                                      onPointerDown={(e) =>
+                                        startPositionedTrimDrag(
+                                          e,
+                                          'in',
+                                          track.locked,
+                                          (edge, delta) => onTrimTitleClip(tc.id, edge, delta)
+                                        )
+                                      }
+                                      title="Drag left edge to trim title start"
+                                      className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-sky-300/75 z-10"
+                                    />
+                                    <div
+                                      onPointerDown={(e) =>
+                                        startPositionedTrimDrag(
+                                          e,
+                                          'out',
+                                          track.locked,
+                                          (edge, delta) => onTrimTitleClip(tc.id, edge, delta)
+                                        )
+                                      }
+                                      title="Drag right edge to trim title end"
+                                      className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-sky-300/75 z-10"
+                                    />
+                                  </>
+                                )}
+                                <span className="relative z-10 flex items-center gap-1.5 text-[10px] font-medium truncate min-w-0">
+                                  <Type className="w-2.5 h-2.5 text-sky-300 shrink-0" />
+                                  <span className="truncate font-semibold">{tc.headline || 'Title'}</span>
+                                  <span className="font-mono tabular-nums text-[9px] text-sky-300 shrink-0">
+                                    {tc.durationSec.toFixed(1)}s
+                                  </span>
+                                </span>
+                                <div className="relative z-10 flex items-center gap-0.5 shrink-0">
+                                  {!track.locked && onSplitTitleClipAtTime && (
+                                    <button
+                                      type="button"
+                                      data-testid={`timeline-title-split-${tc.id}`}
+                                      aria-label={`Split title ${tc.headline}`}
+                                      title="Split title clip"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const inside =
+                                          playheadSec > tc.startSec + 0.25 &&
+                                          playheadSec < tc.startSec + tc.durationSec - 0.25;
+                                        onSplitTitleClipAtTime(
+                                          tc.id,
+                                          inside ? playheadSec : tc.startSec + tc.durationSec / 2
+                                        );
+                                      }}
+                                      className={`p-0.5 rounded-[2px] text-sky-200 hover:text-amber-300 hover:bg-black/40 transition-opacity ${
+                                        isTitleSelected ? 'opacity-100' : 'opacity-0 group-hover/title:opacity-100'
+                                      }`}
+                                    >
+                                      <Scissors className="w-2.5 h-2.5" />
+                                    </button>
+                                  )}
+                                  {!track.locked && onRemoveTitleClip && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove title ${tc.headline}`}
+                                      title="Remove title clip"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onRemoveTitleClip(tc.id);
+                                      }}
+                                      className="p-0.5 rounded-[2px] text-sky-300/80 hover:text-rose-300"
+                                    >
+                                      <X className="w-2.5 h-2.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                          {!track.locked && onAddTitleClip && (
+                            <button
+                              type="button"
+                              data-testid="timeline-add-title-btn"
+                              onClick={() => onAddTitleClip(playheadSec)}
+                              title="Add another title clip at playhead"
+                              className="absolute right-1 top-1/2 -translate-y-1/2 z-20 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[2px] bg-[#0b121c]/90 border border-sky-500/45 text-[9px] text-sky-200 hover:border-sky-300 hover:text-white"
+                            >
+                              <Plus className="w-2.5 h-2.5" />
+                              <span>Title</span>
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   )}
 
@@ -2736,8 +3295,37 @@ export function VideoTimelinePro({
                                 <div
                                   data-testid={`timeline-a1-clip-${clip.id}`}
                                   data-has-decoded-waveform={hasDecodedPeaks ? 'true' : 'false'}
+                                  onPointerMove={(e) => {
+                                    if (toolMode === 'razor') {
+                                      setHoverTimeSec(clientXToTimeSec(e.clientX, false));
+                                    }
+                                  }}
+                                  onPointerLeave={() => {
+                                    if (toolMode === 'razor') setHoverTimeSec(null);
+                                  }}
+                                  onContextMenu={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    onSelectClip(clip.id, false);
+                                    setClipContextMenu({
+                                      x: e.clientX,
+                                      y: e.clientY,
+                                      kind: 'v1',
+                                      id: clip.id,
+                                      name: clip.name,
+                                      clickTimeSec: clientXToTimeSec(e.clientX, true),
+                                      muted: clip.muted,
+                                      locked: track.locked || v1Locked,
+                                    });
+                                  }}
                                   onClick={(e) => {
                                     e.stopPropagation();
+                                    if (toolMode === 'razor') {
+                                      if (!track.locked && !v1Locked) {
+                                        onSplitAtTime(clientXToTimeSec(e.clientX, true), true);
+                                      }
+                                      return;
+                                    }
                                     onSelectClip(
                                       clip.id,
                                       e.shiftKey || e.ctrlKey || e.metaKey || multiSelectMode
@@ -2747,7 +3335,9 @@ export function VideoTimelinePro({
                                     left: `calc(${leftPct}% + 1px)`,
                                     width: `calc(${widthPct}% - 2px)`,
                                   }}
-                                  className={`absolute top-1 bottom-1 rounded-[3px] border overflow-hidden select-none cursor-pointer transition-colors ${
+                                  className={`absolute top-1 bottom-1 rounded-[3px] border overflow-hidden select-none transition-colors ${
+                                    toolMode === 'razor' ? 'cursor-crosshair' : 'cursor-pointer'
+                                  } ${
                                     isClipSelected
                                       ? 'bg-[#0e2a24] border-emerald-400/85'
                                       : 'bg-[#0c1d1b] border-emerald-500/35 hover:border-emerald-400/60'
@@ -3071,8 +3661,25 @@ export function VideoTimelinePro({
                             6,
                             Math.min(100 - leftPct, (ac.durationSec / safeTotal) * 100)
                           );
-                          const bars = buildDeterministicWaveformBars(ac.id, 36);
+                          const srcOffset = Math.max(0, ac.sourceOffsetSec ?? 0);
+                          const srcTotal = Math.max(
+                            srcOffset + ac.durationSec,
+                            ac.sourceDurationSec ?? srcOffset + ac.durationSec
+                          );
+                          const bars =
+                            ac.waveformPeaks && ac.waveformPeaks.length > 0
+                              ? sliceClipWaveformPeaks(
+                                  ac.waveformPeaks,
+                                  srcOffset,
+                                  srcOffset + ac.durationSec,
+                                  srcTotal,
+                                  40
+                                )
+                              : buildDeterministicWaveformBars(ac.id, 36);
                           const isAudSelected = selectedAudioIds.includes(ac.id);
+                          const fadeInPct = Math.min(45, ((ac.fadeInSec ?? 0) / Math.max(0.25, ac.durationSec)) * 100);
+                          const fadeOutPct = Math.min(45, ((ac.fadeOutSec ?? 0) / Math.max(0.25, ac.durationSec)) * 100);
+                          const isTrimmedRange = srcOffset > 0.05 || (ac.sourceDurationSec ? ac.durationSec < ac.sourceDurationSec - 0.1 : false);
                           return (
                             <div
                               key={ac.id}
@@ -3080,8 +3687,16 @@ export function VideoTimelinePro({
                               data-selectable-clip-kind="audio"
                               data-selectable-clip-id={ac.id}
                               data-selected={isAudSelected ? 'true' : 'false'}
+                              onPointerMove={(e) => {
+                                if (toolMode === 'razor') {
+                                  setHoverTimeSec(clientXToTimeSec(e.clientX, false));
+                                }
+                              }}
+                              onPointerLeave={() => {
+                                if (toolMode === 'razor') setHoverTimeSec(null);
+                              }}
                               onPointerDown={(e) => {
-                                if (multiSelectMode || e.shiftKey || !onMoveAudioClip) return;
+                                if (toolMode === 'razor' || multiSelectMode || e.shiftKey || !onMoveAudioClip) return;
                                 startPositionedItemDrag(
                                   e,
                                   ac.id,
@@ -3094,41 +3709,141 @@ export function VideoTimelinePro({
                                     onMoveAudioClip(ac.id, nextSec, targetTrackId)
                                 );
                               }}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onToggleAudioSelection?.(ac.id, false);
+                                setClipContextMenu({
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                  kind: 'audio',
+                                  id: ac.id,
+                                  name: ac.name,
+                                  clickTimeSec: clientXToTimeSec(e.clientX, true),
+                                  muted: ac.muted,
+                                  locked: track.locked,
+                                });
+                              }}
                               onClick={(e) => {
                                 if (marqueeJustFinishedRef.current) return;
-                                if (
-                                  onToggleAudioSelection &&
-                                  (multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey)
-                                ) {
-                                  e.stopPropagation();
-                                  onToggleAudioSelection(ac.id, true);
+                                e.stopPropagation();
+                                if (toolMode === 'razor') {
+                                  if (!track.locked && onSplitAudioClipAtTime) {
+                                    const cutTime = clientXToTimeSec(e.clientX, true);
+                                    onSplitAudioClipAtTime(ac.id, cutTime);
+                                  }
+                                  return;
+                                }
+                                if (onToggleAudioSelection) {
+                                  const additive = multiSelectMode || e.shiftKey || e.ctrlKey || e.metaKey;
+                                  onToggleAudioSelection(ac.id, additive);
                                 }
                               }}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                              className={`absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
+                              className={`group/aud absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
                                 track.locked
                                   ? 'cursor-not-allowed'
-                                  : multiSelectMode
-                                    ? 'cursor-pointer'
-                                    : 'cursor-grab active:cursor-grabbing'
+                                  : toolMode === 'razor'
+                                    ? 'cursor-crosshair'
+                                    : multiSelectMode
+                                      ? 'cursor-pointer'
+                                      : 'cursor-grab active:cursor-grabbing'
                               } ${
-                                isAudSelected
-                                  ? 'bg-[#1a3354] border-[#2d8ceb] ring-1 ring-[#2d8ceb]/75'
-                                  : 'bg-emerald-950/85 border-emerald-500/55'
+                                ac.muted
+                                  ? 'bg-[#171d26] border-[#334054] opacity-60'
+                                  : isAudSelected
+                                    ? 'bg-[#123730] border-[#34d399] ring-1 ring-[#34d399]/80'
+                                    : 'bg-emerald-950/85 border-emerald-500/55 hover:border-emerald-400'
                               }`}
                             >
                               <div
                                 aria-hidden="true"
-                                className="absolute inset-0 flex items-center px-1 gap-[2px] opacity-40 pointer-events-none"
+                                className="absolute inset-0 flex items-center px-1 gap-[2px] opacity-45 pointer-events-none"
                               >
                                 {bars.map((amp, i) => (
                                   <span
                                     key={i}
-                                    style={{ height: `${Math.round(amp * 78)}%` }}
-                                    className="flex-1 rounded-[1px] bg-emerald-400"
+                                    style={{ height: `${Math.round(Math.max(0.1, amp) * 78)}%` }}
+                                    className={`flex-1 rounded-[1px] ${
+                                      ac.muted ? 'bg-slate-500' : 'bg-emerald-400'
+                                    }`}
                                   />
                                 ))}
                               </div>
+
+                              {/* Diagonal Fade-In / Fade-Out Envelope Overlay */}
+                              {(fadeInPct > 0.3 || fadeOutPct > 0.3) && (
+                                <svg
+                                  viewBox="0 0 100 100"
+                                  preserveAspectRatio="none"
+                                  className="absolute inset-0 w-full h-full pointer-events-none"
+                                >
+                                  {fadeInPct > 0.3 && (
+                                    <>
+                                      <polygon
+                                        points={`0,0 ${fadeInPct},0 0,100`}
+                                        fill="rgba(4, 10, 12, 0.65)"
+                                      />
+                                      <line
+                                        x1="0"
+                                        y1="100"
+                                        x2={fadeInPct}
+                                        y2="0"
+                                        stroke="#fbbf24"
+                                        strokeWidth="1.8"
+                                        vectorEffect="non-scaling-stroke"
+                                      />
+                                    </>
+                                  )}
+                                  {fadeOutPct > 0.3 && (
+                                    <>
+                                      <polygon
+                                        points={`${100 - fadeOutPct},0 100,0 100,100`}
+                                        fill="rgba(4, 10, 12, 0.65)"
+                                      />
+                                      <line
+                                        x1={100 - fadeOutPct}
+                                        y1="0"
+                                        x2="100"
+                                        y2="100"
+                                        stroke="#fbbf24"
+                                        strokeWidth="1.8"
+                                        vectorEffect="non-scaling-stroke"
+                                      />
+                                    </>
+                                  )}
+                                </svg>
+                              )}
+
+                              {/* Draggable Amber Fade-In / Fade-Out Handles */}
+                              {onUpdateAudioClipFade && !track.locked && (
+                                <>
+                                  <button
+                                    type="button"
+                                    data-testid={`audio-fade-in-handle-${ac.id}`}
+                                    aria-label={`Drag fade-in for ${ac.name}`}
+                                    title={`Drag to adjust Fade In (${(ac.fadeInSec ?? 0).toFixed(2)}s)`}
+                                    style={{ left: `calc(${fadeInPct}% - 4px)` }}
+                                    onPointerDown={(e) =>
+                                      startAudioClipFadeDrag(ac, 'in', e.currentTarget.parentElement, e)
+                                    }
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="absolute top-0 z-20 w-2.5 h-2.5 rounded-br-[3px] bg-amber-400 border border-[#0b1314] cursor-ew-resize hover:scale-125 transition-transform"
+                                  />
+                                  <button
+                                    type="button"
+                                    data-testid={`audio-fade-out-handle-${ac.id}`}
+                                    aria-label={`Drag fade-out for ${ac.name}`}
+                                    title={`Drag to adjust Fade Out (${(ac.fadeOutSec ?? 0).toFixed(2)}s)`}
+                                    style={{ right: `calc(${fadeOutPct}% - 4px)` }}
+                                    onPointerDown={(e) =>
+                                      startAudioClipFadeDrag(ac, 'out', e.currentTarget.parentElement, e)
+                                    }
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="absolute top-0 z-20 w-2.5 h-2.5 rounded-bl-[3px] bg-amber-400 border border-[#0b1314] cursor-ew-resize hover:scale-125 transition-transform"
+                                  />
+                                </>
+                              )}
 
                               {!track.locked && onTrimAudioClip && (
                                 <>
@@ -3141,8 +3856,8 @@ export function VideoTimelinePro({
                                         (edge, delta) => onTrimAudioClip(ac.id, edge, delta)
                                       )
                                     }
-                                    title="Drag to trim audio start"
-                                    className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-emerald-300/60 z-10"
+                                    title="Drag left edge to trim audio start (advances source In-point)"
+                                    className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-emerald-300/75 z-10"
                                   />
                                   <div
                                     onPointerDown={(e) =>
@@ -3153,13 +3868,13 @@ export function VideoTimelinePro({
                                         (edge, delta) => onTrimAudioClip(ac.id, edge, delta)
                                       )
                                     }
-                                    title="Drag to trim audio end"
-                                    className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-emerald-300/60 z-10"
+                                    title="Drag right edge to trim audio end"
+                                    className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-emerald-300/75 z-10"
                                   />
                                 </>
                               )}
 
-                              <span className="relative z-10 flex items-center gap-1.5 text-[10px] font-medium text-emerald-100 truncate">
+                              <span className="relative z-10 flex items-center gap-1.5 text-[10px] font-medium text-emerald-100 truncate min-w-0">
                                 {(multiSelectMode || totalSelectedCount > 1) && (
                                   <span
                                     aria-hidden="true"
@@ -3172,24 +3887,92 @@ export function VideoTimelinePro({
                                     <Check className="w-2 h-2" />
                                   </span>
                                 )}
-                                <span className="truncate">
-                                  {ac.name} ·{' '}
-                                  <span className="font-mono tabular-nums text-emerald-300">
-                                    {ac.durationSec.toFixed(1)}s
-                                  </span>
+                                <span className="truncate font-semibold">{ac.name}</span>
+                                <span className="font-mono tabular-nums text-[9px] text-emerald-300 shrink-0">
+                                  {isTrimmedRange
+                                    ? `${srcOffset.toFixed(1)}–${(srcOffset + ac.durationSec).toFixed(1)}s`
+                                    : `${ac.durationSec.toFixed(1)}s`}
                                 </span>
                               </span>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${ac.name}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onRemoveAudioClip?.(ac.id);
-                                }}
-                                className="relative z-10 text-emerald-300/80 hover:text-red-300 text-[10px] font-bold px-0.5 shrink-0"
-                              >
-                                ×
-                              </button>
+
+                              <div className="relative z-10 flex items-center gap-0.5 shrink-0">
+                                {!track.locked && onSplitAudioClipAtTime && (
+                                  <button
+                                    type="button"
+                                    data-testid={`timeline-audio-split-${ac.id}`}
+                                    aria-label={`Cut or split ${ac.name}`}
+                                    title="Split audio clip at playhead (or midpoint if playhead is outside)"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const inside =
+                                        playheadSec > ac.startSec + 0.25 &&
+                                        playheadSec < ac.startSec + ac.durationSec - 0.25;
+                                      const cutAt = inside
+                                        ? playheadSec
+                                        : ac.startSec + ac.durationSec / 2;
+                                      onSplitAudioClipAtTime(ac.id, cutAt);
+                                    }}
+                                    className={`p-0.5 rounded-[2px] text-emerald-200 hover:text-amber-300 hover:bg-black/40 transition-opacity ${
+                                      isAudSelected ? 'opacity-100' : 'opacity-0 group-hover/aud:opacity-100'
+                                    }`}
+                                  >
+                                    <Scissors className="w-2.5 h-2.5" />
+                                  </button>
+                                )}
+                                {onUpdateAudioClipGain && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Cycle volume for ${ac.name}`}
+                                    title={`Clip volume: ${ac.volumePct}% (click to cycle)`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const nextVol =
+                                        ac.volumePct === 100
+                                          ? 70
+                                          : ac.volumePct === 70
+                                            ? 40
+                                            : ac.volumePct === 40
+                                              ? 125
+                                              : 100;
+                                      onUpdateAudioClipGain(ac.id, nextVol);
+                                    }}
+                                    className="px-1 py-0.5 rounded-[2px] bg-black/35 hover:bg-black/55 font-mono tabular-nums text-[8.5px] text-emerald-200 shrink-0"
+                                  >
+                                    {ac.volumePct}%
+                                  </button>
+                                )}
+                                {onToggleAudioClipMute && (
+                                  <button
+                                    type="button"
+                                    aria-label={ac.muted ? `Unmute ${ac.name}` : `Mute ${ac.name}`}
+                                    title={ac.muted ? 'Unmute audio clip' : 'Mute audio clip'}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onToggleAudioClipMute(ac.id);
+                                    }}
+                                    className={`p-0.5 rounded-[2px] hover:bg-black/40 shrink-0 ${
+                                      ac.muted ? 'text-red-300' : 'text-emerald-200/85 hover:text-white'
+                                    }`}
+                                  >
+                                    {ac.muted ? (
+                                      <VolumeX className="w-2.5 h-2.5" />
+                                    ) : (
+                                      <Volume2 className="w-2.5 h-2.5" />
+                                    )}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${ac.name}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onRemoveAudioClip?.(ac.id);
+                                  }}
+                                  className="text-emerald-300/80 hover:text-red-300 text-[10px] font-bold px-0.5 shrink-0"
+                                >
+                                  ×
+                                </button>
+                              </div>
                             </div>
                           );
                         })
@@ -3279,6 +4062,18 @@ export function VideoTimelinePro({
               <Plus className="w-2.5 h-2.5" />
               <span>A</span>
             </button>
+            {onAddGaussianBlur && (
+              <button
+                type="button"
+                data-testid="timeline-add-gauss-track-btn"
+                onClick={() => onAddGaussianBlur('portion', playheadSec)}
+                title="Add Gaussian Blur FX clip (Portion or Full Length)"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] bg-[#1c2330] hover:bg-indigo-950/70 border border-[#2d3749] hover:border-indigo-400/60 text-[9.5px] font-mono font-semibold text-indigo-300 whitespace-nowrap"
+              >
+                <Plus className="w-2.5 h-2.5" />
+                <span>Gauss</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -3373,6 +4168,155 @@ export function VideoTimelinePro({
           </button>
         </div>
       </div>
+
+      {/* Universal Right-Click Context Menu for ANY Layer Clip (V1, V2/V3/P1, T1, A1, A2/A3+) */}
+      {clipContextMenu && (
+        <div
+          data-testid="timeline-clip-context-menu"
+          role="menu"
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            left: Math.min(window.innerWidth - 208, Math.max(8, clipContextMenu.x)),
+            top: Math.min(window.innerHeight - 252, Math.max(8, clipContextMenu.y)),
+          }}
+          className="fixed z-[120] w-48 rounded-[5px] bg-[#141a24] border border-[#313d52] shadow-2xl py-1 text-[11px] text-[#dce5f5]"
+        >
+          <div className="px-2.5 py-1 border-b border-[#252f42] text-[10px] font-mono text-[#8fa0bc] truncate">
+            {clipContextMenu.name}
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="ctx-menu-split"
+            disabled={clipContextMenu.locked}
+            onClick={() => {
+              const m = clipContextMenu;
+              setClipContextMenu(null);
+              if (m.kind === 'v1') onSplitAtTime(m.clickTimeSec, true);
+              else if (m.kind === 'overlay') onSplitOverlayClipAtTime?.(m.id, m.clickTimeSec);
+              else if (m.kind === 'audio') onSplitAudioClipAtTime?.(m.id, m.clickTimeSec);
+              else if (m.kind === 'title') onSplitTitleClipAtTime?.(m.id, m.clickTimeSec);
+            }}
+            className="w-full px-2.5 py-1.5 text-left hover:bg-[#243147] flex items-center justify-between gap-2 disabled:opacity-40"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Scissors className="w-3 h-3 text-amber-300" />
+              <span>Split Here</span>
+            </span>
+            <span className="text-[9.5px] font-mono text-[#7c8ca6]">Ctrl+K</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="ctx-menu-cut-left"
+            disabled={clipContextMenu.locked || !onRippleTrimAtPlayhead}
+            onClick={() => {
+              const m = clipContextMenu;
+              setClipContextMenu(null);
+              onSeek(m.clickTimeSec);
+              onRippleTrimAtPlayhead?.('left', m.clickTimeSec, { kind: m.kind, id: m.id });
+            }}
+            className="w-full px-2.5 py-1.5 text-left hover:bg-[#243147] flex items-center justify-between gap-2 disabled:opacity-40"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <ArrowLeftToLine className="w-3 h-3 text-sky-300" />
+              <span>Cut Left to Playhead</span>
+            </span>
+            <span className="text-[9.5px] font-mono text-[#7c8ca6]">Q</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="ctx-menu-cut-right"
+            disabled={clipContextMenu.locked || !onRippleTrimAtPlayhead}
+            onClick={() => {
+              const m = clipContextMenu;
+              setClipContextMenu(null);
+              onSeek(m.clickTimeSec);
+              onRippleTrimAtPlayhead?.('right', m.clickTimeSec, { kind: m.kind, id: m.id });
+            }}
+            className="w-full px-2.5 py-1.5 text-left hover:bg-[#243147] flex items-center justify-between gap-2 disabled:opacity-40"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <ArrowRightToLine className="w-3 h-3 text-sky-300" />
+              <span>Cut Right to Playhead</span>
+            </span>
+            <span className="text-[9.5px] font-mono text-[#7c8ca6]">W</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="ctx-menu-duplicate"
+            disabled={clipContextMenu.locked}
+            onClick={() => {
+              const m = clipContextMenu;
+              setClipContextMenu(null);
+              if (onDuplicateClipByTarget) {
+                onDuplicateClipByTarget(m.kind, m.id);
+              } else {
+                onDuplicateClip();
+              }
+            }}
+            className="w-full px-2.5 py-1.5 text-left hover:bg-[#243147] flex items-center justify-between gap-2 disabled:opacity-40"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Copy className="w-3 h-3 text-emerald-300" />
+              <span>Duplicate Clip</span>
+            </span>
+            <span className="text-[9.5px] font-mono text-[#7c8ca6]">Ctrl+D</span>
+          </button>
+          {(clipContextMenu.kind === 'audio' || clipContextMenu.kind === 'v1') && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="ctx-menu-mute"
+              disabled={clipContextMenu.locked}
+              onClick={() => {
+                const m = clipContextMenu;
+                setClipContextMenu(null);
+                if (m.kind === 'audio') onToggleAudioClipMute?.(m.id);
+                else onToggleClipMute?.(m.id);
+              }}
+              className="w-full px-2.5 py-1.5 text-left hover:bg-[#243147] flex items-center gap-1.5 disabled:opacity-40"
+            >
+              {clipContextMenu.muted ? (
+                <Volume2 className="w-3 h-3 text-emerald-300" />
+              ) : (
+                <VolumeX className="w-3 h-3 text-rose-300" />
+              )}
+              <span>{clipContextMenu.muted ? 'Unmute Audio' : 'Mute Audio'}</span>
+            </button>
+          )}
+          <div className="my-1 border-t border-[#252f42]" />
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="ctx-menu-delete"
+            disabled={clipContextMenu.locked}
+            onClick={() => {
+              const m = clipContextMenu;
+              setClipContextMenu(null);
+              if (m.kind === 'v1') {
+                if (onDeleteClipById) onDeleteClipById(m.id);
+                else onDeleteSelectedClip();
+              } else if (m.kind === 'overlay') {
+                onRemoveBroll(m.id);
+              } else if (m.kind === 'audio') {
+                onRemoveAudioClip?.(m.id);
+              } else if (m.kind === 'title') {
+                onRemoveTitleClip?.(m.id);
+              }
+            }}
+            className="w-full px-2.5 py-1.5 text-left hover:bg-rose-950/70 text-rose-300 flex items-center justify-between gap-2 disabled:opacity-40"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Trash2 className="w-3 h-3" />
+              <span>Delete Clip</span>
+            </span>
+            <span className="text-[9.5px] font-mono text-rose-400/80">Del</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
