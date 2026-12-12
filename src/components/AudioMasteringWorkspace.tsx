@@ -32,6 +32,8 @@ import {
 import { AudioGenreMasterPanel } from './audio/AudioGenreMasterPanel';
 import { AudioAlbumCreatorPanel } from './audio/AudioAlbumCreatorPanel';
 import { AudioMasteringAdvisorBar } from './audio/AudioMasteringAdvisorBar';
+import { AutoAudioTuneBar } from './audio/AutoAudioTuneBar';
+import type { DecodedAudioData } from '../utils/bpmAnalyzer';
 import {
   applyAudioGenrePreset,
   type AudioGenrePresetId,
@@ -54,6 +56,7 @@ export interface AudioMasteringWorkspaceProps {
   bpm: number;
   keyLabel: string | null;
   fullTrackPeaks: number[];
+  decodedAudio?: DecodedAudioData | null;
   resolvedTrim: ResolvedAudioTrimView;
   palettePrimary: string;
   paletteSecondary: string;
@@ -96,6 +99,7 @@ export function AudioMasteringWorkspace({
   bpm,
   keyLabel,
   fullTrackPeaks,
+  decodedAudio = null,
   resolvedTrim,
   palettePrimary,
   paletteSecondary,
@@ -626,6 +630,25 @@ export function AudioMasteringWorkspace({
                   Release Metadata →
                 </button>
               </div>
+              <AutoAudioTuneBar
+                hasAudio={hasAudio}
+                decodedAudio={decodedAudio}
+                onApplyAutoTune={(patch) => {
+                  const cur = config.audioMaster ?? DEFAULT_AUDIO_MASTER;
+                  onUpdateConfig({
+                    audioMaster: {
+                      ...cur,
+                      ...patch,
+                      bypass: false,
+                    },
+                  });
+                }}
+                onResetMaster={() => {
+                  onUpdateConfig({
+                    audioMaster: { ...DEFAULT_AUDIO_MASTER },
+                  });
+                }}
+              />
               <AudioMasteringAdvisorBar
                 audioMaster={config.audioMaster ?? DEFAULT_AUDIO_MASTER}
                 durationSec={duration}

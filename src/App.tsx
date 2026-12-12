@@ -70,6 +70,7 @@ import {
   type StudioSurfaceThemeId,
 } from './utils/studioOmni1000';
 import type { VideoEditorExportJob } from './utils/videoEditorExportBridge';
+import { computeSpectrumFrameFromPcm } from './utils/offlineAudioSpectrum';
 
 const StudioOmni1000Hub = lazy(() =>
   import('./components/StudioOmni1000Hub').then((m) => ({ default: m.StudioOmni1000Hub }))
@@ -731,6 +732,10 @@ export default function App() {
   const [transitionLoopToken, setTransitionLoopToken] = useState(0);
   const freqBufferRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(512));
   const timeBufferRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(512));
+  const decodedAudioRef = useRef(decodedAudio);
+  decodedAudioRef.current = decodedAudio;
+  const pcmSpectrumPrevMagsRef = useRef<Float32Array | null>(null);
+  const lastAudioMeterDispatchMsRef = useRef<number>(0);
   const metricsListenersRef = useRef<Set<(metrics: AudioMetrics) => void>>(new Set());
   const frequencyListenersRef = useRef<
     Set<(frequencyData: Uint8Array, sampleRate: number, isPlaying: boolean) => void>
@@ -1225,13 +1230,42 @@ export default function App() {
     const freqBuffer = freqBufferRef.current;
     const timeBuffer = timeBufferRef.current;
     const analyser = analyserRef.current;
+    const playheadNow = audioRef.current ? audioRef.current.currentTime : 0;
 
-    if (analyser && isPlayingRef.current) {
-      analyser.getByteFrequencyData(freqBuffer);
-      analyser.getByteTimeDomainData(timeBuffer);
+    if (isPlayingRef.current) {
+      if (audioCtxRef.current?.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => undefined);
+      }
+      let hasSignal = false;
+      if (analyser) {
+        analyser.getByteFrequencyData(freqBuffer);
+        analyser.getByteTimeDomainData(timeBuffer);
+        for (let i = 0; i < freqBuffer.length; i += 4) {
+          if (freqBuffer[i] > 1) {
+            hasSignal = true;
+            break;
+          }
+        }
+      }
+      // Seamless real-PCM FFT fallback when AudioContext/MediaElement source outputs silent frames
+      if (!hasSignal && decodedAudioRef.current && decodedAudioRef.current.channelData.length > 0) {
+        pcmSpectrumPrevMagsRef.current = computeSpectrumFrameFromPcm(
+          decodedAudioRef.current.channelData,
+          decodedAudioRef.current.sampleRate,
+          playheadNow,
+          pcmSpectrumPrevMagsRef.current,
+          freqBuffer,
+          timeBuffer,
+          0.78
+        );
+      } else if (!analyser) {
+        freqBuffer.fill(0);
+        timeBuffer.fill(128);
+      }
     } else {
       freqBuffer.fill(0);
       timeBuffer.fill(128);
+      pcmSpectrumPrevMagsRef.current = null;
     }
 
     const palette = resolveActivePalette(activeConfig);
@@ -1366,6 +1400,83 @@ export default function App() {
     sharedStageFramePacer.recordFrame(Math.max(0.5, performance.now() - frameStartMs));
 
     return metrics.estimatedBpm;
+  }, []);
+
+  /**
+   * Lightweight 60fps Audio Studio metering dispatcher used whenever the Visualizer canvas
+   * is hidden/occluded (e.g. inside Audio Studio), keeping Input Spectrum & Live Meter active
+   * with zero OffscreenCanvas / GPU stage overhead.
+   */
+  const dispatchAudioMetersOnly = useCallback((nowMs: number) => {
+    if (isExportingRef.current || isDocHiddenRef.current) return;
+    if (frequencyListenersRef.current.size === 0 && metricsListenersRef.current.size === 0) {
+      return;
+    }
+
+    const freqBuffer = freqBufferRef.current;
+    const timeBuffer = timeBufferRef.current;
+    const analyser = analyserRef.current;
+    const playhead = audioRef.current ? audioRef.current.currentTime : 0;
+
+    if (isPlayingRef.current) {
+      if (audioCtxRef.current?.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => undefined);
+      }
+      let hasSignal = false;
+      if (analyser) {
+        analyser.getByteFrequencyData(freqBuffer);
+        analyser.getByteTimeDomainData(timeBuffer);
+        for (let i = 0; i < freqBuffer.length; i += 4) {
+          if (freqBuffer[i] > 1) {
+            hasSignal = true;
+            break;
+          }
+        }
+      }
+      if (!hasSignal && decodedAudioRef.current && decodedAudioRef.current.channelData.length > 0) {
+        pcmSpectrumPrevMagsRef.current = computeSpectrumFrameFromPcm(
+          decodedAudioRef.current.channelData,
+          decodedAudioRef.current.sampleRate,
+          playhead,
+          pcmSpectrumPrevMagsRef.current,
+          freqBuffer,
+          timeBuffer,
+          0.78
+        );
+      } else if (!analyser) {
+        freqBuffer.fill(0);
+        timeBuffer.fill(128);
+      }
+    } else {
+      freqBuffer.fill(0);
+      timeBuffer.fill(128);
+      pcmSpectrumPrevMagsRef.current = null;
+    }
+
+    const activeConfig = configRef.current;
+    const metrics = stepBeatDetector(
+      beatStateRef.current,
+      freqBuffer,
+      nowMs,
+      activeConfig.beatSensitivity,
+      activeConfig.motionSmoothing,
+      activeConfig.bpmOverride,
+      activeConfig.beatPhaseOffsetMs,
+      playhead * 1000
+    );
+    lastMetricsRef.current = metrics;
+
+    const sampleRate =
+      audioCtxRef.current?.sampleRate ?? decodedAudioRef.current?.sampleRate ?? 48000;
+
+    if (metricsListenersRef.current.size > 0) {
+      metricsListenersRef.current.forEach((listener) => listener(metrics));
+    }
+    if (frequencyListenersRef.current.size > 0) {
+      frequencyListenersRef.current.forEach((listener) =>
+        listener(freqBuffer, sampleRate, isPlayingRef.current)
+      );
+    }
   }, []);
 
   // Suspend redundant background stage redraws whenever Home, a modal, or a non-visualizer studio covers the canvas
@@ -1573,11 +1684,18 @@ export default function App() {
         nowMs - lastLiveDrawMsRef.current >= minFrameIntervalMs - 2
       ) {
         lastLiveDrawMsRef.current = nowMs;
+        lastAudioMeterDispatchMsRef.current = nowMs;
         const bpm = drawSingleFrame(nowMs);
         if (bpm !== undefined && nowMs - lastBpmUpdateMs > 600) {
           lastBpmUpdateMs = nowMs;
           setEstimatedBpm((prev) => (prev === bpm ? prev : bpm));
         }
+      } else if (
+        nowMs - lastAudioMeterDispatchMsRef.current >= 16 &&
+        (frequencyListenersRef.current.size > 0 || metricsListenersRef.current.size > 0)
+      ) {
+        lastAudioMeterDispatchMsRef.current = nowMs;
+        dispatchAudioMetersOnly(nowMs);
       }
       if (isPlayingRef.current && !isExportingRef.current) {
         rafId = requestAnimationFrame(renderLoop);
@@ -1586,7 +1704,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(renderLoop);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, isExporting, drawSingleFrame]);
+  }, [isPlaying, isExporting, drawSingleFrame, dispatchAudioMetersOnly]);
 
   const pushHistoryCheckpoint = useCallback((force = false) => {
     const now = performance.now();
@@ -4798,6 +4916,7 @@ export default function App() {
                 bpm={effectiveBeatGridBpm}
                 keyLabel={detectedKey ? `${detectedKey.tonic} ${detectedKey.mode}` : null}
                 fullTrackPeaks={fullTrackPeaks}
+                decodedAudio={decodedAudio}
                 resolvedTrim={resolvedTrim}
                 palettePrimary={activePalette.primary}
                 paletteSecondary={activePalette.secondary}

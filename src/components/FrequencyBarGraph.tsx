@@ -18,6 +18,7 @@ export function FrequencyBarGraph({
   secondaryColor,
   subscribeFrequencyData,
 }: FrequencyBarGraphProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const barsRef = useRef<Float32Array>(new Float32Array(BAND_COUNT));
@@ -88,17 +89,20 @@ export function FrequencyBarGraph({
     ctx.restore();
   };
 
-  // Keep canvas DPR & crisp CSS dimensions synced via ResizeObserver
+  // Keep canvas DPR & crisp CSS dimensions synced via ResizeObserver (supports resizable spectrum pane)
   useEffect(() => {
     const container = containerRef.current;
+    const root = rootRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
     const syncSize = () => {
       const rect = container.getBoundingClientRect();
+      const parentH = root?.parentElement?.getBoundingClientRect().height ?? 0;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(120, Math.floor(rect.width));
-      const h = 44;
+      const dynamicH = parentH > 92 ? Math.floor(parentH - 42) : 44;
+      const h = Math.max(44, Math.min(168, dynamicH));
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       canvas.style.width = `${w}px`;
@@ -109,6 +113,9 @@ export function FrequencyBarGraph({
     syncSize();
     const ro = new ResizeObserver(syncSize);
     ro.observe(container);
+    if (root?.parentElement) {
+      ro.observe(root.parentElement);
+    }
     return () => ro.disconnect();
   }, []);
 
@@ -127,10 +134,12 @@ export function FrequencyBarGraph({
       // Smooth attack / exponential release for responsive yet readable studio metering
       const current = barsRef.current;
       let maxBand = 0;
+      let activeBandCount = 0;
       for (let i = 0; i < BAND_COUNT; i++) {
         const target = nextBands[i];
         current[i] = target >= current[i] ? target : current[i] * 0.82 + target * 0.18;
         if (current[i] > maxBand) maxBand = current[i];
+        if (current[i] > 0.02) activeBandCount++;
       }
 
       stepPeakHoldLevels(peaksRef.current, current, 0.015);
@@ -139,9 +148,17 @@ export function FrequencyBarGraph({
       if (peakReadoutRef.current) {
         if (!playing || maxBand < 0.005) {
           peakReadoutRef.current.textContent = 'IDLE';
+          if (rootRef.current) {
+            rootRef.current.dataset.activeBands = '0';
+            rootRef.current.dataset.peakDb = '-60';
+          }
         } else {
           const db = Math.max(-60, Math.round(20 * Math.log10(maxBand)));
           peakReadoutRef.current.textContent = `${db > -1 ? '0' : db} dBFS`;
+          if (rootRef.current) {
+            rootRef.current.dataset.activeBands = String(activeBandCount);
+            rootRef.current.dataset.peakDb = String(db > -1 ? 0 : db);
+          }
         }
       }
     });
@@ -166,6 +183,10 @@ export function FrequencyBarGraph({
         rafId = requestAnimationFrame(settle);
       } else if (peakReadoutRef.current) {
         peakReadoutRef.current.textContent = 'IDLE';
+        if (rootRef.current) {
+          rootRef.current.dataset.activeBands = '0';
+          rootRef.current.dataset.peakDb = '-60';
+        }
       }
     };
     rafId = requestAnimationFrame(settle);
@@ -174,8 +195,11 @@ export function FrequencyBarGraph({
 
   return (
     <div
+      ref={rootRef}
       data-testid="inspector-frequency-graph"
       data-playing={isPlaying ? 'true' : 'false'}
+      data-active-bands="0"
+      data-peak-db="-60"
       className="rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] px-1.5 pt-1.5 pb-1 space-y-1"
     >
       <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#7b8394]">

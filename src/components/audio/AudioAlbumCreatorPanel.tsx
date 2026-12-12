@@ -16,10 +16,13 @@ import {
   Pause,
   Play,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Trash2,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import {
   ALBUM_AUDIO_FORMATS,
@@ -60,6 +63,16 @@ import {
   findAndReplaceInAlbumTitles,
   splitArtistAndTitleFromAlbumTracks,
 } from '../../utils/studioEverySectionPro';
+import {
+  AUTO_TUNE_DISTRIBUTION_PROFILES,
+  analyzeAudioBlobForAutoTune,
+  analyzeAudioPcmForAutoTune,
+  computeAutoTuneForTrack,
+  getAutoTuneProfile,
+  harmonizeAlbumAutoTuneResults,
+  type AutoTuneProfileId,
+  type AutoTuneTrackResult,
+} from '../../utils/autoAudioTune';
 
 type TrackEditorSubTab = 'tags' | 'scrub' | 'audio';
 
@@ -203,9 +216,32 @@ export function AudioAlbumCreatorPanel({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
+  const previewDspRef = useRef<{
+    ctx: AudioContext;
+    highPass: BiquadFilterNode;
+    lowShelf: BiquadFilterNode;
+    midPeak: BiquadFilterNode;
+    highShelf: BiquadFilterNode;
+    compressor: DynamicsCompressorNode;
+    gain: GainNode;
+  } | null>(null);
   const [showBatchTitleTools, setShowBatchTitleTools] = useState(false);
   const [batchFindText, setBatchFindText] = useState('');
   const [batchReplaceText, setBatchReplaceText] = useState('');
+
+  // Auto Audio Tune state for 1-click DistroKid / Apple Music / Spotify / YouTube Music optimization
+  const [autoTuneProfileId, setAutoTuneProfileId] = useState<AutoTuneProfileId>('distrokid-universal');
+  const [autoSetLosslessFormat, setAutoSetLosslessFormat] = useState(true);
+  const [isAutoTuning, setIsAutoTuning] = useState(false);
+  const [autoTuneProgressText, setAutoTuneProgressText] = useState('');
+  const [autoTuneByTrackId, setAutoTuneByTrackId] = useState<Record<string, AutoTuneTrackResult>>({});
+  const [autoTuneSummary, setAutoTuneSummary] = useState<{
+    count: number;
+    avgBefore: number;
+    avgAfter: number;
+    profileId: AutoTuneProfileId;
+  } | null>(null);
+  const [auditionTunedMaster, setAuditionTunedMaster] = useState(true);
 
   useEffect(() => {
     const audioEl = audioPreviewRef.current;
@@ -213,6 +249,10 @@ export function AudioAlbumCreatorPanel({
       if (audioEl) {
         audioEl.pause();
         audioEl.src = '';
+      }
+      if (previewDspRef.current) {
+        void previewDspRef.current.ctx.close().catch(() => undefined);
+        previewDspRef.current = null;
       }
     };
   }, []);
@@ -265,6 +305,104 @@ export function AudioAlbumCreatorPanel({
     );
   }, [activeTrack, rawTagsByTrackId, exportOptions.stripSourceJunkTags]);
 
+  const applyPreviewDspForTrack = useCallback(
+    (track: AlbumTrackItem | null, useTuned: boolean) => {
+      const dsp = previewDspRef.current;
+      if (!dsp) return;
+      const now = dsp.ctx.currentTime;
+      const a = track?.audioEdit;
+      if (!track || !a || !useTuned) {
+        dsp.highPass.frequency.setTargetAtTime(10, now, 0.02);
+        dsp.lowShelf.gain.setTargetAtTime(0, now, 0.02);
+        dsp.midPeak.gain.setTargetAtTime(0, now, 0.02);
+        dsp.highShelf.gain.setTargetAtTime(0, now, 0.02);
+        dsp.compressor.threshold.setTargetAtTime(0, now, 0.02);
+        dsp.compressor.ratio.setTargetAtTime(1, now, 0.02);
+        dsp.gain.gain.setTargetAtTime(1, now, 0.02);
+        return;
+      }
+      dsp.highPass.frequency.setTargetAtTime(Math.max(10, a.highPassHz || 10), now, 0.02);
+      dsp.lowShelf.gain.setTargetAtTime(a.bassDb, now, 0.02);
+      dsp.midPeak.gain.setTargetAtTime(a.midDb, now, 0.02);
+      dsp.highShelf.gain.setTargetAtTime(a.trebleDb, now, 0.02);
+      dsp.compressor.threshold.setTargetAtTime(a.compressor ? -16 : 0, now, 0.02);
+      dsp.compressor.ratio.setTargetAtTime(a.compressor ? Math.max(1, a.compressorRatio) : 1, now, 0.02);
+      const tunedRes = autoTuneByTrackId[track.id];
+      const previewDb =
+        a.gainDb + (tunedRes ? Math.max(-2.5, Math.min(3.0, tunedRes.loudnessDeltaDb * 0.3)) : 0);
+      dsp.gain.gain.setTargetAtTime(Math.pow(10, previewDb / 20), now, 0.02);
+    },
+    [autoTuneByTrackId]
+  );
+
+  const ensurePreviewDspGraph = useCallback(() => {
+    const el = audioPreviewRef.current;
+    if (!el) return null;
+    if (!previewDspRef.current) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        const ctx = new AudioCtx();
+        const src = ctx.createMediaElementSource(el);
+        const highPass = ctx.createBiquadFilter();
+        highPass.type = 'highpass';
+        highPass.frequency.value = 10;
+
+        const lowShelf = ctx.createBiquadFilter();
+        lowShelf.type = 'lowshelf';
+        lowShelf.frequency.value = 95;
+
+        const midPeak = ctx.createBiquadFilter();
+        midPeak.type = 'peaking';
+        midPeak.frequency.value = 1200;
+        midPeak.Q.value = 1.1;
+
+        const highShelf = ctx.createBiquadFilter();
+        highShelf.type = 'highshelf';
+        highShelf.frequency.value = 8200;
+
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.attack.value = 0.012;
+        compressor.release.value = 0.16;
+        compressor.knee.value = 6;
+
+        const gain = ctx.createGain();
+
+        src.connect(highPass);
+        highPass.connect(lowShelf);
+        lowShelf.connect(midPeak);
+        midPeak.connect(highShelf);
+        highShelf.connect(compressor);
+        compressor.connect(gain);
+        gain.connect(ctx.destination);
+
+        previewDspRef.current = {
+          ctx,
+          highPass,
+          lowShelf,
+          midPeak,
+          highShelf,
+          compressor,
+          gain,
+        };
+      } catch {
+        return null;
+      }
+    }
+    if (previewDspRef.current.ctx.state === 'suspended') {
+      void previewDspRef.current.ctx.resume().catch(() => undefined);
+    }
+    return previewDspRef.current;
+  }, []);
+
+  useEffect(() => {
+    if (!playingTrackId) return;
+    const playingTrack = tracks.find((t) => t.id === playingTrackId) ?? null;
+    applyPreviewDspForTrack(playingTrack, auditionTunedMaster);
+  }, [playingTrackId, tracks, auditionTunedMaster, applyPreviewDspForTrack]);
+
   const stopPreviewAudio = useCallback(() => {
     const el = audioPreviewRef.current;
     if (el) {
@@ -283,13 +421,15 @@ export function AudioAlbumCreatorPanel({
         setPlayingTrackId(null);
         return;
       }
+      ensurePreviewDspGraph();
+      applyPreviewDspForTrack(track, auditionTunedMaster);
       el.src = track.objectUrl;
       el.currentTime = Math.max(0, track.trimStartSec || 0);
       el.play()
         .then(() => setPlayingTrackId(track.id))
         .catch(() => setPlayingTrackId(null));
     },
-    [playingTrackId]
+    [applyPreviewDspForTrack, auditionTunedMaster, ensurePreviewDspGraph, playingTrackId]
   );
 
   const importAudioFiles = useCallback(
@@ -660,6 +800,118 @@ export function AudioAlbumCreatorPanel({
       text: 'Applied audio loudness, fade, and sample-rate settings to all songs in the album.',
     });
   }, [activeTrack]);
+
+  const handleAutoTuneAllSongs = useCallback(async () => {
+    if (!tracks.length || isAutoTuning) return;
+    const profile = getAutoTuneProfile(autoTuneProfileId);
+    setIsAutoTuning(true);
+    setAutoTuneProgressText(`Analyzing 0 / ${tracks.length} songs...`);
+
+    try {
+      const rawResults: Record<string, AutoTuneTrackResult> = {};
+      for (let i = 0; i < tracks.length; i++) {
+        const track = tracks[i];
+        setAutoTuneProgressText(
+          `Analyzing ${i + 1} / ${tracks.length}: ${track.metadata.title || track.filename}`
+        );
+        let analysis;
+        if (track.file) {
+          try {
+            analysis = await analyzeAudioBlobForAutoTune(track.file);
+          } catch {
+            analysis = analyzeAudioPcmForAutoTune(new Float32Array(0), profile.sampleRateHz);
+          }
+        } else {
+          analysis = analyzeAudioPcmForAutoTune(new Float32Array(0), profile.sampleRateHz);
+        }
+        rawResults[track.id] = computeAutoTuneForTrack(analysis, autoTuneProfileId, {
+          fadeInSec: track.audioEdit.fadeInSec,
+          fadeOutSec: track.audioEdit.fadeOutSec,
+          speed: track.audioEdit.speed,
+        });
+      }
+
+      const harmonized = harmonizeAlbumAutoTuneResults(tracks, rawResults, autoTuneProfileId);
+      setTracks(harmonized.tracks);
+      setAutoTuneByTrackId(harmonized.resultsByTrackId);
+      setAutoTuneSummary({
+        count: tracks.length,
+        avgBefore: harmonized.avgScoreBefore,
+        avgAfter: harmonized.avgScoreAfter,
+        profileId: autoTuneProfileId,
+      });
+      setAuditionTunedMaster(true);
+
+      if (autoSetLosslessFormat) {
+        setExportOptions((prev) => ({
+          ...prev,
+          audioFormat: profile.recommendedAudioFormat,
+        }));
+      }
+
+      setExportStatusMessage({
+        kind: 'ok',
+        text: `Auto-Tuned all ${tracks.length} song${tracks.length === 1 ? '' : 's'} for ${profile.name} (${profile.targetLufs.toFixed(1)} LUFS · ${profile.truePeakDbtp.toFixed(1)} dBTP · ${profile.sampleRateHz / 1000} kHz / ${profile.bitDepth}-bit). Album Readiness: ${harmonized.avgScoreBefore} → ${harmonized.avgScoreAfter}/100.`,
+      });
+    } finally {
+      setIsAutoTuning(false);
+      setAutoTuneProgressText('');
+    }
+  }, [autoSetLosslessFormat, autoTuneProfileId, isAutoTuning, tracks]);
+
+  const handleAutoTuneSingleTrack = useCallback(
+    async (track: AlbumTrackItem) => {
+      if (isAutoTuning) return;
+      const profile = getAutoTuneProfile(autoTuneProfileId);
+      setIsAutoTuning(true);
+      setAutoTuneProgressText(`Fine-tuning ${track.metadata.title || track.filename}...`);
+      try {
+        let analysis;
+        if (track.file) {
+          try {
+            analysis = await analyzeAudioBlobForAutoTune(track.file);
+          } catch {
+            analysis = analyzeAudioPcmForAutoTune(new Float32Array(0), profile.sampleRateHz);
+          }
+        } else {
+          analysis = analyzeAudioPcmForAutoTune(new Float32Array(0), profile.sampleRateHz);
+        }
+        const tuned = computeAutoTuneForTrack(analysis, autoTuneProfileId, {
+          fadeInSec: track.audioEdit.fadeInSec,
+          fadeOutSec: track.audioEdit.fadeOutSec,
+          speed: track.audioEdit.speed,
+        });
+        setTracks((prev) =>
+          prev.map((t) => (t.id === track.id ? { ...t, audioEdit: tuned.trackAudioEdit } : t))
+        );
+        setAutoTuneByTrackId((prev) => ({ ...prev, [track.id]: tuned }));
+        setAuditionTunedMaster(true);
+        setExportStatusMessage({
+          kind: 'ok',
+          text: `Auto-Tuned "${track.metadata.title || track.filename}" (${tuned.scoreBefore} → ${tuned.scoreAfter}/100) for ${profile.shortLabel}.`,
+        });
+      } finally {
+        setIsAutoTuning(false);
+        setAutoTuneProgressText('');
+      }
+    },
+    [autoTuneProfileId, isAutoTuning]
+  );
+
+  const handleResetAllAutoTune = useCallback(() => {
+    setTracks((prev) =>
+      prev.map((t) => ({
+        ...t,
+        audioEdit: { ...DEFAULT_TRACK_AUDIO_EDIT, normalize: false },
+      }))
+    );
+    setAutoTuneByTrackId({});
+    setAutoTuneSummary(null);
+    setExportStatusMessage({
+      kind: 'info',
+      text: 'Reset audio mastering fine-tune settings across all album songs.',
+    });
+  }, []);
 
   const handleExportFullAlbum = useCallback(async () => {
     const selected = tracks.filter((t) => t.selected && t.file);
@@ -1171,6 +1423,139 @@ export function AudioAlbumCreatorPanel({
             </div>
           </section>
 
+          {/* SECTION 1B: 1-CLICK AUTO AUDIO TUNE FOR DISTROKID / APPLE MUSIC / SPOTIFY / YOUTUBE MUSIC */}
+          <section
+            data-testid="album-autotune-bar"
+            aria-label="1-Click Auto Audio Tune for all album songs"
+            className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-accent)]/40 p-4 space-y-3"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Wand2 className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+                  <h2 className="text-xs font-semibold text-[var(--studio-ink)]">
+                    1-Click Auto Audio Tune — DistroKid &amp; Streaming Release Master
+                  </h2>
+                  <span className="text-[10.5px] font-mono tabular-nums text-[var(--studio-ink-muted)]">
+                    {getAutoTuneProfile(autoTuneProfileId).targetLufs.toFixed(1)} LUFS ·{' '}
+                    {getAutoTuneProfile(autoTuneProfileId).truePeakDbtp.toFixed(1)} dBTP ·{' '}
+                    {getAutoTuneProfile(autoTuneProfileId).sampleRateHz / 1000} kHz /{' '}
+                    {getAutoTuneProfile(autoTuneProfileId).bitDepth}-bit
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--studio-ink-muted)] leading-relaxed">
+                  Individually analyzes every song&apos;s loudness, peaks, sub-rumble, tonal balance, and stereo width, then harmonizes the full album for{' '}
+                  <span className="text-[var(--studio-ink-secondary)]">
+                    {getAutoTuneProfile(autoTuneProfileId).platformsLabel}
+                  </span>
+                  .
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <label htmlFor="album-autotune-profile" className="sr-only">
+                  Streaming distribution target
+                </label>
+                <select
+                  id="album-autotune-profile"
+                  data-testid="album-autotune-profile-select"
+                  value={autoTuneProfileId}
+                  onChange={(e) => setAutoTuneProfileId(e.target.value as AutoTuneProfileId)}
+                  className="px-2.5 py-1.5 rounded-[5px] text-[11px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
+                >
+                  {AUTO_TUNE_DISTRIBUTION_PROFILES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.targetLufs} LUFS)
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  data-testid="album-autotune-all-btn"
+                  disabled={isAutoTuning || tracks.length === 0}
+                  onClick={() => void handleAutoTuneAllSongs()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-45 text-white transition-colors whitespace-nowrap"
+                >
+                  {isAutoTuning ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>
+                    {isAutoTuning
+                      ? autoTuneProgressText || 'Auto-Tuning...'
+                      : `Auto-Tune All Songs (${tracks.length})`}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)] text-[11px]">
+              <label className="inline-flex items-center gap-1.5 text-[var(--studio-ink-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="album-autotune-lossless-toggle"
+                  checked={autoSetLosslessFormat}
+                  onChange={(e) => setAutoSetLosslessFormat(e.target.checked)}
+                  className="accent-[var(--studio-accent)]"
+                />
+                <span>
+                  Auto-set lossless upload format ({getAutoTuneProfile(autoTuneProfileId).recommendedAudioFormat.toUpperCase()}{' '}
+                  {getAutoTuneProfile(autoTuneProfileId).bitDepth}-bit /{' '}
+                  {getAutoTuneProfile(autoTuneProfileId).sampleRateHz / 1000} kHz for DistroKid)
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {Object.keys(autoTuneByTrackId).length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="album-audition-ab-toggle"
+                      aria-pressed={auditionTunedMaster}
+                      onClick={() => setAuditionTunedMaster((v) => !v)}
+                      className={`px-2.5 py-1 rounded-[4px] text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                        auditionTunedMaster
+                          ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                          : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
+                      }`}
+                    >
+                      {auditionTunedMaster ? 'Preview: Auto-Tuned' : 'Preview: Original'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="album-autotune-reset-btn"
+                      onClick={handleResetAllAutoTune}
+                      className="inline-flex items-center gap-1 text-[11px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:underline whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      <span>Reset Tuning</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {autoTuneSummary && (
+              <div
+                data-testid="album-autotune-summary"
+                className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--studio-border)] text-[11px]"
+              >
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    All {autoTuneSummary.count} songs optimized · Album Readiness {autoTuneSummary.avgBefore} →{' '}
+                    {autoTuneSummary.avgAfter}/100
+                  </span>
+                </span>
+                <span className="font-mono tabular-nums text-[10.5px] text-[var(--studio-ink-secondary)]">
+                  DistroKid · Apple Music · Spotify · YouTube Music Compliant
+                </span>
+              </div>
+            )}
+          </section>
+
           {/* SECTION 2: TRACKLIST + SELECTED SONG EDITOR */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
             {/* LEFT (7 cols): ALBUM TRACKLIST */}
@@ -1443,6 +1828,25 @@ export function AudioAlbumCreatorPanel({
                             </span>
                           ) : (
                             <span className="text-emerald-400">Clean</span>
+                          )}
+                          {autoTuneByTrackId[track.id] && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <button
+                                type="button"
+                                data-testid={`album-track-tuned-badge-${idx}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedTrackId(track.id);
+                                  setInspectorTab('audio');
+                                }}
+                                className="font-mono tabular-nums text-emerald-400 hover:underline font-medium"
+                                title="Click to inspect or tweak this song's Auto-Tune mastering curve"
+                              >
+                                Auto-Tuned ({track.audioEdit.loudnessLufs.toFixed(0)} LUFS ·{' '}
+                                {autoTuneByTrackId[track.id].scoreAfter}/100)
+                              </button>
+                            </>
                           )}
                           {track.exportStatus === 'done' && (
                             <>
@@ -2018,10 +2422,182 @@ export function AudioAlbumCreatorPanel({
                     </div>
                   )}
 
-                  {/* TAB 3: SIMPLE PER-SONG AUDIO & TRIM */}
+                  {/* TAB 3: PER-SONG AUTO-TUNE MASTERING, EQ & TRIM */}
                   {inspectorTab === 'audio' && (
                     <div data-testid="album-track-audio-pane" className="space-y-3.5">
+                      {/* Per-Song Auto-Tune Acoustic Report */}
+                      <div className="rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)] p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[var(--studio-ink)]">
+                            Song Auto-Tune &amp; Distribution Curve
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="album-song-autotune-btn"
+                            disabled={isAutoTuning}
+                            onClick={() => void handleAutoTuneSingleTrack(activeTrack)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] text-[10.5px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-45 text-white transition-colors whitespace-nowrap"
+                          >
+                            <Sparkles className="w-3 h-3" aria-hidden="true" />
+                            <span>Auto-Tune Song</span>
+                          </button>
+                        </div>
+
+                        {autoTuneByTrackId[activeTrack.id] ? (
+                          <div className="space-y-1.5 text-[10.5px]">
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono tabular-nums text-[var(--studio-ink-secondary)]">
+                              <span className="text-emerald-400 font-semibold">
+                                Score {autoTuneByTrackId[activeTrack.id].scoreBefore} →{' '}
+                                {autoTuneByTrackId[activeTrack.id].scoreAfter}/100
+                              </span>
+                              <span>·</span>
+                              <span>
+                                In {autoTuneByTrackId[activeTrack.id].analysis.integratedLufsEstimate.toFixed(1)} LUFS
+                              </span>
+                              <span>·</span>
+                              <span>
+                                Peak {autoTuneByTrackId[activeTrack.id].analysis.samplePeakDbfs.toFixed(1)} dBFS
+                              </span>
+                              <span>·</span>
+                              <span>
+                                Target {activeTrack.audioEdit.loudnessLufs.toFixed(1)} LUFS /{' '}
+                                {activeTrack.audioEdit.truePeakDbtp.toFixed(1)} dBTP
+                              </span>
+                            </div>
+                            <ul className="space-y-0.5 text-[var(--studio-ink-muted)] list-disc pl-4">
+                              {autoTuneByTrackId[activeTrack.id].adjustmentsSummary.map((line, i) => (
+                                <li key={i}>{line}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-[var(--studio-ink-muted)]">
+                            Click <strong>Auto-Tune Song</strong> or <strong>Auto-Tune All Songs</strong> above to analyze and balance this track for DistroKid, Apple Music, Spotify, and YouTube Music.
+                          </p>
+                        )}
+                      </div>
+
+                      {/* 3-Band Fine-Tune EQ & Dynamics */}
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div>
+                          <label htmlFor="song-bass-db" className={labelCls}>
+                            Bass (dB)
+                          </label>
+                          <input
+                            id="song-bass-db"
+                            type="number"
+                            min={-6}
+                            max={6}
+                            step={0.5}
+                            value={activeTrack.audioEdit.bassDb}
+                            onChange={(e) =>
+                              updateSelectedTrack((t) => ({
+                                ...t,
+                                audioEdit: {
+                                  ...t.audioEdit,
+                                  bassDb: Math.max(-6, Math.min(6, Number(e.target.value) || 0)),
+                                },
+                              }))
+                            }
+                            className={`${inputCls} font-mono tabular-nums`}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="song-mid-db" className={labelCls}>
+                            Mid (dB)
+                          </label>
+                          <input
+                            id="song-mid-db"
+                            type="number"
+                            min={-6}
+                            max={6}
+                            step={0.5}
+                            value={activeTrack.audioEdit.midDb}
+                            onChange={(e) =>
+                              updateSelectedTrack((t) => ({
+                                ...t,
+                                audioEdit: {
+                                  ...t.audioEdit,
+                                  midDb: Math.max(-6, Math.min(6, Number(e.target.value) || 0)),
+                                },
+                              }))
+                            }
+                            className={`${inputCls} font-mono tabular-nums`}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="song-treble-db" className={labelCls}>
+                            Treble (dB)
+                          </label>
+                          <input
+                            id="song-treble-db"
+                            type="number"
+                            min={-6}
+                            max={6}
+                            step={0.5}
+                            value={activeTrack.audioEdit.trebleDb}
+                            onChange={(e) =>
+                              updateSelectedTrack((t) => ({
+                                ...t,
+                                audioEdit: {
+                                  ...t.audioEdit,
+                                  trebleDb: Math.max(-6, Math.min(6, Number(e.target.value) || 0)),
+                                },
+                              }))
+                            }
+                            className={`${inputCls} font-mono tabular-nums`}
+                          />
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor="song-lufs-target" className={labelCls}>
+                            Target Loudness (LUFS)
+                          </label>
+                          <input
+                            id="song-lufs-target"
+                            type="number"
+                            min={-23}
+                            max={-8}
+                            step={0.5}
+                            value={activeTrack.audioEdit.loudnessLufs}
+                            onChange={(e) =>
+                              updateSelectedTrack((t) => ({
+                                ...t,
+                                audioEdit: {
+                                  ...t.audioEdit,
+                                  loudnessLufs: Math.max(-23, Math.min(-8, Number(e.target.value) || -14)),
+                                },
+                              }))
+                            }
+                            className={`${inputCls} font-mono tabular-nums`}
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="song-stereo-width" className={labelCls}>
+                            Stereo Width (%)
+                          </label>
+                          <input
+                            id="song-stereo-width"
+                            type="number"
+                            min={50}
+                            max={150}
+                            step={2}
+                            value={activeTrack.audioEdit.stereoWidthPct}
+                            onChange={(e) =>
+                              updateSelectedTrack((t) => ({
+                                ...t,
+                                audioEdit: {
+                                  ...t.audioEdit,
+                                  stereoWidthPct: Math.max(50, Math.min(150, Number(e.target.value) || 100)),
+                                },
+                              }))
+                            }
+                            className={`${inputCls} font-mono tabular-nums`}
+                          />
+                        </div>
+
                         <div>
                           <label htmlFor="song-trim-start" className={labelCls}>
                             Trim Start (sec)
@@ -2157,27 +2733,62 @@ export function AudioAlbumCreatorPanel({
                             }
                             className={`${inputCls} font-mono tabular-nums`}
                           >
-                            <option value={44100}>44.1 kHz (CD / Streaming)</option>
-                            <option value={48000}>48 kHz (Studio / Video)</option>
+                            <option value={44100}>44.1 kHz (DistroKid / CD)</option>
+                            <option value={48000}>48 kHz (Apple / Studio)</option>
                             <option value={96000}>96 kHz (Hi-Res Master)</option>
                           </select>
                         </div>
                       </div>
 
-                      <label className="flex items-center justify-between gap-2 pt-1 text-xs text-[var(--studio-ink-secondary)] cursor-pointer">
-                        <span>Normalize Album Loudness (-14 LUFS)</span>
-                        <input
-                          type="checkbox"
-                          checked={activeTrack.audioEdit.normalize}
-                          onChange={(e) =>
-                            updateSelectedTrack((t) => ({
-                              ...t,
-                              audioEdit: { ...t.audioEdit, normalize: e.target.checked },
-                            }))
-                          }
-                          className="accent-[var(--studio-accent)]"
-                        />
-                      </label>
+                      <div className="space-y-1.5 pt-1 text-xs text-[var(--studio-ink-secondary)]">
+                        <label className="flex items-center justify-between gap-2 cursor-pointer">
+                          <span>
+                            Loudness Normalize ({activeTrack.audioEdit.loudnessLufs.toFixed(1)} LUFS /{' '}
+                            {activeTrack.audioEdit.truePeakDbtp.toFixed(1)} dBTP)
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={activeTrack.audioEdit.normalize}
+                            onChange={(e) =>
+                              updateSelectedTrack((t) => ({
+                                ...t,
+                                audioEdit: { ...t.audioEdit, normalize: e.target.checked },
+                              }))
+                            }
+                            className="accent-[var(--studio-accent)]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between gap-2 cursor-pointer">
+                          <span>
+                            Mastering Bus Glue Compression ({activeTrack.audioEdit.compressorRatio}:1)
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={activeTrack.audioEdit.compressor}
+                            onChange={(e) =>
+                              updateSelectedTrack((t) => ({
+                                ...t,
+                                audioEdit: { ...t.audioEdit, compressor: e.target.checked },
+                              }))
+                            }
+                            className="accent-[var(--studio-accent)]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between gap-2 cursor-pointer">
+                          <span>Vocal / Hi-Hat De-Esser &amp; Sub-Rumble Clean ({activeTrack.audioEdit.highPassHz || 0} Hz)</span>
+                          <input
+                            type="checkbox"
+                            checked={activeTrack.audioEdit.deEsser}
+                            onChange={(e) =>
+                              updateSelectedTrack((t) => ({
+                                ...t,
+                                audioEdit: { ...t.audioEdit, deEsser: e.target.checked },
+                              }))
+                            }
+                            className="accent-[var(--studio-accent)]"
+                          />
+                        </label>
+                      </div>
 
                       <div className="pt-2 border-t border-[var(--studio-border)] flex flex-wrap items-center gap-2">
                         <button
