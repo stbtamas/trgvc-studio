@@ -60,11 +60,13 @@ export interface TimelineTrackState {
 }
 
 export const DEFAULT_TIMELINE_TRACKS: readonly TimelineTrackState[] = [
+  { id: 'v3', kind: 'video', label: 'Video Layer 3', shortLabel: 'V3', visible: true, muted: false, locked: false, solo: false, removable: true },
   { id: 'v2', kind: 'video', label: 'Overlay / B-Roll', shortLabel: 'V2', visible: true, muted: false, locked: false, solo: false },
   { id: 'v1', kind: 'video', label: 'Main Video', shortLabel: 'V1', visible: true, muted: false, locked: false, solo: false },
   { id: 't1', kind: 'title', label: 'Titles & Graphics', shortLabel: 'T1', visible: true, muted: false, locked: false, solo: false },
   { id: 'a1', kind: 'audio', label: 'Master Audio', shortLabel: 'A1', visible: true, muted: false, locked: false, solo: false, volumePct: 100 },
   { id: 'a2', kind: 'audio', label: 'Music / SFX', shortLabel: 'A2', visible: true, muted: false, locked: false, solo: false, volumePct: 100, removable: true },
+  { id: 'a3', kind: 'audio', label: 'Voice / Foley', shortLabel: 'A3', visible: true, muted: false, locked: false, solo: false, volumePct: 100, removable: true },
 ];
 
 export interface TimelineMarker {
@@ -115,7 +117,7 @@ export interface BrollOverlayClip {
   colorTag: string;
 }
 
-export type GaussianBlurTarget = 'all' | 'v1' | 'v2';
+export type GaussianBlurTarget = 'all' | 'v1' | 'v2' | 'v3';
 export type GaussianBlurDimensions = 'both' | 'horizontal' | 'vertical';
 export type GaussianBlurScope = 'full' | 'portion';
 export type GaussianBlurMaskShape = 'full-frame' | 'rect' | 'ellipse';
@@ -238,7 +240,7 @@ export function createNextTimelineTrack(
   kind: 'video' | 'picture' | 'audio'
 ): { tracks: TimelineTrackState[]; created: TimelineTrackState } | null {
   const sameKind = tracks.filter((t) => inferTrackKind(t) === kind);
-  if (sameKind.length >= 6) return null;
+  if (sameKind.length >= 8) return null;
 
   const prefix = kind === 'video' ? 'v' : kind === 'picture' ? 'p' : 'a';
   let maxNum = 0;
@@ -2084,15 +2086,18 @@ export function computeGaussianBlurRadiusPx(blurriness: number): number {
 }
 
 /**
- * Builds FFmpeg filtergraph segments for full-frame or rectangular-portion Gaussian blur
+ * Builds FFmpeg filtergraph segments for full-frame, rectangular, or elliptical Gaussian blur
  * with exact temporal enable='between(t,start,end)' support (or full length).
+ * Accepts an optional unique `labelPrefix` so per-layer blurs (`v1`, `v2`, `v3`, `all`) can
+ * coexist inside the same `filter_complex` without pad collisions.
  */
 export function buildFfmpegGaussianBlurFilterSteps(
   blurs: readonly GaussianBlurClip[],
   width: number,
   height: number,
   totalDurationSec: number,
-  inLabel: string
+  inLabel: string,
+  labelPrefix = 'gb'
 ): { filterSteps: string[]; outLabel: string } {
   const active = blurs.filter((b) => b.enabled && b.blurriness > 0.25);
   if (active.length === 0) return { filterSteps: [], outLabel: inLabel };
@@ -2101,11 +2106,12 @@ export function buildFfmpegGaussianBlurFilterSteps(
   let curLabel = inLabel;
   const safeW = Math.max(16, Math.round(width));
   const safeH = Math.max(16, Math.round(height));
+  const pfx = labelPrefix.replace(/[^a-zA-Z0-9_]/g, '') || 'gb';
 
   active.forEach((b, idx) => {
     const sigma = Math.max(0.5, Math.min(36, Number((b.blurriness * 0.35).toFixed(2))));
-    const sigmaV = b.dimensions === 'horizontal' ? 0 : sigma;
-    const sigmaH = b.dimensions === 'vertical' ? 0 : sigma;
+    const sigmaV = b.dimensions === 'horizontal' ? 0.01 : sigma;
+    const sigmaH = b.dimensions === 'vertical' ? 0.01 : sigma;
     const gblurExpr = `gblur=sigma=${sigmaH}:sigmaV=${sigmaV}`;
     const enableClause =
       b.timeScope === 'full'
@@ -2114,7 +2120,7 @@ export function buildFfmpegGaussianBlurFilterSteps(
             b.startSec + 0.1,
             Math.min(totalDurationSec + 1, b.startSec + b.durationSec)
           ).toFixed(3)})'`;
-    const nextLabel = `[gb_out_${idx}]`;
+    const nextLabel = `[${pfx}_out_${idx}]`;
 
     if (b.maskShape === 'full-frame') {
       filterSteps.push(`${curLabel}${gblurExpr}${enableClause}${nextLabel}`);
@@ -2123,22 +2129,26 @@ export function buildFfmpegGaussianBlurFilterSteps(
       const ry = Math.max(0, Math.min(safeH - 16, Math.round((b.maskYPct / 100) * safeH)));
       const rw = Math.max(16, Math.min(safeW - rx, Math.round((b.maskWidthPct / 100) * safeW)));
       const rh = Math.max(16, Math.min(safeH - ry, Math.round((b.maskHeightPct / 100) * safeH)));
-      const baseLbl = `[gb_base_${idx}]`;
-      const cropLbl = `[gb_crop_${idx}]`;
-      const patchLbl = `[gb_patch_${idx}]`;
+      const baseLbl = `[${pfx}_base_${idx}]`;
+      const cropLbl = `[${pfx}_crop_${idx}]`;
+      const patchLbl = `[${pfx}_patch_${idx}]`;
+      const ellipseAlpha =
+        b.maskShape === 'ellipse'
+          ? `,format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lte(pow((X-W/2)/(W/2),2)+pow((Y-H/2)/(H/2),2),1),255,0)'`
+          : '';
       if (b.invertMask) {
-        // Blur entire frame, then overlay sharp unblurred region back on top
+        // Blur entire frame, then overlay sharp unblurred region (box or ellipse) back on top
         filterSteps.push(
           `${curLabel}split=2${baseLbl}${cropLbl}`,
-          `${baseLbl}${gblurExpr}${enableClause}[gb_bg_${idx}]`,
-          `${cropLbl}crop=${rw}:${rh}:${rx}:${ry}${patchLbl}`,
-          `[gb_bg_${idx}]${patchLbl}overlay=${rx}:${ry}${enableClause}${nextLabel}`
+          `${baseLbl}${gblurExpr}${enableClause}[${pfx}_bg_${idx}]`,
+          `${cropLbl}crop=${rw}:${rh}:${rx}:${ry}${ellipseAlpha}${patchLbl}`,
+          `[${pfx}_bg_${idx}]${patchLbl}overlay=${rx}:${ry}${enableClause}${nextLabel}`
         );
       } else {
-        // Blur only the selected portion region and overlay cleanly onto the video
+        // Blur only the selected portion region (box or ellipse) and overlay cleanly onto the video
         filterSteps.push(
           `${curLabel}split=2${baseLbl}${cropLbl}`,
-          `${cropLbl}crop=${rw}:${rh}:${rx}:${ry},${gblurExpr}${patchLbl}`,
+          `${cropLbl}crop=${rw}:${rh}:${rx}:${ry},${gblurExpr}${ellipseAlpha}${patchLbl}`,
           `${baseLbl}${patchLbl}overlay=${rx}:${ry}${enableClause}${nextLabel}`
         );
       }

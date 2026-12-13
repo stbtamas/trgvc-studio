@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.1';
+export const APP_VERSION = '2.3.2';
 export const DEFAULT_GITHUB_REPO = 'stbtamas/trgvc-studio';
 
 export interface ChangelogSection {
@@ -750,6 +750,33 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.3.2',
+    date: '2026-12-13',
+    title: 'TRGVC Studio v2.3.2 — 3+ Video & 3+ Audio Default Lanes, Full Timeline FX & Multi-Layer Export, and Resilient Cloud Sync',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          '3+ Video Lanes & 3+ Audio Lanes Out of the Box (Expandable up to 8V / 8A): The Video Editor timeline now opens with 3 dedicated video lanes (V3 Video Layer 3, V2 Overlay / B-Roll, V1 Main Video) and 3 dedicated audio lanes (A1 Master Audio, A2 Music / SFX, A3 Voice / Foley) plus T1 Titles and FX · Gauss, expandable up to V8 / P8 / A8.',
+          'Simultaneous 3-Video Live Playback & V3 Gaussian Blur Targeting: Added a second dedicated overlay video deck so uploaded videos on V1, V2, and V3 play back synchronized in real time on the Program Monitor, and expanded FX · Gauss targeting across V1 Main, V2 Layer, V3 Layer, and All Layers.',
+          'Complete FFmpeg Timeline FX & Multi-Layer Compositing Engine: Unified direct Video Editor export and Unified Export Studio to render V1 free move/resize transforms, V2/V3/V4+ multi-video overlay compositing in strict Z-order (respecting layout, free-box coordinates, opacity, trim offset, and track visibility), per-layer V1/V2/V3/All Gaussian Blurs with rectangular and true elliptical alpha masks, and 3-Way Color Wheels.',
+          'Export Studio Active FX & Overlay Telemetry: Unified Export Studio now displays active FX and overlay counts directly in the synced sequence header so you can confirm timeline FX before rendering.',
+        ],
+      },
+      {
+        heading: 'Fixed',
+        items: [
+          'Fixed Timeline FX Not Exporting: Fixed Unified Export Studio dropping FX · Gauss clips, V2/V3 video overlays, and 3-Way Color Wheels from export manifests, and fixed server-side FFmpeg exports previously bypassing single-clip FX, ignoring V2/V3 overlays, skipping V2/V3 targeted Gaussian blurs, and dropping V1 free move/resize transforms.',
+          'Fixed Elliptical & Directional Gaussian Blur Export: Replaced rectangular fallback with true FFmpeg YUVA elliptical alpha masking (geq) and clamped directional blur non-active axes to 0.01 for universal FFmpeg compatibility.',
+          'Fixed Cloud Firestore Offline/Firewall Connection Errors: Enabled experimentalForceLongPolling and graceful offline-mode retry handling in Firebase Firestore so proxy/firewall environments connect cleanly without transient unavailable error popups.',
+        ],
+      },
+    ],
+    rawNotes:
+      '3+ Video lanes (V3/V2/V1, expandable to V8) & 3+ Audio lanes (A1/A2/A3, expandable to A8) by default with simultaneous 3-video live preview, complete end-to-end FFmpeg export for timeline FX (V1/V2/V3/All Gaussian Blurs with rect & ellipse masks, V2/V3 multi-video overlays, V1 free move/resize, and 3-Way Color Wheels) from both Video Editor and Unified Export Studio, plus Firestore long-polling reliability fix (647 passing unit tests).',
+  },
   {
     version: '2.3.1',
     date: '2026-12-12',

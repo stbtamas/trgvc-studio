@@ -1839,7 +1839,13 @@ export function VideoTimelinePro({
                     );
                     const isBlurSel = selectedGaussianBlurId === gb.id;
                     const targetBadge =
-                      gb.targetLayer === 'v1' ? 'V1' : gb.targetLayer === 'v2' ? 'V2' : 'ALL';
+                      gb.targetLayer === 'v1'
+                        ? 'V1'
+                        : gb.targetLayer === 'v2'
+                          ? 'V2'
+                          : gb.targetLayer === 'v3'
+                            ? 'V3'
+                            : 'ALL';
                     return (
                       <div
                         key={gb.id}

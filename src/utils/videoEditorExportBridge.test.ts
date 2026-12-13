@@ -67,6 +67,42 @@ test('summarizeVideoSequenceForExportModal accurately counts clips, transitions,
     transform: DEFAULT_VIDEO_TRANSFORM,
     exportOptions: DEFAULT_VIDEO_EXPORT_OPTIONS,
     tracks: DEFAULT_TIMELINE_TRACKS,
+    brollClips: [
+      {
+        id: 'ov-v2',
+        trackId: 'v2',
+        mediaKind: 'video',
+        name: 'Cam 2.mp4',
+        sourceKind: 'upload',
+        fileIndex: 1,
+        startSec: 2,
+        durationSec: 6,
+        layout: 'pip-br',
+        opacityPct: 95,
+        scalePct: 35,
+        colorTag: '#a855f7',
+      },
+    ],
+    gaussianBlurs: [
+      {
+        id: 'gb-1',
+        name: 'Gaussian Blur 1',
+        startSec: 1,
+        durationSec: 4,
+        timeScope: 'portion',
+        blurriness: 28,
+        dimensions: 'both',
+        targetLayer: 'v3',
+        maskShape: 'ellipse',
+        maskXPct: 20,
+        maskYPct: 20,
+        maskWidthPct: 60,
+        maskHeightPct: 60,
+        maskFeatherPx: 14,
+        invertMask: false,
+        enabled: true,
+      },
+    ],
     studioAudioBlob: null,
   };
 
@@ -79,7 +115,11 @@ test('summarizeVideoSequenceForExportModal accurately counts clips, transitions,
   assert.equal(summary.hasZeroCopySources, true);
   assert.equal(summary.sourceSizeBytes, 50 * 1024 ** 3);
   assert.ok(summary.totalDurationSec > 28 && summary.totalDurationSec <= 30);
-  assert.ok(summary.trackCount >= 2);
+  assert.equal(summary.videoTrackCount, 3);
+  assert.equal(summary.audioTrackCount, 3);
+  assert.equal(summary.trackSummary, '3V · 3A');
+  assert.equal(summary.activeOverlayCount, 1);
+  assert.equal(summary.activeFxCount, 1);
 });
 
 test('format and resolution mapping helpers align Export Media Studio tiers with Video Editor formats', () => {

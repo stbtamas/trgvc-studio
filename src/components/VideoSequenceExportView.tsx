@@ -318,6 +318,8 @@ export function VideoSequenceExportView({
             pictureTrackCount: 0,
             audioTrackCount: 0,
             addedAudioClipCount: 0,
+            activeOverlayCount: 0,
+            activeFxCount: 0,
             zeroCopySourceCount: 0,
             transitionNames: [] as string[],
           },
@@ -605,10 +607,14 @@ export function VideoSequenceExportView({
     const manifest = {
       clips: exportClips,
       mediaIds,
+      brollClips: job.brollClips ?? [],
+      gaussianBlurs: job.gaussianBlurs ?? [],
+      colorWheels: job.colorWheels,
       audioClips: serializedAudioClips,
       tracks: (job.tracks ?? []).map((t) => ({
         id: t.id,
         kind: t.kind,
+        visible: t.visible !== false,
         muted: Boolean(t.muted),
         solo: Boolean(t.solo),
         volumePct: t.volumePct ?? 100,
@@ -816,10 +822,14 @@ export function VideoSequenceExportView({
       const manifest = {
         clips: exportClips,
         mediaIds,
+        brollClips: job.brollClips ?? [],
+        gaussianBlurs: job.gaussianBlurs ?? [],
+        colorWheels: job.colorWheels,
         audioClips: serializedAudioClips,
         tracks: (job.tracks ?? []).map((t) => ({
           id: t.id,
           kind: t.kind,
+          visible: t.visible !== false,
           muted: Boolean(t.muted),
           solo: Boolean(t.solo),
           volumePct: t.volumePct ?? 100,
@@ -1039,6 +1049,24 @@ export function VideoSequenceExportView({
                     ? `${summary.zeroCopySourceCount} Zero-Copy`
                     : 'Direct File'}
                 </span>
+                {(summary.activeFxCount > 0 || summary.activeOverlayCount > 0) && (
+                  <>
+                    <span className="text-[#4a5468]">·</span>
+                    <span
+                      data-testid="video-sequence-fx-summary"
+                      className="text-indigo-300"
+                    >
+                      {[
+                        summary.activeFxCount > 0 ? `${summary.activeFxCount} FX` : '',
+                        summary.activeOverlayCount > 0
+                          ? `${summary.activeOverlayCount} Overlay${summary.activeOverlayCount === 1 ? '' : 's'}`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </>
+                )}
               </div>
               {summary.transitionNames.length > 0 && (
                 <div className="text-[11px] text-[#8d96aa] truncate">

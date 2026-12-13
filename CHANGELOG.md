@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.3.2] - 2026-12-13
+
+### Added
+- **3+ Video Lanes & 3+ Audio Lanes by Default (Expandable up to `V8` / `A8`)**:
+  - **Immediate Multi-Layer Timeline Ready on Launch**: The Video Editor timeline now starts with **3 Video lanes** (`V3 · Video Layer 3`, `V2 · Overlay / B-Roll`, `V1 · Main Video`) and **3 Audio lanes** (`A1 · Master Audio`, `A2 · Music / SFX`, `A3 · Voice / Foley`) alongside `T1 · Titles & Graphics` and `FX · Gauss`, with dynamic expansion raised from 6 to **8 tracks per kind** (`V1–V8`, `P1–P8`, `A1–A8`).
+  - **Simultaneous 3-Video Live Playback & `V3` Layer Blur Targeting**: Added a dedicated `V3` overlay video deck alongside `V1` and `V2` so three uploaded videos play back synchronized in real time on the Program Monitor, and expanded `FX · Gauss` layer targeting to **`V1 Main`**, **`V2 Layer`**, **`V3 Layer`**, and **`All Layers`** (with `V1 / V2 / V3 / ALL` timeline badges).
+- **Complete End-to-End Timeline FX & Multi-Layer FFmpeg Export**:
+  - **Decoupled FFmpeg Timeline FX Compositor (`videoTimelineFxFfmpeg`)**: Exports now composite every active timeline effect in exact Program Monitor order—**3-Way Color Wheels** (`colorbalance` + `eq`), **`V1` Free Move & Resize** (`frameXPct / frameYPct / frameWidthPct / frameHeightPct`, including off-canvas and oversized framing), **`V1` Gaussian Blur** (keeping overlays sharp), **`V2` / `V3` / `V4+` Multi-Video Overlays** (strict Z-order, PiP/Split/Full/Free layout, opacity, trim offset, track visibility, plus per-layer `V2` & `V3` Gaussian Blurs), and **`All Layers` Adjustment Gaussian Blur**.
+  - **True Elliptical Alpha Masks & Export Studio FX Sync**: Upgraded elliptical Gaussian blur export to native FFmpeg YUVA alpha masking (`geq`), synced `gaussianBlurs`, `brollClips`, `colorWheels`, and track visibility into **Unified Export Studio** (both direct export and Batch Render Queue), and added an active **FX & Overlay counter** to the Export Studio sequence summary.
+
+### Fixed
+- **Timeline FX & Multi-Video Overlays Not Exporting**: Fixed Unified Export Studio omitting `gaussianBlurs`, `brollClips`, and `colorWheels` from export payloads, and fixed the FFmpeg backend previously skipping single-clip FX, ignoring `V2/V3` video overlays, skipping `V2/V3`-targeted Gaussian blurs, and dropping `V1` free move/resize transforms.
+- **Directional & Elliptical Gaussian Blur FFmpeg Compatibility**: Clamped inactive directional blur axes to `0.01` sigma and ensured clean `format=yuv420p` output normalization after alpha operations for universal NVENC/AMF/QSV/CPU compatibility.
+- **Cloud Firestore `[code=unavailable]` Connection Reliability**: Switched Firestore initialization to `initializeFirestore` with `experimentalForceLongPolling: true`, added offline-safe deferral and automatic recovery on reconnect so firewall/proxy environments sync reliably without transient error banners.
+
+---
+
 ## [2.3.1] - 2026-12-12
 
 ### Added

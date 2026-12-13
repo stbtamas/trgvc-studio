@@ -10,8 +10,11 @@ import {
 import type {
   AudioTrackClip,
   BrollOverlayClip,
+  GaussianBlurClip,
   TimelineTrackState,
 } from './videoTimelinePro';
+import type { VideoColorWheelsState } from './videoNleProSuite';
+import { isColorWheelsModified } from './videoNleProSuite';
 import { STUDIO_VIDEO_TRANSITIONS } from './videoTransitionsEngine';
 import type { ExportResolutionId, ExportVideoFormatId } from '../types';
 
@@ -47,6 +50,8 @@ export interface VideoEditorExportJob {
   tracks?: readonly TimelineTrackState[];
   brollClips?: BrollOverlayClip[];
   brollClipsCount?: number;
+  gaussianBlurs?: GaussianBlurClip[];
+  colorWheels?: VideoColorWheelsState;
   audioClips?: AudioTrackClip[];
   audioAssets?: VideoEditorExportAudioAssetRef[];
   audioClipsCount?: number;
@@ -66,6 +71,8 @@ export interface VideoSequenceExportSummary {
   sequenceName: string;
   clipCount: number;
   addedAudioClipCount: number;
+  activeOverlayCount: number;
+  activeFxCount: number;
   transitionCount: number;
   transitionNames: string[];
   trackCount: number;
@@ -134,10 +141,24 @@ export function summarizeVideoSequenceForExportModal(
   if (pictureTrackCount > 0) parts.push(`${pictureTrackCount}P`);
   if (audioTrackCount > 0) parts.push(`${audioTrackCount}A`);
 
+  const activeOverlayCount = job.brollClips?.length ?? job.brollClipsCount ?? 0;
+  const enabledGaussCount = (job.gaussianBlurs ?? []).filter(
+    (g) => g.enabled && g.blurriness > 0.25
+  ).length;
+  const clipVfxCount = job.clips.reduce((acc, c) => {
+    const stacked = Array.isArray(c.vfxIds) ? c.vfxIds.filter((id) => id && id !== 'vfx-none').length : 0;
+    if (stacked > 0) return acc + stacked;
+    return acc + (c.vfxId && c.vfxId !== 'vfx-none' ? 1 : 0);
+  }, 0);
+  const wheelFxCount = job.colorWheels && isColorWheelsModified(job.colorWheels) ? 1 : 0;
+  const activeFxCount = enabledGaussCount + clipVfxCount + wheelFxCount;
+
   return {
     sequenceName: job.sequenceName || job.studioTrackTitle || 'Sequence 01',
     clipCount: job.clips.length,
     addedAudioClipCount: job.audioClips?.length ?? job.audioClipsCount ?? 0,
+    activeOverlayCount,
+    activeFxCount,
     transitionCount,
     transitionNames,
     trackCount,

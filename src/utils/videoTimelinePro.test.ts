@@ -153,10 +153,20 @@ test('V2 overlay resolution, PiP/Split geometry, waveform bars, and chapters exp
 
 test('Premiere-style dynamic multi-track creation, removal, Z-order compositing, and audio clip edits work cleanly', () => {
   let tracks = [...DEFAULT_TIMELINE_TRACKS];
+  // Default timeline starts with at least 3 video lanes (V3, V2, V1) and 3 audio lanes (A1, A2, A3)
+  assert.deepEqual(
+    tracks.filter((t) => t.kind === 'video').map((t) => t.id),
+    ['v3', 'v2', 'v1']
+  );
+  assert.deepEqual(
+    tracks.filter((t) => t.kind === 'audio').map((t) => t.id),
+    ['a1', 'a2', 'a3']
+  );
+
   const addedVideo = createNextTimelineTrack(tracks, 'video');
   assert.ok(addedVideo);
-  assert.equal(addedVideo.created.id, 'v3');
-  assert.equal(addedVideo.created.shortLabel, 'V3');
+  assert.equal(addedVideo.created.id, 'v4');
+  assert.equal(addedVideo.created.shortLabel, 'V4');
   tracks = addedVideo.tracks;
 
   const addedPic = createNextTimelineTrack(tracks, 'picture');
@@ -167,13 +177,13 @@ test('Premiere-style dynamic multi-track creation, removal, Z-order compositing,
 
   const addedAudio = createNextTimelineTrack(tracks, 'audio');
   assert.ok(addedAudio);
-  assert.equal(addedAudio.created.id, 'a3');
-  assert.equal(addedAudio.created.shortLabel, 'A3');
+  assert.equal(addedAudio.created.id, 'a4');
+  assert.equal(addedAudio.created.shortLabel, 'A4');
   tracks = addedAudio.tracks;
 
   // Protected core tracks cannot be removed, custom tracks can
   assert.equal(removeTimelineTrack(tracks, 'v1').length, tracks.length);
-  assert.equal(removeTimelineTrack(tracks, 'a3').length, tracks.length - 1);
+  assert.equal(removeTimelineTrack(tracks, 'a4').length, tracks.length - 1);
 
   // Z-order visual layer resolution: V2 below V3 below P1
   const overlays: BrollOverlayClip[] = [
@@ -606,8 +616,22 @@ test('Gaussian blur clips support Full Length vs Portion, multi-layer targeting 
   });
   const ffMask = buildFfmpegGaussianBlurFilterSteps([maskedBlur], 1920, 1080, 12, '[v0]');
   assert.equal(ffMask.filterSteps.length, 3);
-  assert.ok(ffMask.filterSteps[1].includes('sigmaV=0'));
+  assert.ok(ffMask.filterSteps[1].includes('sigmaV=0.01'));
   assert.ok(ffMask.filterSteps[2].includes('overlay='));
+
+  const ellipseV3Blur = createGaussianBlurClip('gb-v3', {
+    startSec: 1,
+    durationSec: 3,
+    targetLayer: 'v3',
+    maskShape: 'ellipse',
+    blurriness: 30,
+    totalDurationSec: 12,
+  });
+  assert.equal(resolveActiveGaussianBlursAtTime([ellipseV3Blur], 2, 12, 'v3').length, 1);
+  assert.equal(resolveActiveGaussianBlursAtTime([ellipseV3Blur], 2, 12, 'v2').length, 0);
+  const ffEllipse = buildFfmpegGaussianBlurFilterSteps([ellipseV3Blur], 1920, 1080, 12, '[v3]', 'gbv3');
+  assert.ok(ffEllipse.filterSteps[1].includes('format=yuva420p,geq=lum='));
+  assert.equal(ffEllipse.outLabel, '[gbv3_out_0]');
 });
 
 test('Free interactive video transform supports moving, 8-handle resizing, center snapping, and V1/V2 rect resolution', () => {

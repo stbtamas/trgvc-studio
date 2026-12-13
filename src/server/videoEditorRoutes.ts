@@ -61,9 +61,21 @@ import {
   type ExportableTimelineTrack,
 } from '../utils/videoAudioMixFfmpeg';
 import {
-  buildFfmpegGaussianBlurFilterSteps,
+  isClipFrameCustomTransformed,
+  type BrollOverlayClip,
   type GaussianBlurClip,
 } from '../utils/videoTimelinePro';
+import type { VideoColorWheelsState } from '../utils/videoNleProSuite';
+import {
+  buildFfmpegTimelineFxCompositeGraph,
+  buildV1FreeTransformFilterSteps,
+  hasActiveTimelineFxOrOverlays,
+  sanitizeExportableBrollClips,
+  sanitizeExportableColorWheels,
+  sanitizeExportableVisualTracks,
+  type ExportableVisualTrack,
+  type ResolvedExportOverlayClip,
+} from '../utils/videoTimelineFxFfmpeg';
 
 export interface VideoEditorRouteDeps {
   ffmpegBin: string;
@@ -711,9 +723,12 @@ async function streamFileWithHttpRange(
 function sanitizeManifest(raw: unknown): {
   clips: VideoClipItem[];
   mediaIds: Array<string | null>;
+  brollClips: BrollOverlayClip[];
   rawAudioClips: unknown[];
   audioTracks: ExportableTimelineTrack[];
+  visualTracks: ExportableVisualTrack[];
   gaussianBlurs: GaussianBlurClip[];
+  colorWheels?: VideoColorWheelsState;
   grade: VideoColorGradeSettings;
   transform: VideoTransformSettings;
   exportOptions: VideoEditorExportOptions;
@@ -816,6 +831,22 @@ function sanitizeManifest(raw: unknown): {
         vfxIds: Array.isArray(c.vfxIds)
           ? c.vfxIds.filter((id): id is string => typeof id === 'string' && id.length > 0).slice(0, 16)
           : undefined,
+        frameXPct:
+          typeof c.frameXPct === 'number' && Number.isFinite(c.frameXPct)
+            ? Math.max(-80, Math.min(95, c.frameXPct))
+            : undefined,
+        frameYPct:
+          typeof c.frameYPct === 'number' && Number.isFinite(c.frameYPct)
+            ? Math.max(-80, Math.min(95, c.frameYPct))
+            : undefined,
+        frameWidthPct:
+          typeof c.frameWidthPct === 'number' && Number.isFinite(c.frameWidthPct)
+            ? Math.max(10, Math.min(200, c.frameWidthPct))
+            : undefined,
+        frameHeightPct:
+          typeof c.frameHeightPct === 'number' && Number.isFinite(c.frameHeightPct)
+            ? Math.max(10, Math.min(200, c.frameHeightPct))
+            : undefined,
         colorTag: typeof c.colorTag === 'string' ? c.colorTag : '#31a8ff',
       };
     });
@@ -838,6 +869,9 @@ function sanitizeManifest(raw: unknown): {
     ? parsed.audioClips.slice(0, 64)
     : [];
   const audioTracks = sanitizeExportableAudioTracks(parsed.tracks);
+  const visualTracks = sanitizeExportableVisualTracks(parsed.tracks);
+  const brollClips = sanitizeExportableBrollClips(parsed.brollClips);
+  const colorWheels = sanitizeExportableColorWheels(parsed.colorWheels);
 
   const rawGaussianBlurs = Array.isArray(parsed.gaussianBlurs) ? parsed.gaussianBlurs : [];
   const gaussianBlurs: GaussianBlurClip[] = rawGaussianBlurs
@@ -848,7 +882,10 @@ function sanitizeManifest(raw: unknown): {
       name: typeof b.name === 'string' && b.name ? b.name : `Gaussian Blur ${idx + 1}`,
       enabled: b.enabled !== false,
       targetLayer:
-        b.targetLayer === 'v1' || b.targetLayer === 'v2' || b.targetLayer === 'all'
+        b.targetLayer === 'v1' ||
+        b.targetLayer === 'v2' ||
+        b.targetLayer === 'v3' ||
+        b.targetLayer === 'all'
           ? b.targetLayer
           : 'all',
       timeScope: b.timeScope === 'full' ? 'full' : 'portion',
@@ -870,9 +907,12 @@ function sanitizeManifest(raw: unknown): {
   return {
     clips,
     mediaIds,
+    brollClips,
     rawAudioClips,
     audioTracks,
+    visualTracks,
     gaussianBlurs,
+    colorWheels,
     grade,
     transform,
     exportOptions,
@@ -1752,11 +1792,15 @@ export function registerVideoEditorRoutes(
       ((clips[0].transitionInId && clips[0].transitionInId !== 'tr-cut') ||
         (clips[0].transitionOutId && clips[0].transitionOutId !== 'tr-cut'));
 
-    const hasActiveGaussianBlurs = manifest.gaussianBlurs.some(
-      (gb) => gb.enabled && gb.blurriness > 0.25 && gb.targetLayer !== 'v2'
-    );
+    const hasTimelineFxOrOverlays = hasActiveTimelineFxOrOverlays({
+      clips,
+      brollClips: manifest.brollClips,
+      gaussianBlurs: manifest.gaussianBlurs,
+      tracks: manifest.visualTracks,
+      colorWheels: manifest.colorWheels,
+    });
 
-    if (clips.length === 1 && !hasSingleClipEdgeTransitions && !hasActiveGaussianBlurs) {
+    if (clips.length === 1 && !hasSingleClipEdgeTransitions && !hasTimelineFxOrOverlays) {
       const clip = clips[0];
       const sourceFile =
         resolvedSources[Math.min(clip.fileIndex, resolvedSources.length - 1)] ?? resolvedSources[0];
@@ -2354,6 +2398,7 @@ export function registerVideoEditorRoutes(
           ];
 
           const includeSegAudio = hasAnyAudio && sourceProbe.hasAudio && !clip.muted;
+          const customV1Transform = isClipFrameCustomTransformed(clip);
           if (hasAnyAudio && !includeSegAudio) {
             segArgs.push(
               '-f',
@@ -2361,20 +2406,31 @@ export function registerVideoEditorRoutes(
               '-t',
               effDur.toFixed(3),
               '-i',
-              'anullsrc=channel_layout=stereo:sample_rate=48000',
-              '-map',
-              '0:v:0',
-              '-map',
-              '1:a:0'
+              'anullsrc=channel_layout=stereo:sample_rate=48000'
             );
+          }
+
+          if (customV1Transform) {
+            const ft = buildV1FreeTransformFilterSteps(
+              clip,
+              manifest.exportOptions.width,
+              manifest.exportOptions.height,
+              '[v1_base]',
+              `seg${i}`
+            );
+            const segFc = `[0:v]${vf}[v1_base];${ft.filterSteps.join(';')}`;
+            segArgs.push('-filter_complex', segFc, '-map', ft.outLabel);
           } else {
-            segArgs.push('-map', '0:v:0');
-            if (includeSegAudio) segArgs.push('-map', '0:a:0');
+            segArgs.push('-map', '0:v:0', '-vf', vf);
+          }
+
+          if (hasAnyAudio && !includeSegAudio) {
+            segArgs.push('-map', '1:a:0');
+          } else if (includeSegAudio) {
+            segArgs.push('-map', '0:a:0');
           }
 
           segArgs.push(
-            '-vf',
-            vf,
             '-r',
             String(targetFps),
             ...buildFfmpegCfrArgs(cfrFlag),
@@ -2538,27 +2594,52 @@ export function registerVideoEditorRoutes(
         for (const p of segPaths) {
           finalArgs.push('-i', p);
         }
-        const audioInputIdx = segPaths.length;
+        let nextInputIdx = segPaths.length;
+        const audioInputIdx = useReplacementAudio && audioFile?.path ? nextInputIdx++ : -1;
         if (useReplacementAudio && audioFile?.path) {
           finalArgs.push('-i', audioFile.path);
+        }
+
+        // Attach uploaded multi-video overlay inputs (V2, V3, V4+) so they composite cleanly in Z-order
+        const hiddenTrackIds = new Set(
+          manifest.visualTracks.filter((t) => !t.visible).map((t) => t.id.toLowerCase())
+        );
+        const resolvedOverlays: ResolvedExportOverlayClip[] = [];
+        for (const ov of manifest.brollClips) {
+          if (
+            ov.sourceKind !== 'upload' ||
+            ov.mediaKind === 'picture' ||
+            hiddenTrackIds.has((ov.trackId ?? 'v2').toLowerCase())
+          ) {
+            continue;
+          }
+          const ovSrc =
+            resolvedSources[Math.min(ov.fileIndex, resolvedSources.length - 1)] ??
+            resolvedSources[0];
+          if (!ovSrc?.path) continue;
+          finalArgs.push('-i', ovSrc.path);
+          resolvedOverlays.push({ clip: ov, inputIndex: nextInputIdx++ });
         }
 
         const activeGraph = transitionGraph.hasTransitions ? transitionGraph : plainConcatGraph!;
         let filterComplex = activeGraph.filterComplex;
         let videoMap = activeGraph.videoOutLabel;
 
-        if (hasActiveGaussianBlurs) {
-          const applicableBlurs = manifest.gaussianBlurs.filter((gb) => gb.targetLayer !== 'v2');
-          const gbRes = buildFfmpegGaussianBlurFilterSteps(
-            applicableBlurs,
-            manifest.exportOptions.width,
-            manifest.exportOptions.height,
-            finalTotalDur,
-            videoMap
-          );
-          if (gbRes.filterSteps.length > 0) {
-            filterComplex += `;${gbRes.filterSteps.join(';')}`;
-            videoMap = gbRes.outLabel;
+        if (hasTimelineFxOrOverlays) {
+          const fxGraph = buildFfmpegTimelineFxCompositeGraph({
+            baseVideoLabel: videoMap,
+            width: manifest.exportOptions.width,
+            height: manifest.exportOptions.height,
+            fps: targetFps,
+            totalDurationSec: finalTotalDur,
+            tracks: manifest.visualTracks,
+            overlays: resolvedOverlays,
+            gaussianBlurs: manifest.gaussianBlurs,
+            colorWheels: manifest.colorWheels,
+          });
+          if (fxGraph.filterSteps.length > 0) {
+            filterComplex += `;${fxGraph.filterSteps.join(';')}`;
+            videoMap = fxGraph.outLabel;
           }
         }
 
@@ -2569,7 +2650,7 @@ export function registerVideoEditorRoutes(
 
         finalArgs.push('-filter_complex', filterComplex, '-map', videoMap);
 
-        if (useReplacementAudio && audioFile?.path) {
+        if (useReplacementAudio && audioFile?.path && audioInputIdx >= 0) {
           finalArgs.push('-map', `${audioInputIdx}:a:0`, '-shortest');
         } else if (activeGraph.audioOutLabel && spec.supportsAudio) {
           finalArgs.push('-map', activeGraph.audioOutLabel);

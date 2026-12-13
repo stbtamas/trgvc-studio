@@ -1201,6 +1201,8 @@ export function VideoEditorModal({
   const outgoingVideoElRef = useRef<HTMLVideoElement | null>(null);
   const overlayVideoElRef = useRef<HTMLVideoElement | null>(null);
   const lastOverlayVideoUrlRef = useRef<string>('');
+  const overlayVideoElV3Ref = useRef<HTMLVideoElement | null>(null);
+  const lastOverlayVideoV3UrlRef = useRef<string>('');
   const gaussScratchSrcRef = useRef<HTMLCanvasElement | null>(null);
   const gaussScratchBlurRef = useRef<HTMLCanvasElement | null>(null);
   const v2OffscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1523,43 +1525,59 @@ export function VideoEditorModal({
     [gaussianBlurs, selectedGaussianBlurId]
   );
 
-  // Sync dedicated V2 Overlay Video Deck so a 2nd uploaded video on V2/V3 renders real video frames live
+  // Sync dedicated V2 + V3 Overlay Video Decks so uploaded videos across V2 & V3 render real frames simultaneously
   useEffect(() => {
-    const ovEl = overlayVideoElRef.current;
-    if (!isOpen || !ovEl) return;
+    if (!isOpen) return;
     const activeLayers = resolveActiveVisualLayersAtTime(tracks, brollClips, playheadSec);
-    const activeUploadedVideo = activeLayers.find(
+    const activeUploadedVideos = activeLayers.filter(
       (l) => l.clip.sourceKind === 'upload' && l.clip.mediaKind !== 'picture' && l.track.kind !== 'picture'
     );
-    if (!activeUploadedVideo) {
-      if (!ovEl.paused) ovEl.pause();
-      return;
-    }
-    const asset = assets[activeUploadedVideo.clip.fileIndex] ?? assets[0] ?? null;
-    if (!asset?.previewUrl) return;
-    if (lastOverlayVideoUrlRef.current !== asset.previewUrl) {
-      lastOverlayVideoUrlRef.current = asset.previewUrl;
-      ovEl.src = asset.previewUrl;
-      ovEl.load();
-    }
-    const targetTime = Math.max(
-      0,
-      (activeUploadedVideo.clip.sourceOffsetSec ?? 0) + activeUploadedVideo.localTimeSec
-    );
-    const drift = Math.abs((ovEl.currentTime || 0) - targetTime);
-    if (ovEl.readyState >= 1 && (!isPlaying || drift > 0.25)) {
-      try {
-        ovEl.currentTime = Math.min(ovEl.duration || targetTime, targetTime);
-      } catch {
-        // ignore seek errors while buffering
+
+    const syncDeck = (
+      ovEl: HTMLVideoElement | null,
+      lastUrlRef: React.MutableRefObject<string>,
+      layer: (typeof activeUploadedVideos)[number] | undefined
+    ) => {
+      if (!ovEl) return;
+      if (!layer) {
+        if (!ovEl.paused) ovEl.pause();
+        return;
       }
-    }
-    if (isPlaying && ovEl.paused && ovEl.readyState >= 2) {
-      ovEl.muted = true;
-      void ovEl.play().catch(() => undefined);
-    } else if (!isPlaying && !ovEl.paused) {
-      ovEl.pause();
-    }
+      const asset = assets[layer.clip.fileIndex] ?? assets[0] ?? null;
+      if (!asset?.previewUrl) return;
+      if (lastUrlRef.current !== asset.previewUrl) {
+        lastUrlRef.current = asset.previewUrl;
+        ovEl.src = asset.previewUrl;
+        ovEl.load();
+      }
+      const targetTime = Math.max(
+        0,
+        (layer.clip.sourceOffsetSec ?? 0) + layer.localTimeSec
+      );
+      const drift = Math.abs((ovEl.currentTime || 0) - targetTime);
+      if (ovEl.readyState >= 1 && (!isPlaying || drift > 0.25)) {
+        try {
+          ovEl.currentTime = Math.min(ovEl.duration || targetTime, targetTime);
+        } catch {
+          // ignore seek errors while buffering
+        }
+      }
+      if (isPlaying && ovEl.paused && ovEl.readyState >= 2) {
+        ovEl.muted = true;
+        void ovEl.play().catch(() => undefined);
+      } else if (!isPlaying && !ovEl.paused) {
+        ovEl.pause();
+      }
+    };
+
+    const v2Layer =
+      activeUploadedVideos.find((l) => l.track.id === 'v2') ?? activeUploadedVideos[0];
+    const v3Layer =
+      activeUploadedVideos.find((l) => l.track.id === 'v3') ??
+      activeUploadedVideos.find((l) => l !== v2Layer);
+
+    syncDeck(overlayVideoElRef.current, lastOverlayVideoUrlRef, v2Layer);
+    syncDeck(overlayVideoElV3Ref.current, lastOverlayVideoV3UrlRef, v3Layer);
   }, [isOpen, isPlaying, playheadSec, tracks, brollClips, assets]);
 
   const activeFormatSpec = useMemo(
@@ -2942,6 +2960,12 @@ export function VideoEditorModal({
         totalDurationSec,
         'v2'
       );
+      const activeV3Blurs = resolveActiveGaussianBlursAtTime(
+        gaussianBlurs,
+        playheadSec,
+        totalDurationSec,
+        'v3'
+      );
       const activeAllBlurs = resolveActiveGaussianBlursAtTime(
         gaussianBlurs,
         playheadSec,
@@ -2949,7 +2973,10 @@ export function VideoEditorModal({
         'all'
       );
       const hasAnyActiveGaussianBlur =
-        activeV1Blurs.length > 0 || activeV2Blurs.length > 0 || activeAllBlurs.length > 0;
+        activeV1Blurs.length > 0 ||
+        activeV2Blurs.length > 0 ||
+        activeV3Blurs.length > 0 ||
+        activeAllBlurs.length > 0;
       const requiresCanvasEffects =
         motionKeyframes.enabled ||
         chromaKey.enabled ||
@@ -3098,8 +3125,17 @@ export function VideoEditorModal({
         brollClips,
         playheadSec
       );
-      const ovVideoEl = overlayVideoElRef.current;
+      const ovVideoElV2 = overlayVideoElRef.current;
+      const ovVideoElV3 = overlayVideoElV3Ref.current;
       for (const layer of activeVisualLayers) {
+        const ovVideoEl =
+          layer.track.id === 'v3'
+            ? ovVideoElV3 ?? ovVideoElV2
+            : layer.track.id === 'v2'
+              ? ovVideoElV2
+              : ovVideoElV3 && ovVideoElV3.readyState >= 2
+                ? ovVideoElV3
+                : ovVideoElV2;
         const rect = computeOverlayRect(
           layer.clip.layout,
           w,
@@ -3189,7 +3225,13 @@ export function VideoEditorModal({
           target.restore();
         };
 
-        if (activeV2Blurs.length > 0) {
+        const layerBlurs =
+          layer.track.id === 'v3'
+            ? activeV3Blurs
+            : layer.track.id === 'v2'
+              ? activeV2Blurs
+              : [];
+        if (layerBlurs.length > 0) {
           if (!v2OffscreenCanvasRef.current) v2OffscreenCanvasRef.current = document.createElement('canvas');
           if (!gaussScratchSrcRef.current) gaussScratchSrcRef.current = document.createElement('canvas');
           if (!gaussScratchBlurRef.current) gaussScratchBlurRef.current = document.createElement('canvas');
@@ -3210,7 +3252,7 @@ export function VideoEditorModal({
               v2Ctx,
               w,
               h,
-              activeV2Blurs,
+              layerBlurs,
               gaussScratchSrcRef.current,
               gaussScratchBlurRef.current
             );
@@ -5041,11 +5083,14 @@ export function VideoEditorModal({
       const manifest = {
         clips: exportClips,
         mediaIds,
+        brollClips,
         audioClips: exportAudioClips,
         gaussianBlurs,
+        colorWheels,
         tracks: tracks.map((t) => ({
           id: t.id,
           kind: t.kind,
+          visible: t.visible !== false,
           muted: t.muted,
           solo: t.solo,
           volumePct: t.volumePct ?? 100,
@@ -5228,6 +5273,14 @@ export function VideoEditorModal({
     tracks: tracks.map((t) => ({ ...t })),
     brollClips: brollClips.map((b) => ({ ...b })),
     brollClipsCount: brollClips.length,
+    gaussianBlurs: gaussianBlurs.map((g) => ({ ...g })),
+    colorWheels: {
+      shadows: { ...colorWheels.shadows },
+      midtones: { ...colorWheels.midtones },
+      highlights: { ...colorWheels.highlights },
+      vibrance: colorWheels.vibrance,
+      fadedFilm: colorWheels.fadedFilm,
+    },
     audioClips: audioClips.map((a) => ({ ...a })),
     audioAssets: audioAssets.map((a) => ({
       id: a.id,
@@ -5250,7 +5303,7 @@ export function VideoEditorModal({
     }
     onSyncActiveSequenceJob(buildCurrentExportJob('nle-live-sequence'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clips, assets, grade, transform, exportOptions, tracks, brollClips, audioClips, audioAssets, studioTrackTitle]);
+  }, [clips, assets, grade, transform, exportOptions, tracks, brollClips, gaussianBlurs, colorWheels, audioClips, audioAssets, studioTrackTitle]);
 
   const handleSaveProjectFile = () => {
     try {
@@ -5814,6 +5867,8 @@ export function VideoEditorModal({
                   const v1VisibleNow = tracks.find((t) => t.id === 'v1')?.visible ?? true;
                   const hasActiveGaussNow =
                     resolveActiveGaussianBlursAtTime(gaussianBlurs, playheadSec, totalDurationSec, 'v1').length > 0 ||
+                    resolveActiveGaussianBlursAtTime(gaussianBlurs, playheadSec, totalDurationSec, 'v2').length > 0 ||
+                    resolveActiveGaussianBlursAtTime(gaussianBlurs, playheadSec, totalDurationSec, 'v3').length > 0 ||
                     resolveActiveGaussianBlursAtTime(gaussianBlurs, playheadSec, totalDurationSec, 'all').length > 0;
                   const showNativeVideoLayer = Boolean(
                     v1VisibleNow &&
@@ -5979,10 +6034,21 @@ export function VideoEditorModal({
                           onPlaying={() => setVideoFrameTick((t) => t + 1)}
                           onSeeked={() => setVideoFrameTick((t) => t + 1)}
                         />
-                        {/* Dedicated Hidden Video Deck for V2/V3 Overlay Videos */}
+                        {/* Dedicated Hidden Video Decks for simultaneous V2 & V3 Overlay Videos */}
                         <video
                           ref={overlayVideoElRef}
                           data-testid="video-deck-overlay"
+                          muted
+                          playsInline
+                          preload="auto"
+                          className="hidden"
+                          onLoadedData={() => setVideoFrameTick((t) => t + 1)}
+                          onCanPlay={() => setVideoFrameTick((t) => t + 1)}
+                          onSeeked={() => setVideoFrameTick((t) => t + 1)}
+                        />
+                        <video
+                          ref={overlayVideoElV3Ref}
+                          data-testid="video-deck-overlay-v3"
                           muted
                           playsInline
                           preload="auto"
@@ -9783,16 +9849,17 @@ export function VideoEditorModal({
                     </div>
                   )}
 
-                  {/* Multi-Video Target Layer (V1 Only, V2 Only, or All Layers) */}
+                  {/* Multi-Video Target Layer (V1, V2, V3, or All Layers) */}
                   <div className="space-y-1">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-indigo-200/80">
                       Target Video Layer (Multi-Video)
                     </span>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
                       {(
                         [
                           { id: 'v1', label: 'V1 Main' },
-                          { id: 'v2', label: 'V2 Overlay' },
+                          { id: 'v2', label: 'V2 Layer' },
+                          { id: 'v3', label: 'V3 Layer' },
                           { id: 'all', label: 'All Layers' },
                         ] as ReadonlyArray<{ id: GaussianBlurTarget; label: string }>
                       ).map((opt) => (
