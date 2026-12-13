@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.3.3] - 2026-12-13
+
+### Added
+- **Complete Timeline Audio, Multi-Video Audio & Picture Overlay Collection (`videoExportMediaCollector`)**:
+  - **Resilient 6-Stage Added Audio Resolution**: Every audio clip on `A2`, `A3`, and higher lanes is now resolved across direct asset ID, filename match, Studio master audio, videos placed on audio lanes, live `blob:`/`data:` URLs, and 48 kHz stereo WAV synthesis for demo ambient clips across direct Video Editor export and Unified Export Studio (single & batch render queue).
+  - **Embedded `V2 / V3 / V4+` Overlay Video Audio Mixing**: Visible, unmuted overlay videos on `V2`, `V3`, and higher video tracks now have their embedded audio probed and mixed cleanly alongside `A1` and `A2/A3+` clips while honoring Audio Mix Mode (`Original + Added Audio`, `Added Audio Only`, `Original Only`), Mute, Solo, and track gain.
+  - **Isolated FFmpeg Inputs for Split Audio Clips**: Every audible timeline clip (including multiple split/trimmed cuts from the same audio file) now receives its own dedicated FFmpeg `-i` stream with duration-safe `atrim` clamping to eliminate shared-stream EOF dropouts.
+  - **Full Timeline Visual FX & Graphics FFmpeg Export**: Expanded server-side FFmpeg timeline compositing to render **Picture Overlays (`P1+`, `V2/V3` images with PNG alpha)**, **RGB Tone Curves**, **Chroma Key**, **Horizon Level Tilt**, **Frame Masks**, **Cinema Letterbox/Pillarbox Matte**, **`T1` Titles & Global Title Overlays**, **Captions Burn-In**, and **Channel Bug Watermarks** in addition to **`V1/V2/V3+` video overlays**, **`V1` Free Move/Resize**, **3-Way Color Wheels**, and **`FX · Gauss`**.
+
+### Fixed
+- **Added Audio, Multi-Video & FX Missing After Returning from Export Studio**: Fixed stale `pendingVideoExportJob` snapshots in Export Studio masking edits made after switching back to the Video Editor; Export Studio now stays live-synced with every timeline change.
+- **Studio Replacement Audio Dropping `A2 / A3+` Audio Lanes**: Removed the server-side skip condition that bypassed the Multi-Track Audio Mix pass whenever Studio replacement audio was active, so added `A2/A3+` audio and overlay video audio always mix together with replacement `A1` audio.
+- **Title, Caption & Watermark Apostrophe Export Errors**: Hardened FFmpeg `drawtext` text escaping so apostrophes in titles, burned-in captions, and watermarks never break filtergraph quoting.
+
+---
+
 ## [2.3.2] - 2026-12-13
 
 ### Added

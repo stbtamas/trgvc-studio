@@ -54,6 +54,10 @@ import {
   type DeckSyncTarget,
 } from '../utils/videoTransitionAudio';
 import {
+  attachPictureOverlaysToFormData,
+  attachTimelineAudioClipsToFormData,
+} from '../utils/videoExportMediaCollector';
+import {
   DEFAULT_STUDIO_PANEL_LAYOUT,
   PANEL_LAYOUT_RESET_EVENT,
   applyPaneDelta,
@@ -4364,6 +4368,7 @@ export function VideoEditorModal({
         codecLabel: (file.name.split('.').pop() || 'IMG').toUpperCase(),
         sizeBytes: file.size,
         previewUrl: url,
+        file,
       };
       createdAssets.push(item);
     }
@@ -5033,60 +5038,61 @@ export function VideoEditorModal({
         fd.append('audio', studioAudioBlob, 'studio-master-track.audio');
       }
 
-      // Attach all referenced timeline extra audio files (A2/A3+) so FFmpeg mixes them with original video sound
-      const extraAudioIndexByAssetId = new Map<string, number>();
-      let nextExtraAudioIdx = 0;
-      const exportAudioClips: Array<{
-        id: string;
-        trackId: string;
-        audioFileIndex: number;
-        startSec: number;
-        sourceOffsetSec: number;
-        durationSec: number;
-        volumePct: number;
-        fadeInSec: number;
-        fadeOutSec: number;
-        muted: boolean;
-      }> = [];
+      // Attach ALL referenced timeline extra audio files (A2/A3+, video-on-audio-lane, studio, or demo WAV)
+      const { serializedAudioClips: exportAudioClips } = await attachTimelineAudioClipsToFormData({
+        formData: fd,
+        audioClips,
+        audioAssets: audioAssets.map((a) => ({
+          id: a.id,
+          name: a.name,
+          file: a.file ?? null,
+          previewUrl: a.previewUrl,
+          durationSec: a.durationSec,
+        })),
+        videoAssets: assetsRef.current.map((a, idx) => ({
+          fileIndex: idx,
+          name: a.name,
+          file: a.file ?? null,
+          serverMediaId: a.serverMediaId ?? null,
+          localFilePath: a.localFilePath ?? null,
+          sizeBytes: a.sizeBytes,
+          durationSec: a.durationSec,
+          width: a.width,
+          height: a.height,
+          fps: a.fps,
+          codecLabel: a.codecLabel,
+        })),
+        studioAudioBlob: studioAudioBlob ?? null,
+      });
 
-      for (const ac of audioClips) {
-        const assetKey = ac.audioAssetId ?? (ac.sourceKind === 'studio' ? '__studio__' : ac.name);
-        let mappedIdx = extraAudioIndexByAssetId.get(assetKey);
-        if (mappedIdx === undefined) {
-          const matchedAsset =
-            audioAssets.find((a) => a.id === ac.audioAssetId) ??
-            audioAssets.find((a) => a.name === ac.name && a.file);
-          const sourceBlob: Blob | null =
-            matchedAsset?.file ?? (ac.sourceKind === 'studio' ? studioAudioBlob ?? null : null);
-          if (sourceBlob) {
-            mappedIdx = nextExtraAudioIdx++;
-            extraAudioIndexByAssetId.set(assetKey, mappedIdx);
-            fd.append('extraAudio', sourceBlob, matchedAsset?.name || ac.name || `audio-${mappedIdx}.wav`);
-          }
-        }
-        if (mappedIdx !== undefined) {
-          exportAudioClips.push({
-            id: ac.id,
-            trackId: ac.trackId,
-            audioFileIndex: mappedIdx,
-            startSec: ac.startSec,
-            sourceOffsetSec: ac.sourceOffsetSec ?? 0,
-            durationSec: ac.durationSec,
-            volumePct: ac.volumePct,
-            fadeInSec: ac.fadeInSec ?? 0,
-            fadeOutSec: ac.fadeOutSec ?? 0,
-            muted: ac.muted,
-          });
-        }
-      }
+      // Attach ALL uploaded picture overlays (P1+, V2/V3 images)
+      const { serializedBrollClips } = await attachPictureOverlaysToFormData({
+        formData: fd,
+        brollClips,
+        pictureAssets: pictureAssets.map((p) => ({
+          id: p.id,
+          name: p.name,
+          file: p.file ?? null,
+          previewUrl: p.previewUrl,
+        })),
+      });
 
       const manifest = {
         clips: exportClips,
         mediaIds,
-        brollClips,
+        brollClips: serializedBrollClips,
         audioClips: exportAudioClips,
         gaussianBlurs,
         colorWheels,
+        toneCurves,
+        chromaKey,
+        frameMask,
+        stabilizeLens,
+        cinemaFrameOverlay,
+        titleClips,
+        titleOverlay,
+        captions,
+        captionsBurnIn,
         tracks: tracks.map((t) => ({
           id: t.id,
           kind: t.kind,
@@ -5273,6 +5279,12 @@ export function VideoEditorModal({
     tracks: tracks.map((t) => ({ ...t })),
     brollClips: brollClips.map((b) => ({ ...b })),
     brollClipsCount: brollClips.length,
+    pictureAssets: pictureAssets.map((p) => ({
+      id: p.id,
+      name: p.name,
+      file: p.file ?? null,
+      previewUrl: p.previewUrl,
+    })),
     gaussianBlurs: gaussianBlurs.map((g) => ({ ...g })),
     colorWheels: {
       shadows: { ...colorWheels.shadows },
@@ -5281,11 +5293,30 @@ export function VideoEditorModal({
       vibrance: colorWheels.vibrance,
       fadedFilm: colorWheels.fadedFilm,
     },
+    toneCurves: {
+      rgb: { ...toneCurves.rgb },
+      red: { ...toneCurves.red },
+      green: { ...toneCurves.green },
+      blue: { ...toneCurves.blue },
+      skinWarmth: toneCurves.skinWarmth,
+      shadowTint: toneCurves.shadowTint,
+      clarity: toneCurves.clarity,
+    },
+    chromaKey: { ...chromaKey },
+    frameMask: { ...frameMask },
+    stabilizeLens: { ...stabilizeLens },
+    cinemaFrameOverlay: { ...cinemaFrameOverlay },
+    titleClips: titleClips.map((t) => ({ ...t })),
+    titleOverlay: { ...titleOverlay },
+    captions: captions.map((c) => ({ ...c })),
+    captionStyle,
+    captionsBurnIn,
     audioClips: audioClips.map((a) => ({ ...a })),
     audioAssets: audioAssets.map((a) => ({
       id: a.id,
       name: a.name,
       file: a.file ?? null,
+      previewUrl: a.previewUrl,
       durationSec: a.durationSec,
     })),
     audioClipsCount: audioClips.length,
@@ -5297,13 +5328,38 @@ export function VideoEditorModal({
   // Auto-sync active Video Editor sequence into Unified Export Studio whenever sequence changes
   useEffect(() => {
     if (!onSyncActiveSequenceJob) return;
-    if (clips.length === 0) {
+    if (clips.length === 0 && brollClips.length === 0 && audioClips.length === 0) {
       onSyncActiveSequenceJob(null);
       return;
     }
     onSyncActiveSequenceJob(buildCurrentExportJob('nle-live-sequence'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clips, assets, grade, transform, exportOptions, tracks, brollClips, gaussianBlurs, colorWheels, audioClips, audioAssets, studioTrackTitle]);
+  }, [
+    clips,
+    assets,
+    grade,
+    transform,
+    exportOptions,
+    tracks,
+    brollClips,
+    pictureAssets,
+    gaussianBlurs,
+    colorWheels,
+    toneCurves,
+    chromaKey,
+    frameMask,
+    stabilizeLens,
+    cinemaFrameOverlay,
+    titleClips,
+    titleOverlay,
+    captions,
+    captionStyle,
+    captionsBurnIn,
+    audioClips,
+    audioAssets,
+    studioAudioBlob,
+    studioTrackTitle,
+  ]);
 
   const handleSaveProjectFile = () => {
     try {

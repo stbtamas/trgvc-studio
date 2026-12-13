@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.2';
+export const APP_VERSION = '2.3.3';
 export const DEFAULT_GITHUB_REPO = 'stbtamas/trgvc-studio';
 
 export interface ChangelogSection {
@@ -750,6 +750,33 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.3.3',
+    date: '2026-12-13',
+    title: 'TRGVC Studio v2.3.3 — Complete Timeline Audio, Multi-Video Overlay Audio, Picture Overlays & Full Visual FX Export',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'Unified Timeline Media Collector for Added Audio & Picture Overlays: Added resilient 6-stage resolution for every A2/A3+ audio clip (asset ID, filename match, Studio track, videos placed on audio lanes, live blob/data URLs, and synthesized stereo WAV for demo ambient beds) plus automatic attachment of P1+/V2/V3 picture overlays across direct Video Editor export and Unified Export Studio (single & batch queue).',
+          'Embedded Overlay Video Audio Mixing (V2/V3/V4+): Multi-track FFmpeg audio mastering now probes and mixes embedded audio streams from visible, unmuted V2/V3/V4+ overlay videos alongside A1 original audio and A2/A3+ added audio tracks, honoring Mix Mode, Solo, Mute, and Track Gain.',
+          'Dedicated FFmpeg Input Per Audible Clip: Split or cut segments from the same audio track now receive isolated FFmpeg inputs with safe offset clamping against probed source duration, preventing stream EOF collisions when exporting multi-cut songs.',
+          'Full Timeline Visual FX Export Parity: Extended server-side FFmpeg timeline compositing to export Picture Overlays (with PNG transparency), RGB Tone Curves, Chroma Key, Horizon Level Tilt, Frame Masks, Cinema Letterbox/Pillarbox Matte, T1 Titles & Global Title Overlays, Captions Burn-In, and Channel Watermarks alongside V1/V2/V3+ overlays, V1 Free Move/Resize, 3-Way Color Wheels, and FX · Gauss blurs.',
+        ],
+      },
+      {
+        heading: 'Fixed',
+        items: [
+          'Fixed Stale Export Studio Snapshots Dropping Newly Added Audio, Videos & FX: Returning from Export Studio to the Video Editor to add audio, videos, or effects now automatically replaces any stale snapshot in Export Studio so the latest timeline always exports.',
+          'Fixed Studio Replacement Audio Bypassing Added A2/A3+ Audio Tracks: Removed the export guard that skipped multi-track audio mixing whenever Studio replacement audio was active, so A2/A3+ clips and V2/V3+ overlay audio mix cleanly on top of replacement A1 audio.',
+          'Fixed Apostrophes Breaking FFmpeg Title/Caption/Watermark Drawtext: Escaped ASCII apostrophes safely in drawtext expressions so titles, captions, and watermarks containing contractions export without filter errors.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Guaranteed complete timeline export across both Video Editor and Unified Export Studio: fixed stale Export Studio snapshots, fixed Studio replacement audio skipping A2/A3+ tracks, added isolated FFmpeg inputs for split audio clips, added V2/V3/V4+ overlay video audio mixing, added resilient 6-stage audio & P1+ picture overlay collection, and expanded FFmpeg FX export to cover Tone Curves, Chroma Key, Horizon Tilt, Frame Masks, Cinema Matte, Titles, Captions Burn-In, and Watermarks (652 passing unit tests).',
+  },
   {
     version: '2.3.2',
     date: '2026-12-13',

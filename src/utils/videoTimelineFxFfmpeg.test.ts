@@ -333,3 +333,168 @@ test('sanitizeExportableBrollClips and sanitizeExportableColorWheels normalize v
   assert.equal(wheels.shadows.x, 1);
   assert.equal(wheels.shadows.luma, 50);
 });
+
+test('buildFfmpegTimelineFxCompositeGraph exports Picture overlays, Tone Curves, Horizon Tilt, Chroma Key, Cinema Matte, T1 Titles, Captions, and Watermark (real FFmpeg verified)', () => {
+  const tracks = sanitizeExportableVisualTracks(DEFAULT_TIMELINE_TRACKS);
+  const picOverlay = {
+    id: 'pic-1',
+    trackId: 'p1',
+    mediaKind: 'picture' as const,
+    name: 'Logo.png',
+    sourceKind: 'upload' as const,
+    fileIndex: 0,
+    imageFileIndex: 0,
+    startSec: 0.2,
+    durationSec: 1.5,
+    layout: 'pip-tr' as const,
+    opacityPct: 90,
+    scalePct: 25,
+    colorTag: '#8b5cf6',
+  };
+
+  const result = buildFfmpegTimelineFxCompositeGraph({
+    baseVideoLabel: '[0:v]',
+    width: 640,
+    height: 360,
+    fps: 25,
+    totalDurationSec: 2,
+    tracks,
+    overlays: [{ clip: picOverlay, inputIndex: 1 }],
+    gaussianBlurs: [],
+    toneCurves: {
+      rgb: { blacks: -10, mids: 6, whites: 12 },
+      red: { blacks: 0, mids: 4, whites: 0 },
+      green: { blacks: 0, mids: 0, whites: 0 },
+      blue: { blacks: 5, mids: -2, whites: -4 },
+      skinWarmth: 8,
+      shadowTint: -6,
+      clarity: 12,
+    },
+    stabilizeLens: {
+      stabilizeStrengthPct: 0,
+      stabilizeMode: 'smooth-motion',
+      horizonTiltDeg: 2.5,
+      lensProfile: 'none',
+      lensVignetteFix: 0,
+      chromaticCleanPct: 0,
+    },
+    chromaKey: {
+      enabled: true,
+      keyColorHex: '#00b140',
+      tolerance: 35,
+      softness: 10,
+      spillSuppression: 40,
+      bgMode: 'solid',
+      bgColorHex: '#101828',
+    },
+    frameMask: {
+      shape: 'cinema-239',
+      cornerRadiusPct: 0,
+      featherPx: 0,
+      blendMode: 'source-over',
+      opacityPct: 100,
+    },
+    cinemaFrameOverlay: {
+      matteRatio: '2.39:1',
+      guide: 'none',
+      watermarkEnabled: true,
+      watermarkText: 'TRGVC: STUDIO 100%',
+      watermarkCorner: 'top-right',
+      watermarkOpacityPct: 70,
+    },
+    titleClips: [
+      {
+        id: 't-1',
+        trackId: 't1',
+        headline: "DON'T STOP: LIVE",
+        subtitle: 'TRACK 01',
+        position: 'lower-center',
+        accentColor: '#31a8ff',
+        fontSize: 44,
+        startSec: 0.1,
+        durationSec: 1.5,
+      },
+    ],
+    captions: [{ id: 'c-1', startSec: 0.3, endSec: 1.8, text: 'Hello world: 100% synced!' }],
+    captionsBurnIn: true,
+    fontFilePath: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+  });
+
+  assert.equal(result.appliedPictureOverlayCount, 1);
+  assert.equal(result.appliedToneCurves, true);
+  assert.equal(result.appliedHorizonTilt, true);
+  assert.equal(result.appliedChromaKey, true);
+  assert.equal(result.appliedFrameMask, true);
+  assert.equal(result.appliedCinemaMatte, true);
+  assert.equal(result.appliedTitleCount, 1);
+  assert.equal(result.appliedCaptionCount, 1);
+  assert.equal(result.appliedWatermark, true);
+
+  const fc = result.filterSteps.join(';');
+  assert.ok(fc.includes('rotate='));
+  assert.ok(fc.includes('curves='));
+  assert.ok(fc.includes('colorkey='));
+  assert.ok(fc.includes('drawtext='));
+  assert.ok(fc.includes('drawbox='));
+
+  let hasFfmpeg = false;
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+    hasFfmpeg = true;
+  } catch {
+    hasFfmpeg = false;
+  }
+  if (hasFfmpeg) {
+    execFileSync(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=duration=2:size=640x360:rate=25',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=red:s=200x200:d=2',
+        '-filter_complex',
+        fc,
+        '-map',
+        result.outLabel,
+        '-f',
+        'null',
+        '-',
+      ],
+      { stdio: 'pipe' }
+    );
+  }
+});
+
+test('hasActiveTimelineFxOrOverlays and buildFfmpegTimelineFxCompositeGraph honor hidden V1 track', () => {
+  const tracks = sanitizeExportableVisualTracks(
+    DEFAULT_TIMELINE_TRACKS.map((t) => (t.id === 'v1' ? { ...t, visible: false } : t))
+  );
+  assert.equal(
+    hasActiveTimelineFxOrOverlays({
+      clips: [],
+      brollClips: [],
+      gaussianBlurs: [],
+      tracks,
+    }),
+    true
+  );
+
+  const res = buildFfmpegTimelineFxCompositeGraph({
+    baseVideoLabel: '[0:v]',
+    width: 640,
+    height: 360,
+    fps: 30,
+    totalDurationSec: 2,
+    tracks,
+    overlays: [],
+    gaussianBlurs: [],
+  });
+  assert.ok(res.filterSteps.some((s) => s.includes('drawbox=x=0:y=0:w=iw:h=ih:color=black@1:t=fill[v1_hidden_bg]')));
+});

@@ -58,24 +58,72 @@ import {
   sanitizeAudioMixMode,
   sanitizeExportableAudioClips,
   sanitizeExportableAudioTracks,
+  type ExportableAudioLayerClip,
   type ExportableTimelineTrack,
 } from '../utils/videoAudioMixFfmpeg';
 import {
   isClipFrameCustomTransformed,
-  type BrollOverlayClip,
   type GaussianBlurClip,
+  type TitleTrackClip,
 } from '../utils/videoTimelinePro';
-import type { VideoColorWheelsState } from '../utils/videoNleProSuite';
+import type {
+  VideoCaptionCue,
+  VideoColorWheelsState,
+} from '../utils/videoNleProSuite';
+import type { VideoToneCurvesState } from '../utils/videoNleStudioPlus';
+import type {
+  VideoChromaKeySettings,
+  VideoFrameMaskSettings,
+} from '../utils/videoProTools';
+import type {
+  CinemaFrameOverlaySettings,
+  StabilizeLensSettings,
+} from '../utils/videoNleWave3';
+import type { VideoTitleOverlaySettings } from '../utils/videoEditorPro200';
 import {
   buildFfmpegTimelineFxCompositeGraph,
   buildV1FreeTransformFilterSteps,
   hasActiveTimelineFxOrOverlays,
   sanitizeExportableBrollClips,
+  sanitizeExportableCaptions,
+  sanitizeExportableChromaKey,
+  sanitizeExportableCinemaFrameOverlay,
   sanitizeExportableColorWheels,
+  sanitizeExportableFrameMask,
+  sanitizeExportableStabilizeLens,
+  sanitizeExportableTitleClips,
+  sanitizeExportableTitleOverlay,
+  sanitizeExportableToneCurves,
   sanitizeExportableVisualTracks,
+  type ExportableBrollOverlayClip,
   type ExportableVisualTrack,
   type ResolvedExportOverlayClip,
 } from '../utils/videoTimelineFxFfmpeg';
+
+const SYSTEM_DRAWTEXT_FONT_CANDIDATES = [
+  '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+  '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+  '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf',
+  '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
+  'C:/Windows/Fonts/arialbd.ttf',
+];
+
+let cachedDrawtextFontPath: string | null | undefined;
+function resolveSystemDrawtextFontPath(): string | null {
+  if (cachedDrawtextFontPath !== undefined) return cachedDrawtextFontPath;
+  for (const p of SYSTEM_DRAWTEXT_FONT_CANDIDATES) {
+    try {
+      if (fs.existsSync(p)) {
+        cachedDrawtextFontPath = p;
+        return p;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  cachedDrawtextFontPath = null;
+  return null;
+}
 
 export interface VideoEditorRouteDeps {
   ffmpegBin: string;
@@ -723,12 +771,21 @@ async function streamFileWithHttpRange(
 function sanitizeManifest(raw: unknown): {
   clips: VideoClipItem[];
   mediaIds: Array<string | null>;
-  brollClips: BrollOverlayClip[];
+  brollClips: ExportableBrollOverlayClip[];
   rawAudioClips: unknown[];
   audioTracks: ExportableTimelineTrack[];
   visualTracks: ExportableVisualTrack[];
   gaussianBlurs: GaussianBlurClip[];
   colorWheels?: VideoColorWheelsState;
+  toneCurves?: VideoToneCurvesState;
+  chromaKey?: VideoChromaKeySettings;
+  frameMask?: VideoFrameMaskSettings;
+  stabilizeLens?: StabilizeLensSettings;
+  cinemaFrameOverlay?: CinemaFrameOverlaySettings;
+  titleClips: TitleTrackClip[];
+  titleOverlay?: VideoTitleOverlaySettings;
+  captions: VideoCaptionCue[];
+  captionsBurnIn: boolean;
   grade: VideoColorGradeSettings;
   transform: VideoTransformSettings;
   exportOptions: VideoEditorExportOptions;
@@ -904,6 +961,16 @@ function sanitizeManifest(raw: unknown): {
       invertMask: Boolean(b.invertMask),
     }));
 
+  const toneCurves = sanitizeExportableToneCurves(parsed.toneCurves);
+  const chromaKey = sanitizeExportableChromaKey(parsed.chromaKey);
+  const frameMask = sanitizeExportableFrameMask(parsed.frameMask);
+  const stabilizeLens = sanitizeExportableStabilizeLens(parsed.stabilizeLens);
+  const cinemaFrameOverlay = sanitizeExportableCinemaFrameOverlay(parsed.cinemaFrameOverlay);
+  const titleClips = sanitizeExportableTitleClips(parsed.titleClips);
+  const titleOverlay = sanitizeExportableTitleOverlay(parsed.titleOverlay);
+  const captions = sanitizeExportableCaptions(parsed.captions);
+  const captionsBurnIn = Boolean(parsed.captionsBurnIn);
+
   return {
     clips,
     mediaIds,
@@ -913,6 +980,15 @@ function sanitizeManifest(raw: unknown): {
     visualTracks,
     gaussianBlurs,
     colorWheels,
+    toneCurves,
+    chromaKey,
+    frameMask,
+    stabilizeLens,
+    cinemaFrameOverlay,
+    titleClips,
+    titleOverlay,
+    captions,
+    captionsBurnIn,
     grade,
     transform,
     exportOptions,
@@ -1496,6 +1572,7 @@ export function registerVideoEditorRoutes(
     uploadedFiles: Express.Multer.File[];
     audioFile: Express.Multer.File | null;
     extraAudioFiles: Express.Multer.File[];
+    overlayImageFiles: Express.Multer.File[];
     activeProcs: Set<ChildProcess>;
     cancelled: boolean;
     cleaned: boolean;
@@ -1525,6 +1602,9 @@ export function registerVideoEditorRoutes(
       void fs.promises.unlink(job.audioFile.path).catch(() => undefined);
     }
     for (const f of job.extraAudioFiles) {
+      void fs.promises.unlink(f.path).catch(() => undefined);
+    }
+    for (const f of job.overlayImageFiles) {
       void fs.promises.unlink(f.path).catch(() => undefined);
     }
     void fs.promises.rm(job.workDir, { recursive: true, force: true }).catch(() => undefined);
@@ -1608,12 +1688,14 @@ export function registerVideoEditorRoutes(
     uploadedVideoFiles: Express.Multer.File[];
     audioFile: Express.Multer.File | null;
     extraAudioFiles: Express.Multer.File[];
+    overlayImageFiles: Express.Multer.File[];
     resolvedSources: Array<{ path: string; originalname: string }>;
   } => {
     const files = req.files as Record<string, Express.Multer.File[]> | undefined;
     const uploadedVideoFiles = [...(files?.video ?? []), ...(files?.videos ?? [])];
     const audioFile = files?.audio?.[0] ?? null;
     const extraAudioFiles = [...(files?.extraAudio ?? [])];
+    const overlayImageFiles = [...(files?.overlayImages ?? [])];
     const resolvedSources: Array<{ path: string; originalname: string }> = [];
     let uploadCursor = 0;
 
@@ -1640,7 +1722,7 @@ export function registerVideoEditorRoutes(
       }
     }
 
-    return { uploadedVideoFiles, audioFile, extraAudioFiles, resolvedSources };
+    return { uploadedVideoFiles, audioFile, extraAudioFiles, overlayImageFiles, resolvedSources };
   };
 
   const buildFormatAudioCodecArgs = (formatId: string): string[] => {
@@ -1671,6 +1753,7 @@ export function registerVideoEditorRoutes(
     resolvedSources: Array<{ path: string; originalname: string }>;
     audioFile: Express.Multer.File | null;
     extraAudioFiles: Express.Multer.File[];
+    overlayImageFiles: Express.Multer.File[];
     workDir: string;
     job: VideoExportJobRecord | null;
   }): Promise<{
@@ -1681,7 +1764,15 @@ export function registerVideoEditorRoutes(
     encoderLabel: string;
     sizeBytes: number;
   }> => {
-    const { manifest, resolvedSources, audioFile, extraAudioFiles, workDir, job } = params;
+    const {
+      manifest,
+      resolvedSources,
+      audioFile,
+      extraAudioFiles,
+      overlayImageFiles,
+      workDir,
+      job,
+    } = params;
     const isCancelled = () => Boolean(job?.cancelled);
     const activeProcs = job?.activeProcs;
 
@@ -1798,6 +1889,15 @@ export function registerVideoEditorRoutes(
       gaussianBlurs: manifest.gaussianBlurs,
       tracks: manifest.visualTracks,
       colorWheels: manifest.colorWheels,
+      toneCurves: manifest.toneCurves,
+      chromaKey: manifest.chromaKey,
+      frameMask: manifest.frameMask,
+      stabilizeLens: manifest.stabilizeLens,
+      cinemaFrameOverlay: manifest.cinemaFrameOverlay,
+      titleClips: manifest.titleClips,
+      titleOverlay: manifest.titleOverlay,
+      captions: manifest.captions,
+      captionsBurnIn: manifest.captionsBurnIn,
     });
 
     if (clips.length === 1 && !hasSingleClipEdgeTransitions && !hasTimelineFxOrOverlays) {
@@ -2061,7 +2161,8 @@ export function registerVideoEditorRoutes(
               ),
               clipEffectiveDurationSec: effDur,
             });
-            if (af) concatArgs.push('-af', af);
+            const paddedConcatAf = af ? `${af},apad` : 'asetpts=PTS-STARTPTS,apad';
+            concatArgs.push('-af', paddedConcatAf);
             if (spec.id === 'mov-studio') {
               concatArgs.push('-c:a', 'pcm_s24le');
             } else if (spec.id === 'mkv-hevc') {
@@ -2557,12 +2658,33 @@ export function registerVideoEditorRoutes(
         ? buildFfmpegPlainConcatFilterGraph(segDurations, includeInlineAudio, { fps: targetFps })
         : null;
 
-      const finalTotalDur = Math.max(
+      const baseV1DurSec = Math.max(
         0.2,
         transitionGraph.hasTransitions
           ? transitionGraph.expectedDurationSec ?? segDurations.reduce((a, b) => a + b, 0)
           : plainConcatGraph?.expectedDurationSec ?? segDurations.reduce((a, b) => a + b, 0)
       );
+      const hiddenVisualTrackSet = new Set(
+        manifest.visualTracks.filter((t) => !t.visible).map((t) => t.id.toLowerCase())
+      );
+      let maxVisibleOverlayEndSec = 0;
+      for (const ov of manifest.brollClips) {
+        if (
+          ov.sourceKind !== 'upload' ||
+          hiddenVisualTrackSet.has((ov.trackId ?? 'v2').toLowerCase())
+        ) {
+          continue;
+        }
+        maxVisibleOverlayEndSec = Math.max(
+          maxVisibleOverlayEndSec,
+          Math.max(0, ov.startSec) + Math.max(0.2, ov.durationSec)
+        );
+      }
+      const overlayTailPadSec =
+        maxVisibleOverlayEndSec > baseV1DurSec + 0.05
+          ? maxVisibleOverlayEndSec - baseV1DurSec
+          : 0;
+      const finalTotalDur = Math.max(0.2, baseV1DurSec + overlayTailPadSec);
       const finalPhase: VideoExportPhase = transitionGraph.hasTransitions ? 'transitions' : 'muxing';
       pushJobEvent(
         job,
@@ -2600,7 +2722,7 @@ export function registerVideoEditorRoutes(
           finalArgs.push('-i', audioFile.path);
         }
 
-        // Attach uploaded multi-video overlay inputs (V2, V3, V4+) so they composite cleanly in Z-order
+        // Attach uploaded multi-video (V2, V3, V4+) AND picture (P1+, V2/V3 images) overlay inputs
         const hiddenTrackIds = new Set(
           manifest.visualTracks.filter((t) => !t.visible).map((t) => t.id.toLowerCase())
         );
@@ -2608,9 +2730,17 @@ export function registerVideoEditorRoutes(
         for (const ov of manifest.brollClips) {
           if (
             ov.sourceKind !== 'upload' ||
-            ov.mediaKind === 'picture' ||
             hiddenTrackIds.has((ov.trackId ?? 'v2').toLowerCase())
           ) {
+            continue;
+          }
+          if (ov.mediaKind === 'picture') {
+            const imgIdx = typeof ov.imageFileIndex === 'number' ? ov.imageFileIndex : -1;
+            const imgFile = imgIdx >= 0 ? overlayImageFiles[imgIdx] : undefined;
+            if (!imgFile?.path || !fs.existsSync(imgFile.path)) continue;
+            const loopDur = Math.max(0.25, ov.durationSec + 0.5);
+            finalArgs.push('-loop', '1', '-t', loopDur.toFixed(3), '-i', imgFile.path);
+            resolvedOverlays.push({ clip: ov, inputIndex: nextInputIdx++ });
             continue;
           }
           const ovSrc =
@@ -2624,6 +2754,18 @@ export function registerVideoEditorRoutes(
         const activeGraph = transitionGraph.hasTransitions ? transitionGraph : plainConcatGraph!;
         let filterComplex = activeGraph.filterComplex;
         let videoMap = activeGraph.videoOutLabel;
+        let inlineAudioMap = activeGraph.audioOutLabel;
+
+        // If staggered V2/V3/P1 overlays extend past V1, pad the V1 base canvas with black
+        // (and pad inline A1 audio with silence) so multi-video staggered edits never clip early.
+        if (overlayTailPadSec > 0.05) {
+          filterComplex += `;${videoMap}tpad=stop_mode=add:stop_duration=${(overlayTailPadSec + 0.2).toFixed(3)}:color=black,trim=0:${finalTotalDur.toFixed(3)},setpts=PTS-STARTPTS[v_ext]`;
+          videoMap = '[v_ext]';
+          if (inlineAudioMap && spec.supportsAudio && !useReplacementAudio) {
+            filterComplex += `;${inlineAudioMap}apad,atrim=0:${finalTotalDur.toFixed(3)},asetpts=PTS-STARTPTS[a_ext]`;
+            inlineAudioMap = '[a_ext]';
+          }
+        }
 
         if (hasTimelineFxOrOverlays) {
           const fxGraph = buildFfmpegTimelineFxCompositeGraph({
@@ -2636,6 +2778,16 @@ export function registerVideoEditorRoutes(
             overlays: resolvedOverlays,
             gaussianBlurs: manifest.gaussianBlurs,
             colorWheels: manifest.colorWheels,
+            toneCurves: manifest.toneCurves,
+            chromaKey: manifest.chromaKey,
+            frameMask: manifest.frameMask,
+            stabilizeLens: manifest.stabilizeLens,
+            cinemaFrameOverlay: manifest.cinemaFrameOverlay,
+            titleClips: manifest.titleClips,
+            titleOverlay: manifest.titleOverlay,
+            captions: manifest.captions,
+            captionsBurnIn: manifest.captionsBurnIn,
+            fontFilePath: resolveSystemDrawtextFontPath(),
           });
           if (fxGraph.filterSteps.length > 0) {
             filterComplex += `;${fxGraph.filterSteps.join(';')}`;
@@ -2648,12 +2800,20 @@ export function registerVideoEditorRoutes(
           videoMap = '[gout]';
         }
 
+        let mappedAudioLabel: string | null = null;
+        if (useReplacementAudio && audioFile?.path && audioInputIdx >= 0) {
+          // Pad and trim Studio replacement audio to the exact video duration so shorter audio
+          // NEVER truncates the exported video.
+          filterComplex += `;[${audioInputIdx}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=0:${finalTotalDur.toFixed(3)},asetpts=PTS-STARTPTS[rep_aud]`;
+          mappedAudioLabel = '[rep_aud]';
+        } else if (inlineAudioMap && spec.supportsAudio) {
+          mappedAudioLabel = inlineAudioMap;
+        }
+
         finalArgs.push('-filter_complex', filterComplex, '-map', videoMap);
 
-        if (useReplacementAudio && audioFile?.path && audioInputIdx >= 0) {
-          finalArgs.push('-map', `${audioInputIdx}:a:0`, '-shortest');
-        } else if (activeGraph.audioOutLabel && spec.supportsAudio) {
-          finalArgs.push('-map', activeGraph.audioOutLabel);
+        if (mappedAudioLabel) {
+          finalArgs.push('-map', mappedAudioLabel);
         } else {
           finalArgs.push('-an');
         }
@@ -2776,13 +2936,75 @@ export function registerVideoEditorRoutes(
       }
     }
 
-    // Multi-track Audio Mix Pass (lossless `-c:v copy` video mux with A1 original + A2/A3+ added clips)
-    if (spec.supportsAudio && !useReplacementAudio) {
+    // Multi-track Audio Mix Pass (lossless `-c:v copy` video mux combining A1 original/studio
+    // + ALL A2/A3+ added/split audio clips + embedded audio from visible V2/V3+ overlay videos)
+    if (spec.supportsAudio) {
       const sanitizedExtraClips = sanitizeExportableAudioClips(
         manifest.rawAudioClips,
-        extraAudioFiles.length
+        extraAudioFiles.length,
+        64,
+        resolvedSources.length
       );
       const audioMixMode = sanitizeAudioMixMode(manifest.exportOptions.audioMixMode);
+
+      // Probe & collect embedded audio from visible uploaded V2/V3/V4+ overlay videos
+      const hiddenVisualTrackIds = new Set(
+        manifest.visualTracks.filter((t) => !t.visible).map((t) => t.id.toLowerCase())
+      );
+      const videoSourceAudioProbeCache = new Map<number, { hasAudio: boolean; durationSec: number }>();
+      const getVideoSourceAudioInfo = async (srcIdx: number) => {
+        if (videoSourceAudioProbeCache.has(srcIdx)) {
+          return videoSourceAudioProbeCache.get(srcIdx)!;
+        }
+        const src = resolvedSources[srcIdx];
+        if (!src?.path || !fs.existsSync(src.path)) {
+          const empty = { hasAudio: false, durationSec: 0 };
+          videoSourceAudioProbeCache.set(srcIdx, empty);
+          return empty;
+        }
+        const p =
+          srcIdx === 0
+            ? primaryProbe
+            : await probeMediaFile(ffprobeBin, src.path, src.originalname);
+        const info = { hasAudio: p.hasAudio, durationSec: p.durationSec };
+        videoSourceAudioProbeCache.set(srcIdx, info);
+        return info;
+      };
+
+      const overlayVideoAudioClips: ExportableAudioLayerClip[] = [];
+      for (const ov of manifest.brollClips) {
+        if (
+          ov.sourceKind !== 'upload' ||
+          ov.mediaKind === 'picture' ||
+          hiddenVisualTrackIds.has((ov.trackId ?? 'v2').toLowerCase())
+        ) {
+          continue;
+        }
+        const srcIdx = Math.min(Math.max(0, ov.fileIndex), resolvedSources.length - 1);
+        const info = await getVideoSourceAudioInfo(srcIdx);
+        if (!info.hasAudio) continue;
+        overlayVideoAudioClips.push({
+          id: `ov-aud-${ov.id}`,
+          trackId: (ov.trackId ?? 'v2').toLowerCase(),
+          audioFileIndex: -1,
+          sourceVideoIndex: srcIdx,
+          isOverlayVideoAudio: true,
+          startSec: Math.max(0, ov.startSec),
+          sourceOffsetSec: Math.max(0, ov.sourceOffsetSec ?? 0),
+          durationSec: Math.max(0.2, ov.durationSec),
+          sourceDurationSec: info.durationSec,
+          volumePct: 100,
+          fadeInSec: 0,
+          fadeOutSec: 0,
+          muted: false,
+        });
+      }
+
+      const combinedExtraAudioClips: ExportableAudioLayerClip[] = [
+        ...sanitizedExtraClips,
+        ...overlayVideoAudioClips,
+      ];
+
       const hasTrackMixAdjustments = manifest.audioTracks.some(
         (t) =>
           (t.kind === 'audio' || t.id.startsWith('a')) &&
@@ -2790,31 +3012,93 @@ export function registerVideoEditorRoutes(
       );
 
       if (
-        sanitizedExtraClips.length > 0 ||
+        combinedExtraAudioClips.length > 0 ||
         audioMixMode === 'added-only' ||
         hasTrackMixAdjustments
       ) {
         const encodedProbe = await probeMediaFile(ffprobeBin, outputPath, `output.${spec.extension}`);
         const mixPlan = resolveAudioTrackMixPlan({
-          audioClips: sanitizedExtraClips,
+          audioClips: combinedExtraAudioClips,
           tracks: manifest.audioTracks,
           audioMixMode,
           hasOriginalAudio: encodedProbe.hasAudio,
         });
 
+        // Probe every extraAudioFile once to verify audio presence & real duration
+        const extraFileProbeCache = new Map<number, { hasAudio: boolean; durationSec: number }>();
+        const getExtraAudioFileInfo = async (fileIdx: number) => {
+          if (extraFileProbeCache.has(fileIdx)) return extraFileProbeCache.get(fileIdx)!;
+          const f = extraAudioFiles[fileIdx];
+          if (!f?.path || !fs.existsSync(f.path)) {
+            const empty = { hasAudio: false, durationSec: 0 };
+            extraFileProbeCache.set(fileIdx, empty);
+            return empty;
+          }
+          const p = await probeMediaFile(ffprobeBin, f.path, f.originalname);
+          const info = { hasAudio: p.hasAudio, durationSec: p.durationSec };
+          extraFileProbeCache.set(fileIdx, info);
+          return info;
+        };
+
+        // Attach a DEDICATED `-i <path>` input per audible clip so split/cut clips sharing
+        // the same audio or video file NEVER collide or drop out in FFmpeg!
+        const mixInputArgs: string[] = ['-y', '-i', outputPath];
+        const extraInputIndexByClipIndex = new Map<number, number>();
+        const verifiedAudibleClips = [];
+        let nextInputIdx = 1;
+
+        for (const clip of mixPlan.audibleExtraClips) {
+          let clipPath: string | null = null;
+          let sourceDur: number | undefined = clip.sourceDurationSec;
+
+          if (clip.audioFileIndex >= 0 && extraAudioFiles[clip.audioFileIndex]?.path) {
+            const info = await getExtraAudioFileInfo(clip.audioFileIndex);
+            if (info.hasAudio) {
+              clipPath = extraAudioFiles[clip.audioFileIndex].path;
+              sourceDur = info.durationSec;
+            }
+          } else if (
+            typeof clip.sourceVideoIndex === 'number' &&
+            resolvedSources[clip.sourceVideoIndex]?.path
+          ) {
+            const info = await getVideoSourceAudioInfo(clip.sourceVideoIndex);
+            if (info.hasAudio) {
+              clipPath = resolvedSources[clip.sourceVideoIndex].path;
+              sourceDur = info.durationSec;
+            }
+          }
+
+          if (!clipPath || !fs.existsSync(clipPath)) continue;
+          const verifiedIdx = verifiedAudibleClips.length;
+          verifiedAudibleClips.push({
+            ...clip,
+            ...(sourceDur && sourceDur > 0.05 ? { sourceDurationSec: sourceDur } : {}),
+          });
+          mixInputArgs.push('-i', clipPath);
+          extraInputIndexByClipIndex.set(verifiedIdx, nextInputIdx++);
+        }
+
         const needsAudioMixPass =
-          mixPlan.audibleExtraClips.length > 0 ||
+          verifiedAudibleClips.length > 0 ||
           (encodedProbe.hasAudio &&
             (!mixPlan.includeOriginalAudio || Math.abs(mixPlan.originalTrackGain - 1) > 0.005));
 
         if (needsAudioMixPass) {
           if (isCancelled()) throw new Error('Export cancelled.');
+          const addedTrackCount = verifiedAudibleClips.filter((c) => !c.isOverlayVideoAudio).length;
+          const overlayAudioCount = verifiedAudibleClips.filter((c) => c.isOverlayVideoAudio).length;
+          const partsLabel: string[] = [];
+          if (mixPlan.includeOriginalAudio) partsLabel.push('A1 original');
+          if (addedTrackCount > 0) {
+            partsLabel.push(`${addedTrackCount} added audio clip${addedTrackCount === 1 ? '' : 's'}`);
+          }
+          if (overlayAudioCount > 0) {
+            partsLabel.push(`${overlayAudioCount} overlay video audio`);
+          }
           const mixLabel =
-            mixPlan.includeOriginalAudio && mixPlan.audibleExtraClips.length > 0
-              ? `Mixing original video audio + ${mixPlan.audibleExtraClips.length} added audio clip${mixPlan.audibleExtraClips.length === 1 ? '' : 's'}...`
-              : mixPlan.audibleExtraClips.length > 0
-                ? `Muxing ${mixPlan.audibleExtraClips.length} added audio clip${mixPlan.audibleExtraClips.length === 1 ? '' : 's'}...`
-                : 'Applying timeline audio track mix...';
+            partsLabel.length > 0
+              ? `Mixing ${partsLabel.join(' + ')}...`
+              : 'Applying timeline audio track mix...';
           updateJobTelemetry(job, {
             phase: 'muxing',
             progressPct: 95,
@@ -2823,26 +3107,13 @@ export function registerVideoEditorRoutes(
           });
           pushJobEvent(job, 'muxing', mixLabel);
 
-          const mixInputArgs: string[] = ['-y', '-i', outputPath];
-          const extraInputIndexByFileIndex = new Map<number, number>();
-          let nextInputIdx = 1;
-          for (const clip of mixPlan.audibleExtraClips) {
-            if (!extraInputIndexByFileIndex.has(clip.audioFileIndex)) {
-              const extraFile = extraAudioFiles[clip.audioFileIndex];
-              if (extraFile?.path && fs.existsSync(extraFile.path)) {
-                mixInputArgs.push('-i', extraFile.path);
-                extraInputIndexByFileIndex.set(clip.audioFileIndex, nextInputIdx++);
-              }
-            }
-          }
-
           const mixDurSec = Math.max(0.2, encodedProbe.durationSec || totalTimelineSec);
           const mixGraph = buildMultiTrackAudioMixFilterGraph({
             baseAudioStreamLabel: encodedProbe.hasAudio ? '[0:a:0]' : null,
             includeOriginalAudio: mixPlan.includeOriginalAudio,
             originalTrackGain: mixPlan.originalTrackGain,
-            extraClips: mixPlan.audibleExtraClips,
-            extraInputIndexByFileIndex,
+            extraClips: verifiedAudibleClips,
+            extraInputIndexByClipIndex,
             totalDurationSec: mixDurSec,
           });
 
@@ -2912,11 +3183,12 @@ export function registerVideoEditorRoutes(
       { name: 'videos', maxCount: 128 },
       { name: 'audio', maxCount: 1 },
       { name: 'extraAudio', maxCount: 64 },
+      { name: 'overlayImages', maxCount: 64 },
     ]),
     async (req: Request, res: Response) => {
       pruneVideoExportJobs();
       const manifest = sanitizeManifest(req.body?.manifest);
-      const { uploadedVideoFiles, audioFile, extraAudioFiles, resolvedSources } =
+      const { uploadedVideoFiles, audioFile, extraAudioFiles, overlayImageFiles, resolvedSources } =
         resolveRequestVideoSources(req, manifest);
 
       if (resolvedSources.length === 0) {
@@ -2925,6 +3197,9 @@ export function registerVideoEditorRoutes(
         }
         if (audioFile?.path) void fs.promises.unlink(audioFile.path).catch(() => undefined);
         for (const f of extraAudioFiles) {
+          void fs.promises.unlink(f.path).catch(() => undefined);
+        }
+        for (const f of overlayImageFiles) {
           void fs.promises.unlink(f.path).catch(() => undefined);
         }
         res.status(400).json({ error: 'No source video provided for Video Editor export.' });
@@ -2968,6 +3243,7 @@ export function registerVideoEditorRoutes(
         uploadedFiles: uploadedVideoFiles,
         audioFile,
         extraAudioFiles,
+        overlayImageFiles,
         activeProcs: new Set(),
         cancelled: false,
         cleaned: false,
@@ -3015,6 +3291,7 @@ export function registerVideoEditorRoutes(
         resolvedSources,
         audioFile,
         extraAudioFiles,
+        overlayImageFiles,
         workDir,
         job: jobRecord,
       })
@@ -3067,6 +3344,10 @@ export function registerVideoEditorRoutes(
             void fs.promises.unlink(f.path).catch(() => undefined);
           }
           jobRecord.extraAudioFiles = [];
+          for (const f of jobRecord.overlayImageFiles) {
+            void fs.promises.unlink(f.path).catch(() => undefined);
+          }
+          jobRecord.overlayImageFiles = [];
         })
         .catch((err) => {
           if (jobRecord.cancelled) {
@@ -3222,10 +3503,11 @@ export function registerVideoEditorRoutes(
       { name: 'videos', maxCount: 128 },
       { name: 'audio', maxCount: 1 },
       { name: 'extraAudio', maxCount: 64 },
+      { name: 'overlayImages', maxCount: 64 },
     ]),
     async (req: Request, res: Response) => {
       const manifest = sanitizeManifest(req.body?.manifest);
-      const { uploadedVideoFiles, audioFile, extraAudioFiles, resolvedSources } =
+      const { uploadedVideoFiles, audioFile, extraAudioFiles, overlayImageFiles, resolvedSources } =
         resolveRequestVideoSources(req, manifest);
 
       if (resolvedSources.length === 0) {
@@ -3234,6 +3516,9 @@ export function registerVideoEditorRoutes(
         }
         if (audioFile?.path) void fs.promises.unlink(audioFile.path).catch(() => undefined);
         for (const f of extraAudioFiles) {
+          void fs.promises.unlink(f.path).catch(() => undefined);
+        }
+        for (const f of overlayImageFiles) {
           void fs.promises.unlink(f.path).catch(() => undefined);
         }
         res.status(400).json({ error: 'No source video provided for Video Editor export.' });
@@ -3251,6 +3536,9 @@ export function registerVideoEditorRoutes(
         for (const f of extraAudioFiles) {
           void fs.promises.unlink(f.path).catch(() => undefined);
         }
+        for (const f of overlayImageFiles) {
+          void fs.promises.unlink(f.path).catch(() => undefined);
+        }
         void fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => undefined);
       };
 
@@ -3260,6 +3548,7 @@ export function registerVideoEditorRoutes(
           resolvedSources,
           audioFile,
           extraAudioFiles,
+          overlayImageFiles,
           workDir,
           job: null,
         });

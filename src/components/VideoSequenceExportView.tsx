@@ -76,6 +76,10 @@ import {
   SMART_VIDEO_DELIVERY_PRESETS,
   solveBitrateForTargetSize,
 } from '../utils/exportOptimizer';
+import {
+  attachPictureOverlaysToFormData,
+  attachTimelineAudioClipsToFormData,
+} from '../utils/videoExportMediaCollector';
 
 async function probeLocalVideoFile(file: File): Promise<{
   durationSec: number;
@@ -240,6 +244,21 @@ export function VideoSequenceExportView({
     );
     setAudioMixMode(job.exportOptions.audioMixMode ?? 'mix');
   }, [job?.id]);
+
+  // Keep Audio Mix Mode and Studio Audio replacement live-synced when edited inside Video Editor
+  useEffect(() => {
+    if (!job) return;
+    if (job.exportOptions.audioMixMode) {
+      setAudioMixMode(job.exportOptions.audioMixMode);
+    }
+  }, [job?.exportOptions.audioMixMode]);
+
+  useEffect(() => {
+    if (!job) return;
+    setReplaceWithStudioAudio(
+      Boolean(job.exportOptions.replaceWithStudioAudio && (job.studioAudioBlob || studioAudioBlob))
+    );
+  }, [job?.exportOptions.replaceWithStudioAudio, job?.studioAudioBlob, studioAudioBlob]);
 
   useEffect(() => {
     return () => {
@@ -484,70 +503,23 @@ export function VideoSequenceExportView({
     setRenderQueue((prev) => bundle.reduce((acc, item) => enqueueRenderQueueItem(acc, item), prev));
   };
 
-  const appendTimelineExtraAudioToFormData = useCallback(
-    (formData: FormData, effectiveStudioAudio: Blob | null) => {
-      const serializedAudioClips: Array<{
-        id: string;
-        trackId: string;
-        audioFileIndex: number;
-        startSec: number;
-        sourceOffsetSec: number;
-        durationSec: number;
-        volumePct: number;
-        fadeInSec: number;
-        fadeOutSec: number;
-        muted: boolean;
-      }> = [];
-      if (!job?.audioClips || job.audioClips.length === 0) {
-        return serializedAudioClips;
-      }
-      const assetMap = new Map(
-        (job.audioAssets ?? []).map((asset) => [asset.id, asset])
-      );
-      const uploadedKeyToIndex = new Map<string, number>();
-      let nextExtraAudioIndex = 0;
-
-      for (const clip of job.audioClips) {
-        let key: string | null = null;
-        let payload: Blob | null = null;
-        let uploadName = `${clip.name || 'audio-track'}.wav`;
-
-        if (clip.audioAssetId && assetMap.has(clip.audioAssetId)) {
-          const matched = assetMap.get(clip.audioAssetId)!;
-          if (matched.file) {
-            key = `asset:${matched.id}`;
-            payload = matched.file;
-            uploadName = matched.file.name || matched.name || uploadName;
-          }
-        } else if (clip.sourceKind === 'studio' && effectiveStudioAudio) {
-          key = 'studio:master';
-          payload = effectiveStudioAudio;
-          uploadName = 'studio-track.wav';
-        }
-
-        if (!key || !payload) continue;
-        let audioFileIndex = uploadedKeyToIndex.get(key);
-        if (audioFileIndex === undefined) {
-          audioFileIndex = nextExtraAudioIndex++;
-          uploadedKeyToIndex.set(key, audioFileIndex);
-          formData.append('extraAudio', payload, uploadName);
-        }
-
-        serializedAudioClips.push({
-          id: clip.id,
-          trackId: clip.trackId,
-          audioFileIndex,
-          startSec: clip.startSec,
-          sourceOffsetSec: clip.sourceOffsetSec ?? 0,
-          durationSec: clip.durationSec,
-          volumePct: clip.volumePct,
-          fadeInSec: clip.fadeInSec ?? 0,
-          fadeOutSec: clip.fadeOutSec ?? 0,
-          muted: Boolean(clip.muted),
-        });
-      }
-
-      return serializedAudioClips;
+  const attachFullTimelineLayersToFormData = useCallback(
+    async (formData: FormData, effectiveStudioAudio: Blob | null) => {
+      const [{ serializedAudioClips }, { serializedBrollClips }] = await Promise.all([
+        attachTimelineAudioClipsToFormData({
+          formData,
+          audioClips: job?.audioClips ?? [],
+          audioAssets: job?.audioAssets ?? [],
+          videoAssets: job?.assets ?? [],
+          studioAudioBlob: effectiveStudioAudio,
+        }),
+        attachPictureOverlaysToFormData({
+          formData,
+          brollClips: job?.brollClips ?? [],
+          pictureAssets: job?.pictureAssets ?? [],
+        }),
+      ]);
+      return { serializedAudioClips, serializedBrollClips };
     },
     [job]
   );
@@ -601,15 +573,27 @@ export function VideoSequenceExportView({
     if (item.replaceWithStudioAudio && effectiveStudioAudio) {
       formData.append('audio', effectiveStudioAudio, 'studio-master-audio.wav');
     }
-    const serializedAudioClips = appendTimelineExtraAudioToFormData(formData, effectiveStudioAudio);
+    const { serializedAudioClips, serializedBrollClips } = await attachFullTimelineLayersToFormData(
+      formData,
+      effectiveStudioAudio
+    );
 
     const itemSlug = `${safeSlug}-${item.orientation.replace(':', 'x')}-${item.resolutionId}`;
     const manifest = {
       clips: exportClips,
       mediaIds,
-      brollClips: job.brollClips ?? [],
+      brollClips: serializedBrollClips,
       gaussianBlurs: job.gaussianBlurs ?? [],
       colorWheels: job.colorWheels,
+      toneCurves: job.toneCurves,
+      chromaKey: job.chromaKey,
+      frameMask: job.frameMask,
+      stabilizeLens: job.stabilizeLens,
+      cinemaFrameOverlay: job.cinemaFrameOverlay,
+      titleClips: job.titleClips ?? [],
+      titleOverlay: job.titleOverlay,
+      captions: job.captions ?? [],
+      captionsBurnIn: Boolean(job.captionsBurnIn),
       audioClips: serializedAudioClips,
       tracks: (job.tracks ?? []).map((t) => ({
         id: t.id,
@@ -817,14 +801,26 @@ export function VideoSequenceExportView({
       if (replaceWithStudioAudio && effectiveStudioAudio) {
         formData.append('audio', effectiveStudioAudio, 'studio-master-audio.wav');
       }
-      const serializedAudioClips = appendTimelineExtraAudioToFormData(formData, effectiveStudioAudio);
+      const { serializedAudioClips, serializedBrollClips } = await attachFullTimelineLayersToFormData(
+        formData,
+        effectiveStudioAudio
+      );
 
       const manifest = {
         clips: exportClips,
         mediaIds,
-        brollClips: job.brollClips ?? [],
+        brollClips: serializedBrollClips,
         gaussianBlurs: job.gaussianBlurs ?? [],
         colorWheels: job.colorWheels,
+        toneCurves: job.toneCurves,
+        chromaKey: job.chromaKey,
+        frameMask: job.frameMask,
+        stabilizeLens: job.stabilizeLens,
+        cinemaFrameOverlay: job.cinemaFrameOverlay,
+        titleClips: job.titleClips ?? [],
+        titleOverlay: job.titleOverlay,
+        captions: job.captions ?? [],
+        captionsBurnIn: Boolean(job.captionsBurnIn),
         audioClips: serializedAudioClips,
         tracks: (job.tracks ?? []).map((t) => ({
           id: t.id,
@@ -1049,7 +1045,9 @@ export function VideoSequenceExportView({
                     ? `${summary.zeroCopySourceCount} Zero-Copy`
                     : 'Direct File'}
                 </span>
-                {(summary.activeFxCount > 0 || summary.activeOverlayCount > 0) && (
+                {(summary.activeFxCount > 0 ||
+                  summary.activeOverlayCount > 0 ||
+                  summary.addedAudioClipCount > 0) && (
                   <>
                     <span className="text-[#4a5468]">·</span>
                     <span
@@ -1057,10 +1055,13 @@ export function VideoSequenceExportView({
                       className="text-indigo-300"
                     >
                       {[
-                        summary.activeFxCount > 0 ? `${summary.activeFxCount} FX` : '',
+                        summary.addedAudioClipCount > 0
+                          ? `${summary.addedAudioClipCount} Audio`
+                          : '',
                         summary.activeOverlayCount > 0
                           ? `${summary.activeOverlayCount} Overlay${summary.activeOverlayCount === 1 ? '' : 's'}`
                           : '',
+                        summary.activeFxCount > 0 ? `${summary.activeFxCount} FX` : '',
                       ]
                         .filter(Boolean)
                         .join(' · ')}

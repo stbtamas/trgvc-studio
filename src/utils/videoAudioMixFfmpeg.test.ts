@@ -187,3 +187,68 @@ test('buildMultiTrackAudioMixFilterGraph supports added audio on silent video (n
   assert.equal(graph.audioOutLabel, '[amix_final]');
   assert.ok(!graph.filterParts.join(';').includes('amix='), 'Single audible track skips amix cleanly');
 });
+
+test('buildMultiTrackAudioMixFilterGraph uses dedicated per-clip FFmpeg inputs for split audio pieces + V2 overlay video audio', () => {
+  const clips = sanitizeExportableAudioClips(
+    [
+      // Two split pieces from the same added audio file (audioFileIndex 0)
+      { id: 'split-a', trackId: 'a2', audioFileIndex: 0, startSec: 0.5, sourceOffsetSec: 2.0, durationSec: 2.0, volumePct: 100 },
+      { id: 'split-b', trackId: 'a2', audioFileIndex: 0, startSec: 4.0, sourceOffsetSec: 8.0, durationSec: 2.0, volumePct: 90 },
+      // Video dragged onto A3 audio lane via zero-copy sourceVideoIndex
+      { id: 'vid-on-a3', trackId: 'a3', audioFileIndex: -1, sourceVideoIndex: 1, startSec: 1.0, sourceOffsetSec: 0, durationSec: 3.0, volumePct: 80 },
+      // Embedded V2 overlay video audio
+      { id: 'v2-audio', trackId: 'v2', audioFileIndex: -1, sourceVideoIndex: 1, isOverlayVideoAudio: true, startSec: 1.5, sourceOffsetSec: 0.5, durationSec: 2.5, volumePct: 100 },
+    ],
+    1,
+    64,
+    2
+  );
+  assert.equal(clips.length, 4);
+
+  // Mix mode includes A1 + both split A2 pieces + A3 video-on-audio + V2 overlay audio
+  const mixPlan = resolveAudioTrackMixPlan({
+    audioClips: clips,
+    tracks: [
+      { id: 'a1', kind: 'audio', muted: false, solo: false, volumePct: 100 },
+      { id: 'a2', kind: 'audio', muted: false, solo: false, volumePct: 100 },
+      { id: 'a3', kind: 'audio', muted: false, solo: false, volumePct: 100 },
+      { id: 'v2', kind: 'video', muted: false, solo: false, volumePct: 100 },
+    ],
+    audioMixMode: 'mix',
+    hasOriginalAudio: true,
+  });
+  assert.equal(mixPlan.audibleExtraClips.length, 4);
+
+  // Added-only mode excludes A1 AND excludes V2 overlay video audio, keeping A2 split pieces + A3
+  const addedOnlyPlan = resolveAudioTrackMixPlan({
+    audioClips: clips,
+    tracks: [],
+    audioMixMode: 'added-only',
+    hasOriginalAudio: true,
+  });
+  assert.equal(addedOnlyPlan.includeOriginalAudio, false);
+  assert.equal(addedOnlyPlan.audibleExtraClips.length, 3);
+
+  // Dedicated input map assigns unique FFmpeg input indices (1, 2, 3, 4) to each clip
+  const perClipMap = new Map<number, number>([
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 4],
+  ]);
+  const graph = buildMultiTrackAudioMixFilterGraph({
+    baseAudioStreamLabel: '[0:a:0]',
+    includeOriginalAudio: true,
+    extraClips: mixPlan.audibleExtraClips,
+    extraInputIndexByClipIndex: perClipMap,
+    totalDurationSec: 8,
+  });
+  const fc = graph.filterParts.join(';');
+  assert.equal(graph.usedExtraClipCount, 4);
+  assert.ok(fc.includes('[1:a:0]atrim=start=2.000:duration=2.000'));
+  assert.ok(fc.includes('[2:a:0]atrim=start=8.000:duration=2.000'));
+  assert.ok(fc.includes('[3:a:0]atrim=start=0.000:duration=3.000'));
+  assert.ok(fc.includes('[4:a:0]atrim=start=0.500:duration=2.500'));
+  assert.ok(fc.includes('amix=inputs=5:duration=longest:dropout_transition=0:normalize=0'));
+});
+

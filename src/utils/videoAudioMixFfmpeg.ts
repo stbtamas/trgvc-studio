@@ -14,9 +14,15 @@ export interface ExportableAudioLayerClip {
   id: string;
   trackId: string;
   audioFileIndex: number;
+  /** Optional index into server resolvedSources when sourcing audio from a video file (e.g. V2/V3 overlay or video dropped on audio lane) */
+  sourceVideoIndex?: number;
+  /** True when this clip represents embedded audio from an overlay video track (V2/V3/V4+) */
+  isOverlayVideoAudio?: boolean;
   startSec: number;
   sourceOffsetSec: number;
   durationSec: number;
+  /** Optional probed source media duration to safely clamp atrim start */
+  sourceDurationSec?: number;
   volumePct: number;
   fadeInSec: number;
   fadeOutSec: number;
@@ -58,15 +64,27 @@ function clampFinite(value: unknown, min: number, max: number, fallback: number)
 export function sanitizeExportableAudioClips(
   rawClips: unknown,
   availableFileCount: number,
-  maxClips = 64
+  maxClips = 64,
+  availableVideoSourceCount = 0
 ): ExportableAudioLayerClip[] {
-  if (!Array.isArray(rawClips) || availableFileCount <= 0) return [];
+  if (!Array.isArray(rawClips)) return [];
   const out: ExportableAudioLayerClip[] = [];
   for (let i = 0; i < rawClips.length && out.length < maxClips; i += 1) {
     const raw = rawClips[i] as Record<string, unknown> | null | undefined;
     if (!raw || typeof raw !== 'object') continue;
     const rawFileIdx = Math.floor(Number(raw.audioFileIndex ?? raw.fileIndex ?? -1));
-    if (!Number.isFinite(rawFileIdx) || rawFileIdx < 0 || rawFileIdx >= availableFileCount) {
+    const rawVideoIdx =
+      raw.sourceVideoIndex !== undefined && raw.sourceVideoIndex !== null
+        ? Math.floor(Number(raw.sourceVideoIndex))
+        : -1;
+    const hasValidExtraFile =
+      availableFileCount > 0 && Number.isFinite(rawFileIdx) && rawFileIdx >= 0 && rawFileIdx < availableFileCount;
+    const hasValidVideoSource =
+      availableVideoSourceCount > 0 &&
+      Number.isFinite(rawVideoIdx) &&
+      rawVideoIdx >= 0 &&
+      rawVideoIdx < availableVideoSourceCount;
+    if (!hasValidExtraFile && !hasValidVideoSource) {
       continue;
     }
     const durationSec = clampFinite(raw.durationSec, 0.1, 36000, 0);
@@ -78,13 +96,15 @@ export function sanitizeExportableAudioClips(
     const fadeInSec = clampFinite(raw.fadeInSec, 0, maxFade, 0);
     const fadeOutSec = clampFinite(raw.fadeOutSec, 0, maxFade, 0);
     const trackId =
-      typeof raw.trackId === 'string' && /^a\d+$/i.test(raw.trackId)
+      typeof raw.trackId === 'string' && /^[av]\d+$/i.test(raw.trackId)
         ? raw.trackId.toLowerCase()
         : 'a2';
     out.push({
       id: typeof raw.id === 'string' && raw.id.length <= 80 ? raw.id : `ac-${i + 1}`,
       trackId,
-      audioFileIndex: rawFileIdx,
+      audioFileIndex: hasValidExtraFile ? rawFileIdx : -1,
+      ...(hasValidVideoSource ? { sourceVideoIndex: rawVideoIdx } : {}),
+      ...(raw.isOverlayVideoAudio ? { isOverlayVideoAudio: true } : {}),
       startSec: Number(startSec.toFixed(3)),
       sourceOffsetSec: Number(sourceOffsetSec.toFixed(3)),
       durationSec: Number(durationSec.toFixed(3)),
@@ -126,16 +146,16 @@ export function resolveAudioTrackMixPlan(input: {
   hasOriginalAudio: boolean;
 }): ResolvedAudioTrackMixPlan {
   const mode = sanitizeAudioMixMode(input.audioMixMode);
+  const allTrackMap = new Map<string, ExportableTimelineTrack>();
+  for (const t of input.tracks) {
+    allTrackMap.set(t.id.toLowerCase(), t);
+  }
   const audioTracks = input.tracks.filter(
     (t) => t.kind === 'audio' || t.id.startsWith('a')
   );
-  const trackMap = new Map<string, ExportableTimelineTrack>();
-  for (const t of audioTracks) {
-    trackMap.set(t.id.toLowerCase(), t);
-  }
   const anyAudioTrackSolo = audioTracks.some((t) => Boolean(t.solo));
 
-  const a1Track = trackMap.get('a1');
+  const a1Track = allTrackMap.get('a1');
   const a1MutedByState = Boolean(a1Track?.muted) || (anyAudioTrackSolo && !a1Track?.solo);
   const originalTrackGain = Number(
     (clampFinite(a1Track?.volumePct, 0, 200, 100) / 100).toFixed(3)
@@ -147,21 +167,34 @@ export function resolveAudioTrackMixPlan(input: {
     originalTrackGain > 0.001;
 
   const audibleExtraClips: ResolvedAudibleAudioClip[] = [];
-  if (mode !== 'original-only') {
-    for (const clip of input.audioClips) {
-      if (clip.muted || clip.durationSec < 0.1 || clip.volumePct <= 0) continue;
-      const track = trackMap.get(clip.trackId.toLowerCase());
-      const trackMuted = Boolean(track?.muted) || (anyAudioTrackSolo && !track?.solo);
-      if (trackMuted) continue;
-      const trackVol = clampFinite(track?.volumePct, 0, 200, 100) / 100;
+  for (const clip of input.audioClips) {
+    if (clip.muted || clip.durationSec < 0.1 || clip.volumePct <= 0) continue;
+
+    if (clip.isOverlayVideoAudio) {
+      // Embedded audio from V2/V3/V4+ overlay videos follows original-video audio rules
+      if (mode === 'added-only') continue;
+      const vTrack = allTrackMap.get(clip.trackId.toLowerCase());
+      if (vTrack?.muted || anyAudioTrackSolo) continue;
+      const trackVol = clampFinite(vTrack?.volumePct, 0, 200, 100) / 100;
       const clipVol = clampFinite(clip.volumePct, 0, 200, 100) / 100;
       const effectiveGain = Number(Math.max(0, Math.min(4, trackVol * clipVol)).toFixed(3));
       if (effectiveGain <= 0.001) continue;
-      audibleExtraClips.push({
-        ...clip,
-        effectiveGain,
-      });
+      audibleExtraClips.push({ ...clip, effectiveGain });
+      continue;
     }
+
+    if (mode === 'original-only') continue;
+    const track = allTrackMap.get(clip.trackId.toLowerCase());
+    const trackMuted = Boolean(track?.muted) || (anyAudioTrackSolo && !track?.solo);
+    if (trackMuted) continue;
+    const trackVol = clampFinite(track?.volumePct, 0, 200, 100) / 100;
+    const clipVol = clampFinite(clip.volumePct, 0, 200, 100) / 100;
+    const effectiveGain = Number(Math.max(0, Math.min(4, trackVol * clipVol)).toFixed(3));
+    if (effectiveGain <= 0.001) continue;
+    audibleExtraClips.push({
+      ...clip,
+      effectiveGain,
+    });
   }
 
   return {
@@ -182,7 +215,8 @@ export interface MultiTrackAudioMixGraphResult {
 /**
  * Builds a deterministic, injection-safe FFmpeg filtergraph snippet that mixes
  * optional base/original video audio (`baseAudioStreamLabel`, e.g. `[0:a:0]` or `[aout]`)
- * with 0..N trimmed, faded, timeline-positioned extra audio clips (`extraAudioInputIndexMap`).
+ * with 0..N trimmed, faded, timeline-positioned extra audio clips (`extraInputIndexByClipIndex`
+ * or `extraInputIndexByFileIndex`).
  *
  * Every parameter is strictly numeric (formatted via `.toFixed` / `Math.round`),
  * never interpolating user strings into FFmpeg filter expressions.
@@ -192,8 +226,10 @@ export function buildMultiTrackAudioMixFilterGraph(input: {
   includeOriginalAudio: boolean;
   originalTrackGain?: number;
   extraClips: readonly ResolvedAudibleAudioClip[];
-  /** Maps clip.audioFileIndex -> actual FFmpeg `-i` input index */
-  extraInputIndexByFileIndex: ReadonlyMap<number, number>;
+  /** Preferred: maps extraClips array index -> dedicated FFmpeg `-i` input index (zero stream-reuse issues on split clips) */
+  extraInputIndexByClipIndex?: ReadonlyMap<number, number>;
+  /** Legacy fallback: maps clip.audioFileIndex -> FFmpeg `-i` input index */
+  extraInputIndexByFileIndex?: ReadonlyMap<number, number>;
   totalDurationSec: number;
   masterFadeInSec?: number;
   masterFadeOutSec?: number;
@@ -226,14 +262,23 @@ export function buildMultiTrackAudioMixFilterGraph(input: {
   let usedExtraClipCount = 0;
   for (let i = 0; i < input.extraClips.length; i += 1) {
     const clip = input.extraClips[i];
-    const ffmpegInputIdx = input.extraInputIndexByFileIndex.get(clip.audioFileIndex);
+    const ffmpegInputIdx =
+      input.extraInputIndexByClipIndex?.get(i) ??
+      input.extraInputIndexByFileIndex?.get(clip.audioFileIndex);
     if (ffmpegInputIdx === undefined) continue;
     // Skip clips that start completely past the video end
     if (clip.startSec >= totalDur - 0.02) continue;
 
     const remainingTimelineDur = Math.max(0.05, totalDur - clip.startSec);
-    const effectiveClipDur = Number(Math.min(clip.durationSec, remainingTimelineDur).toFixed(3));
-    const trimStart = Number(Math.max(0, clip.sourceOffsetSec).toFixed(3));
+    let trimStart = Number(Math.max(0, clip.sourceOffsetSec).toFixed(3));
+    let maxAvailSrcDur = clip.durationSec;
+    if (typeof clip.sourceDurationSec === 'number' && Number.isFinite(clip.sourceDurationSec) && clip.sourceDurationSec > 0.05) {
+      if (trimStart >= clip.sourceDurationSec - 0.05) {
+        trimStart = 0;
+      }
+      maxAvailSrcDur = Math.max(0.05, Math.min(clip.durationSec, clip.sourceDurationSec - trimStart));
+    }
+    const effectiveClipDur = Number(Math.max(0.05, Math.min(maxAvailSrcDur, remainingTimelineDur)).toFixed(3));
     const delayMs = Math.max(0, Math.round(clip.startSec * 1000));
 
     const chain: string[] = [

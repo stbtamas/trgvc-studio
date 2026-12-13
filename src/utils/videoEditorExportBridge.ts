@@ -1,20 +1,37 @@
 import {
   computeTimelineTotalDurationSec,
   VIDEO_TRANSITION_PRESETS,
-  type VideoClipItem,
-  type VideoColorGradeSettings,
-  type VideoEditorExportOptions,
-  type VideoEditorFormatId,
-  type VideoTransformSettings,
+} from './videoEditorPro200';
+import type {
+  VideoClipItem,
+  VideoColorGradeSettings,
+  VideoEditorExportOptions,
+  VideoEditorFormatId,
+  VideoTitleOverlaySettings,
+  VideoTransformSettings,
 } from './videoEditorPro200';
 import type {
   AudioTrackClip,
   BrollOverlayClip,
   GaussianBlurClip,
   TimelineTrackState,
+  TitleTrackClip,
 } from './videoTimelinePro';
-import type { VideoColorWheelsState } from './videoNleProSuite';
+import type {
+  CaptionVisualStyleId,
+  VideoCaptionCue,
+  VideoColorWheelsState,
+} from './videoNleProSuite';
 import { isColorWheelsModified } from './videoNleProSuite';
+import type { VideoToneCurvesState } from './videoNleStudioPlus';
+import type {
+  VideoChromaKeySettings,
+  VideoFrameMaskSettings,
+} from './videoProTools';
+import type {
+  CinemaFrameOverlaySettings,
+  StabilizeLensSettings,
+} from './videoNleWave3';
 import { STUDIO_VIDEO_TRANSITIONS } from './videoTransitionsEngine';
 import type { ExportResolutionId, ExportVideoFormatId } from '../types';
 
@@ -22,7 +39,15 @@ export interface VideoEditorExportAudioAssetRef {
   id: string;
   name: string;
   file: File | null;
+  previewUrl?: string;
   durationSec: number;
+}
+
+export interface VideoEditorExportPictureAssetRef {
+  id: string;
+  name: string;
+  file: File | null;
+  previewUrl?: string;
 }
 
 export interface VideoEditorExportAssetRef {
@@ -50,8 +75,19 @@ export interface VideoEditorExportJob {
   tracks?: readonly TimelineTrackState[];
   brollClips?: BrollOverlayClip[];
   brollClipsCount?: number;
+  pictureAssets?: VideoEditorExportPictureAssetRef[];
   gaussianBlurs?: GaussianBlurClip[];
   colorWheels?: VideoColorWheelsState;
+  toneCurves?: VideoToneCurvesState;
+  chromaKey?: VideoChromaKeySettings;
+  frameMask?: VideoFrameMaskSettings;
+  stabilizeLens?: StabilizeLensSettings;
+  cinemaFrameOverlay?: CinemaFrameOverlaySettings;
+  titleClips?: TitleTrackClip[];
+  titleOverlay?: VideoTitleOverlaySettings;
+  captions?: VideoCaptionCue[];
+  captionStyle?: CaptionVisualStyleId;
+  captionsBurnIn?: boolean;
   audioClips?: AudioTrackClip[];
   audioAssets?: VideoEditorExportAudioAssetRef[];
   audioClipsCount?: number;
@@ -84,6 +120,21 @@ export interface VideoSequenceExportSummary {
   sourceSizeBytes: number;
   zeroCopySourceCount: number;
   hasZeroCopySources: boolean;
+}
+
+function isToneCurvesActive(tc?: VideoToneCurvesState): boolean {
+  if (!tc) return false;
+  const check = (p: { blacks: number; mids: number; whites: number }) =>
+    Math.abs(p.blacks) > 0.5 || Math.abs(p.mids) > 0.5 || Math.abs(p.whites) > 0.5;
+  return (
+    check(tc.rgb) ||
+    check(tc.red) ||
+    check(tc.green) ||
+    check(tc.blue) ||
+    Math.abs(tc.skinWarmth) > 0.5 ||
+    Math.abs(tc.shadowTint) > 0.5 ||
+    Math.abs(tc.clarity) > 0.5
+  );
 }
 
 export function summarizeVideoSequenceForExportModal(
@@ -131,9 +182,18 @@ export function summarizeVideoSequenceForExportModal(
   }
   const transitionNames = job.transitionNames ?? computedTransitionNames;
   const transitionCount = job.transitionCount ?? transitionNames.length;
+  const hiddenTrackIds = new Set(tracks.filter((t) => t.visible === false).map((t) => t.id.toLowerCase()));
+  let maxVisibleOverlayEndSec = 0;
+  for (const ov of job.brollClips ?? []) {
+    if (hiddenTrackIds.has((ov.trackId ?? 'v2').toLowerCase())) continue;
+    maxVisibleOverlayEndSec = Math.max(
+      maxVisibleOverlayEndSec,
+      Math.max(0, ov.startSec || 0) + Math.max(0.2, ov.durationSec || 0)
+    );
+  }
   const totalDurationSec = Math.max(
     0.5,
-    job.totalDurationSec ?? computeTimelineTotalDurationSec(job.clips)
+    job.totalDurationSec ?? Math.max(computeTimelineTotalDurationSec(job.clips), maxVisibleOverlayEndSec)
   );
 
   const parts: string[] = [];
@@ -151,7 +211,35 @@ export function summarizeVideoSequenceForExportModal(
     return acc + (c.vfxId && c.vfxId !== 'vfx-none' ? 1 : 0);
   }, 0);
   const wheelFxCount = job.colorWheels && isColorWheelsModified(job.colorWheels) ? 1 : 0;
-  const activeFxCount = enabledGaussCount + clipVfxCount + wheelFxCount;
+  const curvesFxCount = isToneCurvesActive(job.toneCurves) ? 1 : 0;
+  const chromaFxCount = job.chromaKey?.enabled ? 1 : 0;
+  const maskFxCount =
+    job.frameMask && (job.frameMask.shape !== 'none' || job.frameMask.opacityPct < 99.5) ? 1 : 0;
+  const stabFxCount =
+    job.stabilizeLens && Math.abs(job.stabilizeLens.horizonTiltDeg) > 0.1 ? 1 : 0;
+  const matteFxCount =
+    job.cinemaFrameOverlay &&
+    (job.cinemaFrameOverlay.matteRatio !== 'none' ||
+      (job.cinemaFrameOverlay.watermarkEnabled && job.cinemaFrameOverlay.watermarkText.trim().length > 0))
+      ? 1
+      : 0;
+  const titleFxCount =
+    (job.titleClips ?? []).filter((t) => !t.hidden && (t.headline.trim() || t.subtitle.trim())).length +
+    (job.titleOverlay?.enabled && (job.titleOverlay.headline.trim() || job.titleOverlay.subtitle.trim()) ? 1 : 0);
+  const captionFxCount =
+    job.captionsBurnIn && (job.captions ?? []).some((c) => c.text.trim().length > 0) ? 1 : 0;
+
+  const activeFxCount =
+    enabledGaussCount +
+    clipVfxCount +
+    wheelFxCount +
+    curvesFxCount +
+    chromaFxCount +
+    maskFxCount +
+    stabFxCount +
+    matteFxCount +
+    titleFxCount +
+    captionFxCount;
 
   return {
     sequenceName: job.sequenceName || job.studioTrackTitle || 'Sequence 01',

@@ -5035,10 +5035,16 @@ export default function App() {
                     onClose={() => setShowHomeLauncher(true)}
                     studioAudioBlob={audioBlob}
                     studioTrackTitle={config.trackTitle}
-                    onSyncActiveSequenceJob={setActiveVideoSequenceJob}
+                    onSyncActiveSequenceJob={(nextJob) => {
+                      setActiveVideoSequenceJob(nextJob);
+                      setPendingVideoExportJob((prev) =>
+                        prev && prev.id.startsWith('direct-video-') ? prev : null
+                      );
+                    }}
                     onSendToExportMediaStudio={(job) => {
                       lastEditingSectionRef.current = 'video';
                       setPhotoStudioStill(null);
+                      setActiveVideoSequenceJob(job);
                       setPendingVideoExportJob(job);
                       setActiveSection('export');
                     }}
