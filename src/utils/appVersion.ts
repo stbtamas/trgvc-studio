@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.3';
+export const APP_VERSION = '2.3.4';
 export const DEFAULT_GITHUB_REPO = 'stbtamas/trgvc-studio';
 
 export interface ChangelogSection {
@@ -750,6 +750,32 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.3.4',
+    date: '2026-12-14',
+    title: 'TRGVC Studio v2.3.4 — Redesigned Categorized Visualizer, Opening Flash Guard, Intro/Outro Fades, 3 New Templates & Music Progress Bar',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Added',
+        items: [
+          'Redesigned Categorized Visualizer Workspace (6 Clean Categories + Live Quick Search): Rebuilt the Visualizer Inspector into 6 clear categories (Templates, Stage, Effects, Audio, Lyrics, Presets) with a clean hairline-divided layout, zero cluttered cards-within-cards, and an instant Quick Search bar that filters both templates and controls.',
+          'Categorized 21-Template Browser & 3 New Modern Studio Visualizers: Organized all visualizers into All, Circular, Spectrum, Waves, and 3D tabs and added 3 new studio templates — Mirror Horizon (symmetric mirrored frequency reflection), Liquid Halo (luminous breathing double-ring aura), and Broadcast VU (segmented LED studio meter).',
+          'Opening Flash Guard, Smooth Video Intro/Outro Fades & 1-Click Clean Look: Added Opening Flash Guard (ON by default) to eliminate the harsh frame-0 flash/glow burst on every visualizer video, smooth Video Intro Fade-In (0–4s) and Outro Fade-Out (0–5s) rendered across live preview and all export pipelines, plus a 1-click Apply Clean Look (No Flash / No Bloom) button.',
+          'Built-in Music Progress Bar Overlay (Live & Exported): Added Minimal Line, Glow Pill, and Timecode progress bar overlays with top/bottom placement and optional timecodes rendered directly on the canvas in both live preview and exported videos.',
+        ],
+      },
+      {
+        heading: 'Fixed',
+        items: [
+          'Eliminated Frame-0 Opening Flash & Glow Burst on Visualizer Videos: Fixed beat detector frame-0 BPM latch and un-warmed transient kick spikes at t=0.00s, and smoothly attenuated opening ambient center glow, beat pulse, bloom, and strobe energy across the first 0.75s.',
+          'Streamlined Stage Preview Header & Controls: Simplified the Stage Preview header and unified button styling so the visualizer canvas stays clean, spacious, and distraction-free.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Complete Visualizer redesign and polish: reorganized all controls into 6 clean categories with Quick Search, added 3 new templates (Mirror Horizon, Liquid Halo, Broadcast VU — 21 total), eliminated the frame-0 opening flash/glow burst with Opening Flash Guard + smooth Video Intro/Outro Fades + 1-click Clean Look, and added a built-in Music Progress Bar overlay across live preview and every export pipeline.',
+  },
   {
     version: '2.3.3',
     date: '2026-12-13',

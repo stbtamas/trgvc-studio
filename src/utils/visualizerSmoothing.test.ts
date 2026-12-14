@@ -99,9 +99,10 @@ test('sampleSmoothSpectrum smooths jagged FFT spikes and stays bounded in [0, 1]
   assert.ok(Math.abs(sym[5] - sym[26]) < 1e-5);
 });
 
-test('computeEmptyCenterApertureRadius enforces open middle aperture for all 6 empty-core templates', () => {
+test('computeEmptyCenterApertureRadius enforces open middle aperture for all 7 empty-core templates', () => {
   const emptyTemplates: VisualizerTemplateId[] = [
     'radial-pulse',
+    'liquid-halo',
     'tunnel-rings',
     'orbit-particles',
     'halo-eclipse',
@@ -126,8 +127,8 @@ test('computeEmptyCenterApertureRadius enforces open middle aperture for all 6 e
   }
 });
 
-test('all 18 visualizer templates render without error and empty-center templates keep the middle open', () => {
-  assert.equal(VISUALIZER_TEMPLATES.length, 18);
+test('all 21 visualizer templates render without error and empty-center templates keep the middle open', () => {
+  assert.equal(VISUALIZER_TEMPLATES.length, 21);
 
   const freq = new Uint8Array(512);
   const timeDomain = new Uint8Array(512);
@@ -176,7 +177,7 @@ test('all 18 visualizer templates render without error and empty-center template
   const centerY = 720 * 0.47;
   const minClearRadius = 720 * 0.14;
 
-  for (const emptyId of ['radial-pulse', 'tunnel-rings', 'orbit-particles', 'halo-eclipse', 'starfield-ring', 'poly-mandala'] as const) {
+  for (const emptyId of ['radial-pulse', 'liquid-halo', 'tunnel-rings', 'orbit-particles', 'halo-eclipse', 'starfield-ring', 'poly-mandala'] as const) {
     const rec = createRecordingCanvasCtx();
     renderVisualizerFrame({
       ctx: rec.ctx,

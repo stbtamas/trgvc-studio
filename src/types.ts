@@ -18,7 +18,22 @@ export type VisualizerTemplateId =
   | 'cyber-grid'
   | 'dna-helix'
   | 'liquid-orb'
-  | 'poly-mandala';
+  | 'poly-mandala'
+  | 'mirror-horizon'
+  | 'liquid-halo'
+  | 'studio-vu-bars';
+
+export type VisualizerTemplateCategoryId = 'all' | 'circular' | 'spectrum' | 'waves' | 'abstract';
+
+export type ProgressBarStyleId = 'off' | 'minimal-line' | 'pill-glow' | 'timecode-bar';
+
+export type ProgressBarPositionId = 'bottom' | 'top';
+
+export interface VisualizerProgressBarConfig {
+  style: ProgressBarStyleId;
+  position: ProgressBarPositionId;
+  showTimecodes: boolean;
+}
 
 export type CinemaMirrorMode = 'off' | 'mirror-x' | 'mirror-y' | 'quad';
 
@@ -243,6 +258,10 @@ export interface VisualizerConfig {
   visualizerOffset: VisualizerOffset;
   visualizerChanges: VisualizerChangesConfig;
   cinemaFx?: CinemaFxConfig;
+  cleanOpeningGuard?: boolean; // Smoothly suppresses frame-0 beat flash/glow pop (default true)
+  introFadeSec?: number; // 0..4s smooth black fade-in at video start
+  outroFadeSec?: number; // 0..5s smooth black fade-out at video end
+  progressBar?: VisualizerProgressBarConfig; // Built-in music progress bar overlay
   trackTitle: string;
   artistName: string;
   releaseMetadata?: AudioReleaseMetadata;

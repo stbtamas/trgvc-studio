@@ -13,9 +13,9 @@ import {
 } from './inspectorSections';
 import type { VisualizerConfig } from '../types';
 
-test('INSPECTOR_SECTIONS defines 13 titled sections organized into 5 clear workspace groups', () => {
+test('INSPECTOR_SECTIONS defines 13 titled sections organized into 6 clear workspace categories', () => {
   assert.equal(INSPECTOR_SECTIONS.length, 13);
-  assert.equal(INSPECTOR_GROUPS.length, 5);
+  assert.equal(INSPECTOR_GROUPS.length, 6);
   const validGroups = new Set(INSPECTOR_GROUPS.map((g) => g.id));
   for (const section of INSPECTOR_SECTIONS) {
     assert.ok(section.title.trim().length > 0);
@@ -25,9 +25,10 @@ test('INSPECTOR_SECTIONS defines 13 titled sections organized into 5 clear works
   }
   assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.templates, true);
   assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS['lighting-motion'], true);
+  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.appearance, true);
   assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.audio, true);
   assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS['audio-editor'], false);
-  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.beat, true);
+  assert.equal(DEFAULT_OPEN_INSPECTOR_SECTIONS.beat, false);
 });
 
 test('isSectionModified detects changes accurately across all 12 sections including Glow & Motion Blur', () => {
@@ -218,10 +219,14 @@ test('resolveSectionIdFromDomId and resolveGroupIdForSection map cleanly', () =>
   assert.equal(resolveSectionIdFromDomId('section-text-appearance'), 'text-appearance');
   assert.equal(resolveSectionIdFromDomId('unknown-section'), null);
 
-  assert.equal(resolveGroupIdForSection('lighting-motion'), 'visuals');
-  assert.equal(resolveGroupIdForSection('cinema-fx'), 'visuals');
+  assert.equal(resolveGroupIdForSection('templates'), 'templates');
+  assert.equal(resolveGroupIdForSection('appearance'), 'stage');
+  assert.equal(resolveGroupIdForSection('background'), 'stage');
+  assert.equal(resolveGroupIdForSection('transform'), 'stage');
+  assert.equal(resolveGroupIdForSection('lighting-motion'), 'effects');
+  assert.equal(resolveGroupIdForSection('cinema-fx'), 'effects');
   assert.equal(resolveGroupIdForSection('audio-editor'), 'audio');
-  assert.equal(resolveGroupIdForSection('beat'), 'beat');
+  assert.equal(resolveGroupIdForSection('beat'), 'audio');
   assert.equal(resolveGroupIdForSection('text-appearance'), 'lyrics');
   assert.equal(resolveGroupIdForSection('presets'), 'presets');
 });

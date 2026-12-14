@@ -76,6 +76,12 @@ import {
   registerOffscreenTexture,
   unregisterOffscreenTexture,
 } from './renderPerfCache';
+import {
+  computeOpeningFlashAttenuation,
+  computeVideoFadeOverlayAlpha,
+  drawMusicProgressBarOverlay,
+  drawVideoFadeOverlay,
+} from './visualizerStagePolish';
 
 const wrapTextCache = new Map<string, string[]>();
 const MAX_WRAP_TEXT_CACHE = 256;
@@ -1129,11 +1135,34 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
       ctx.fillRect(0, 0, width, height);
     }
   }
-  const glowRadius = minDim * (0.48 + metrics.bass * 0.16 + metrics.beatPulse * 0.08 * pulseIntensity);
+  // Opening flash attenuation guard (smoothly prevents frame-0 glow/flash bursts when enabled)
+  const openingFlashFactor = computeOpeningFlashAttenuation(
+    currentTime,
+    isPlaying,
+    config.cleanOpeningGuard !== false
+  );
+  const flashGuardedMetrics: AudioMetrics =
+    openingFlashFactor >= 0.999
+      ? metrics
+      : {
+          ...metrics,
+          isBeat: false,
+          isKick: false,
+          beatPulse: metrics.beatPulse * openingFlashFactor,
+          kickPulse: (metrics.kickPulse ?? metrics.beatPulse) * openingFlashFactor,
+        };
+  const ambientGlowEase = 0.35 + 0.65 * openingFlashFactor;
+
+  const glowRadius =
+    minDim * (0.48 + metrics.bass * 0.16 + flashGuardedMetrics.beatPulse * 0.08 * pulseIntensity);
   const bgGrad = ctx.createRadialGradient(visCx, visCy, minDim * 0.04, visCx, visCy, glowRadius);
   bgGrad.addColorStop(
     0,
-    hexToRgba(palette.primary, (hasLoadedImage ? 0.18 : 0.14) + metrics.beatPulse * 0.14 * pulseIntensity)
+    hexToRgba(
+      palette.primary,
+      ((hasLoadedImage ? 0.18 : 0.14) + flashGuardedMetrics.beatPulse * 0.14 * pulseIntensity) *
+        ambientGlowEase
+    )
   );
   bgGrad.addColorStop(0.55, hexToRgba(palette.surface, hasLoadedImage ? 0.1 : 0.25));
   bgGrad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -1162,7 +1191,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   const cinemaFx = normalizeCinemaFx(config.cinemaFx);
 
   // Beat pulse computed directly from AudioMetrics (isBeat / beatPulse) & Pulse Intensity
-  const beatPulseVisuals = computeBeatPulseVisuals(metrics, pulseIntensity);
+  const beatPulseVisuals = computeBeatPulseVisuals(flashGuardedMetrics, pulseIntensity);
   if (beatPulseVisuals.active) {
     drawBeatPulseBloom(ctx, width, height, visCx, visCy, minDim, beatPulseVisuals, palette);
   }
@@ -1365,6 +1394,15 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
         break;
       case 'poly-mandala':
         drawPolyMandala(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'mirror-horizon':
+        drawMirrorHorizon(targetCtx, width, height, cy, minDim, currentTime, frequencyData, metrics, palette, peakCaps, idleWave);
+        break;
+      case 'liquid-halo':
+        drawLiquidHalo(targetCtx, cx, cy, minDim, currentTime, frequencyData, metrics, palette, idleWave);
+        break;
+      case 'studio-vu-bars':
+        drawStudioVuBars(targetCtx, width, height, cy, minDim, currentTime, frequencyData, metrics, palette, peakCaps, idleWave);
         break;
     }
 
@@ -1757,9 +1795,10 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
   }
 
   // 2b. Glow Bloom Post-Processing Pass (soft high-intensity additive blur on brightest highlights)
+  const effectiveBloomIntensity = (config.glowBloomIntensity ?? 0.6) * (0.18 + 0.82 * openingFlashFactor);
   const glowBloomPlan = computeGlowBloomPlan(
-    config.glowBloomIntensity ?? 0.6,
-    metrics,
+    effectiveBloomIntensity,
+    flashGuardedMetrics,
     width,
     height,
     config.glowBloomEnabled !== false
@@ -1815,6 +1854,19 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
     ctx.restore();
   }
 
+  // 3a. Optional Built-in Music Progress Bar Overlay
+  if (config.progressBar && config.progressBar.style !== 'off') {
+    drawMusicProgressBarOverlay(
+      ctx,
+      width,
+      height,
+      currentTime,
+      params.duration,
+      config.progressBar,
+      palette
+    );
+  }
+
   // 3b. Studio Cinema FX Post-Processing (Vignette, Scanlines, 35mm Grain, Letterbox & Stage Watermark)
   drawCinemaVignettePass(ctx, width, height, cinemaFx.vignette);
   drawStudioScanlinesPass(ctx, width, height, cinemaFx.scanlines);
@@ -1824,7 +1876,7 @@ export function renderVisualizerFrame(params: RenderFrameParams): void {
 
   // 3c. Optional Beat-Synced Full-Opacity Strobe Flash
   const strobeVisuals = computeStrobeFlashVisuals(
-    metrics,
+    flashGuardedMetrics,
     Boolean(config.strobeEnabled),
     config.strobeIntensity
   );
@@ -2145,7 +2197,42 @@ export function renderVisualizerSceneToOffscreen(
     frameRest.peakCaps
   );
 
+  applyPostLyricsVideoFade(
+    ctx,
+    targetWidth,
+    targetHeight,
+    frameRest.currentTime,
+    frameRest.duration,
+    frameRest.isPlaying,
+    frameRest.config
+  );
+
   return ctx;
+}
+
+/**
+ * Applies smooth cinema black Intro Fade-In / Outro Fade-Out across the complete
+ * composited frame (including visualizer, progress bar, and lyrics).
+ */
+export function applyPostLyricsVideoFade(
+  ctx: Canvas2DContext,
+  width: number,
+  height: number,
+  currentTime: number,
+  duration: number,
+  isPlaying: boolean,
+  config: VisualizerConfig
+): void {
+  const alpha = computeVideoFadeOverlayAlpha(
+    currentTime,
+    duration,
+    config.introFadeSec ?? 0,
+    config.outroFadeSec ?? 0,
+    isPlaying
+  );
+  if (alpha > 0.002) {
+    drawVideoFadeOverlay(ctx, width, height, alpha);
+  }
 }
 
 /**
@@ -4554,3 +4641,285 @@ function drawPolyMandala(
 
   ctx.restore();
 }
+
+/**
+ * Mirror Horizon — Sleek symmetric studio bars reflecting softly across a crisp glass horizon line.
+ */
+function drawMirrorHorizon(
+  ctx: Canvas2DContext,
+  width: number,
+  height: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  peakCaps: Float32Array,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const bars = 56;
+  const smooth = sampleSmoothSpectrum(frequencyData, bars, {
+    usableFraction: 0.64,
+    smoothingPasses: 2,
+    symmetric: true,
+    idleWave,
+    phase: currentTime * 1.1,
+    curveGamma: 0.84,
+    beatBoost: metrics.beatPulse * 0.16,
+  });
+
+  const usableW = width * 0.82;
+  const startX = (width - usableW) / 2;
+  const step = usableW / bars;
+  const barW = Math.max(2.5, step * 0.62);
+  const maxUpH = height * 0.27;
+  const horizonY = cy + minDim * 0.04;
+
+  ctx.save();
+
+  // Subtle horizon line
+  const lineGrad = ctx.createLinearGradient(startX, horizonY, startX + usableW, horizonY);
+  lineGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  lineGrad.addColorStop(0.2, hexToRgba(palette.primary, 0.45));
+  lineGrad.addColorStop(0.5, hexToRgba(palette.text, 0.65));
+  lineGrad.addColorStop(0.8, hexToRgba(palette.secondary, 0.45));
+  lineGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = lineGrad;
+  ctx.fillRect(startX, horizonY - 0.75 * scale, usableW, Math.max(1, 1.5 * scale));
+
+  for (let i = 0; i < bars; i++) {
+    const val = smooth[i];
+    const capIdx = Math.min(peakCaps.length - 1, i);
+    const prevCap = peakCaps[capIdx] || 0;
+    const nextCap = val >= prevCap ? val : Math.max(val, prevCap - 0.012);
+    peakCaps[capIdx] = nextCap;
+
+    const x = startX + i * step + (step - barW) / 2;
+    const h = Math.max(3 * scale, val * maxUpH);
+    const reflH = h * 0.44;
+    const radius = Math.min(barW * 0.45, 4 * scale);
+
+    // Upper bar gradient
+    const upGrad = ctx.createLinearGradient(x, horizonY - h, x, horizonY);
+    upGrad.addColorStop(0, palette.secondary);
+    upGrad.addColorStop(0.55, palette.primary);
+    upGrad.addColorStop(1, hexToRgba(palette.primary, 0.68));
+    ctx.fillStyle = upGrad;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, horizonY - h - 2 * scale, barW, h, [radius, radius, 1, 1]);
+    } else {
+      ctx.rect(x, horizonY - h - 2 * scale, barW, h);
+    }
+    ctx.fill();
+
+    // Soft glass reflection underneath
+    const downGrad = ctx.createLinearGradient(x, horizonY + 2 * scale, x, horizonY + reflH + 4 * scale);
+    downGrad.addColorStop(0, hexToRgba(palette.primary, 0.34));
+    downGrad.addColorStop(1, hexToRgba(palette.primary, 0.0));
+    ctx.fillStyle = downGrad;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, horizonY + 2 * scale, barW, reflH, [1, 1, radius, radius]);
+    } else {
+      ctx.rect(x, horizonY + 2 * scale, barW, reflH);
+    }
+    ctx.fill();
+
+    // Crisp floating peak cap
+    const capY = horizonY - Math.max(h + 4 * scale, nextCap * maxUpH + 5 * scale);
+    ctx.fillStyle = hexToRgba(palette.text, 0.82);
+    ctx.fillRect(x, capY, barW, Math.max(1.5, 2.2 * scale));
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Liquid Halo — Smooth organic dual-ribbon circular audio ring with a clear open center for artwork.
+ */
+function drawLiquidHalo(
+  ctx: Canvas2DContext,
+  cx: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const aperture = computeEmptyCenterApertureRadius(minDim, 'liquid-halo', metrics.beatPulse);
+  const baseR = aperture + minDim * 0.014;
+  const count = 88;
+  const phase = currentTime * 0.95 + (idleWave > 0 ? performance.now() * 0.001 : 0);
+
+  const primarySpec = sampleSmoothSpectrum(frequencyData, count, {
+    usableFraction: 0.62,
+    smoothingPasses: 3,
+    circular: true,
+    idleWave,
+    phase,
+    curveGamma: 0.82,
+    beatBoost: metrics.beatPulse * 0.16,
+  });
+
+  const secondarySpec = sampleSmoothSpectrum(frequencyData, count, {
+    usableFraction: 0.48,
+    smoothingPasses: 3,
+    circular: true,
+    idleWave: idleWave * 0.85,
+    phase: -phase * 0.8,
+    curveGamma: 0.9,
+    beatBoost: metrics.bass * 0.12,
+  });
+
+  ctx.save();
+
+  // Crisp open-center rim
+  ctx.beginPath();
+  ctx.arc(cx, cy, aperture, 0, Math.PI * 2);
+  ctx.strokeStyle = hexToRgba(palette.text, 0.24 + metrics.beatPulse * 0.18);
+  ctx.lineWidth = Math.max(1, 1.4 * scale);
+  ctx.stroke();
+
+  // Secondary counter-rotating translucent ribbon
+  const pts2 = buildClosedRadialSplinePoints(
+    cx,
+    cy,
+    baseR + minDim * 0.008,
+    secondarySpec,
+    minDim * 0.115,
+    -currentTime * 0.16
+  );
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, pts2);
+  ctx.strokeStyle = hexToRgba(palette.secondary, 0.68);
+  ctx.lineWidth = Math.max(2, 2.8 * scale);
+  ctx.stroke();
+
+  // Primary luminous organic spline
+  const pts1 = buildClosedRadialSplinePoints(
+    cx,
+    cy,
+    baseR,
+    primarySpec,
+    minDim * 0.145,
+    currentTime * 0.12
+  );
+  const ringGrad = ctx.createLinearGradient(cx - baseR * 1.4, cy - baseR, cx + baseR * 1.4, cy + baseR);
+  ringGrad.addColorStop(0, palette.primary);
+  ringGrad.addColorStop(0.5, palette.secondary);
+  ringGrad.addColorStop(1, palette.primary);
+
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, pts1);
+  ctx.strokeStyle = ringGrad;
+  ctx.lineWidth = Math.max(2.5, 3.8 * scale);
+  ctx.stroke();
+
+  // Subtle fine inner highlight trace
+  const ptsInner = buildClosedRadialSplinePoints(
+    cx,
+    cy,
+    baseR + minDim * 0.002,
+    primarySpec,
+    minDim * 0.07,
+    currentTime * 0.12
+  );
+  ctx.beginPath();
+  traceClosedSmoothLoop(ctx, ptsInner);
+  ctx.strokeStyle = hexToRgba(palette.text, 0.45);
+  ctx.lineWidth = Math.max(1, 1.3 * scale);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Broadcast VU — Crisp segmented studio LED meter columns with smooth peak-hold caps.
+ */
+function drawStudioVuBars(
+  ctx: Canvas2DContext,
+  width: number,
+  height: number,
+  cy: number,
+  minDim: number,
+  currentTime: number,
+  frequencyData: Uint8Array,
+  metrics: AudioMetrics,
+  palette: PalettePreset,
+  peakCaps: Float32Array,
+  idleWave: number
+): void {
+  const scale = minDim / 720;
+  const cols = 32;
+  const segmentsPerCol = 18;
+  const smooth = sampleSmoothSpectrum(frequencyData, cols, {
+    usableFraction: 0.68,
+    smoothingPasses: 1,
+    symmetric: false,
+    idleWave,
+    phase: currentTime * 1.2,
+    curveGamma: 0.85,
+    beatBoost: metrics.beatPulse * 0.15,
+  });
+
+  const usableW = width * 0.78;
+  const startX = (width - usableW) / 2;
+  const colStep = usableW / cols;
+  const colW = Math.max(4, colStep * 0.72);
+  const totalH = height * 0.44;
+  const baseY = cy + totalH * 0.48;
+  const segStep = totalH / segmentsPerCol;
+  const segH = Math.max(2.5, segStep * 0.64);
+  const segR = Math.min(2.5 * scale, segH * 0.4);
+
+  ctx.save();
+
+  for (let i = 0; i < cols; i++) {
+    const val = smooth[i];
+    const capIdx = Math.min(peakCaps.length - 1, i);
+    const prevCap = peakCaps[capIdx] || 0;
+    const nextCap = val >= prevCap ? val : Math.max(val, prevCap - 0.014);
+    peakCaps[capIdx] = nextCap;
+
+    const litCount = Math.round(val * segmentsPerCol);
+    const peakSeg = Math.min(segmentsPerCol - 1, Math.max(0, Math.floor(nextCap * segmentsPerCol)));
+    const x = startX + i * colStep + (colStep - colW) / 2;
+
+    for (let s = 0; s < segmentsPerCol; s++) {
+      const y = baseY - (s + 1) * segStep;
+      const ratio = s / (segmentsPerCol - 1);
+      const isLit = s < litCount;
+      const isPeak = s === peakSeg && nextCap > 0.04;
+
+      if (isPeak) {
+        ctx.fillStyle = palette.text;
+      } else if (isLit) {
+        ctx.fillStyle =
+          ratio > 0.78
+            ? palette.secondary
+            : ratio > 0.45
+              ? hexToRgba(palette.primary, 0.95)
+              : hexToRgba(palette.primary, 0.72);
+      } else {
+        ctx.fillStyle = hexToRgba(palette.text, 0.065);
+      }
+
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, colW, segH, segR);
+      } else {
+        ctx.rect(x, y, colW, segH);
+      }
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+

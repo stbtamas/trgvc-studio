@@ -165,9 +165,11 @@ export function stepBeatDetector(
     if (hasSignal) {
       if (state.lastGridBeatIndex === -1) {
         state.lastGridBeatIndex = shifted.beatIndex;
+        // Avoid triggering an abrupt opening flash right at t = 0.00s when the BPM grid latches
         if (
-          shifted.phase < 0.15 ||
-          (instantEnergy > avgEnergy * thresholdMultiplier && instantEnergy > minEnergyFloor)
+          safeClockMs >= 280 &&
+          (shifted.phase < 0.15 ||
+            (instantEnergy > avgEnergy * thresholdMultiplier && instantEnergy > minEnergyFloor))
         ) {
           isBeat = true;
           state.lastBeatTimeMs = safeClockMs;
@@ -183,7 +185,9 @@ export function stepBeatDetector(
   } else {
     const minCooldownMs = 230; // Max ~260 BPM
     const anchorElapsed = safeClockMs - state.anchorAudioClockMs;
+    const hasWarmHistory = state.energyHistory.length >= 6 || safeClockMs >= 350;
     const rawTransient =
+      hasWarmHistory &&
       instantEnergy > avgEnergy * thresholdMultiplier &&
       instantEnergy > minEnergyFloor &&
       anchorElapsed >= minCooldownMs;
@@ -261,8 +265,10 @@ export function stepBeatDetector(
 
   const kickCooldownMs = 200;
   const kickDominant = raw.kick >= raw.mid * 0.75 && raw.bass >= raw.treble * 0.85;
+  const hasWarmKickHistory = state.kickHistory.length >= 6 || safeClockMs >= 350;
   const kickTransient =
     hasSignal &&
+    hasWarmKickHistory &&
     kickDominant &&
     kickEnergy > Math.max(minEnergyFloor * 0.9, kickAvg * Math.max(1.06, thresholdMultiplier - 0.04)) &&
     safeClockMs - state.lastKickTimeMs >= kickCooldownMs;

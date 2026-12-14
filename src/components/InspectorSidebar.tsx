@@ -21,6 +21,7 @@ import {
   Image as ImageIcon,
   ImagePlus,
   LayoutGrid,
+  Layers,
   Mountain,
   Move,
   Music2,
@@ -33,6 +34,7 @@ import {
   RefreshCw,
   RotateCcw,
   Scissors,
+  Search,
   Sliders,
   SlidersHorizontal,
   Sparkles,
@@ -228,6 +230,11 @@ import { InspectorSectionDropdown } from './InspectorSectionDropdown';
 import { AudioTrimSection } from './inspector/AudioTrimSection';
 import { AudioMasteringSection } from './inspector/AudioMasteringSection';
 import { VisualEffectsSection } from './inspector/VisualEffectsSection';
+import {
+  VisualizerTemplateBrowser,
+  VisualizerTemplateIcon,
+} from './inspector/VisualizerTemplateBrowser';
+import { VisualizerProgressBarControls } from './inspector/VisualizerProgressBarControls';
 
 interface InspectorSidebarProps {
   config: VisualizerConfig;
@@ -261,47 +268,6 @@ interface InspectorSidebarProps {
   onRemoveBackgroundImage: () => void;
 }
 
-function TemplateIcon({ id }: { id: VisualizerTemplateId }) {
-  switch (id) {
-    case 'radial-pulse':
-      return <CircleDot className="w-4 h-4" aria-hidden="true" />;
-    case 'spectrum-bars':
-      return <BarChart3 className="w-4 h-4" aria-hidden="true" />;
-    case 'waveform-horizon':
-      return <AudioLines className="w-4 h-4" aria-hidden="true" />;
-    case 'kinetic-vinyl':
-      return <Disc3 className="w-4 h-4" aria-hidden="true" />;
-    case 'neon-wave':
-      return <Waves className="w-4 h-4" aria-hidden="true" />;
-    case 'orbit-particles':
-      return <Orbit className="w-4 h-4" aria-hidden="true" />;
-    case 'mirror-matrix':
-      return <LayoutGrid className="w-4 h-4" aria-hidden="true" />;
-    case 'tunnel-rings':
-      return <Hexagon className="w-4 h-4" aria-hidden="true" />;
-    case 'filter-floor':
-      return <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />;
-    case 'silk-aurora':
-      return <Wind className="w-4 h-4" aria-hidden="true" />;
-    case 'halo-eclipse':
-      return <Circle className="w-4 h-4" aria-hidden="true" />;
-    case 'harmonic-bars':
-      return <Activity className="w-4 h-4" aria-hidden="true" />;
-    case 'prism-crest':
-      return <Mountain className="w-4 h-4" aria-hidden="true" />;
-    case 'starfield-ring':
-      return <Sun className="w-4 h-4" aria-hidden="true" />;
-    case 'cyber-grid':
-      return <Grid3x3 className="w-4 h-4" aria-hidden="true" />;
-    case 'dna-helix':
-      return <GitBranch className="w-4 h-4" aria-hidden="true" />;
-    case 'liquid-orb':
-      return <Flame className="w-4 h-4" aria-hidden="true" />;
-    case 'poly-mandala':
-      return <Compass className="w-4 h-4" aria-hidden="true" />;
-  }
-}
-
 function WaveformStyleIcon({ id }: { id: WaveformStyleId }) {
   switch (id) {
     case 'auto':
@@ -332,12 +298,14 @@ function TemplateTransitionIcon({ id }: { id: TemplateTransitionType }) {
 
 function GroupIcon({ id }: { id: InspectorGroupId }) {
   switch (id) {
-    case 'visuals':
+    case 'templates':
+      return <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'stage':
+      return <Layers className="w-3.5 h-3.5" aria-hidden="true" />;
+    case 'effects':
       return <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />;
     case 'audio':
       return <Music2 className="w-3.5 h-3.5" aria-hidden="true" />;
-    case 'beat':
-      return <Activity className="w-3.5 h-3.5" aria-hidden="true" />;
     case 'lyrics':
       return <Type className="w-3.5 h-3.5" aria-hidden="true" />;
     case 'presets':
@@ -410,7 +378,8 @@ export function InspectorSidebar({
   const [openSections, setOpenSections] = useState<Record<InspectorSectionId, boolean>>(
     DEFAULT_OPEN_INSPECTOR_SECTIONS
   );
-  const [activeGroup, setActiveGroup] = useState<InspectorGroupId>('visuals');
+  const [activeGroup, setActiveGroup] = useState<InspectorGroupId>('templates');
+  const [inspectorSearch, setInspectorSearch] = useState('');
   const [savedPresets, setSavedPresets] = useState<SavedVisualizerPreset[]>(() =>
     readSavedPresets()
   );
@@ -431,9 +400,9 @@ export function InspectorSidebar({
   const activeTransitionOption = getTemplateTransitionOption(resolvedTransition.type);
   const keyIndicator = formatDetectedKeyIndicator(detectedKey);
 
-  // 60fps DOM-direct kick activity meter inside the Beat tab (zero React re-renders)
+  // 60fps DOM-direct kick activity meter inside the Audio & Rhythm category (zero React re-renders)
   useEffect(() => {
-    if (!subscribeBeatMetrics || activeGroup !== 'beat') return;
+    if (!subscribeBeatMetrics || activeGroup !== 'audio') return;
     return subscribeBeatMetrics((metrics) => {
       const kickPulse =
         typeof metrics.kickPulse === 'number' && Number.isFinite(metrics.kickPulse)
@@ -737,15 +706,18 @@ export function InspectorSidebar({
         </div>
       </div>
 
-      {/* 5 Clearly Separated Studio Property Groups */}
+      {/* 6 Clearly Categorized Studio Property Workspaces + Quick Search */}
       <div className="px-2.5 pt-2 pb-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] space-y-2 shrink-0">
         <div
           role="tablist"
-          aria-label="Studio control workspaces"
-          className="grid grid-cols-5 gap-0.5 bg-[var(--studio-bg)] p-0.5 rounded-[4px] border border-[var(--studio-border)]"
+          aria-label="Visualizer control categories"
+          className="grid grid-cols-3 gap-1 bg-[var(--studio-bg)] p-1 rounded-[5px] border border-[var(--studio-border)]"
         >
           {INSPECTOR_GROUPS.map((group) => {
             const active = activeGroup === group.id;
+            const hasChanges = INSPECTOR_SECTIONS.some(
+              (s) => s.group === group.id && modifiedMap[s.id]
+            );
             return (
               <button
                 key={group.id}
@@ -753,21 +725,24 @@ export function InspectorSidebar({
                 role="tab"
                 aria-selected={active}
                 data-testid={`inspector-tab-${group.id}`}
-                onClick={() => setActiveGroup(group.id)}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-[3px] text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                onClick={() => {
+                  setActiveGroup(group.id);
+                  setInspectorSearch('');
+                }}
+                className={`relative flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   active
-                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] shadow-xs'
-                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/50'
+                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-accent)]/45'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/50 border border-transparent'
                 }`}
               >
                 <span className={active ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-muted)]'}>
                   <GroupIcon id={group.id} />
                 </span>
                 <span>{group.shortLabel}</span>
-                {active && (
+                {hasChanges && !active && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-0 left-1.5 right-1.5 h-[2px] bg-[var(--studio-accent)] rounded-full"
+                    className="w-1 h-1 rounded-full bg-[var(--studio-accent)] shrink-0"
                   />
                 )}
               </button>
@@ -775,25 +750,161 @@ export function InspectorSidebar({
           })}
         </div>
 
-        {/* Active Property Group Subheader */}
-        <div
-          data-testid="active-workspace-banner"
-          className="flex items-center justify-between gap-2 px-0.5"
-        >
-          <span className="text-[11px] font-semibold text-[var(--studio-ink-secondary)] truncate">
-            {activeGroupMeta.label}
-          </span>
-          <span className="text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
-            {activeGroupSections.length}{' '}
-            {activeGroupSections.length === 1 ? 'group' : 'groups'}
-          </span>
+        {/* Quick Search Bar across Templates & Controls */}
+        <div className="relative">
+          <Search
+            className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={inspectorSearch}
+            onChange={(e) => setInspectorSearch(e.target.value)}
+            placeholder="Find template, fade, blur, BPM, bar..."
+            aria-label="Search visualizer controls and templates"
+            data-testid="inspector-quick-search"
+            className="w-full pl-8 pr-7 py-1.5 text-[11.5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] rounded-[4px] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[var(--studio-accent)]"
+          />
+          {inspectorSearch && (
+            <button
+              type="button"
+              onClick={() => setInspectorSearch('')}
+              aria-label="Clear search"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]"
+            >
+              <X className="w-3 h-3" aria-hidden="true" />
+            </button>
+          )}
         </div>
+
+        {/* Active Category Subheader */}
+        {!inspectorSearch.trim() && (
+          <div
+            data-testid="active-workspace-banner"
+            className="flex items-center justify-between gap-2 px-0.5"
+          >
+            <span className="text-[11px] font-semibold text-[var(--studio-ink-secondary)] truncate">
+              {activeGroupMeta.label}
+            </span>
+            <span className="text-[10px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
+              {activeGroup === 'templates'
+                ? `${VISUALIZER_TEMPLATES.length} styles`
+                : `${activeGroupSections.length} ${activeGroupSections.length === 1 ? 'section' : 'sections'}`}
+            </span>
+          </div>
+        )}
       </div>
 
-      {/* Scrollable Active Workspace Accordion Stack */}
-      <div className="flex-1 overflow-y-auto studio-scroll px-2.5 py-2.5 space-y-2">
+      {/* Scrollable Active Workspace Stack or Live Search Results */}
+      <div className="flex-1 overflow-y-auto studio-scroll px-2 py-1.5">
+        {inspectorSearch.trim() ? (
+          (() => {
+            const q = inspectorSearch.trim().toLowerCase();
+            const matchedTemplates = VISUALIZER_TEMPLATES.filter(
+              (t) =>
+                t.name.toLowerCase().includes(q) ||
+                t.description.toLowerCase().includes(q) ||
+                t.category.toLowerCase().includes(q) ||
+                t.accentLabel.toLowerCase().includes(q)
+            );
+            const matchedSections = INSPECTOR_SECTIONS.filter(
+              (s) =>
+                s.title.toLowerCase().includes(q) ||
+                s.description.toLowerCase().includes(q) ||
+                s.id.toLowerCase().includes(q)
+            );
+            return (
+              <div data-testid="inspector-search-results" className="space-y-3 py-1.5 px-1">
+                {matchedTemplates.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)]">
+                      Templates ({matchedTemplates.length})
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {matchedTemplates.map((tpl) => {
+                        const active = config.template === tpl.id;
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => {
+                              onUpdateConfig({ template: tpl.id });
+                              setActiveGroup('templates');
+                              setInspectorSearch('');
+                            }}
+                            className={`text-left px-2.5 py-2 rounded-[5px] border transition-colors ${
+                              active
+                                ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                                : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 mb-0.5">
+                              <span className="text-[var(--studio-accent-strong)]">
+                                <VisualizerTemplateIcon id={tpl.id} />
+                              </span>
+                              <span className="text-[9.5px] font-mono text-[var(--studio-ink-muted)]">
+                                {tpl.accentLabel}
+                              </span>
+                            </div>
+                            <div className="text-[11.5px] font-semibold text-[var(--studio-ink)] truncate">
+                              {tpl.name}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {matchedSections.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)]">
+                      Controls ({matchedSections.length})
+                    </div>
+                    <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-[5px] bg-[var(--studio-bg)]">
+                      {matchedSections.map((sec) => {
+                        const grp = INSPECTOR_GROUPS.find((g) => g.id === sec.group);
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveGroup(sec.group);
+                              setOpenSections((prev) => ({ ...prev, [sec.id]: true }));
+                              setInspectorSearch('');
+                            }}
+                            className="w-full px-2.5 py-2 text-left hover:bg-[var(--studio-hover)]/50 transition-colors flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[12px] font-semibold text-[var(--studio-ink)] truncate">
+                                {sec.title}
+                              </div>
+                              <div className="text-[10.5px] text-[var(--studio-ink-muted)] line-clamp-1">
+                                {sec.description}
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-mono text-[var(--studio-accent-strong)] shrink-0">
+                              {grp?.shortLabel}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {matchedTemplates.length === 0 && matchedSections.length === 0 && (
+                  <p className="text-xs text-[var(--studio-ink-muted)] py-6 text-center">
+                    No matching templates or controls for &ldquo;{inspectorSearch}&rdquo;.
+                  </p>
+                )}
+              </div>
+            );
+          })()
+        ) : (
+        <>
         {activeGroup === 'audio' && (
-          <div data-testid="inspector-group-audio" className="space-y-2 pb-2">
+          <div data-testid="inspector-group-audio" className="pb-2">
 
         {/* 1. Audio Track & Trim */}
         <InspectorSectionDropdown
@@ -1035,9 +1146,9 @@ export function InspectorSidebar({
           </div>
         )}
 
-        {activeGroup === 'visuals' && (
-          <div data-testid="inspector-group-visuals" className="space-y-2.5 pb-2">
-        {/* 4. Visualizer Style */}
+        {activeGroup === 'templates' && (
+          <div data-testid="inspector-group-templates" className="pb-2">
+        {/* 1. Categorized Visualizer Templates FIRST */}
         <InspectorSectionDropdown
           {...sectionMeta('templates')}
           icon={<SectionIcon id="templates" />}
@@ -1047,16 +1158,21 @@ export function InspectorSidebar({
           onToggle={handleToggleSection}
           onReset={handleResetSection}
         >
-          {/* Waveform Style Selector */}
+          <VisualizerTemplateBrowser
+            selectedTemplate={config.template}
+            onSelectTemplate={(templateId) => onUpdateConfig({ template: templateId })}
+          />
+
+          {/* Waveform Overlay Style (clean hairline block below templates) */}
           <div
             data-testid="waveform-style-selector"
-            className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2"
+            className="pt-3 border-t border-[var(--studio-border)] space-y-2"
           >
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-[#f5f5f8]">Waveform Style</span>
+              <span className="font-medium text-[var(--studio-ink)]">Waveform Overlay</span>
               <span
                 data-testid="waveform-style-readout"
-                className="font-mono text-[11px] text-[#82e5ff]"
+                className="font-mono text-[11px] text-[var(--studio-accent-strong)]"
               >
                 {activeWaveformStyle.label}
               </span>
@@ -1073,13 +1189,13 @@ export function InspectorSidebar({
                     aria-label={`Waveform Style: ${styleOpt.label}`}
                     aria-pressed={isSelected}
                     onClick={() => onUpdateConfig({ waveformStyle: styleOpt.id })}
-                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-md border text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-[4px] border text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                       isSelected
-                        ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#f5f5f8]'
-                        : 'bg-[#0c1018] border-[rgba(234,241,255,0.08)] text-[#9aa4b8] hover:border-[rgba(226,115,238,0.45)] hover:text-[#f5f5f8]'
+                        ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                        : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
-                    <span className={isSelected ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
+                    <span className={isSelected ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-muted)]'}>
                       <WaveformStyleIcon id={styleOpt.id} />
                     </span>
                     <span className="truncate max-w-full leading-none">{styleOpt.shortLabel}</span>
@@ -1087,22 +1203,19 @@ export function InspectorSidebar({
                 );
               })}
             </div>
-            <p className="text-[11px] text-[#848ea3] leading-snug">
-              {activeWaveformStyle.description}
-            </p>
           </div>
 
-          {/* Template Transition Selector & Duration Control */}
+          {/* Template Transition Selector & Duration (clean hairline block) */}
           <div
             data-testid="template-transition-panel"
-            className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2.5"
+            className="pt-3 border-t border-[var(--studio-border)] space-y-2"
           >
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-[#f5f5f8]">Template Transition</span>
+              <span className="font-medium text-[var(--studio-ink)]">Scene Transition</span>
               <div className="flex items-center gap-2 shrink-0">
                 <span
                   data-testid="template-transition-readout"
-                  className="font-mono tabular-nums text-[11px] text-[#82e5ff]"
+                  className="font-mono tabular-nums text-[11px] text-[var(--studio-accent-strong)]"
                 >
                   {resolvedTransition.type === 'none'
                     ? 'Cut'
@@ -1116,7 +1229,7 @@ export function InspectorSidebar({
                     onClick={onPreviewTemplateTransition}
                     title="Preview the selected transition effect on stage"
                     aria-label="Preview template transition"
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0c1018] border border-[rgba(234,241,255,0.12)] text-[10px] font-medium text-[#cbd5e1] hover:border-[#00d8ff]/50 hover:text-[#f5f5f8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-ink-secondary)] hover:border-[var(--studio-accent)] hover:text-[var(--studio-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
                   >
                     <Play className="w-2.5 h-2.5" aria-hidden="true" />
                     <span>Preview</span>
@@ -1148,13 +1261,13 @@ export function InspectorSidebar({
                         },
                       })
                     }
-                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-md border text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-[4px] border text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                       isSelected
-                        ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#f5f5f8]'
-                        : 'bg-[#0c1018] border-[rgba(234,241,255,0.08)] text-[#9aa4b8] hover:border-[rgba(226,115,238,0.45)] hover:text-[#f5f5f8]'
+                        ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                        : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'
                     }`}
                   >
-                    <span className={isSelected ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
+                    <span className={isSelected ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-muted)]'}>
                       <TemplateTransitionIcon id={opt.id} />
                     </span>
                     <span className="leading-none">{opt.shortLabel}</span>
@@ -1164,17 +1277,17 @@ export function InspectorSidebar({
             </div>
 
             {resolvedTransition.type !== 'none' && (
-              <div className="space-y-1.5 pt-1 border-t border-[rgba(234,241,255,0.07)]">
+              <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <label
                     htmlFor="template-transition-duration-slider"
-                    className="text-[#c9d1e0] font-medium"
+                    className="text-[var(--studio-ink-secondary)] font-medium"
                   >
-                    Transition Duration
+                    Duration
                   </label>
                   <span
                     data-testid="template-transition-duration-readout"
-                    className="font-mono tabular-nums text-[11px] text-[#82e5ff]"
+                    className="font-mono tabular-nums text-[11px] text-[var(--studio-accent-strong)]"
                   >
                     {formatTransitionDuration(resolvedTransition.durationSec)}
                   </span>
@@ -1218,10 +1331,10 @@ export function InspectorSidebar({
                             },
                           })
                         }
-                        className={`py-1 px-1.5 rounded text-[10px] font-mono tabular-nums font-medium border transition-colors whitespace-nowrap ${
+                        className={`py-1 px-1.5 rounded-[4px] text-[10px] font-mono tabular-nums font-medium border transition-colors whitespace-nowrap ${
                           isPresetActive
-                            ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#00d8ff]'
-                            : 'bg-[#0c1018] border-[rgba(234,241,255,0.09)] text-[#98a1b5] hover:text-[#f5f5f8]'
+                            ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
+                            : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                         }`}
                       >
                         {label}
@@ -1231,52 +1344,14 @@ export function InspectorSidebar({
                 </div>
               </div>
             )}
-
-            <p className="text-[11px] text-[#848ea3] leading-snug">
-              {activeTransitionOption.description} Applies when switching templates live and on
-              Auto-Switch boundaries.
-            </p>
           </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            {VISUALIZER_TEMPLATES.map((tpl, index) => {
-              const active = config.template === tpl.id;
-              const isOddLast =
-                VISUALIZER_TEMPLATES.length % 2 === 1 &&
-                index === VISUALIZER_TEMPLATES.length - 1;
-              return (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  title={tpl.description}
-                  onClick={() => onUpdateConfig({ template: tpl.id })}
-                  aria-pressed={active}
-                  className={`text-left p-2 rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
-                    isOddLast ? 'col-span-2' : ''
-                  } ${
-                    active
-                      ? 'bg-[#00d8ff]/12 border-[#00d8ff] text-[#f5f5f8]'
-                      : 'bg-[#070a10] border-[rgba(234,241,255,0.09)] text-[#a0a5b4] hover:border-[rgba(226,115,238,0.45)] hover:text-[#f5f5f8]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className={active ? 'text-[#00d8ff]' : 'text-[#7b8394]'}>
-                      <TemplateIcon id={tpl.id} />
-                    </span>
-                    <span className="text-[10px] text-[#7b8394]">{tpl.accentLabel}</span>
-                  </div>
-                  <div className="text-xs font-semibold leading-snug text-[#f5f5f8]">{tpl.name}</div>
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-[#98a1b5] leading-snug">
-            <span className="text-[#f5f5f8] font-medium">{activeTemplate.name}:</span>{' '}
-            {activeTemplate.description}
-          </p>
         </InspectorSectionDropdown>
+          </div>
+        )}
 
-        {/* 4b. Glow & Motion Blur */}
+        {activeGroup === 'effects' && (
+          <div data-testid="inspector-group-effects" className="pb-2">
+        {/* Fades, Glow & Motion */}
         <InspectorSectionDropdown
           {...sectionMeta('lighting-motion')}
           icon={<SectionIcon id="lighting-motion" />}
@@ -1289,7 +1364,7 @@ export function InspectorSidebar({
           <VisualEffectsSection config={config} onUpdateConfig={onUpdateConfig} />
         </InspectorSectionDropdown>
 
-        {/* 4c. Cinema & Atmosphere FX */}
+        {/* Cinema & Atmosphere FX */}
         <InspectorSectionDropdown
           {...sectionMeta('cinema-fx')}
           icon={<SectionIcon id="cinema-fx" />}
@@ -1304,8 +1379,12 @@ export function InspectorSidebar({
             onChange={(cinemaFx) => onUpdateConfig({ cinemaFx })}
           />
         </InspectorSectionDropdown>
+          </div>
+        )}
 
-        {/* 3. Frame, Size & Colors */}
+        {activeGroup === 'stage' && (
+          <div data-testid="inspector-group-stage" className="pb-2">
+        {/* Frame, Size & Colors */}
         <InspectorSectionDropdown
           {...sectionMeta('appearance')}
           icon={<SectionIcon id="appearance" />}
@@ -2208,9 +2287,9 @@ export function InspectorSidebar({
           </div>
         )}
 
-        {activeGroup === 'beat' && (
-          <div data-testid="inspector-group-beat" className="space-y-2.5 pb-2">
-        {/* 6. Beat & Tempo Sync */}
+        {activeGroup === 'audio' && (
+          <div data-testid="inspector-group-beat" className="pb-2">
+        {/* Beat & Tempo Sync (grouped cleanly under Audio & Rhythm) */}
         <InspectorSectionDropdown
           {...sectionMeta('beat')}
           icon={<SectionIcon id="beat" />}
@@ -3178,6 +3257,11 @@ export function InspectorSidebar({
               className="accent-[#00d8ff] w-4 h-4 rounded"
             />
           </label>
+
+          <VisualizerProgressBarControls
+            progressBar={config.progressBar}
+            onChange={(progressBar) => onUpdateConfig({ progressBar })}
+          />
         </InspectorSectionDropdown>
 
         {/* 9. Text Appearance */}
@@ -3599,6 +3683,8 @@ export function InspectorSidebar({
           </div>
         </InspectorSectionDropdown>
           </div>
+        )}
+        </>
         )}
       </div>
     </aside>

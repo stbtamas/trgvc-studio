@@ -38,9 +38,13 @@ import {
   isDefaultTemplateTransition,
 } from './templateTransition';
 import { DEFAULT_CINEMA_FX, isDefaultCinemaFx } from './studioCinemaFx';
+import {
+  DEFAULT_PROGRESS_BAR_CONFIG,
+  isDefaultProgressBarConfig,
+} from './visualizerStagePolish';
 import { DEFAULT_WAVEFORM_STYLE, normalizeWaveformStyle } from './waveformStyle';
 
-export type InspectorGroupId = 'visuals' | 'audio' | 'beat' | 'lyrics' | 'presets';
+export type InspectorGroupId = 'templates' | 'stage' | 'effects' | 'audio' | 'lyrics' | 'presets';
 
 export interface InspectorGroupMeta {
   id: InspectorGroupId;
@@ -51,34 +55,40 @@ export interface InspectorGroupMeta {
 
 export const INSPECTOR_GROUPS: readonly InspectorGroupMeta[] = [
   {
-    id: 'visuals',
-    label: 'Visuals & Light',
-    shortLabel: 'Visuals',
-    description: 'Choose visualizer style, breathing outer glow, motion blur, colors, and framing.',
+    id: 'templates',
+    label: 'Templates & Motion',
+    shortLabel: 'Templates',
+    description: 'Browse categorized visualizer styles, waveform overlays, and scene transitions.',
+  },
+  {
+    id: 'stage',
+    label: 'Stage & Layout',
+    shortLabel: 'Stage',
+    description: 'Aspect ratio, resolution, color palette, background artwork, and framing.',
+  },
+  {
+    id: 'effects',
+    label: 'Effects & Fades',
+    shortLabel: 'Effects',
+    description: 'Opening flash guard, video intro/outro fades, glow, motion blur, and cinema FX.',
   },
   {
     id: 'audio',
-    label: 'Audio & Mastering',
+    label: 'Audio & Rhythm',
     shortLabel: 'Audio',
-    description: 'Upload your song, trim clip length, master EQ/dynamics, and filter reactive bands.',
-  },
-  {
-    id: 'beat',
-    label: 'Beat & Rhythm',
-    shortLabel: 'Beat',
-    description: 'Fine-tune beat detection sensitivity, tempo lock, phase alignment, and stage flash.',
+    description: 'Track upload, trim, beat & BPM sync, pro audio mastering, and reactive EQ filter.',
   },
   {
     id: 'lyrics',
-    label: 'Lyrics & Type',
+    label: 'Lyrics & Overlay',
     shortLabel: 'Lyrics',
-    description: 'Configure on-screen caption style, placement, font weight, spacing, and shadows.',
+    description: 'Synced captions, screen position, typography, and built-in music progress bar.',
   },
   {
     id: 'presets',
     label: 'Studio Presets',
     shortLabel: 'Presets',
-    description: 'Switch between curated looks or save your own full studio setups in one click.',
+    description: 'Apply curated studio looks or save your own complete setups in one click.',
   },
 ] as const;
 
@@ -109,50 +119,57 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
   {
     id: 'templates',
     domId: 'section-templates',
-    title: 'Visualizer Style',
-    description: 'Pick the animated audio visualizer design displayed on the stage.',
-    group: 'visuals',
-  },
-  {
-    id: 'lighting-motion',
-    domId: 'section-lighting-motion',
-    title: 'Glow & Motion Blur',
-    description: 'Scale beat-reactive breathing outer glow and cinematic visualizer trail blur.',
-    group: 'visuals',
-  },
-  {
-    id: 'cinema-fx',
-    domId: 'section-cinema-fx',
-    title: 'Cinema & Atmosphere',
-    description: 'Vignette, 35mm grain, scanlines, ambient particles, beat camera motion, mirror symmetry, grading, letterbox, and watermark.',
-    group: 'visuals',
+    title: 'Templates',
+    description: 'Browse categorized audio visualizers, waveform overlays, and scene transitions.',
+    group: 'templates',
   },
   {
     id: 'appearance',
     domId: 'section-style',
     title: 'Frame, Size & Colors',
     description: 'Set video aspect ratio, export resolution, and color palette or album art sync.',
-    group: 'visuals',
+    group: 'stage',
   },
   {
     id: 'background',
     domId: 'section-background',
     title: 'Background Image',
     description: 'Add optional cover art behind the visualizer and control framing, opacity, and blur.',
-    group: 'visuals',
+    group: 'stage',
   },
   {
     id: 'transform',
     domId: 'section-transform',
     title: 'Position & Transform',
     description: 'Move the visualizer left/right/up/down, scale, rotate, fade opacity, or auto-switch.',
-    group: 'visuals',
+    group: 'stage',
+  },
+  {
+    id: 'lighting-motion',
+    domId: 'section-lighting-motion',
+    title: 'Fades, Glow & Motion',
+    description: 'Control opening flash guard, smooth intro/outro video fades, outer glow, and motion blur.',
+    group: 'effects',
+  },
+  {
+    id: 'cinema-fx',
+    domId: 'section-cinema-fx',
+    title: 'Cinema & Atmosphere',
+    description: 'Vignette, 35mm grain, scanlines, ambient particles, beat camera motion, mirror symmetry, grading, letterbox, and watermark.',
+    group: 'effects',
   },
   {
     id: 'audio',
     domId: 'section-audio',
     title: 'Audio Track & Trim',
     description: 'Upload your song, edit track title/artist, trim length, and monitor input spectrum.',
+    group: 'audio',
+  },
+  {
+    id: 'beat',
+    domId: 'section-beat',
+    title: 'Beat & Tempo Sync',
+    description: 'Tune beat sensitivity, key & BPM sync, kick beat-fade ducking, and pulse overlay.',
     group: 'audio',
   },
   {
@@ -170,17 +187,10 @@ export const INSPECTOR_SECTIONS: InspectorSectionMeta[] = [
     group: 'audio',
   },
   {
-    id: 'beat',
-    domId: 'section-beat',
-    title: 'Beat & Tempo Sync',
-    description: 'Tune beat sensitivity, key & BPM sync, kick beat-fade ducking, and pulse overlay.',
-    group: 'beat',
-  },
-  {
     id: 'lyrics-style',
     domId: 'section-lyric-overlay',
-    title: 'Lyrics & Title Display',
-    description: 'Show or hide on-screen lyrics, choose caption style, freely set screen location, and title label.',
+    title: 'Lyrics & Progress',
+    description: 'Show or hide on-screen lyrics, choose caption style, screen location, title label, and progress bar.',
     group: 'lyrics',
   },
   {
@@ -242,6 +252,10 @@ export const DEFAULT_STUDIO_CONFIG: VisualizerConfig = {
   visualizerOffset: DEFAULT_VISUALIZER_OFFSET,
   visualizerChanges: DEFAULT_VISUALIZER_CHANGES,
   cinemaFx: { ...DEFAULT_CINEMA_FX },
+  cleanOpeningGuard: true,
+  introFadeSec: 0,
+  outroFadeSec: 0,
+  progressBar: { ...DEFAULT_PROGRESS_BAR_CONFIG },
   trackTitle: DEMO_TRACK_META.title,
   artistName: DEMO_TRACK_META.artist,
 };
@@ -253,10 +267,10 @@ export const DEFAULT_OPEN_INSPECTOR_SECTIONS: Record<InspectorSectionId, boolean
   templates: true,
   'lighting-motion': true,
   'cinema-fx': false,
-  appearance: false,
+  appearance: true,
   background: false,
   transform: false,
-  beat: true,
+  beat: false,
   'lyrics-style': true,
   'text-appearance': false,
   presets: true,
@@ -302,6 +316,9 @@ export function isSectionModified(
       );
     case 'lighting-motion':
       return (
+        (config.cleanOpeningGuard !== undefined && config.cleanOpeningGuard !== true) ||
+        Math.abs((config.introFadeSec ?? 0) - 0) > 0.001 ||
+        Math.abs((config.outroFadeSec ?? 0) - 0) > 0.001 ||
         Math.abs(config.outerGlowIntensity - DEFAULT_STUDIO_CONFIG.outerGlowIntensity) > 0.001 ||
         config.motionBlurEnabled !== DEFAULT_STUDIO_CONFIG.motionBlurEnabled ||
         Math.abs(config.motionBlur - DEFAULT_STUDIO_CONFIG.motionBlur) > 0.001 ||
@@ -343,7 +360,8 @@ export function isSectionModified(
         config.showLyrics !== DEFAULT_STUDIO_CONFIG.showLyrics ||
         config.lyricStyle !== DEFAULT_STUDIO_CONFIG.lyricStyle ||
         !isDefaultLyricPlacement(config) ||
-        config.showTrackMeta !== DEFAULT_STUDIO_CONFIG.showTrackMeta
+        config.showTrackMeta !== DEFAULT_STUDIO_CONFIG.showTrackMeta ||
+        !isDefaultProgressBarConfig(config.progressBar)
       );
     case 'text-appearance':
       return !isDefaultLyricTextAppearance(config.textAppearance);
@@ -387,6 +405,9 @@ export function getSectionResetPatch(
       };
     case 'lighting-motion':
       return {
+        cleanOpeningGuard: true,
+        introFadeSec: 0,
+        outroFadeSec: 0,
         outerGlowIntensity: DEFAULT_STUDIO_CONFIG.outerGlowIntensity,
         motionBlurEnabled: DEFAULT_STUDIO_CONFIG.motionBlurEnabled,
         motionBlur: DEFAULT_STUDIO_CONFIG.motionBlur,
@@ -434,6 +455,7 @@ export function getSectionResetPatch(
         lyricPosition: DEFAULT_STUDIO_CONFIG.lyricPosition,
         lyricOffset: { ...DEFAULT_LYRIC_OFFSET },
         showTrackMeta: DEFAULT_STUDIO_CONFIG.showTrackMeta,
+        progressBar: { ...DEFAULT_PROGRESS_BAR_CONFIG },
       };
     case 'text-appearance':
       return {
@@ -484,6 +506,10 @@ export function getFullStudioResetPatch(options?: {
     visualizerOffset: { ...DEFAULT_VISUALIZER_OFFSET },
     visualizerChanges: { ...DEFAULT_VISUALIZER_CHANGES },
     cinemaFx: { ...DEFAULT_CINEMA_FX },
+    cleanOpeningGuard: true,
+    introFadeSec: 0,
+    outroFadeSec: 0,
+    progressBar: { ...DEFAULT_PROGRESS_BAR_CONFIG },
   };
 
   if (!options?.preserveAudioTrackMeta) {
@@ -501,5 +527,5 @@ export function resolveSectionIdFromDomId(domId: string): InspectorSectionId | n
 
 export function resolveGroupIdForSection(sectionId: InspectorSectionId): InspectorGroupId {
   const found = INSPECTOR_SECTIONS.find((s) => s.id === sectionId);
-  return found?.group ?? 'visuals';
+  return found?.group ?? 'templates';
 }

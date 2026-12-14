@@ -35,6 +35,12 @@ import {
   normalizeTemplateTransition,
 } from './templateTransition';
 import { DEFAULT_CINEMA_FX, normalizeCinemaFx } from './studioCinemaFx';
+import {
+  clampIntroFadeSec,
+  clampOutroFadeSec,
+  DEFAULT_PROGRESS_BAR_CONFIG,
+  normalizeProgressBarConfig,
+} from './visualizerStagePolish';
 import { normalizeWaveformStyle } from './waveformStyle';
 
 export const PROJECT_BACKUP_STORAGE_KEY = 'trgvc:project-config-backup:v1';
@@ -93,6 +99,18 @@ export function sanitizeProjectConfig(
       ),
       ...(fallback.cinemaFx !== undefined
         ? { cinemaFx: normalizeCinemaFx(fallback.cinemaFx, DEFAULT_CINEMA_FX) }
+        : {}),
+      ...(fallback.cleanOpeningGuard !== undefined
+        ? { cleanOpeningGuard: fallback.cleanOpeningGuard !== false }
+        : {}),
+      ...(fallback.introFadeSec !== undefined
+        ? { introFadeSec: clampIntroFadeSec(fallback.introFadeSec, 0) }
+        : {}),
+      ...(fallback.outroFadeSec !== undefined
+        ? { outroFadeSec: clampOutroFadeSec(fallback.outroFadeSec, 0) }
+        : {}),
+      ...(fallback.progressBar !== undefined
+        ? { progressBar: normalizeProgressBarConfig(fallback.progressBar, DEFAULT_PROGRESS_BAR_CONFIG) }
         : {}),
     };
   }
@@ -262,6 +280,38 @@ export function sanitizeProjectConfig(
           cinemaFx: normalizeCinemaFx(
             candidate.cinemaFx,
             normalizeCinemaFx(fallback.cinemaFx, DEFAULT_CINEMA_FX)
+          ),
+        }
+      : {}),
+    ...(candidate.cleanOpeningGuard !== undefined || fallback.cleanOpeningGuard !== undefined
+      ? {
+          cleanOpeningGuard:
+            typeof candidate.cleanOpeningGuard === 'boolean'
+              ? candidate.cleanOpeningGuard
+              : fallback.cleanOpeningGuard !== false,
+        }
+      : {}),
+    ...(candidate.introFadeSec !== undefined || fallback.introFadeSec !== undefined
+      ? {
+          introFadeSec: clampIntroFadeSec(
+            candidate.introFadeSec,
+            clampIntroFadeSec(fallback.introFadeSec, 0)
+          ),
+        }
+      : {}),
+    ...(candidate.outroFadeSec !== undefined || fallback.outroFadeSec !== undefined
+      ? {
+          outroFadeSec: clampOutroFadeSec(
+            candidate.outroFadeSec,
+            clampOutroFadeSec(fallback.outroFadeSec, 0)
+          ),
+        }
+      : {}),
+    ...(candidate.progressBar !== undefined || fallback.progressBar !== undefined
+      ? {
+          progressBar: normalizeProgressBarConfig(
+            candidate.progressBar,
+            normalizeProgressBarConfig(fallback.progressBar, DEFAULT_PROGRESS_BAR_CONFIG)
           ),
         }
       : {}),

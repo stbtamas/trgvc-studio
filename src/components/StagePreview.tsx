@@ -382,19 +382,16 @@ export function StagePreview({
                 <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
-            <span className="truncate text-[var(--studio-ink)]">
-              Program: {templateName}
+            <span className="truncate font-semibold text-[var(--studio-ink)]">
+              {templateName}
             </span>
           </div>
 
-          <span className="hidden @[580px]:inline font-mono text-[10.5px] tabular-nums shrink-0 text-[var(--studio-ink-secondary)]" data-testid="stage-resolution">
-            {dimensions.width}×{dimensions.height}
-          </span>
-          <span className="hidden @[760px]:inline text-[var(--studio-ink-muted)] opacity-50 shrink-0" aria-hidden="true">
-            |
-          </span>
-          <span className="hidden @[760px]:inline truncate text-[10.5px] text-[var(--studio-ink-muted)]">
-            {dimensions.label} · {dimensions.qualityTag} ({ratioMeta.sublabel})
+          <span
+            className="hidden @[520px]:inline font-mono text-[10.5px] tabular-nums shrink-0 text-[var(--studio-ink-muted)]"
+            data-testid="stage-resolution"
+          >
+            {dimensions.width}×{dimensions.height} · {ratioMeta.label}
           </span>
         </div>
 
@@ -693,10 +690,10 @@ export function StagePreview({
               aria-pressed={safeAreaMode !== 'off'}
               onClick={onCycleSafeAreaMode}
               title="Cycle Safe-Area Guides (Off → Broadcast 16:9 → Reels/TikTok 9:16)"
-              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 safeAreaMode !== 'off'
                   ? 'bg-amber-400/12 text-amber-200 border-amber-300/45'
-                  : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+                  : 'bg-[var(--studio-bg)] text-[var(--studio-ink-muted)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
               }`}
             >
               <Frame className="w-3 h-3" aria-hidden="true" />
@@ -717,7 +714,7 @@ export function StagePreview({
               onClick={onCaptureSnapshot}
               aria-label="Save high-res PNG frame snapshot"
               title="Capture high-res PNG stage snapshot (P)"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.1)] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[11px] font-sans font-medium bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] transition-colors whitespace-nowrap shrink-0"
             >
               <Camera className="w-3 h-3" aria-hidden="true" />
             </button>
@@ -731,10 +728,10 @@ export function StagePreview({
               aria-label={isCinemaMode ? 'Exit cinema full-stage mode' : 'Enter cinema full-stage mode'}
               title={isCinemaMode ? 'Exit Cinema Mode (F)' : 'Distraction-Free Cinema Mode (F)'}
               onClick={onToggleCinemaMode}
-              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 isCinemaMode
-                  ? 'bg-[#00d8ff]/16 text-[#00d8ff] border-[#00d8ff]/50'
-                  : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+                  ? 'bg-[var(--studio-accent)]/16 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/50'
+                  : 'bg-[var(--studio-bg)] text-[var(--studio-ink-muted)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
               }`}
             >
               {isCinemaMode ? (

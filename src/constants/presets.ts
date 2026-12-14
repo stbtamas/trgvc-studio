@@ -1,10 +1,16 @@
-import type { LyricStyleId, PalettePreset, VisualizerTemplateId } from '../types';
+import type {
+  LyricStyleId,
+  PalettePreset,
+  VisualizerTemplateCategoryId,
+  VisualizerTemplateId,
+} from '../types';
 
 export interface TemplateDefinition {
   id: VisualizerTemplateId;
   name: string;
   description: string;
   accentLabel: string;
+  category: Exclude<VisualizerTemplateCategoryId, 'all'>;
 }
 
 export const VISUALIZER_TEMPLATES: TemplateDefinition[] = [
@@ -12,109 +18,148 @@ export const VISUALIZER_TEMPLATES: TemplateDefinition[] = [
     id: 'radial-pulse',
     name: 'Radial Pulse',
     description: 'Smooth open-center frequency halo with layered gradient rays and reactive shockwave rings.',
-    accentLabel: 'Empty Core',
+    accentLabel: 'Open Core',
+    category: 'circular',
   },
   {
     id: 'spectrum-bars',
     name: 'Spectrum Columns',
     description: 'Precision studio analyzer bars with peak-hold caps and sub-bass glow.',
     accentLabel: '64-Band EQ',
+    category: 'spectrum',
   },
   {
     id: 'waveform-horizon',
     name: 'Waveform Horizon',
     description: 'Layered ribbon oscillators across a rhythmic harmonic horizon.',
     accentLabel: 'Oscilloscope',
+    category: 'waves',
   },
   {
     id: 'kinetic-vinyl',
     name: 'Kinetic Turntable',
     description: 'Rotating vinyl disc driven by tempo with outer radial frequency teeth.',
     accentLabel: 'Groove Sync',
+    category: 'circular',
   },
   {
     id: 'neon-wave',
     name: 'Neon Wave',
     description: 'Mirrored quadratic Bezier spline ribbons with luminous harmonic contours.',
     accentLabel: 'Bezier Flow',
+    category: 'waves',
   },
   {
     id: 'orbit-particles',
     name: 'Orbit Particles',
     description: 'Open-center orbital constellation with silky motion trails and perimeter harmonic arcs.',
-    accentLabel: 'Empty Core',
+    accentLabel: 'Open Core',
+    category: 'circular',
   },
   {
     id: 'mirror-matrix',
     name: 'Mirror Matrix',
     description: 'Dual symmetric LED studio meter columns reflecting bass and mid peaks.',
     accentLabel: 'Dual Meter',
+    category: 'spectrum',
   },
   {
     id: 'tunnel-rings',
     name: 'Depth Tunnel',
     description: 'Open-portal perspective tunnel expanding outward from a clear central aperture on every beat.',
-    accentLabel: 'Empty Core',
+    accentLabel: 'Open Core',
+    category: 'abstract',
   },
   {
     id: 'filter-floor',
     name: 'Filter Floor',
     description: 'Bottom-docked logarithmic spectrum bar chart shaped by high-pass and low-pass filter nodes.',
     accentLabel: 'EQ Floor',
+    category: 'spectrum',
   },
   {
     id: 'silk-aurora',
     name: 'Silk Aurora',
     description: 'Fluid multi-layer northern-lights Bezier ribbons with luminous crests and soft harmonic drift.',
     accentLabel: 'Silk Flow',
+    category: 'waves',
   },
   {
     id: 'halo-eclipse',
     name: 'Halo Eclipse',
     description: 'Empty-center liquid corona ring with dual counter-flowing harmonic splines and beat ripples.',
-    accentLabel: 'Empty Core',
+    accentLabel: 'Open Core',
+    category: 'circular',
   },
   {
     id: 'harmonic-bars',
     name: 'Harmonic Spectrum',
     description: 'Broadcast-grade mirrored capsule spectrum with Gaussian smoothing and floating peak beads.',
     accentLabel: 'Pro Mirror',
+    category: 'spectrum',
   },
   {
     id: 'prism-crest',
     name: 'Prism Crest',
     description: 'Layered crystalline frequency horizons with glossy ridge highlights and mirror reflection.',
     accentLabel: 'Liquid Peaks',
+    category: 'waves',
   },
   {
     id: 'starfield-ring',
     name: 'Celestial Ring',
     description: 'Open-center orbital arc ring with sweeping comet trails and outward-drifting starlight.',
-    accentLabel: 'Empty Core',
+    accentLabel: 'Open Core',
+    category: 'circular',
   },
   {
     id: 'cyber-grid',
     name: 'Retro Horizon Grid',
     description: 'Perspective synthwave grid and reactive twin-sun horizon surging forward on every beat.',
     accentLabel: 'Synthwave',
+    category: 'abstract',
   },
   {
     id: 'dna-helix',
     name: 'Harmonic Helix',
     description: 'Intertwining double-helix stereo phase strands linked by bass-reactive harmonic rungs.',
     accentLabel: '3D Phase',
+    category: 'abstract',
   },
   {
     id: 'liquid-orb',
     name: 'Plasma Core',
     description: 'Organic fluid energy sphere sculpted by multi-harmonic standing waves and corona rings.',
     accentLabel: 'Liquid FX',
+    category: 'abstract',
   },
   {
     id: 'poly-mandala',
     name: 'Sacred Geometry',
     description: 'Counter-rotating beat-synced geometric mandala framing a crisp open center aperture.',
-    accentLabel: 'Empty Core',
+    accentLabel: 'Open Core',
+    category: 'abstract',
+  },
+  {
+    id: 'mirror-horizon',
+    name: 'Mirror Horizon',
+    description: 'Sleek studio spectrum bars reflecting across a subtle glass horizon line with crisp caps.',
+    accentLabel: 'Glass Mirror',
+    category: 'spectrum',
+  },
+  {
+    id: 'liquid-halo',
+    name: 'Liquid Halo',
+    description: 'Dual organic harmonic ribbons flowing smoothly around a clean open center for cover art.',
+    accentLabel: 'Open Core',
+    category: 'circular',
+  },
+  {
+    id: 'studio-vu-bars',
+    name: 'Broadcast VU',
+    description: 'Precision segmented LED studio meter columns with peak-hold indicators and clean symmetry.',
+    accentLabel: 'LED Meter',
+    category: 'spectrum',
   },
 ];
 

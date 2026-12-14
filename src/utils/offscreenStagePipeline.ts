@@ -1,6 +1,7 @@
 import type { AudioMetrics, LyricCue, PalettePreset, VisualizerConfig } from '../types';
 import type { ActiveTemplateTransition } from './templateTransition';
 import {
+  applyPostLyricsVideoFade,
   applyScreenWideBeatPulseOverlay,
   releaseVisualizerEffectBuffers,
   renderLyricsOverlay,
@@ -535,6 +536,15 @@ export function getOrCreateStageOffscreenController(
       payload.metrics,
       payload.config,
       peakCaps
+    );
+    applyPostLyricsVideoFade(
+      displayCtx,
+      targetW,
+      targetH,
+      payload.currentTime,
+      payload.duration,
+      payload.isPlaying,
+      payload.config
     );
   };
 

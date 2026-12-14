@@ -12,6 +12,7 @@ import {
 } from './offlineAudioSpectrum';
 import { releaseCanvasSurface } from './gpuResourceOptimizer';
 import {
+  applyPostLyricsVideoFade,
   applyScreenWideBeatPulseOverlay,
   releaseVisualizerEffectBuffers,
   renderVisualizerFrame,
@@ -427,6 +428,7 @@ async function renderJobViaLocalMediaRecorderFallback(
         cues: [],
       });
       applyScreenWideBeatPulseOverlay(ctx, width, height, metrics, jobConfig, peakCaps);
+      applyPostLyricsVideoFade(ctx, width, height, tSec, clipDurationSec, true, jobConfig);
 
       if (frameIdx % 4 === 0 || frameIdx === totalFrames - 1) {
         const pct = Math.min(94, 10 + Math.round(((frameIdx + 1) / totalFrames) * 84));
@@ -677,6 +679,7 @@ export async function renderBatchExportJob(
           cues: [],
         });
         applyScreenWideBeatPulseOverlay(ctx, dims.width, dims.height, metrics, jobConfig, peakCaps);
+        applyPostLyricsVideoFade(ctx, dims.width, dims.height, tSec, clipDurationSec, true, jobConfig);
 
         const targetBatchPos = batchCount++;
         const activeBatchSlots = batchSlots;

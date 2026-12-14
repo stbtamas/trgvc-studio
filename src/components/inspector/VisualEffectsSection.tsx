@@ -1,3 +1,4 @@
+import { ShieldCheck, Sparkles } from 'lucide-react';
 import type { VisualizerConfig } from '../../types';
 import {
   clampGlowBloomIntensity,
@@ -11,6 +12,13 @@ import {
   MOTION_BLUR_LIMITS,
   OUTER_GLOW_LIMITS,
 } from '../../utils/visualizerEffects';
+import {
+  clampIntroFadeSec,
+  clampOutroFadeSec,
+  CLEAN_STUDIO_LOOK_PATCH,
+  INTRO_FADE_LIMITS,
+  OUTRO_FADE_LIMITS,
+} from '../../utils/visualizerStagePolish';
 
 export interface VisualEffectsSectionProps {
   config: VisualizerConfig;
@@ -21,24 +29,126 @@ export function VisualEffectsSection({
   config,
   onUpdateConfig,
 }: VisualEffectsSectionProps) {
+  const cleanOpeningGuard = config.cleanOpeningGuard !== false;
+  const introFadeSec = clampIntroFadeSec(config.introFadeSec, 0);
+  const outroFadeSec = clampOutroFadeSec(config.outroFadeSec, 0);
+
   return (
-    <div className="space-y-3">
-      {/* Dynamic Outer Glow Intensity */}
-      <div className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2">
+    <div className="divide-y divide-[var(--studio-border)]">
+      {/* 1. Opening Guard, Smooth Video Fades & 1-Click Clean Studio Look */}
+      <div className="pb-3 space-y-2.5" data-testid="opening-guard-panel">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--studio-ink)]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+            <span>No Opening Flash Guard</span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={cleanOpeningGuard}
+            aria-label="Toggle No Opening Flash Guard"
+            data-testid="clean-opening-guard-toggle"
+            onClick={() => onUpdateConfig({ cleanOpeningGuard: !cleanOpeningGuard })}
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] ${
+              cleanOpeningGuard
+                ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]/70'
+                : 'bg-[var(--studio-elevated)] border-[var(--studio-border-strong)]'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                cleanOpeningGuard
+                  ? 'translate-x-[18px] bg-[var(--studio-accent)]'
+                  : 'translate-x-[2px] bg-[var(--studio-ink-muted)]'
+              }`}
+            />
+          </button>
+        </div>
+        <p className="text-[11px] text-[var(--studio-ink-muted)] leading-snug">
+          Prevents sudden beat flashes and bright bloom spikes at the start of playback and exported videos.
+        </p>
+
+        {/* Video Intro Fade-In & Outro Fade-Out */}
+        <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <label htmlFor="intro-fade-slider" className="text-[var(--studio-ink-secondary)]">
+                Intro Fade-In
+              </label>
+              <span
+                data-testid="intro-fade-readout"
+                className="font-mono tabular-nums text-[10.5px] text-[var(--studio-accent-strong)]"
+              >
+                {introFadeSec > 0 ? `${introFadeSec.toFixed(1)}s` : 'Off'}
+              </span>
+            </div>
+            <input
+              id="intro-fade-slider"
+              data-testid="intro-fade-slider"
+              type="range"
+              aria-label="Video intro fade-in duration in seconds"
+              min={INTRO_FADE_LIMITS.min}
+              max={INTRO_FADE_LIMITS.max}
+              step={INTRO_FADE_LIMITS.step}
+              value={introFadeSec}
+              onChange={(e) => onUpdateConfig({ introFadeSec: clampIntroFadeSec(Number(e.target.value)) })}
+              className="w-full studio-slider"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <label htmlFor="outro-fade-slider" className="text-[var(--studio-ink-secondary)]">
+                Outro Fade-Out
+              </label>
+              <span
+                data-testid="outro-fade-readout"
+                className="font-mono tabular-nums text-[10.5px] text-[var(--studio-accent-strong)]"
+              >
+                {outroFadeSec > 0 ? `${outroFadeSec.toFixed(1)}s` : 'Off'}
+              </span>
+            </div>
+            <input
+              id="outro-fade-slider"
+              data-testid="outro-fade-slider"
+              type="range"
+              aria-label="Video outro fade-out duration in seconds"
+              min={OUTRO_FADE_LIMITS.min}
+              max={OUTRO_FADE_LIMITS.max}
+              step={OUTRO_FADE_LIMITS.step}
+              value={outroFadeSec}
+              onChange={(e) => onUpdateConfig({ outroFadeSec: clampOutroFadeSec(Number(e.target.value)) })}
+              className="w-full studio-slider"
+            />
+          </div>
+        </div>
+
+        {/* 1-Click Clean Studio Look (Zero Flash/Glow) */}
+        <button
+          type="button"
+          data-testid="clean-studio-look-btn"
+          onClick={() => onUpdateConfig(CLEAN_STUDIO_LOOK_PATCH)}
+          className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[var(--studio-accent)]/45 bg-[var(--studio-accent)]/10 hover:bg-[var(--studio-accent)]/18 text-[11px] font-medium text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+        >
+          <Sparkles className="w-3 h-3 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+          <span>Apply Clean Look (No Flash / No Bloom)</span>
+        </button>
+      </div>
+
+      {/* 2. Dynamic Outer Glow Intensity */}
+      <div className="py-3 space-y-2">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <label htmlFor="outer-glow-slider" className="font-medium text-[#f5f5f8]">
+          <label htmlFor="outer-glow-slider" className="font-medium text-[var(--studio-ink)]">
             Dynamic Outer Glow
           </label>
           <span
             data-testid="outer-glow-readout"
-            className="font-mono tabular-nums text-[11px] text-[#82e5ff]"
+            className="font-mono tabular-nums text-[11px] text-[var(--studio-accent-strong)]"
           >
             {formatOuterGlowPct(config.outerGlowIntensity)}
           </span>
         </div>
-        <p className="text-[11px] text-[#848ea3] leading-snug">
-          Breathing light aura that scales dynamically with beat detection strength.
-        </p>
         <input
           id="outer-glow-slider"
           data-testid="outer-glow-slider"
@@ -55,7 +165,7 @@ export function VisualEffectsSection({
           }
           className="w-full studio-slider"
         />
-        <div className="grid grid-cols-4 gap-1 pt-0.5">
+        <div className="grid grid-cols-4 gap-1">
           {(
             [
               { label: 'Off', value: 0 },
@@ -72,10 +182,10 @@ export function VisualEffectsSection({
                 type="button"
                 data-testid={`outer-glow-preset-${preset.label.toLowerCase()}`}
                 onClick={() => onUpdateConfig({ outerGlowIntensity: preset.value })}
-                className={`py-1 px-1.5 rounded text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                className={`py-1 px-1.5 rounded-[4px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#00d8ff]'
-                    : 'bg-[#0c1018] border-[rgba(234,241,255,0.09)] text-[#98a1b5] hover:text-[#f5f5f8]'
+                    ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
+                    : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                 }`}
               >
                 {preset.label}
@@ -85,19 +195,19 @@ export function VisualEffectsSection({
         </div>
       </div>
 
-      {/* Motion Blur Toggle & Trail Intensity Slider */}
-      <div className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2">
+      {/* 3. Motion Blur Toggle & Trail Intensity */}
+      <div className="py-3 space-y-2">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <label htmlFor="motion-blur-slider" className="font-medium text-[#f5f5f8]">
-            Motion Blur
+          <label htmlFor="motion-blur-slider" className="font-medium text-[var(--studio-ink)]">
+            Motion Blur Trails
           </label>
           <div className="flex items-center gap-2 shrink-0">
             <span
               data-testid="motion-blur-readout"
               className={`font-mono tabular-nums text-[11px] ${
                 config.motionBlurEnabled && config.motionBlur > 0.001
-                  ? 'text-[#82e5ff]'
-                  : 'text-[#7b8394]'
+                  ? 'text-[var(--studio-accent-strong)]'
+                  : 'text-[var(--studio-ink-muted)]'
               }`}
             >
               {formatMotionBlurPct(config.motionBlur, config.motionBlurEnabled)}
@@ -117,26 +227,23 @@ export function VisualEffectsSection({
                     : {}),
                 });
               }}
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] ${
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] ${
                 config.motionBlurEnabled
-                  ? 'bg-[#00d8ff]/25 border-[#00d8ff]/70'
-                  : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                  ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]/70'
+                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border-strong)]'
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                   config.motionBlurEnabled
-                    ? 'translate-x-[18px] bg-[#00d8ff]'
-                    : 'translate-x-[2px] bg-[#7b8394]'
+                    ? 'translate-x-[18px] bg-[var(--studio-accent)]'
+                    : 'translate-x-[2px] bg-[var(--studio-ink-muted)]'
                 }`}
               />
             </button>
           </div>
         </div>
-        <p className="text-[11px] text-[#848ea3] leading-snug">
-          Draws semi-transparent previous visualizer frames for silky trails while background art and lyrics stay crisp.
-        </p>
         <div
           className={`space-y-2 transition-opacity ${
             config.motionBlurEnabled ? 'opacity-100' : 'opacity-45'
@@ -160,7 +267,7 @@ export function VisualEffectsSection({
             }}
             className="w-full studio-slider"
           />
-          <div className="grid grid-cols-4 gap-1 pt-0.5">
+          <div className="grid grid-cols-4 gap-1">
             {(
               [
                 { label: 'Subtle', value: 0.2 },
@@ -183,10 +290,10 @@ export function VisualEffectsSection({
                       motionBlur: preset.value,
                     })
                   }
-                  className={`py-1 px-1.5 rounded text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`py-1 px-1.5 rounded-[4px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#00d8ff]'
-                      : 'bg-[#0c1018] border-[rgba(234,241,255,0.09)] text-[#98a1b5] hover:text-[#f5f5f8]'
+                      ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
+                      : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                   }`}
                 >
                   {preset.label}
@@ -197,22 +304,19 @@ export function VisualEffectsSection({
         </div>
       </div>
 
-      {/* Glow Bloom Post-Processing Highlight Pass */}
-      <div
-        data-testid="glow-bloom-card"
-        className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-2"
-      >
+      {/* 4. Glow Bloom Post-Processing Highlight Pass */}
+      <div data-testid="glow-bloom-card" className="py-3 space-y-2">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <label htmlFor="glow-bloom-slider" className="font-medium text-[#f5f5f8]">
-            Glow Bloom
+          <label htmlFor="glow-bloom-slider" className="font-medium text-[var(--studio-ink)]">
+            Highlight Glow Bloom
           </label>
           <div className="flex items-center gap-2 shrink-0">
             <span
               data-testid="glow-bloom-readout"
               className={`font-mono tabular-nums text-[11px] ${
                 config.glowBloomEnabled && config.glowBloomIntensity > 0.001
-                  ? 'text-[#82e5ff]'
-                  : 'text-[#7b8394]'
+                  ? 'text-[var(--studio-accent-strong)]'
+                  : 'text-[var(--studio-ink-muted)]'
               }`}
             >
               {formatGlowBloomPct(config.glowBloomIntensity, config.glowBloomEnabled)}
@@ -232,26 +336,23 @@ export function VisualEffectsSection({
                     : {}),
                 });
               }}
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] ${
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] ${
                 config.glowBloomEnabled
-                  ? 'bg-[#00d8ff]/25 border-[#00d8ff]/70'
-                  : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                  ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]/70'
+                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border-strong)]'
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                   config.glowBloomEnabled
-                    ? 'translate-x-[18px] bg-[#00d8ff]'
-                    : 'translate-x-[2px] bg-[#7b8394]'
+                    ? 'translate-x-[18px] bg-[var(--studio-accent)]'
+                    : 'translate-x-[2px] bg-[var(--studio-ink-muted)]'
                 }`}
               />
             </button>
           </div>
         </div>
-        <p className="text-[11px] text-[#848ea3] leading-snug">
-          Applies a soft, high-intensity additive blur to the brightest highlights for an ethereal, polished finish.
-        </p>
         <div
           className={`space-y-2 transition-opacity ${
             config.glowBloomEnabled ? 'opacity-100' : 'opacity-45'
@@ -275,7 +376,7 @@ export function VisualEffectsSection({
             }}
             className="w-full studio-slider"
           />
-          <div className="grid grid-cols-4 gap-1 pt-0.5">
+          <div className="grid grid-cols-4 gap-1">
             {(
               [
                 { label: 'Subtle', value: 0.35 },
@@ -298,10 +399,10 @@ export function VisualEffectsSection({
                       glowBloomIntensity: preset.value,
                     })
                   }
-                  className={`py-1 px-1.5 rounded text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`py-1 px-1.5 rounded-[4px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#00d8ff]'
-                      : 'bg-[#0c1018] border-[rgba(234,241,255,0.09)] text-[#98a1b5] hover:text-[#f5f5f8]'
+                      ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
+                      : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                   }`}
                 >
                   {preset.label}
@@ -312,18 +413,17 @@ export function VisualEffectsSection({
         </div>
       </div>
 
-      {/* Chromatic Aberration Film Lens Toggle */}
-      <div
-        data-testid="chromatic-aberration-card"
-        className="p-2.5 rounded-lg bg-[#070a10] border border-[rgba(234,241,255,0.09)] space-y-1.5"
-      >
+      {/* 5. Chromatic Aberration Film Lens Toggle */}
+      <div data-testid="chromatic-aberration-card" className="pt-3 space-y-1">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-medium text-[#f5f5f8]">Chromatic Aberration</span>
+          <span className="font-medium text-[var(--studio-ink)]">Chromatic Aberration</span>
           <div className="flex items-center gap-2 shrink-0">
             <span
               data-testid="chromatic-aberration-readout"
               className={`font-mono tabular-nums text-[11px] ${
-                config.chromaticAberrationEnabled ? 'text-[#82e5ff]' : 'text-[#7b8394]'
+                config.chromaticAberrationEnabled
+                  ? 'text-[var(--studio-accent-strong)]'
+                  : 'text-[var(--studio-ink-muted)]'
               }`}
             >
               {formatChromaticAberrationStatus(config.chromaticAberrationEnabled)}
@@ -339,25 +439,25 @@ export function VisualEffectsSection({
                   chromaticAberrationEnabled: !config.chromaticAberrationEnabled,
                 })
               }
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] ${
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] ${
                 config.chromaticAberrationEnabled
-                  ? 'bg-[#00d8ff]/25 border-[#00d8ff]/70'
-                  : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
+                  ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]/70'
+                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border-strong)]'
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                   config.chromaticAberrationEnabled
-                    ? 'translate-x-[18px] bg-[#00d8ff]'
-                    : 'translate-x-[2px] bg-[#7b8394]'
+                    ? 'translate-x-[18px] bg-[var(--studio-accent)]'
+                    : 'translate-x-[2px] bg-[var(--studio-ink-muted)]'
                 }`}
               />
             </button>
           </div>
         </div>
-        <p className="text-[11px] text-[#848ea3] leading-snug">
-          Applies a subtle crimson/cyan optical color fringe to visualizer frames for a cinema film lens look.
+        <p className="text-[11px] text-[var(--studio-ink-muted)] leading-snug">
+          Subtle crimson/cyan optical color fringe for a cinema lens finish.
         </p>
       </div>
     </div>

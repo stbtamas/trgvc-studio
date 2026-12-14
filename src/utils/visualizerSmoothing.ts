@@ -124,6 +124,7 @@ export function sampleSmoothSpectrum(
  */
 export const EMPTY_CENTER_TEMPLATES: ReadonlySet<VisualizerTemplateId> = new Set([
   'radial-pulse',
+  'liquid-halo',
   'tunnel-rings',
   'orbit-particles',
   'halo-eclipse',
@@ -146,6 +147,8 @@ export function computeEmptyCenterApertureRadius(
   switch (template) {
     case 'radial-pulse':
       return safeMinDim * (0.175 + safePulse * 0.018);
+    case 'liquid-halo':
+      return safeMinDim * (0.185 + safePulse * 0.015);
     case 'tunnel-rings':
       return safeMinDim * (0.175 + safePulse * 0.015);
     case 'orbit-particles':

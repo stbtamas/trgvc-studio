@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.3.4] - 2026-12-14
+
+### Added
+- **Redesigned Categorized Visualizer Workspace (6 Categories + Live Quick Search)**:
+  - **Clean 6-Category Inspector**: Rebuilt the Visualizer sidebar into **6 focused categories** (`Templates`, `Stage`, `Effects`, `Audio`, `Lyrics`, `Presets`) with flat hairline dividers (eliminating nested cards-within-cards), subtle modified dots, and a streamlined **Stage Preview** header.
+  - **Live Quick Search**: Type any keyword (such as `halo`, `glow`, `fade`, `progress`, or `bass`) at the top of the Visualizer sidebar to jump straight to matching templates and controls.
+- **Categorized 21-Template Browser & 3 New Modern Studio Visualizers**:
+  - **Instant Category Filters**: Browse all 21 templates right at the top of `Templates` filtered by **`All`**, **`Circular`**, **`Spectrum`**, **`Waves`**, and **`3D`**.
+  - **3 New Templates**: Added **`Mirror Horizon`** (symmetric mirrored spectrum with luminous horizon reflection), **`Liquid Halo`** (smooth organic double-ring aura ideal around center logos or artwork), and **`Broadcast VU`** (clean segmented studio LED equalizer bars with peak-hold caps).
+- **Opening Flash Guard, Smooth Video Intro/Outro Fades & 1-Click Clean Look**:
+  - **Opening Flash Guard (ON by Default)**: Eliminates the harsh opening flash/glow burst on frame 0 across live playback and every video export.
+  - **Smooth Video Intro Fade-In (`0–4s`) & Outro Fade-Out (`0–5s`)**: Cinema-grade black fade-in and fade-out curves rendered identically in live preview, WebCodecs/Worker export, batch export, and server FFmpeg export.
+  - **1-Click `Apply Clean Look (No Flash / No Bloom)`**: Instantly resets beat flash, bloom, strobe, and chromatic overlay for a crisp, broadcast-clean studio video.
+- **Built-in Music Progress Bar Overlay (Live & Exported)**:
+  - Choose **`Off`**, **`Minimal Line`**, **`Glow Pill`**, or **`Timecode`** progress bars anchored to the **Bottom** or **Top** edge with optional `0:00 / 3:45` timecodes—rendered live on stage and baked cleanly into every exported video.
+
+### Fixed
+- **Opening Flash / Glow Burst at Start of Every Visualizer Video**: Fixed `beatDetector` firing a false frame-0 BPM latch (`<280ms`) and un-warmed transient kick spikes (`<350ms`), and smoothly attenuated opening ambient center glow, beat pulse, glow bloom, and strobe flashes over the first `0.75s`.
+- **Cluttered Visualizer Layout**: Consolidated scattered controls, removed nested box-in-box cards, and shortened section headers so titles and controls stay crisp and untruncated.
+
+---
+
 ## [2.3.3] - 2026-12-13
 
 ### Added

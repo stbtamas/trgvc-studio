@@ -143,6 +143,7 @@ import {
   type SafeExportGcReport,
 } from '../utils/safeExportGc';
 import {
+  applyPostLyricsVideoFade,
   applyScreenWideBeatPulseOverlay,
   clearVisualizerWrapTextCache,
   releaseAllVisualizerEffectBuffers,
@@ -1044,6 +1045,16 @@ export function ExportModal({
           metrics,
           config,
           peakCaps
+        );
+
+        applyPostLyricsVideoFade(
+          ctx,
+          fastPreviewDims.width,
+          fastPreviewDims.height,
+          Math.max(0, tSec - clipStart),
+          Math.max(0.1, clipEnd - clipStart),
+          true,
+          config
         );
 
         setPreviewTimeSec(tSec);
@@ -2763,6 +2774,16 @@ export function ExportModal({
             metrics,
             effectiveExportConfig,
             tracker.peakCaps
+          );
+
+          applyPostLyricsVideoFade(
+            target.ctx,
+            dimensions.width,
+            dimensions.height,
+            Math.max(0, tSec - clipStart),
+            Math.max(0.1, clipEnd - clipStart),
+            true,
+            effectiveExportConfig
           );
         };
 

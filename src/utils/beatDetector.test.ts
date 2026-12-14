@@ -98,3 +98,23 @@ test('stepBeatDetector shifts beat triggers by beatPhaseOffsetMs relative to aud
   const onShifted = stepBeatDetector(earlyState, active, 385, 1.0, 0.5, 120, 120, 385);
   assert.equal(onShifted.isBeat, true);
 });
+
+test('stepBeatDetector suppresses false opening beat/kick flash right at t = 0ms', () => {
+  const loudKick = new Uint8Array(128).fill(35);
+  for (let i = 0; i < 10; i++) loudKick[i] = 245;
+
+  // BPM-locked startup right at frame 0 (t = 0ms) must not flash
+  const bpmState = createBeatDetectorState();
+  const frame0Bpm = stepBeatDetector(bpmState, loudKick, 0, 1.2, 0.5, 120, 0, 0);
+  assert.equal(frame0Bpm.isBeat, false);
+  assert.equal(frame0Bpm.beatPulse, 0);
+  assert.equal(frame0Bpm.isKick, false);
+
+  // Auto-BPM startup right at frame 0 (t = 0ms) must not flash before baseline warms up
+  const autoState = createBeatDetectorState();
+  const frame0Auto = stepBeatDetector(autoState, loudKick, 0, 1.3, 0.5, null, 0, 0);
+  assert.equal(frame0Auto.isBeat, false);
+  assert.equal(frame0Auto.beatPulse, 0);
+  assert.equal(frame0Auto.isKick, false);
+});
+

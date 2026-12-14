@@ -18,6 +18,7 @@ import {
 } from '../utils/renderPerfCache';
 import { getStreamChunkFrameCount } from '../utils/streamingExport';
 import {
+  applyPostLyricsVideoFade,
   applyScreenWideBeatPulseOverlay,
   clearVisualizerWrapTextCache,
   releaseVisualizerEffectBuffers,
@@ -490,6 +491,16 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
           peakCaps
         );
 
+        applyPostLyricsVideoFade(
+          slot.ctx,
+          width,
+          height,
+          Math.max(0, tSec - clipStart),
+          duration,
+          true,
+          config
+        );
+
         await pipeline.encodeFrame(slot.surface, localIdx, localIdx === 0);
 
         if (
@@ -660,6 +671,16 @@ self.onmessage = async (event: MessageEvent<ExportWorkerInboundMessage>) => {
         metrics,
         config,
         peakCaps
+      );
+
+      applyPostLyricsVideoFade(
+        target.ctx,
+        width,
+        height,
+        Math.max(0, tSec - clipStart),
+        duration,
+        true,
+        config
       );
     };
 
