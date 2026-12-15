@@ -80,11 +80,11 @@ export function ExportDeliveryOptimizerCard({
   return (
     <div
       data-testid="export-av-optimizer-card"
-      className="p-2.5 rounded-md border border-[rgba(234,241,255,0.1)] bg-[#07090e] space-y-2"
+      className="p-2.5 rounded-md border border-[rgba(234,241,255,0.1)] bg-[var(--studio-bg)] space-y-2"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f5f5f8]">
-          <Sliders className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+          <Sliders className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
           <span>Delivery Presets &amp; Size Solver</span>
         </div>
         <button
@@ -92,7 +92,7 @@ export function ExportDeliveryOptimizerCard({
           data-testid="export-av-optimizer-toggle"
           disabled={isBusy}
           onClick={onToggleShowAvOptimizer}
-          className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] text-[#00d8ff] transition-colors"
+          className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] text-[var(--studio-accent-strong)] transition-colors"
         >
           {showAvOptimizer ? 'Hide' : 'Open'}
         </button>
@@ -121,7 +121,7 @@ export function ExportDeliveryOptimizerCard({
                     else onChangeVideoFormat('mp4-h264');
                     if (prof.maxFileMb) onChangeExportTargetMb(prof.maxFileMb);
                   }}
-                  className="px-1.5 py-1 rounded bg-[#0c101a] hover:bg-[#141b2c] border border-[rgba(234,241,255,0.1)] hover:border-[#00d8ff]/45 text-left transition-colors"
+                  className="px-1.5 py-1 rounded bg-[#0c101a] hover:bg-[#141b2c] border border-[rgba(234,241,255,0.1)] hover:border-[var(--studio-accent)]/45 text-left transition-colors"
                 >
                   <div className="text-[10.5px] font-medium text-[#f5f5f8] truncate">
                     {prof.name}
@@ -147,7 +147,7 @@ export function ExportDeliveryOptimizerCard({
                     onClick={() => onChangeExportTargetMb(mb)}
                     className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono border ${
                       exportTargetMb === mb
-                        ? 'bg-[#00d8ff]/20 border-[#00d8ff]/50 text-[#00d8ff]'
+                        ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)]/50 text-[var(--studio-accent-strong)]'
                         : 'bg-[#111521] border-[rgba(234,241,255,0.1)] text-[#98a1b5]'
                     }`}
                   >
@@ -158,7 +158,7 @@ export function ExportDeliveryOptimizerCard({
             </div>
             <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono tabular-nums text-[#cbd3e3]">
               <span>
-                <strong className="text-[#00d8ff]">{sizePlan.videoBitrateMbps} Mbps</strong> ·{' '}
+                <strong className="text-[var(--studio-accent-strong)]">{sizePlan.videoBitrateMbps} Mbps</strong> ·{' '}
                 <strong className="text-[#f5f5f8]">
                   {sizePlan.recommendedResolution.toUpperCase()} {sizePlan.recommendedFps}p
                 </strong>
@@ -171,7 +171,7 @@ export function ExportDeliveryOptimizerCard({
                   onChangeResolution(sizePlan.recommendedResolution);
                   onChangeFps(sizePlan.recommendedFps);
                 }}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2680eb] hover:bg-[#3a8ff2] text-white text-[9.5px] font-sans font-semibold transition-colors shrink-0"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--studio-accent)] hover:bg-[#3a8ff2] text-white text-[9.5px] font-sans font-semibold transition-colors shrink-0"
               >
                 <Zap className="w-2.5 h-2.5" aria-hidden="true" />
                 <span>Apply</span>

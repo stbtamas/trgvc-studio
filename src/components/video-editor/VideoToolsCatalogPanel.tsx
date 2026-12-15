@@ -148,12 +148,12 @@ export function VideoToolsCatalogPanel({
       </div>
 
       {/* Clean 4-Suite Segmented Switcher */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <button
           type="button"
           data-testid="video-tools-mode-apex1000"
           onClick={() => onChangeToolsCatalogMode('apex1000')}
-          className={`py-1.5 px-1 rounded-[3px] text-[10px] font-semibold transition-colors whitespace-nowrap ${
+          className={`py-1.5 px-1 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap ${
             toolsCatalogMode === 'apex1000'
               ? 'bg-[var(--studio-accent)] text-white'
               : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -165,7 +165,7 @@ export function VideoToolsCatalogPanel({
           type="button"
           data-testid="video-tools-mode-master500"
           onClick={() => onChangeToolsCatalogMode('master500')}
-          className={`py-1.5 px-1 rounded-[3px] text-[10px] font-semibold transition-colors whitespace-nowrap ${
+          className={`py-1.5 px-1 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap ${
             toolsCatalogMode === 'master500'
               ? 'bg-[var(--studio-accent)] text-white'
               : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -177,7 +177,7 @@ export function VideoToolsCatalogPanel({
           type="button"
           data-testid="video-tools-mode-ultra500"
           onClick={() => onChangeToolsCatalogMode('ultra500')}
-          className={`py-1.5 px-1 rounded-[3px] text-[10px] font-semibold transition-colors whitespace-nowrap ${
+          className={`py-1.5 px-1 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap ${
             toolsCatalogMode === 'ultra500'
               ? 'bg-[var(--studio-accent)] text-white'
               : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -189,7 +189,7 @@ export function VideoToolsCatalogPanel({
           type="button"
           data-testid="video-tools-mode-classic200"
           onClick={() => onChangeToolsCatalogMode('classic200')}
-          className={`py-1.5 px-1 rounded-[3px] text-[10px] font-semibold transition-colors whitespace-nowrap ${
+          className={`py-1.5 px-1 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap ${
             toolsCatalogMode === 'classic200'
               ? 'bg-[var(--studio-accent)] text-white'
               : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -211,7 +211,7 @@ export function VideoToolsCatalogPanel({
                 aria-label="Search 1,000 Apex video editing tools (#1201 to #2200)"
                 placeholder="Search 1,000 Apex tools (crossfade, magnetic, LUT, chroma, #1450...)"
                 onChange={(e) => onChangeApex1000Search(e.target.value)}
-                className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
+                className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
               />
             </div>
             <span
@@ -231,7 +231,7 @@ export function VideoToolsCatalogPanel({
               type="button"
               data-testid="video-apex1000-cat-all"
               onClick={() => onChangeApex1000Category('all')}
-              className={`shrink-0 whitespace-nowrap px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+              className={`shrink-0 whitespace-nowrap px-2 py-0.5 text-[10px] font-medium rounded-md border transition-colors ${
                 apex1000Category === 'all'
                   ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                   : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -246,7 +246,7 @@ export function VideoToolsCatalogPanel({
                 title={cat.description}
                 data-testid={`video-apex1000-cat-${cat.id}`}
                 onClick={() => onChangeApex1000Category(cat.id)}
-                className={`shrink-0 whitespace-nowrap px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                className={`shrink-0 whitespace-nowrap px-2 py-0.5 text-[10px] font-medium rounded-md border transition-colors ${
                   apex1000Category === cat.id
                     ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                     : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -270,7 +270,7 @@ export function VideoToolsCatalogPanel({
                     type="button"
                     title={feat.name}
                     onClick={() => onApplyApex1000Feature(pid)}
-                    className="px-2 py-0.5 text-[10px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-white border border-[var(--studio-border)] whitespace-nowrap transition-colors"
+                    className="px-2 py-0.5 text-[10px] rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-white border border-[var(--studio-border)] whitespace-nowrap transition-colors"
                   >
                     {feat.badge}
                   </button>
@@ -285,7 +285,7 @@ export function VideoToolsCatalogPanel({
             className="space-y-1 max-h-[480px] overflow-y-auto pr-0.5"
           >
             {visibleApexItems.length === 0 ? (
-              <div className="py-6 text-center text-[11px] text-[var(--studio-ink-muted)] border border-dashed border-[var(--studio-border)] rounded-[4px]">
+              <div className="py-6 text-center text-[11px] text-[var(--studio-ink-muted)] border border-dashed border-[var(--studio-border)] rounded-md">
                 No video tools matched &ldquo;{apex1000Search}&rdquo;. Try clearing search or switching categories.
               </div>
             ) : (
@@ -296,7 +296,7 @@ export function VideoToolsCatalogPanel({
                   <div
                     key={item.id}
                     data-testid={`video-apex1000-item-${item.localIndex}`}
-                    className={`w-full px-2.5 py-2 rounded-[4px] border flex items-center justify-between gap-2 transition-colors ${
+                    className={`w-full px-2.5 py-2 rounded-md border flex items-center justify-between gap-2 transition-colors ${
                       applied
                         ? 'bg-[#15283d] border-[#31a8ff] text-white'
                         : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
@@ -329,7 +329,7 @@ export function VideoToolsCatalogPanel({
                         type="button"
                         data-testid={`video-apex1000-apply-${item.localIndex}`}
                         onClick={() => onApplyApex1000Feature(item.id)}
-                        className="px-2.5 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
+                        className="px-2.5 py-1 text-[10.5px] font-semibold rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
                       >
                         {applied ? 'Applied' : 'Apply'}
                       </button>
@@ -345,14 +345,14 @@ export function VideoToolsCatalogPanel({
                   type="button"
                   data-testid="video-apex1000-load-more"
                   onClick={() => setApexVisibleCount((prev) => prev + APEX_PAGE_STEP)}
-                  className="flex-1 py-1.5 px-2.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-semibold text-[var(--studio-ink)] transition-colors"
+                  className="flex-1 py-1.5 px-2.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-semibold text-[var(--studio-ink)] transition-colors"
                 >
                   Load {Math.min(APEX_PAGE_STEP, remainingApexCount)} More ({remainingApexCount} remaining)
                 </button>
                 <button
                   type="button"
                   onClick={() => setApexVisibleCount(filteredApex1000Features.length)}
-                  className="py-1.5 px-2.5 rounded-[4px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                  className="py-1.5 px-2.5 rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                 >
                   Show All
                 </button>
@@ -372,7 +372,7 @@ export function VideoToolsCatalogPanel({
                 aria-label="Search 500 Pro NLE video tools (#701 to #1200)"
                 placeholder="Search Pro NLE tools (B-Roll, markers, TikTok, ducking...)"
                 onChange={(e) => onChangeMaster500Search(e.target.value)}
-                className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
+                className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
               />
             </div>
             <span
@@ -388,7 +388,7 @@ export function VideoToolsCatalogPanel({
             <button
               type="button"
               onClick={() => onChangeMaster500Category('all')}
-              className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+              className={`px-2 py-0.5 text-[10px] font-medium rounded-md border transition-colors ${
                 master500Category === 'all'
                   ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                   : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -402,7 +402,7 @@ export function VideoToolsCatalogPanel({
                 type="button"
                 data-testid={`video-1200-cat-${cat.id}`}
                 onClick={() => onChangeMaster500Category(cat.id)}
-                className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                className={`px-2 py-0.5 text-[10px] font-medium rounded-md border transition-colors ${
                   master500Category === cat.id
                     ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                     : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -430,7 +430,7 @@ export function VideoToolsCatalogPanel({
                     type="button"
                     title={feat.name}
                     onClick={() => onApplyMaster500Feature(pid)}
-                    className="px-2 py-0.5 text-[10px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-white border border-[var(--studio-border)] whitespace-nowrap transition-colors"
+                    className="px-2 py-0.5 text-[10px] rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-white border border-[var(--studio-border)] whitespace-nowrap transition-colors"
                   >
                     {shortTitle}
                   </button>
@@ -451,7 +451,7 @@ export function VideoToolsCatalogPanel({
                 <div
                   key={item.id}
                   data-testid={`video-1200-item-${item.localIndex}`}
-                  className={`w-full px-2.5 py-2 rounded-[4px] border flex items-center justify-between gap-2 transition-colors ${
+                  className={`w-full px-2.5 py-2 rounded-md border flex items-center justify-between gap-2 transition-colors ${
                     applied
                       ? 'bg-[#15283d] border-[#31a8ff] text-white'
                       : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
@@ -484,7 +484,7 @@ export function VideoToolsCatalogPanel({
                       type="button"
                       data-testid={`video-1200-apply-${item.localIndex}`}
                       onClick={() => onApplyMaster500Feature(item.id)}
-                      className="px-2.5 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
+                      className="px-2.5 py-1 text-[10.5px] font-semibold rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
                     >
                       {applied ? 'Applied' : 'Apply'}
                     </button>
@@ -506,7 +506,7 @@ export function VideoToolsCatalogPanel({
                 aria-label="Search 500 Ultra video editing features and optimizations"
                 placeholder="Search 500 Ultra tools (proxy, ramp, LUT, 4K...)"
                 onChange={(e) => onChangeUltra500Search(e.target.value)}
-                className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
+                className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
               />
             </div>
             <span
@@ -522,7 +522,7 @@ export function VideoToolsCatalogPanel({
             <button
               type="button"
               onClick={() => onChangeUltra500Category('all')}
-              className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+              className={`px-2 py-0.5 text-[10px] font-medium rounded-md border transition-colors ${
                 ultra500Category === 'all'
                   ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                   : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -536,7 +536,7 @@ export function VideoToolsCatalogPanel({
                 type="button"
                 data-testid={`video-500-cat-${cat.id}`}
                 onClick={() => onChangeUltra500Category(cat.id)}
-                className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                className={`px-2 py-0.5 text-[10px] font-medium rounded-md border transition-colors ${
                   ultra500Category === cat.id
                     ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                     : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -580,7 +580,7 @@ export function VideoToolsCatalogPanel({
                 <div
                   key={item.id}
                   data-testid={`video-500-item-${item.localIndex}`}
-                  className={`w-full px-2.5 py-2 rounded-[4px] border flex items-center justify-between gap-2 transition-colors ${
+                  className={`w-full px-2.5 py-2 rounded-md border flex items-center justify-between gap-2 transition-colors ${
                     applied
                       ? 'bg-[#15283d] border-[#31a8ff] text-white'
                       : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
@@ -613,7 +613,7 @@ export function VideoToolsCatalogPanel({
                       type="button"
                       data-testid={`video-500-apply-${item.localIndex}`}
                       onClick={() => onApplyUltra500Feature(item.id)}
-                      className="px-2.5 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
+                      className="px-2.5 py-1 text-[10.5px] font-semibold rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
                     >
                       {applied ? 'Applied' : 'Apply'}
                     </button>
@@ -635,7 +635,7 @@ export function VideoToolsCatalogPanel({
                 aria-label="Search 200 classic video editing features"
                 placeholder="Search 200 classic video features (LUT, ProRes, GIF, split...)"
                 onChange={(e) => onChangeFeatureSearch(e.target.value)}
-                className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
+                className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
               />
             </div>
             <span
@@ -653,7 +653,7 @@ export function VideoToolsCatalogPanel({
                 key={gf.id}
                 type="button"
                 onClick={() => onChangeFeatureGroupFilter(gf.id)}
-                className={`px-2 py-0.5 text-[10px] font-medium rounded-[3px] border transition-colors ${
+                className={`px-2 py-0.5 text-[10px] font-medium rounded-md border transition-colors ${
                   featureGroupFilter === gf.id
                     ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                     : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -676,7 +676,7 @@ export function VideoToolsCatalogPanel({
                   key={item.id}
                   type="button"
                   onClick={() => onApplyProFeature(item)}
-                  className={`w-full px-2.5 py-2 rounded-[4px] border text-left flex items-start justify-between gap-2 transition-colors ${
+                  className={`w-full px-2.5 py-2 rounded-md border text-left flex items-start justify-between gap-2 transition-colors ${
                     applied
                       ? 'bg-[#15283d] border-[#31a8ff] text-white'
                       : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-[var(--studio-ink)]'

@@ -3,26 +3,17 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   Activity,
   ALargeSmall,
-  AudioLines,
   Bookmark,
   BookmarkPlus,
   Check,
-  Circle,
   CircleDot,
-  Compass,
-  Disc3,
   Film,
-  Flame,
-  GitBranch,
-  Grid3x3,
   BarChart3,
   Headphones,
-  Hexagon,
   Image as ImageIcon,
   ImagePlus,
   LayoutGrid,
   Layers,
-  Mountain,
   Move,
   Music2,
   Orbit,
@@ -36,14 +27,12 @@ import {
   Scissors,
   Search,
   Sliders,
-  SlidersHorizontal,
   Sparkles,
   Sun,
   Trash2,
   Type,
   Upload,
   Waves,
-  Wind,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -61,7 +50,6 @@ import type {
   LyricPositionId,
   TemplateTransitionType,
   VisualizerConfig,
-  VisualizerTemplateId,
   WaveformStyleId,
 } from '../types';
 import {
@@ -85,12 +73,6 @@ import {
   normalizeAudioEffects,
 } from '../utils/audioEffects';
 import {
-  AUDIO_COMPRESSOR_PRESETS,
-  AUDIO_MASTER_LIMITS,
-  AUDIO_MASTER_PRESETS,
-  formatDbValue,
-  formatPanValue,
-  normalizeAudioMaster,
   summarizeAudioMaster,
 } from '../utils/audioMaster';
 import {
@@ -98,11 +80,7 @@ import {
   normalizeBackgroundImageSettings,
 } from '../utils/backgroundImage';
 import {
-  DEFAULT_AUDIO_TRIM,
-  MIN_AUDIO_TRIM_SECONDS,
   resolveAudioTrimRange,
-  updateAudioTrimEnd,
-  updateAudioTrimStart,
 } from '../utils/audioTrim';
 import {
   BEAT_ALIGNMENT_LIMITS,
@@ -144,7 +122,6 @@ import {
   type InspectorGroupId,
   type InspectorSectionId,
 } from '../utils/inspectorSections';
-import { formatTimecode } from '../utils/lyrics';
 import { STUDIO_EASE } from '../utils/motionPresets';
 import {
   deletePreset,
@@ -173,16 +150,8 @@ import {
   VISUALIZER_SCALE_PRESETS,
 } from '../utils/visualizerChanges';
 import {
-  clampGlowBloomIntensity,
-  clampMotionBlur,
-  clampOuterGlowIntensity,
-  formatChromaticAberrationStatus,
-  formatGlowBloomPct,
   formatMotionBlurPct,
   formatOuterGlowPct,
-  GLOW_BLOOM_LIMITS,
-  MOTION_BLUR_LIMITS,
-  OUTER_GLOW_LIMITS,
 } from '../utils/visualizerEffects';
 import {
   clampVisualizerOffsetAxis,
@@ -687,7 +656,7 @@ export function InspectorSidebar({
               type="button"
               data-testid="toggle-all-sections-btn"
               onClick={handleToggleAllSections}
-              className="px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] rounded-[3px] transition-colors whitespace-nowrap"
+              className="px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] rounded-md transition-colors whitespace-nowrap"
             >
               {allOpen ? 'Collapse' : 'Expand All'}
             </button>
@@ -698,7 +667,7 @@ export function InspectorSidebar({
             disabled={!anySectionModified}
             onClick={handleResetAllSections}
             title="Reset all studio controls back to default"
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-accent-strong)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none rounded-[3px] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-accent-strong)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none rounded-md transition-colors whitespace-nowrap"
           >
             <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
             <span>Reset</span>
@@ -711,7 +680,7 @@ export function InspectorSidebar({
         <div
           role="tablist"
           aria-label="Visualizer control categories"
-          className="grid grid-cols-3 gap-1 bg-[var(--studio-bg)] p-1 rounded-[5px] border border-[var(--studio-border)]"
+          className="grid grid-cols-3 gap-1 bg-[var(--studio-bg)] p-1 rounded-lg border border-[var(--studio-border)]"
         >
           {INSPECTOR_GROUPS.map((group) => {
             const active = activeGroup === group.id;
@@ -729,7 +698,7 @@ export function InspectorSidebar({
                   setActiveGroup(group.id);
                   setInspectorSearch('');
                 }}
-                className={`relative flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                className={`relative flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   active
                     ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-accent)]/45'
                     : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/50 border border-transparent'
@@ -763,7 +732,7 @@ export function InspectorSidebar({
             placeholder="Find template, fade, blur, BPM, bar..."
             aria-label="Search visualizer controls and templates"
             data-testid="inspector-quick-search"
-            className="w-full pl-8 pr-7 py-1.5 text-[11.5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] rounded-[4px] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[var(--studio-accent)]"
+            className="w-full pl-8 pr-7 py-1.5 text-[11.5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] rounded-md text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[var(--studio-accent)]"
           />
           {inspectorSearch && (
             <button
@@ -832,7 +801,7 @@ export function InspectorSidebar({
                               setActiveGroup('templates');
                               setInspectorSearch('');
                             }}
-                            className={`text-left px-2.5 py-2 rounded-[5px] border transition-colors ${
+                            className={`text-left px-2.5 py-2 rounded-lg border transition-colors ${
                               active
                                 ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                                 : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'
@@ -861,7 +830,7 @@ export function InspectorSidebar({
                     <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)]">
                       Controls ({matchedSections.length})
                     </div>
-                    <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-[5px] bg-[var(--studio-bg)]">
+                    <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-lg bg-[var(--studio-bg)]">
                       {matchedSections.map((sec) => {
                         const grp = INSPECTOR_GROUPS.find((g) => g.id === sec.group);
                         return (
@@ -933,9 +902,9 @@ export function InspectorSidebar({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.12)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.12)] rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
             >
-              <Upload className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+              <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
               <span>{fileName ? 'Replace Audio' : 'Import Audio'}</span>
             </button>
           </div>
@@ -961,7 +930,7 @@ export function InspectorSidebar({
                 value={config.trackTitle}
                 onChange={(e) => onUpdateConfig({ trackTitle: e.target.value })}
                 placeholder="Song title shown on video"
-                className="flex-1 min-w-0 px-2.5 py-1 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
+                className="flex-1 min-w-0 px-2.5 py-1 text-xs bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[var(--studio-accent)]"
               />
             </div>
             <div className="flex items-center gap-2">
@@ -974,7 +943,7 @@ export function InspectorSidebar({
                 value={config.artistName}
                 onChange={(e) => onUpdateConfig({ artistName: e.target.value })}
                 placeholder="Artist name shown on video"
-                className="flex-1 min-w-0 px-2.5 py-1 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
+                className="flex-1 min-w-0 px-2.5 py-1 text-xs bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[var(--studio-accent)]"
               />
             </div>
             <div className="flex items-center gap-2">
@@ -982,10 +951,10 @@ export function InspectorSidebar({
               <div
                 data-testid="detected-key-readout"
                 aria-label="Detected musical key"
-                className="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md"
+                className="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1 text-xs bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md"
               >
                 <span className="inline-flex items-center gap-1.5 min-w-0">
-                  <Music2 className="w-3.5 h-3.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
+                  <Music2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
                   <span
                     className={`truncate font-medium ${
                       keyIndicator.detected ? 'text-[#f5f5f8]' : 'text-[#7b8394]'
@@ -999,7 +968,7 @@ export function InspectorSidebar({
                     {keyIndicator.camelot && (
                       <span
                         data-testid="detected-key-camelot"
-                        className="px-1.5 py-0.25 rounded bg-[#00d8ff]/12 border border-[#00d8ff]/30 font-mono text-[10px] font-semibold text-[#00d8ff]"
+                        className="px-1.5 py-0.25 rounded bg-[var(--studio-accent)]/12 border border-[var(--studio-accent)]/30 font-mono text-[10px] font-semibold text-[var(--studio-accent-strong)]"
                         title={`Camelot Wheel harmonic code: ${keyIndicator.camelot}`}
                       >
                         {keyIndicator.camelot}
@@ -1189,7 +1158,7 @@ export function InspectorSidebar({
                     aria-label={`Waveform Style: ${styleOpt.label}`}
                     aria-pressed={isSelected}
                     onClick={() => onUpdateConfig({ waveformStyle: styleOpt.id })}
-                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-[4px] border text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-md border text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                       isSelected
                         ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                         : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'
@@ -1229,7 +1198,7 @@ export function InspectorSidebar({
                     onClick={onPreviewTemplateTransition}
                     title="Preview the selected transition effect on stage"
                     aria-label="Preview template transition"
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-ink-secondary)] hover:border-[var(--studio-accent)] hover:text-[var(--studio-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-ink-secondary)] hover:border-[var(--studio-accent)] hover:text-[var(--studio-ink)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
                   >
                     <Play className="w-2.5 h-2.5" aria-hidden="true" />
                     <span>Preview</span>
@@ -1261,7 +1230,7 @@ export function InspectorSidebar({
                         },
                       })
                     }
-                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-[4px] border text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                    className={`flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-md border text-[10px] font-medium transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                       isSelected
                         ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                         : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'
@@ -1331,7 +1300,7 @@ export function InspectorSidebar({
                             },
                           })
                         }
-                        className={`py-1 px-1.5 rounded-[4px] text-[10px] font-mono tabular-nums font-medium border transition-colors whitespace-nowrap ${
+                        className={`py-1 px-1.5 rounded-md text-[10px] font-mono tabular-nums font-medium border transition-colors whitespace-nowrap ${
                           isPresetActive
                             ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
                             : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -1399,7 +1368,7 @@ export function InspectorSidebar({
               <span className="text-xs font-medium text-neutral-200">Video Aspect Ratio</span>
               <span className="text-[11px] text-[#8d96aa]">YouTube / Shorts / Square</span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+            <div className="grid grid-cols-3 gap-1.5 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
               {ASPECT_RATIOS.map((ratio) => {
                 const active = config.aspectRatio === ratio.id;
                 return (
@@ -1410,7 +1379,7 @@ export function InspectorSidebar({
                     aria-pressed={active}
                     className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                         : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                     }`}
                   >
@@ -1431,7 +1400,7 @@ export function InspectorSidebar({
                 {activeDimensions.width} × {activeDimensions.height}
               </span>
             </div>
-            <div className="grid grid-cols-4 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+            <div className="grid grid-cols-4 gap-1 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
               {EXPORT_RESOLUTIONS.map((res) => {
                 const active = config.exportResolution === res.id;
                 const tierDims = getResolutionDimensions(config.aspectRatio, res.id);
@@ -1445,7 +1414,7 @@ export function InspectorSidebar({
                     aria-pressed={active}
                     className={`py-1.5 px-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                         : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                     }`}
                   >
@@ -1544,7 +1513,7 @@ export function InspectorSidebar({
                             customPalette: generateHarmonyPalette(currentPal.primary, m.id),
                           })
                         }
-                        className="px-1.5 py-1 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] border border-[rgba(234,241,255,0.1)] transition-colors"
+                        className="px-1.5 py-1 rounded bg-[var(--studio-bg)] hover:bg-[#141821] text-[#cbd3e3] border border-[rgba(234,241,255,0.1)] transition-colors"
                       >
                         {m.label}
                       </button>
@@ -1558,7 +1527,7 @@ export function InspectorSidebar({
                           customPalette: invertPaletteAccents(currentPal),
                         })
                       }
-                      className="px-1.5 py-1 rounded bg-[#07090e] hover:bg-[#141821] text-[#cbd3e3] border border-[rgba(234,241,255,0.1)] transition-colors"
+                      className="px-1.5 py-1 rounded bg-[var(--studio-bg)] hover:bg-[#141821] text-[#cbd3e3] border border-[rgba(234,241,255,0.1)] transition-colors"
                     >
                       Swap
                     </button>
@@ -1582,7 +1551,7 @@ export function InspectorSidebar({
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="flex items-center gap-2 px-2 py-1 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)] cursor-pointer">
+                    <label className="flex items-center gap-2 px-2 py-1 rounded bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] cursor-pointer">
                       <input
                         type="color"
                         data-testid="custom-primary-color"
@@ -1607,7 +1576,7 @@ export function InspectorSidebar({
                         </span>
                       </span>
                     </label>
-                    <label className="flex items-center gap-2 px-2 py-1 rounded bg-[#07090e] border border-[rgba(234,241,255,0.1)] cursor-pointer">
+                    <label className="flex items-center gap-2 px-2 py-1 rounded bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] cursor-pointer">
                       <input
                         type="color"
                         data-testid="custom-secondary-color"
@@ -1646,7 +1615,7 @@ export function InspectorSidebar({
                 >
                   <Pipette
                     className={`w-3.5 h-3.5 shrink-0 ${
-                      config.syncWithAlbumArt ? 'text-[#00d8ff]' : 'text-[#a0a5b4]'
+                      config.syncWithAlbumArt ? 'text-[var(--studio-accent-strong)]' : 'text-[#a0a5b4]'
                     }`}
                     aria-hidden="true"
                   />
@@ -1660,16 +1629,16 @@ export function InspectorSidebar({
                   aria-checked={config.syncWithAlbumArt}
                   data-testid="sync-album-art-toggle"
                   onClick={() => onUpdateConfig({ syncWithAlbumArt: !config.syncWithAlbumArt })}
-                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] ${
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] ${
                     config.syncWithAlbumArt
-                      ? 'bg-[#00d8ff]/25 border-[#00d8ff]'
+                      ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]'
                       : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
                   }`}
                 >
                   <span
                     className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                       config.syncWithAlbumArt
-                        ? 'translate-x-4 bg-[#00d8ff]'
+                        ? 'translate-x-4 bg-[var(--studio-accent)]'
                         : 'translate-x-0.5 bg-[#a0a5b4]'
                     }`}
                   />
@@ -1696,7 +1665,7 @@ export function InspectorSidebar({
                         <div
                           key={swatch.label}
                           title={`${swatch.label}: ${swatch.hex}`}
-                          className="flex flex-col items-center gap-1 p-1 rounded bg-[#07090e] border border-[rgba(234,241,255,0.08)]"
+                          className="flex flex-col items-center gap-1 p-1 rounded bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.08)]"
                         >
                           <span
                             className="w-full h-3 rounded-sm border border-white/10"
@@ -1751,7 +1720,7 @@ export function InspectorSidebar({
               type="button"
               data-testid="upload-background-btn"
               onClick={() => bgFileInputRef.current?.click()}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.12)] rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-[#f5f5f8] bg-[#141821] hover:bg-[#1b2130] border border-[rgba(234,241,255,0.12)] rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
             >
               <ImagePlus className="w-3.5 h-3.5 text-[#e273ee]" aria-hidden="true" />
               <span>{backgroundImageUrl ? 'Replace Picture' : 'Upload Picture'}</span>
@@ -1761,7 +1730,7 @@ export function InspectorSidebar({
                 type="button"
                 data-testid="remove-background-btn"
                 onClick={onRemoveBackgroundImage}
-                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs text-[#a0a5b4] hover:text-white bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs text-[#a0a5b4] hover:text-white bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.12)] rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <X className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Remove</span>
@@ -1785,7 +1754,7 @@ export function InspectorSidebar({
                 transition={{ duration: 0.16, ease: STUDIO_EASE }}
                 className="space-y-3 pt-0.5"
               >
-                <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.1)]">
+                <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)]">
                   <img
                     src={backgroundImageUrl}
                     alt={backgroundImageName || 'Uploaded background picture'}
@@ -1813,7 +1782,7 @@ export function InspectorSidebar({
                     <span className="text-neutral-200">Image Framing</span>
                     <span className="text-[11px] text-[#8d96aa]">Crop or show full image</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+                  <div className="grid grid-cols-2 gap-1.5 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
                     {(
                       [
                         { id: 'cover', label: 'Fill Frame' },
@@ -1837,7 +1806,7 @@ export function InspectorSidebar({
                           }
                           className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                             active
-                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                               : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                           }`}
                         >
@@ -1946,7 +1915,7 @@ export function InspectorSidebar({
                 data-testid="reset-visualizer-pos-btn"
                 disabled={offsetIsCentered}
                 onClick={() => onUpdateConfig({ visualizerOffset: DEFAULT_VISUALIZER_OFFSET })}
-                className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] disabled:text-[#7b8394] disabled:opacity-50 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+                className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] disabled:text-[#7b8394] disabled:opacity-50 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
               >
                 Center
               </button>
@@ -2031,7 +2000,7 @@ export function InspectorSidebar({
                 <span className="text-xs font-medium text-neutral-200">Auto-Switch Style</span>
                 <span className="text-[11px] text-[#8d96aa]">Cycle templates live</span>
               </div>
-              <div className="grid grid-cols-5 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.08)]">
+              <div className="grid grid-cols-5 gap-1 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.08)]">
                 {VISUALIZER_AUTO_CHANGE_OPTIONS.map((opt) => {
                   const active = resolvedVisChanges.autoChangeMode === opt.id;
                   return (
@@ -2051,7 +2020,7 @@ export function InspectorSidebar({
                       }
                       className={`py-1 px-1 rounded text-[10px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                         active
-                          ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                          ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                           : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                       }`}
                     >
@@ -2081,7 +2050,7 @@ export function InspectorSidebar({
                           },
                         });
                       }}
-                      className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                      className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] transition-colors"
                     >
                       100%
                     </button>
@@ -2155,7 +2124,7 @@ export function InspectorSidebar({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') e.currentTarget.blur();
                     }}
-                    className="w-14 pr-4 pl-1.5 py-1 text-[11px] font-mono tabular-nums text-right bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-14 pr-4 pl-1.5 py-1 text-[11px] font-mono tabular-nums text-right bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[var(--studio-accent)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <span
                     aria-hidden="true"
@@ -2166,7 +2135,7 @@ export function InspectorSidebar({
                 </div>
               </div>
 
-              <div className="grid grid-cols-5 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.08)]">
+              <div className="grid grid-cols-5 gap-1 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.08)]">
                 {VISUALIZER_SCALE_PRESETS.map((presetScale) => {
                   const pct = Math.round(presetScale * 100);
                   const active = Math.abs(resolvedVisChanges.scale - presetScale) < 0.01;
@@ -2187,7 +2156,7 @@ export function InspectorSidebar({
                       }}
                       className={`py-1 px-1 rounded text-[10px] font-mono tabular-nums font-medium transition-colors whitespace-nowrap shrink-0 ${
                         active
-                          ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
+                          ? 'bg-[#181e2c] text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/40'
                           : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                       }`}
                     >
@@ -2216,7 +2185,7 @@ export function InspectorSidebar({
                           },
                         })
                       }
-                      className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                      className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] transition-colors"
                     >
                       0°
                     </button>
@@ -2303,11 +2272,11 @@ export function InspectorSidebar({
           <div
             data-testid="beat-key-indicator"
             data-key-detected={keyIndicator.detected ? 'true' : 'false'}
-            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.09)] space-y-2"
+            className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.09)] space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#00d8ff]/10 border border-[#00d8ff]/25 text-[#00d8ff] shrink-0">
+                <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[var(--studio-accent)]/10 border border-[var(--studio-accent)]/25 text-[var(--studio-accent-strong)] shrink-0">
                   <Music2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
@@ -2328,7 +2297,7 @@ export function InspectorSidebar({
                 {keyIndicator.camelot && (
                   <span
                     data-testid="beat-key-camelot"
-                    className="px-1.5 py-0.5 rounded bg-[#00d8ff]/14 border border-[#00d8ff]/35 text-[11px] font-semibold text-[#00d8ff]"
+                    className="px-1.5 py-0.5 rounded bg-[var(--studio-accent)]/14 border border-[var(--studio-accent)]/35 text-[11px] font-semibold text-[var(--studio-accent-strong)]"
                     title={`Camelot harmonic notation: ${keyIndicator.camelot}`}
                   >
                     {keyIndicator.camelot}
@@ -2441,7 +2410,7 @@ export function InspectorSidebar({
           {/* Optional Beat-Synced Strobe Flash */}
           <div
             data-testid="beat-strobe-panel"
-            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.09)] space-y-2"
+            className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.09)] space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -2463,9 +2432,9 @@ export function InspectorSidebar({
                 aria-checked={config.strobeEnabled}
                 aria-label="Toggle beat strobe flash"
                 onClick={() => onUpdateConfig({ strobeEnabled: !config.strobeEnabled })}
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   config.strobeEnabled
-                    ? 'bg-[#00d8ff]/25 border-[#00d8ff]/60'
+                    ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]/60'
                     : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
                 }`}
               >
@@ -2473,7 +2442,7 @@ export function InspectorSidebar({
                   aria-hidden="true"
                   className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                     config.strobeEnabled
-                      ? 'translate-x-4 bg-[#00d8ff]'
+                      ? 'translate-x-4 bg-[var(--studio-accent)]'
                       : 'translate-x-0.5 bg-[#7b8394]'
                   }`}
                 />
@@ -2494,14 +2463,14 @@ export function InspectorSidebar({
                         onClick={() =>
                           onUpdateConfig({ strobeIntensity: STROBE_EFFECT_LIMITS.default })
                         }
-                        className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                        className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] transition-colors"
                       >
                         100%
                       </button>
                     )}
                     <span
                       data-testid="strobe-intensity-readout"
-                      className="font-mono tabular-nums text-[11px] text-[#00d8ff]"
+                      className="font-mono tabular-nums text-[11px] text-[var(--studio-accent-strong)]"
                     >
                       {Math.round(clampStrobeIntensity(config.strobeIntensity) * 100)}%
                     </span>
@@ -2528,7 +2497,7 @@ export function InspectorSidebar({
           {/* Beat Pulse Overlay — Screen-wide Chromatic Aberration on Kick Beats */}
           <div
             data-testid="beat-pulse-overlay-panel"
-            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.09)] space-y-2"
+            className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.09)] space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -2552,9 +2521,9 @@ export function InspectorSidebar({
                 onClick={() =>
                   onUpdateConfig({ beatPulseOverlayEnabled: !config.beatPulseOverlayEnabled })
                 }
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   config.beatPulseOverlayEnabled
-                    ? 'bg-[#00d8ff]/25 border-[#00d8ff]/60'
+                    ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]/60'
                     : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
                 }`}
               >
@@ -2562,7 +2531,7 @@ export function InspectorSidebar({
                   aria-hidden="true"
                   className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                     config.beatPulseOverlayEnabled
-                      ? 'translate-x-4 bg-[#00d8ff]'
+                      ? 'translate-x-4 bg-[var(--studio-accent)]'
                       : 'translate-x-0.5 bg-[#7b8394]'
                   }`}
                 />
@@ -2571,7 +2540,7 @@ export function InspectorSidebar({
             {config.beatPulseOverlayEnabled && (
               <div className="pt-1.5 border-t border-[rgba(234,241,255,0.08)] flex items-center justify-between text-[10px] text-[#8d96aa]">
                 <span>Trigger: Kick band (35–140 Hz)</span>
-                <span className="font-mono text-[#00d8ff]">Screen-wide CA</span>
+                <span className="font-mono text-[var(--studio-accent-strong)]">Screen-wide CA</span>
               </div>
             )}
           </div>
@@ -2579,7 +2548,7 @@ export function InspectorSidebar({
           {/* Beat-Fade — Kick-Synced Volume Ducking & Visual Opacity Transitions */}
           <div
             data-testid="beat-fade-panel"
-            className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.09)] space-y-2.5"
+            className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.09)] space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -2588,7 +2557,7 @@ export function InspectorSidebar({
                     ref={beatFadeKickLedRef}
                     aria-hidden="true"
                     className={`w-1.5 h-1.5 rounded-full shrink-0 transition-opacity ${
-                      resolvedBeatFade.enabled ? 'bg-[#00d8ff]' : 'bg-[#525b70]'
+                      resolvedBeatFade.enabled ? 'bg-[var(--studio-accent)]' : 'bg-[#525b70]'
                     }`}
                     style={{ opacity: resolvedBeatFade.enabled ? 0.5 : 0.25 }}
                   />
@@ -2601,7 +2570,7 @@ export function InspectorSidebar({
                   {resolvedBeatFade.enabled && (
                     <span
                       data-testid="beat-fade-summary-badge"
-                      className="text-[10px] font-mono tabular-nums text-[#00d8ff]"
+                      className="text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)]"
                     >
                       · {formatBeatFadeSummary(resolvedBeatFade)}
                     </span>
@@ -2626,9 +2595,9 @@ export function InspectorSidebar({
                     },
                   })
                 }
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff] ${
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   resolvedBeatFade.enabled
-                    ? 'bg-[#00d8ff]/25 border-[#00d8ff]/60'
+                    ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]/60'
                     : 'bg-[#141821] border-[rgba(234,241,255,0.16)]'
                 }`}
               >
@@ -2636,7 +2605,7 @@ export function InspectorSidebar({
                   aria-hidden="true"
                   className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                     resolvedBeatFade.enabled
-                      ? 'translate-x-4 bg-[#00d8ff]'
+                      ? 'translate-x-4 bg-[var(--studio-accent)]'
                       : 'translate-x-0.5 bg-[#7b8394]'
                   }`}
                 />
@@ -2682,7 +2651,7 @@ export function InspectorSidebar({
                           }
                           className={`py-1 px-1.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
                             active
-                              ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
+                              ? 'bg-[#181e2c] text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/40'
                               : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                           }`}
                         >
@@ -2717,7 +2686,7 @@ export function InspectorSidebar({
                           }
                           className={`py-1 px-2 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
                             active
-                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                               : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                           }`}
                         >
@@ -2755,7 +2724,7 @@ export function InspectorSidebar({
                             }
                             className={`px-1.5 py-0.25 rounded text-[10px] font-mono tabular-nums border transition-colors ${
                               isActive
-                                ? 'bg-[#00d8ff]/15 border-[#00d8ff]/45 text-[#00d8ff]'
+                                ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)]/45 text-[var(--studio-accent-strong)]'
                                 : 'bg-[#10141e] border-[rgba(234,241,255,0.08)] text-[#8d96aa] hover:text-[#f5f5f8]'
                             }`}
                           >
@@ -2765,7 +2734,7 @@ export function InspectorSidebar({
                       })}
                       <span
                         data-testid="beat-fade-depth-readout"
-                        className="font-mono tabular-nums text-[11px] text-[#00d8ff] min-w-[34px] text-right"
+                        className="font-mono tabular-nums text-[11px] text-[var(--studio-accent-strong)] min-w-[34px] text-right"
                       >
                         {Math.round(resolvedBeatFade.depth * 100)}%
                       </span>
@@ -2849,7 +2818,7 @@ export function InspectorSidebar({
                       onUpdateConfig({ bpmOverride: next.bpm });
                     }
                   }}
-                  className="px-2 py-0.5 rounded bg-[#141821] hover:bg-[#1b2232] border border-[#00d8ff]/35 text-[10px] font-mono tabular-nums text-[#00d8ff] transition-colors whitespace-nowrap shrink-0"
+                  className="px-2 py-0.5 rounded bg-[#141821] hover:bg-[#1b2232] border border-[var(--studio-accent)]/35 text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)] transition-colors whitespace-nowrap shrink-0"
                 >
                   {tapCount > 1 ? `Tap (${tapCount})` : 'Tap Tempo'}
                 </button>
@@ -2862,7 +2831,7 @@ export function InspectorSidebar({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+            <div className="grid grid-cols-2 gap-1.5 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
               <button
                 type="button"
                 data-testid="bpm-mode-auto"
@@ -2870,7 +2839,7 @@ export function InspectorSidebar({
                 onClick={() => onUpdateConfig({ bpmOverride: null })}
                 className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   config.bpmOverride === null
-                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                     : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                 }`}
               >
@@ -2885,7 +2854,7 @@ export function InspectorSidebar({
                 }
                 className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                   config.bpmOverride !== null
-                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                    ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                     : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                 }`}
               >
@@ -2940,7 +2909,7 @@ export function InspectorSidebar({
                     e.currentTarget.blur();
                   }
                 }}
-                className="w-14 px-2 py-1 text-xs font-mono tabular-nums text-center bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                className="w-14 px-2 py-1 text-xs font-mono tabular-nums text-center bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[var(--studio-accent)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </div>
           </div>
@@ -2974,7 +2943,7 @@ export function InspectorSidebar({
                         type="button"
                         data-testid="beat-align-reset"
                         onClick={() => onUpdateConfig({ beatPhaseOffsetMs: 0 })}
-                        className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                        className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] transition-colors"
                       >
                         Center
                       </button>
@@ -2984,10 +2953,10 @@ export function InspectorSidebar({
 
                 <div
                   aria-hidden="true"
-                  className="relative h-2 rounded-full bg-[#07090e] border border-[rgba(234,241,255,0.1)] overflow-hidden"
+                  className="relative h-2 rounded-full bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] overflow-hidden"
                 >
                   <div
-                    className="h-full bg-[#00d8ff]/35 transition-all duration-75"
+                    className="h-full bg-[var(--studio-accent)]/35 transition-all duration-75"
                     style={{ width: `${Math.round(phaseInfo.phase * 100)}%` }}
                   />
                   <div
@@ -3008,7 +2977,7 @@ export function InspectorSidebar({
                         ),
                       })
                     }
-                    className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#07090e] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-md transition-colors shrink-0"
+                    className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#a0a5b4] hover:text-[#f5f5f8] bg-[var(--studio-bg)] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-md transition-colors shrink-0"
                   >
                     -10ms
                   </button>
@@ -3039,7 +3008,7 @@ export function InspectorSidebar({
                         ),
                       })
                     }
-                    className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#a0a5b4] hover:text-[#f5f5f8] bg-[#07090e] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-md transition-colors shrink-0"
+                    className="px-2 py-1 text-[11px] font-mono tabular-nums text-[#a0a5b4] hover:text-[#f5f5f8] bg-[var(--studio-bg)] hover:bg-[#141821] border border-[rgba(234,241,255,0.1)] rounded-md transition-colors shrink-0"
                   >
                     +10ms
                   </button>
@@ -3069,7 +3038,7 @@ export function InspectorSidebar({
               type="checkbox"
               checked={config.showLyrics}
               onChange={(e) => onUpdateConfig({ showLyrics: e.target.checked })}
-              className="accent-[#00d8ff] w-4 h-4 rounded"
+              className="accent-[var(--studio-accent)] w-4 h-4 rounded"
             />
           </label>
 
@@ -3077,7 +3046,7 @@ export function InspectorSidebar({
             <span className="block text-[11px] text-[#8d96aa] mb-1.5">
               Caption Style (steady, clear, non-pulsing)
             </span>
-            <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+            <div className="grid grid-cols-3 gap-1.5 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
               {LYRIC_TEMPLATES.map((style) => {
                 const active = config.lyricStyle === style.id;
                 return (
@@ -3088,7 +3057,7 @@ export function InspectorSidebar({
                     aria-pressed={active}
                     className={`py-1.5 px-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                         : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                     }`}
                   >
@@ -3120,7 +3089,7 @@ export function InspectorSidebar({
                         lyricOffset: { ...DEFAULT_LYRIC_OFFSET },
                       })
                     }
-                    className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                    className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] transition-colors"
                   >
                     Default
                   </button>
@@ -3128,7 +3097,7 @@ export function InspectorSidebar({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+            <div className="grid grid-cols-3 gap-1.5 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
               {(
                 [
                   { id: 'bottom', label: 'Bottom' },
@@ -3157,7 +3126,7 @@ export function InspectorSidebar({
                     aria-pressed={active}
                     className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                         : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                     }`}
                   >
@@ -3254,7 +3223,7 @@ export function InspectorSidebar({
               type="checkbox"
               checked={config.showTrackMeta}
               onChange={(e) => onUpdateConfig({ showTrackMeta: e.target.checked })}
-              className="accent-[#00d8ff] w-4 h-4 rounded"
+              className="accent-[var(--studio-accent)] w-4 h-4 rounded"
             />
           </label>
 
@@ -3284,12 +3253,12 @@ export function InspectorSidebar({
                     <span className="font-medium text-neutral-200">Font Weight</span>
                     <span
                       data-testid="lyric-font-weight-readout"
-                      className="font-mono tabular-nums text-[11px] text-[#00d8ff]"
+                      className="font-mono tabular-nums text-[11px] text-[var(--studio-accent-strong)]"
                     >
                       {textAppearance.fontWeight} · {getLyricFontWeightLabel(textAppearance.fontWeight)}
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
+                  <div className="grid grid-cols-3 gap-1.5 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
                     {LYRIC_FONT_WEIGHT_OPTIONS.map((opt) => {
                       const active = textAppearance.fontWeight === opt.value;
                       return (
@@ -3308,7 +3277,7 @@ export function InspectorSidebar({
                           }
                           className={`py-1.5 px-1.5 rounded-md text-[11px] transition-colors whitespace-nowrap shrink-0 ${
                             active
-                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40 font-semibold'
+                              ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40 font-semibold'
                               : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent font-medium'
                           }`}
                         >
@@ -3342,7 +3311,7 @@ export function InspectorSidebar({
                               },
                             })
                           }
-                          className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                          className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] transition-colors"
                         >
                           0 px
                         </button>
@@ -3405,7 +3374,7 @@ export function InspectorSidebar({
                               },
                             })
                           }
-                          className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors"
+                          className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] transition-colors"
                         >
                           100%
                         </button>
@@ -3443,7 +3412,7 @@ export function InspectorSidebar({
                 </div>
 
                 {/* Live Typography Specimen Preview */}
-                <div className="p-2.5 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] text-center overflow-hidden">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] text-center overflow-hidden">
                   <span className="block text-[10px] font-mono uppercase tracking-wider text-[#7b8394] mb-1">
                     Stage Lyric Preview
                   </span>
@@ -3499,14 +3468,14 @@ export function InspectorSidebar({
                   }
                 }}
                 placeholder="Save current setup..."
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[var(--studio-accent)]"
               />
               <button
                 type="button"
                 onClick={handleSavePreset}
                 disabled={!presetNameDraft.trim()}
                 data-testid="save-preset-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
               >
                 <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Save</span>
@@ -3514,7 +3483,7 @@ export function InspectorSidebar({
             </div>
 
             {/* Filter Tabs (All / Custom / Studio) */}
-            <div className="grid grid-cols-3 gap-1 bg-[#07090e] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
+            <div className="grid grid-cols-3 gap-1 bg-[var(--studio-bg)] p-1 rounded-lg border border-[rgba(234,241,255,0.11)]">
               {(
                 [
                   { id: 'all', label: `All (${galleryEntries.length})` },
@@ -3537,7 +3506,7 @@ export function InspectorSidebar({
                     }}
                     className={`py-1 px-1.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[#00d8ff]/40'
+                        ? 'bg-[#181e2c] text-[#f5f5f8] border border-[var(--studio-accent)]/40'
                         : 'text-[#8d96aa] hover:text-[#f5f5f8] border border-transparent'
                     }`}
                   >
@@ -3565,8 +3534,8 @@ export function InspectorSidebar({
                       onClick={() => setPresetStyleCategory(cat)}
                       className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap border ${
                         active
-                          ? 'bg-[#181e2c] text-[#00d8ff] border-[#00d8ff]/40'
-                          : 'bg-[#07090e] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.09)]'
+                          ? 'bg-[#181e2c] text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/40'
+                          : 'bg-[var(--studio-bg)] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.09)]'
                       }`}
                     >
                       {label}
@@ -3578,7 +3547,7 @@ export function InspectorSidebar({
 
             {/* One-Click Preset Cards */}
             {filteredGalleryEntries.length === 0 ? (
-              <div className="px-3 py-4 rounded-lg bg-[#07090e] border border-dashed border-[rgba(234,241,255,0.11)] text-center">
+              <div className="px-3 py-4 rounded-lg bg-[var(--studio-bg)] border border-dashed border-[rgba(234,241,255,0.11)] text-center">
                 <p className="text-[11px] text-[#8d96aa]">
                   No custom presets saved yet. Name your current setup above and click Save.
                 </p>
@@ -3594,8 +3563,8 @@ export function InspectorSidebar({
                       role="listitem"
                       className={`group rounded-lg border transition-colors overflow-hidden ${
                         isActive
-                          ? 'bg-[#141a28] border-[#00d8ff]/65 shadow-[0_0_0_1px_rgba(0,216,255,0.2)]'
-                          : 'bg-[#07090e] border-[rgba(234,241,255,0.11)] hover:border-[rgba(234,241,255,0.24)] hover:bg-[#0d111a]'
+                          ? 'bg-[#141a28] border-[var(--studio-accent)]/65 shadow-[0_0_0_1px_rgba(0,216,255,0.2)]'
+                          : 'bg-[var(--studio-bg)] border-[rgba(234,241,255,0.11)] hover:border-[rgba(234,241,255,0.24)] hover:bg-[var(--studio-panel)]'
                       }`}
                     >
                       {/* Palette Accent Strip */}
@@ -3612,13 +3581,13 @@ export function InspectorSidebar({
                           data-testid={`preset-card-${entry.id}`}
                           aria-pressed={isActive}
                           onClick={() => handleApplyGalleryPreset(entry)}
-                          className="flex-1 min-w-0 text-left space-y-1 focus-visible:outline-2 focus-visible:outline-[#00d8ff] rounded"
+                          className="flex-1 min-w-0 text-left space-y-1 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] rounded"
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <span className="text-xs font-semibold text-[#f5f5f8] truncate flex items-center gap-1.5">
                               {isActive && (
                                 <Check
-                                  className="w-3 h-3 text-[#00d8ff] shrink-0"
+                                  className="w-3 h-3 text-[var(--studio-accent-strong)] shrink-0"
                                   aria-hidden="true"
                                 />
                               )}
@@ -3628,7 +3597,7 @@ export function InspectorSidebar({
                               className={`text-[9px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${
                                 entry.isBuiltIn
                                   ? 'bg-[#181e2c] text-[#8d96aa]'
-                                  : 'bg-[#00d8ff]/15 text-[#00d8ff]'
+                                  : 'bg-[var(--studio-accent)]/15 text-[var(--studio-accent-strong)]'
                               }`}
                             >
                               {entry.isBuiltIn ? entry.category : 'Custom'}
@@ -3658,7 +3627,7 @@ export function InspectorSidebar({
                               onClick={() => handleOverwritePreset(entry.name)}
                               aria-label={`Update ${entry.name} with current settings`}
                               title="Update preset with current settings"
-                              className="p-1 text-[#8d96aa] hover:text-[#00d8ff] bg-[#0c1018] border border-[rgba(234,241,255,0.1)] rounded transition-colors"
+                              className="p-1 text-[#8d96aa] hover:text-[var(--studio-accent-strong)] bg-[#0c1018] border border-[rgba(234,241,255,0.1)] rounded transition-colors"
                             >
                               <RefreshCw className="w-3 h-3" aria-hidden="true" />
                             </button>

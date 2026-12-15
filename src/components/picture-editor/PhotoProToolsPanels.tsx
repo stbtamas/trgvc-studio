@@ -86,7 +86,7 @@ export function PhotoHslMixerPanel({ hsl, onChangeHsl }: PhotoHslMixerPanelProps
               title={band.label}
               aria-label={`Select ${band.label} HSL band`}
               aria-pressed={selected}
-              className={`relative h-7 rounded-[4px] border flex items-center justify-center transition-colors ${
+              className={`relative h-7 rounded-md border flex items-center justify-center transition-colors ${
                 selected
                   ? 'border-white bg-[var(--studio-elevated)]'
                   : 'border-[var(--studio-border)] bg-[var(--studio-bg)] hover:border-[var(--studio-border-strong)]'
@@ -107,7 +107,7 @@ export function PhotoHslMixerPanel({ hsl, onChangeHsl }: PhotoHslMixerPanelProps
         })}
       </div>
 
-      <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2 text-[10.5px]">
+      <div className="p-2.5 rounded-md bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2 text-[10.5px]">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--studio-ink)]">
             <span
@@ -266,7 +266,7 @@ export function PhotoToneCurveEditor({ curves, onChangeCurves }: PhotoToneCurveE
             type="button"
             data-testid={`photo-curve-channel-${ch.id}`}
             onClick={() => setChannel(ch.id)}
-            className={`py-1 text-[10.5px] font-semibold rounded-[3px] border transition-colors ${
+            className={`py-1 text-[10.5px] font-semibold rounded-md border transition-colors ${
               channel === ch.id
                 ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)] text-[var(--studio-ink)]'
                 : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -278,7 +278,7 @@ export function PhotoToneCurveEditor({ curves, onChangeCurves }: PhotoToneCurveE
       </div>
 
       {/* Live SVG Spline Preview */}
-      <div className="rounded-[4px] bg-[#090b10] border border-[var(--studio-border)] p-1.5">
+      <div className="rounded-md bg-[#090b10] border border-[var(--studio-border)] p-1.5">
         <svg viewBox="0 0 200 120" className="w-full h-24" aria-label="Tone curve preview">
           <line x1="0" y1="120" x2="200" y2="0" stroke="rgba(255,255,255,0.14)" strokeDasharray="3 3" />
           <line x1="50" y1="0" x2="50" y2="120" stroke="rgba(255,255,255,0.06)" />
@@ -314,7 +314,7 @@ export function PhotoToneCurveEditor({ curves, onChangeCurves }: PhotoToneCurveE
                 `Curve: ${preset.label}`
               )
             }
-            className="px-1.5 py-1 text-[10px] rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] truncate"
+            className="px-1.5 py-1 text-[10px] rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] truncate"
           >
             {preset.label}
           </button>
@@ -456,7 +456,7 @@ export function PhotoCreativeGeometryPanel({
             onClick={() =>
               onChangeColorSplash({ ...colorSplash, enabled: !colorSplash.enabled }, 'Toggle Color Splash')
             }
-            className={`px-2 py-0.5 text-[10px] font-semibold rounded-[3px] border ${
+            className={`px-2 py-0.5 text-[10px] font-semibold rounded-md border ${
               colorSplash.enabled
                 ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -467,7 +467,7 @@ export function PhotoCreativeGeometryPanel({
         </div>
 
         {colorSplash.enabled && (
-          <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2 text-[10.5px]">
+          <div className="p-2.5 rounded-md bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2 text-[10.5px]">
             <label className="block space-y-1">
               <div className="flex items-center justify-between text-[var(--studio-ink-muted)]">
                 <span>Keep Hue</span>
@@ -546,7 +546,7 @@ export function PhotoCreativeGeometryPanel({
             onClick={() =>
               onChangeTiltShift({ ...tiltShift, enabled: !tiltShift.enabled }, 'Toggle Tilt-Shift')
             }
-            className={`px-2 py-0.5 text-[10px] font-semibold rounded-[3px] border ${
+            className={`px-2 py-0.5 text-[10px] font-semibold rounded-md border ${
               tiltShift.enabled
                 ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -557,7 +557,7 @@ export function PhotoCreativeGeometryPanel({
         </div>
 
         {tiltShift.enabled && (
-          <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2 text-[10.5px]">
+          <div className="p-2.5 rounded-md bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2 text-[10.5px]">
             <label className="block space-y-0.5">
               <div className="flex justify-between text-[var(--studio-ink-muted)]">
                 <span>Blur Strength</span>
@@ -728,7 +728,7 @@ export function PhotoCreativeGeometryPanel({
               type="button"
               data-testid={`photo-frame-style-${f.id}`}
               onClick={() => onUpdateSettings({ frameStyle: f.id }, `Frame: ${f.label}`)}
-              className={`px-1 py-1 text-[10px] font-medium rounded-[3px] border transition-colors ${
+              className={`px-1 py-1 text-[10px] font-medium rounded-md border transition-colors ${
                 settings.frameStyle === f.id
                   ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                   : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -759,7 +759,7 @@ export function PhotoCreativeGeometryPanel({
                   trgvcWatermarkPosition: e.target.value as TrgvcWatermarkPosition,
                 })
               }
-              className="px-1.5 py-0.5 text-[10px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="px-1.5 py-0.5 text-[10px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             >
               <option value="bottom-right">Bottom Right</option>
               <option value="bottom-left">Bottom Left</option>

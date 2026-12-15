@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.4.0] - 2026-12-15
+
+### Added
+- **Next-Generation Obsidian-Carbon Dark Workstation Redesign Across Every Mode**:
+  - **Unified Obsidian-Carbon Token Architecture (`src/index.css`)**: Established a calm 60–30–10 neutral-first surface system (`--studio-bg`, `--studio-stage-well`, `--studio-panel`, `--studio-panel-header`, `--studio-elevated`, `--studio-hover`, `--studio-border`) with focused **Studio Cobalt (`#3b82f6`)** focal accents, `tabular-nums` monospace telemetry, modern `6px` pill scrollbars, and translucent blurred modal shells (`.studio-dialog-backdrop` / `.studio-dialog-panel`).
+  - **Redesigned Start Hub**: Clean hero heading, symmetric 3×2 grid of all 6 creative studios (**Video Editor**, **Song Visualizer**, **Audio Studio** with direct `Open Album Creator` link, **Photo Darkroom**, **AI Creative Lab**, **Export Studio**), inline `Quick Search... Ctrl+K` pill, 6 instant surface theme swatches, **Quick Start Formats** 4-card strip (*YouTube Widescreen 16:9*, *Reels / TikTok / Shorts 9:16*, *Square Visualizer 1:1*, *New Album Package*), and a quiet utility footer.
+  - **First-Class Left Studio Rail (`68px`) & 3-Zone Top Header**: Promoted **Song Visualizer** to its own dedicated workspace alongside `Home`, `Video`, `Audio`, `Photo`, `AI Lab`, and `Export`, paired with a streamlined `TRGVC > Active Studio` breadcrumb header, centered `Ctrl+K` Command Palette search bar, and single high-contrast `Export` CTA.
+  - **Mode-by-Mode Dark Workstation Modernization**: Unified surface hierarchy, rounded geometry (`rounded-md` / `rounded-lg` / `rounded-xl` / `rounded-2xl`), high-contrast white-on-Cobalt CTAs, and crisp hairline dividers across **Video Editor**, **Song Visualizer**, **Audio Mastering**, **Album Creator**, **Photo Darkroom**, **AI Creative Lab**, **Export Studio**, and all popovers/modals.
+- **Refreshed `1440×900` Documentation & Studio Guide Screenshots**:
+  - Captured brand-new high-resolution screenshots of all 8 modernized modes in `docs/screenshots/` (`01-start-hub.png` through `08-export-studio.png`) and updated all 6 `public/promo/` showcase images used by OpenGraph metadata and the built-in Studio Guide.
+- **Design System Documentation (`docs/DESIGN_SYSTEM.md`)**:
+  - Added a dedicated architecture guide covering the Obsidian-Carbon semantic token table, unified shell specification, typography/geometry standards, and per-mode layout contracts.
+
+### Changed & Cleaned
+- **Codebase & Legacy Asset Cleanup**:
+  - Replaced 950+ legacy hardcoded neon-cyan/magenta and mismatched dark hex colors across 65 component files with semantic `--studio-*` variables, removing legacy CSS override hacks from `src/index.css`.
+  - Removed confirmed unreferenced legacy source files (`src/utils/waveform.ts`) and obsolete legacy screenshot assets from `public/assets/aistudio/`.
+  - Pruned dead code, unused state hooks, unused helper generators (including a dead 160-line procedural canvas fallback in `PictureEditorWorkspace.tsx`), and 80+ unused icon/type/utility imports across `App.tsx`, `useStudioModals.ts`, `InspectorSidebar.tsx`, `VideoEditorModal.tsx`, `ExportModal.tsx`, `AIStudioSuiteModal.tsx`, `VideoSequenceExportView.tsx`, `LyricsPanel.tsx`, and `studioMega400.ts`.
+
+### Fixed
+- **Video Editor Timeline Toolbar Fit (`1440px`)**: Tightened toolbar spacing so `Magnetic` and all NLE controls fit cleanly without right-edge clipping at standard desktop viewports.
+- **Song Visualizer `Beat Grid` Theme Parity**: Replaced the legacy magenta active border on `Beat Grid` with the unified Studio Cobalt accent token.
+- **Export Studio Inline Footer & Memory Guard Telemetry**: Removed the redundant `Close` button when Export Studio is rendered inline and wrapped Memory Guard worker/ring telemetry cleanly so metrics never truncate mid-label.
+
+---
+
 ## [2.3.5] - 2026-12-15
 
 ### Fixed

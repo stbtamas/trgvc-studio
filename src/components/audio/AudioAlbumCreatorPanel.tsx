@@ -1216,7 +1216,7 @@ export function AudioAlbumCreatorPanel({
   }, [albumMeta, tracks]);
 
   const inputCls =
-    'w-full px-2.5 py-1.5 rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)]/70 focus:outline-none focus:border-[var(--studio-accent)] transition-colors';
+    'w-full px-2.5 py-1.5 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)]/70 focus:outline-none focus:border-[var(--studio-accent)] transition-colors';
   const labelCls = 'block text-[11px] font-medium text-[var(--studio-ink-secondary)] mb-1';
 
   const activeAudit = activeTrack ? albumAuditStats.byId[activeTrack.id] : null;
@@ -1296,7 +1296,7 @@ export function AudioAlbumCreatorPanel({
               type="button"
               data-testid="album-creator-import-btn"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Import Album Songs</span>
@@ -1306,7 +1306,7 @@ export function AudioAlbumCreatorPanel({
               type="button"
               data-testid="album-creator-load-demo-btn"
               onClick={() => void handleLoadDemoAlbum()}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               <Music2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
               <span>Load Demo Album (4 Tracks)</span>
@@ -1398,7 +1398,7 @@ export function AudioAlbumCreatorPanel({
                       type="button"
                       data-testid="album-creator-add-more-btn"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
                       <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                       <span>Add Songs</span>
@@ -1407,7 +1407,7 @@ export function AudioAlbumCreatorPanel({
                       type="button"
                       data-testid="album-creator-apply-all-btn"
                       onClick={handleApplyAlbumInfoToAll}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                       <span>Apply to All Songs</span>
@@ -1416,7 +1416,7 @@ export function AudioAlbumCreatorPanel({
                       type="button"
                       data-testid="album-creator-clean-all-btn"
                       onClick={handleCleanAllExistingMetadata}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-[11px] font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 transition-colors whitespace-nowrap"
                     >
                       <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Clean All Existing Metadata</span>
@@ -1426,7 +1426,7 @@ export function AudioAlbumCreatorPanel({
                       data-testid="album-creator-reset-metadata-btn"
                       onClick={handleResetAllMetadata}
                       title="Wipe all album & song metadata fields and strip 100% of AI generator/encoder tags"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-red-500/15 border border-[var(--studio-border)] hover:border-red-500/40 text-[var(--studio-ink-secondary)] hover:text-red-300 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-red-500/15 border border-[var(--studio-border)] hover:border-red-500/40 text-[var(--studio-ink-secondary)] hover:text-red-300 transition-colors whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Reset All Metadata</span>
@@ -1687,7 +1687,7 @@ export function AudioAlbumCreatorPanel({
                   data-testid="album-autotune-profile-select"
                   value={autoTuneProfileId}
                   onChange={(e) => setAutoTuneProfileId(e.target.value as AutoTuneProfileId)}
-                  className="px-2.5 py-1.5 rounded-[5px] text-[11px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
                 >
                   {AUTO_TUNE_DISTRIBUTION_PROFILES.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -1701,7 +1701,7 @@ export function AudioAlbumCreatorPanel({
                   data-testid="album-autotune-all-btn"
                   disabled={isAutoTuning || tracks.length === 0}
                   onClick={() => void handleAutoTuneAllSongs()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-45 text-white transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-45 text-white transition-colors whitespace-nowrap"
                 >
                   {isAutoTuning ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1741,7 +1741,7 @@ export function AudioAlbumCreatorPanel({
                       data-testid="album-audition-ab-toggle"
                       aria-pressed={auditionTunedMaster}
                       onClick={() => setAuditionTunedMaster((v) => !v)}
-                      className={`px-2.5 py-1 rounded-[4px] text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
                         auditionTunedMaster
                           ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
                           : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
@@ -1814,7 +1814,7 @@ export function AudioAlbumCreatorPanel({
                       const val = e.target.value as AlbumTrackSortMode | '';
                       if (val) handleSortTracks(val);
                     }}
-                    className="px-2 py-0.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)]"
+                    className="px-2 py-0.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)]"
                   >
                     <option value="" disabled>
                       Order…
@@ -1897,7 +1897,7 @@ export function AudioAlbumCreatorPanel({
                               : 'All track titles are already in Smart Title Case.',
                         });
                       }}
-                      className="px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                      className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
                       Smart Title Case All
                     </button>
@@ -1915,7 +1915,7 @@ export function AudioAlbumCreatorPanel({
                               : 'No tracks matched "Artist - Title" format.',
                         });
                       }}
-                      className="px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                      className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                     >
                       Split &quot;Artist - Title&quot;
                     </button>
@@ -1932,7 +1932,7 @@ export function AudioAlbumCreatorPanel({
                       value={batchFindText}
                       onChange={(e) => setBatchFindText(e.target.value)}
                       placeholder="Find in titles (e.g. Demo)"
-                      className="flex-1 min-w-[140px] px-2.5 py-1 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
+                      className="flex-1 min-w-[140px] px-2.5 py-1 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
                     />
                     <label htmlFor="album-batch-replace-input" className="sr-only">
                       Replacement text for song titles
@@ -1944,7 +1944,7 @@ export function AudioAlbumCreatorPanel({
                       value={batchReplaceText}
                       onChange={(e) => setBatchReplaceText(e.target.value)}
                       placeholder="Replace with (blank removes)"
-                      className="flex-1 min-w-[140px] px-2.5 py-1 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
+                      className="flex-1 min-w-[140px] px-2.5 py-1 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
                     />
                     <button
                       type="button"
@@ -1965,7 +1965,7 @@ export function AudioAlbumCreatorPanel({
                               : `No titles matched "${batchFindText.trim()}".`,
                         });
                       }}
-                      className="px-2.5 py-1 rounded-[4px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap disabled:opacity-40"
+                      className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap disabled:opacity-40"
                     >
                       Replace All
                     </button>
@@ -2051,7 +2051,7 @@ export function AudioAlbumCreatorPanel({
                             handleReorderTrackToPosition(idx, nextPos);
                           }
                         }}
-                        className="px-1 py-0.5 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[11px] font-mono tabular-nums text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] shrink-0 cursor-pointer"
+                        className="px-1 py-0.5 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[11px] font-mono tabular-nums text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] shrink-0 cursor-pointer"
                       >
                         {tracks.map((_, slotIdx) => (
                           <option key={slotIdx} value={slotIdx + 1}>
@@ -2068,7 +2068,7 @@ export function AudioAlbumCreatorPanel({
                             ? `Pause preview of ${track.metadata.title}`
                             : `Play preview of ${track.metadata.title}`
                         }
-                        className={`w-7 h-7 rounded-[4px] flex items-center justify-center shrink-0 transition-colors ${
+                        className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-colors ${
                           isPlayingThis
                             ? 'bg-[var(--studio-accent)] text-white'
                             : 'bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -2102,7 +2102,7 @@ export function AudioAlbumCreatorPanel({
                                 )
                               );
                             }}
-                            className="w-full bg-transparent text-xs font-medium text-[var(--studio-ink)] focus:outline-none focus:bg-[var(--studio-panel)] focus:px-1.5 rounded-[3px] truncate"
+                            className="w-full bg-transparent text-xs font-medium text-[var(--studio-ink)] focus:outline-none focus:bg-[var(--studio-panel)] focus:px-1.5 rounded-md truncate"
                           />
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[var(--studio-ink-muted)] mt-0.5">
@@ -2169,7 +2169,7 @@ export function AudioAlbumCreatorPanel({
                           disabled={idx === 0}
                           onClick={() => handleMoveTrack(idx, -1)}
                           aria-label={`Move ${track.metadata.title} up`}
-                          className="p-1 rounded-[4px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30"
+                          className="p-1 rounded-md text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30"
                         >
                           <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -2178,7 +2178,7 @@ export function AudioAlbumCreatorPanel({
                           disabled={idx === tracks.length - 1}
                           onClick={() => handleMoveTrack(idx, 1)}
                           aria-label={`Move ${track.metadata.title} down`}
-                          className="p-1 rounded-[4px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30"
+                          className="p-1 rounded-md text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30"
                         >
                           <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -2188,7 +2188,7 @@ export function AudioAlbumCreatorPanel({
                             onClick={() => track.file && onSendTrackToMastering(track.file)}
                             aria-label={`Open ${track.metadata.title} in Mastering Console`}
                             title="Open this song in the Mastering Console"
-                            className="px-2 py-1 rounded-[4px] text-[10.5px] font-medium bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
+                            className="px-2 py-1 rounded-md text-[10.5px] font-medium bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
                           >
                             Master
                           </button>
@@ -2197,7 +2197,7 @@ export function AudioAlbumCreatorPanel({
                           type="button"
                           onClick={() => handleRemoveTrack(track.id)}
                           aria-label={`Remove ${track.metadata.title}`}
-                          className="p-1 rounded-[4px] text-[var(--studio-ink-muted)] hover:text-red-400 hover:bg-red-500/10"
+                          className="p-1 rounded-md text-[var(--studio-ink-muted)] hover:text-red-400 hover:bg-red-500/10"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -2229,7 +2229,7 @@ export function AudioAlbumCreatorPanel({
                       disabled={selectedIndex <= 0}
                       onClick={() => setSelectedTrackId(tracks[selectedIndex - 1]?.id ?? null)}
                       aria-label="Previous song"
-                      className="p-1 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 text-[var(--studio-ink-secondary)]"
+                      className="p-1 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 text-[var(--studio-ink-secondary)]"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -2239,7 +2239,7 @@ export function AudioAlbumCreatorPanel({
                       disabled={selectedIndex >= tracks.length - 1}
                       onClick={() => setSelectedTrackId(tracks[selectedIndex + 1]?.id ?? null)}
                       aria-label="Next song"
-                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded-[4px] text-[10.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
+                      className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[10.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
                     >
                       <span>Next</span>
                       <ChevronRight className="w-3 h-3" aria-hidden="true" />
@@ -2252,7 +2252,7 @@ export function AudioAlbumCreatorPanel({
                   <div
                     role="tablist"
                     aria-label="Selected song editor sections"
-                    className="inline-flex items-center gap-0.5 p-0.5 rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)] w-full"
+                    className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] w-full"
                   >
                     {(
                       [
@@ -2275,7 +2275,7 @@ export function AudioAlbumCreatorPanel({
                           aria-selected={active}
                           data-testid={`album-track-tab-${tab.id}`}
                           onClick={() => setInspectorTab(tab.id)}
-                          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap ${
                             active
                               ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
                               : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -2323,7 +2323,7 @@ export function AudioAlbumCreatorPanel({
                             type="button"
                             data-testid="album-copy-all-credits-btn"
                             onClick={() => handleCopyCreditsToAllSongs(ALL_ALBUM_CREDIT_FIELDS)}
-                            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[5px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
                           >
                             <Copy className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                             <span>Copy Artist, Composer, Producer &amp; Lyricist to All {tracks.length} Songs</span>
@@ -2706,7 +2706,7 @@ export function AudioAlbumCreatorPanel({
                         </div>
 
                         {activeAudit && activeAudit.entries.length > 0 ? (
-                          <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-[5px] bg-[var(--studio-panel)]/50">
+                          <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-lg bg-[var(--studio-panel)]/50">
                             {activeAudit.entries.map((tag, i) => (
                               <div
                                 key={`${tag.scope}-${tag.key}-${i}`}
@@ -2761,7 +2761,7 @@ export function AudioAlbumCreatorPanel({
                         <p className="text-[11px] font-semibold text-[var(--studio-ink)]">
                           Final Export Tag Preview (Before → After)
                         </p>
-                        <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-[5px] bg-[var(--studio-panel)]/40 text-[11px]">
+                        <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-lg bg-[var(--studio-panel)]/40 text-[11px]">
                           {activeDiffRows.map((row) => (
                             <div
                               key={row.field}
@@ -2790,7 +2790,7 @@ export function AudioAlbumCreatorPanel({
                   {inspectorTab === 'audio' && (
                     <div data-testid="album-track-audio-pane" className="space-y-3.5">
                       {/* Per-Song Auto-Tune Acoustic Report */}
-                      <div className="rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)] p-3 space-y-2">
+                      <div className="rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-semibold text-[var(--studio-ink)]">
                             Song Auto-Tune &amp; Distribution Curve
@@ -2800,7 +2800,7 @@ export function AudioAlbumCreatorPanel({
                             data-testid="album-song-autotune-btn"
                             disabled={isAutoTuning}
                             onClick={() => void handleAutoTuneSingleTrack(activeTrack)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] text-[10.5px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-45 text-white transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-45 text-white transition-colors whitespace-nowrap"
                           >
                             <Sparkles className="w-3 h-3" aria-hidden="true" />
                             <span>Auto-Tune Song</span>
@@ -3158,7 +3158,7 @@ export function AudioAlbumCreatorPanel({
                         <button
                           type="button"
                           onClick={handleApplyAudioSettingsToAll}
-                          className="px-2.5 py-1.5 rounded-[5px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] whitespace-nowrap"
+                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] whitespace-nowrap"
                         >
                           Apply Audio Settings to All Songs
                         </button>
@@ -3166,7 +3166,7 @@ export function AudioAlbumCreatorPanel({
                           <button
                             type="button"
                             onClick={() => activeTrack.file && onSendTrackToMastering(activeTrack.file)}
-                            className="px-2.5 py-1.5 rounded-[5px] text-[11px] font-medium text-[var(--studio-accent-strong)] hover:underline whitespace-nowrap"
+                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[var(--studio-accent-strong)] hover:underline whitespace-nowrap"
                           >
                             Open in Mastering Console →
                           </button>
@@ -3232,11 +3232,11 @@ export function AudioAlbumCreatorPanel({
 
                 <div>
                   <span className={labelCls}>Delivery Package</span>
-                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)] w-full">
+                  <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] w-full">
                     <button
                       type="button"
                       onClick={() => setExportOptions((prev) => ({ ...prev, mode: 'zip' }))}
-                      className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium whitespace-nowrap ${
+                      className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap ${
                         exportOptions.mode === 'zip'
                           ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                           : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -3248,7 +3248,7 @@ export function AudioAlbumCreatorPanel({
                     <button
                       type="button"
                       onClick={() => setExportOptions((prev) => ({ ...prev, mode: 'individual' }))}
-                      className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium whitespace-nowrap ${
+                      className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap ${
                         exportOptions.mode === 'individual'
                           ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                           : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -3266,7 +3266,7 @@ export function AudioAlbumCreatorPanel({
                 data-testid="album-creator-export-btn"
                 disabled={isExporting || selectedExportCount === 0}
                 onClick={() => void handleExportFullAlbum()}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-45 text-white transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-45 text-white transition-colors whitespace-nowrap shrink-0"
               >
                 {isExporting ? (
                   <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />

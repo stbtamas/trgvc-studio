@@ -44,7 +44,7 @@ export const VideoVoiceEnhancePanel: React.FC<VideoVoiceEnhancePanelProps> = ({
   return (
     <div data-testid="video-voice-enhance-panel" className="space-y-3">
       {/* Studio Voice Cleanup Chain */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
             <Mic2 className="w-3.5 h-3.5 text-[#31a8ff]" />
@@ -73,7 +73,7 @@ export const VideoVoiceEnhancePanel: React.FC<VideoVoiceEnhancePanelProps> = ({
                 type="button"
                 data-testid={`voice-hpf-${opt.id}`}
                 onClick={() => onChangeVoice({ ...voice, highPassHz: opt.id })}
-                className={`py-1.5 rounded-[4px] text-[10.5px] font-medium border transition-colors ${
+                className={`py-1.5 rounded-md text-[10.5px] font-medium border transition-colors ${
                   voice.highPassHz === opt.id
                     ? 'bg-[#31a8ff] border-[#31a8ff] text-white'
                     : 'bg-[#1d212a] border-[#2c3240] text-[#a9b3c4] hover:text-white'
@@ -160,14 +160,14 @@ export const VideoVoiceEnhancePanel: React.FC<VideoVoiceEnhancePanelProps> = ({
               highPassHz: '80',
             })
           }
-          className="w-full py-1.5 rounded-[4px] bg-[#19283b] hover:bg-[#1f344d] border border-[#31a8ff]/70 text-[#d8eeff] text-[11px] font-medium transition-colors"
+          className="w-full py-1.5 rounded-md bg-[#19283b] hover:bg-[#1f344d] border border-[#31a8ff]/70 text-[#d8eeff] text-[11px] font-medium transition-colors"
         >
           1-Click Broadcast Vocal Polish
         </button>
       </div>
 
       {/* Broadcast Loudness Meter Readout */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
             <Activity className="w-3.5 h-3.5 text-[#31a8ff]" />
@@ -179,21 +179,21 @@ export const VideoVoiceEnhancePanel: React.FC<VideoVoiceEnhancePanelProps> = ({
         </div>
 
         <div className="grid grid-cols-3 gap-1.5 text-center">
-          <div className="rounded-[4px] bg-[#11141a] border border-[#232833] py-2 px-1">
+          <div className="rounded-md bg-[#11141a] border border-[#232833] py-2 px-1">
             <div className="text-[9px] uppercase tracking-wider text-[#7c8594]">Integrated</div>
             <div className="text-[12px] font-mono font-semibold text-[#e6edf8] mt-0.5">
               {loudness.integratedLufs}
             </div>
             <div className="text-[8.5px] text-[#6d7686]">LUFS</div>
           </div>
-          <div className="rounded-[4px] bg-[#11141a] border border-[#232833] py-2 px-1">
+          <div className="rounded-md bg-[#11141a] border border-[#232833] py-2 px-1">
             <div className="text-[9px] uppercase tracking-wider text-[#7c8594]">True Peak</div>
             <div className="text-[12px] font-mono font-semibold text-[#e6edf8] mt-0.5">
               {loudness.truePeakDbtp}
             </div>
             <div className="text-[8.5px] text-[#6d7686]">dBTP</div>
           </div>
-          <div className="rounded-[4px] bg-[#11141a] border border-[#232833] py-2 px-1">
+          <div className="rounded-md bg-[#11141a] border border-[#232833] py-2 px-1">
             <div className="text-[9px] uppercase tracking-wider text-[#7c8594]">Range</div>
             <div className="text-[12px] font-mono font-semibold text-[#e6edf8] mt-0.5">
               {loudness.dynamicRangeLu}
@@ -204,7 +204,7 @@ export const VideoVoiceEnhancePanel: React.FC<VideoVoiceEnhancePanelProps> = ({
 
         {/* Visual Loudness Bar */}
         <div className="space-y-1">
-          <div className="h-2 rounded-[3px] bg-[#101319] border border-[#232833] overflow-hidden">
+          <div className="h-2 rounded-md bg-[#101319] border border-[#232833] overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-[#22c55e] via-[#31a8ff] to-[#f59e0b] transition-all duration-150"
               style={{ width: `${loudness.meterFillPct}%` }}

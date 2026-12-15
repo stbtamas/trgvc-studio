@@ -67,7 +67,7 @@ export function ExportSpecComplianceBar({
                 data-testid={`export-spec-preset-${profile.id}`}
                 disabled={disabled}
                 onClick={() => setSelectedProfileId(profile.id)}
-                className={`px-2 py-0.5 rounded-[3px] text-[10.5px] font-medium transition-colors whitespace-nowrap disabled:opacity-50 ${
+                className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap disabled:opacity-50 ${
                   active
                     ? 'bg-[var(--studio-elevated)] border border-[var(--studio-accent)] text-[var(--studio-ink)]'
                     : 'border border-transparent text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60'
@@ -113,7 +113,7 @@ export function ExportSpecComplianceBar({
             data-testid="export-spec-apply-btn"
             disabled={disabled}
             onClick={() => onApplyProfile(result.profile)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap disabled:opacity-50"
           >
             <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span>Apply {result.profile.label}</span>

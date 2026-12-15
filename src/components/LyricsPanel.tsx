@@ -72,7 +72,6 @@ import {
   fixOverlappingLyricCues,
   formatPlainTranscript,
   formatWebVtt,
-  normalizeLyricPunctuation,
   smartCleanLyricCues,
   splitLongLyricCues,
   stripBracketedAnnotations,
@@ -864,7 +863,7 @@ export function LyricsPanel({
                 onClick={onResetLyrics}
                 aria-label="Reset lyrics"
                 title={isDemoTrack ? 'Restore original demo lyrics' : 'Clear all lyric lines'}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none rounded-[3px] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-30 disabled:pointer-events-none rounded-md transition-colors whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
                 <span>Reset</span>
@@ -873,7 +872,7 @@ export function LyricsPanel({
             <button
               type="button"
               onClick={handleAddCue}
-              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-[3px] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <Plus className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
               <span>Add Line</span>
@@ -901,7 +900,7 @@ export function LyricsPanel({
             onClick={onAutoGenerateLyrics}
             disabled={!hasAudio || isTranscribing}
             data-testid="auto-lyrics-btn"
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-[11.5px] font-semibold text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] disabled:opacity-45 disabled:pointer-events-none rounded-[4px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-[11.5px] font-semibold text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] disabled:opacity-45 disabled:pointer-events-none rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
           >
             {isTranscribing ? (
               <>
@@ -950,7 +949,7 @@ export function LyricsPanel({
           {trimmedWindowLabel && (
             <p
               data-testid="lyrics-trim-scope-hint"
-              className="text-[11px] text-[#00d8ff] font-mono tabular-nums"
+              className="text-[11px] text-[var(--studio-accent-strong)] font-mono tabular-nums"
             >
               Trim active · Generates lyrics only for {trimmedWindowLabel}
             </p>
@@ -978,7 +977,7 @@ export function LyricsPanel({
                         ? `Shift all lyric cues -1 ${divisionMeta.label} on beat grid`
                         : 'Shift all lyric timestamps 0.2s earlier'
                     }
-                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors whitespace-nowrap"
+                    className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors whitespace-nowrap"
                   >
                     {snapToGrid ? `-${divisionMeta.shortLabel}` : '-0.2s'}
                   </button>
@@ -991,7 +990,7 @@ export function LyricsPanel({
                         ? `Shift all lyric cues +1 ${divisionMeta.label} on beat grid`
                         : 'Shift all lyric timestamps 0.2s later'
                     }
-                    className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors whitespace-nowrap"
+                    className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)] transition-colors whitespace-nowrap"
                   >
                     {snapToGrid ? `+${divisionMeta.shortLabel}` : '+0.2s'}
                   </button>
@@ -1013,7 +1012,7 @@ export function LyricsPanel({
                 onClick={handleExportLrc}
                 disabled={cues.length === 0}
                 title="Download timed lyrics in .LRC format"
-                className="inline-flex items-center gap-1 text-[#00d8ff] hover:text-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>.LRC</span>
@@ -1033,7 +1032,7 @@ export function LyricsPanel({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search lyric lines..."
                   aria-label="Search lyric lines"
-                  className="w-full pl-7 pr-7 py-1 text-[11px] bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder-[#687185] focus:outline-none focus:border-[#00d8ff]"
+                  className="w-full pl-7 pr-7 py-1 text-[11px] bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] placeholder-[#687185] focus:outline-none focus:border-[var(--studio-accent)]"
                 />
                 {searchQuery && (
                   <button
@@ -1056,7 +1055,7 @@ export function LyricsPanel({
                       data-testid={`lyrics-fine-shift-${delta}`}
                       onClick={() => handleFineShiftAll(delta)}
                       title={`Shift all lyric cues by ${delta > 0 ? `+${delta}` : delta}s`}
-                      className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.1)] transition-colors"
+                      className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] hover:bg-[#141821] text-[#a0a5b4] hover:text-[var(--studio-accent-strong)] border border-[rgba(234,241,255,0.1)] transition-colors"
                     >
                       {delta > 0 ? `+${delta}s` : `${delta}s`}
                     </button>
@@ -1076,7 +1075,7 @@ export function LyricsPanel({
                       data-testid={`lyrics-case-${item.mode}`}
                       onClick={() => handleTransformCase(item.mode)}
                       title={`Transform all lyric cues to ${item.label} case`}
-                      className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#38bdf8] border border-[rgba(234,241,255,0.1)] transition-colors"
+                      className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#38bdf8] border border-[rgba(234,241,255,0.1)] transition-colors"
                     >
                       {item.label}
                     </button>
@@ -1089,7 +1088,7 @@ export function LyricsPanel({
                     className={`px-2 py-0.5 rounded border transition-colors ${
                       showProTools
                         ? 'bg-[#141821] text-[#38bdf8] border-[#38bdf8]/40'
-                        : 'bg-[#07090e] text-[#a0a5b4] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.1)]'
+                        : 'bg-[var(--studio-bg)] text-[#a0a5b4] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.1)]'
                     }`}
                   >
                     Pro Tools
@@ -1100,7 +1099,7 @@ export function LyricsPanel({
               {showProTools && (
                 <div
                   data-testid="lyrics-pro-tools-drawer"
-                  className="p-2.5 rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.11)] space-y-2"
+                  className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] space-y-2"
                 >
                   <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
                     <span className="text-[#8d96aa]">
@@ -1220,7 +1219,7 @@ export function LyricsPanel({
           {hasAudio && cues.length > 0 && (
             <div
               data-testid="auto-sync-toolbar"
-              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)]"
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)]"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <button
@@ -1229,9 +1228,9 @@ export function LyricsPanel({
                   onClick={onApplyBestFitAutoSync}
                   disabled={!autoSyncAnalysis || autoSyncAnalysis.status === 'unavailable'}
                   title="Analyze audio rhythm & snap diverged cues to best-fit beat timing"
-                  className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#f5f5f8] border border-[rgba(234,241,255,0.14)] hover:border-[#00d8ff]/50 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#f5f5f8] border border-[rgba(234,241,255,0.14)] hover:border-[var(--studio-accent)]/50 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
                 >
-                  <AudioLines className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                  <AudioLines className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                   <span>Auto-Sync</span>
                 </button>
                 <span
@@ -1261,7 +1260,7 @@ export function LyricsPanel({
                   title="Automatically shift lyric timestamps when detected audio rhythm diverges"
                   className={`px-2 py-0.5 text-[10px] font-semibold rounded border transition-colors whitespace-nowrap shrink-0 ${
                     autoShiftOnDiverge
-                      ? 'bg-[#00d8ff]/18 text-[#82e5ff] border-[#00d8ff]/55'
+                      ? 'bg-[var(--studio-accent)]/18 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/55'
                       : 'bg-[#10131b] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.12)]'
                   }`}
                 >
@@ -1274,7 +1273,7 @@ export function LyricsPanel({
           {/* Snap to Beat Grid Controls for Lyric Cue Timestamps */}
           <div
             data-testid="lyric-snap-grid-bar"
-            className="px-2.5 py-2 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-1.5"
+            className="px-2.5 py-2 rounded-md bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] space-y-1.5"
           >
             <div className="flex items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -1286,7 +1285,7 @@ export function LyricsPanel({
                   title="Automatically align adjusted lyric timestamps to the nearest estimated audio beat"
                   className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded border transition-colors whitespace-nowrap shrink-0 ${
                     snapToGrid
-                      ? 'bg-[#00d8ff]/16 text-[#82e5ff] border-[#00d8ff]/50'
+                      ? 'bg-[var(--studio-accent)]/16 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/50'
                       : 'bg-[#10131b] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.12)]'
                   }`}
                 >
@@ -1300,7 +1299,7 @@ export function LyricsPanel({
                     data-testid="lyric-snap-all-btn"
                     onClick={onSnapAllToGrid}
                     title={`Quantize all ${cues.length} lyric cues to the nearest ${resolvedBeatGrid.bpm} BPM ${divisionMeta.label.toLowerCase()}`}
-                    className="px-2 py-1 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] transition-colors whitespace-nowrap shrink-0"
+                    className="px-2 py-1 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[var(--studio-accent-strong)] border border-[rgba(234,241,255,0.12)] transition-colors whitespace-nowrap shrink-0"
                   >
                     Snap All
                   </button>
@@ -1326,7 +1325,7 @@ export function LyricsPanel({
                       title={`Snap lyric cues to nearest ${div.label}`}
                       className={`px-1.5 py-0.5 text-[10px] font-mono rounded transition-colors whitespace-nowrap ${
                         selected
-                          ? 'bg-[#00d8ff]/20 text-[#82e5ff] font-semibold'
+                          ? 'bg-[var(--studio-accent)]/20 text-[var(--studio-accent-strong)] font-semibold'
                           : 'text-[#8d96aa] hover:text-[#f5f5f8]'
                       }`}
                     >
@@ -1341,7 +1340,7 @@ export function LyricsPanel({
               {gridSnapFeedback ? (
                 <span
                   data-testid="lyric-grid-snap-feedback"
-                  className="text-[#00d8ff] truncate"
+                  className="text-[var(--studio-accent-strong)] truncate"
                 >
                   {gridSnapFeedback}
                 </span>
@@ -1367,8 +1366,8 @@ export function LyricsPanel({
               data-testid="lyric-flow-mode-bar"
               className={`px-2.5 py-2 rounded-md border space-y-2 transition-colors ${
                 flowMode
-                  ? 'bg-[#09101a] border-[#00d8ff]/45'
-                  : 'bg-[#07090e] border-[rgba(234,241,255,0.1)]'
+                  ? 'bg-[#09101a] border-[var(--studio-accent)]/45'
+                  : 'bg-[var(--studio-bg)] border-[rgba(234,241,255,0.1)]'
               }`}
             >
               <div className="flex items-center justify-between gap-1.5">
@@ -1381,7 +1380,7 @@ export function LyricsPanel({
                     title="Enable Flow Mode to drag and drop multiple lyric cues simultaneously while preserving the relative gap between them"
                     className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded border transition-colors whitespace-nowrap shrink-0 ${
                       flowMode
-                        ? 'bg-[#00d8ff]/18 text-[#82e5ff] border-[#00d8ff]/55'
+                        ? 'bg-[var(--studio-accent)]/18 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/55'
                         : 'bg-[#10131b] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.12)]'
                     }`}
                   >
@@ -1392,7 +1391,7 @@ export function LyricsPanel({
                   {flowMode ? (
                     <span
                       data-testid="flow-selection-count"
-                      className="text-[10px] font-mono tabular-nums text-[#9be8ff] truncate"
+                      className="text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)] truncate"
                     >
                       {validFlowSelectedIds.length} {validFlowSelectedIds.length === 1 ? 'cue' : 'cues'} · Gaps Locked
                     </span>
@@ -1433,7 +1432,7 @@ export function LyricsPanel({
                         data-testid="flow-undo-btn"
                         onClick={handleUndoFlowShift}
                         title="Undo last Flow Mode timing shift"
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#00d8ff] border border-[#00d8ff]/40 transition-colors"
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/40 transition-colors"
                       >
                         <Undo2 className="w-2.5 h-2.5" aria-hidden="true" />
                         <span>Undo</span>
@@ -1485,7 +1484,7 @@ export function LyricsPanel({
                     {flowDragState?.active ? (
                       <span
                         data-testid="flow-drag-delta-badge"
-                        className="font-mono tabular-nums text-[#00d8ff] font-semibold truncate"
+                        className="font-mono tabular-nums text-[var(--studio-accent-strong)] font-semibold truncate"
                       >
                         {flowDragState.dragIds.length}{' '}
                         {flowDragState.dragIds.length === 1 ? 'cue' : 'cues'} ·{' '}
@@ -1509,7 +1508,7 @@ export function LyricsPanel({
                             ? `Shift selected cues -1 ${divisionMeta.label} keeping relative gaps locked`
                             : 'Shift selected cues -0.25s keeping relative gaps locked'
                         }
-                        className="px-1.5 py-0.5 rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                        className="px-1.5 py-0.5 rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[var(--studio-accent-strong)] border border-[rgba(234,241,255,0.12)] disabled:opacity-35 disabled:pointer-events-none transition-colors"
                       >
                         {snapToGrid ? `-${divisionMeta.shortLabel}` : '-0.25s'}
                       </button>
@@ -1523,7 +1522,7 @@ export function LyricsPanel({
                             ? `Shift selected cues +1 ${divisionMeta.label} keeping relative gaps locked`
                             : 'Shift selected cues +0.25s keeping relative gaps locked'
                         }
-                        className="px-1.5 py-0.5 rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[#00d8ff] border border-[rgba(234,241,255,0.12)] disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                        className="px-1.5 py-0.5 rounded bg-[#141821] hover:bg-[#1b2130] text-[#cbd3e3] hover:text-[var(--studio-accent-strong)] border border-[rgba(234,241,255,0.12)] disabled:opacity-35 disabled:pointer-events-none transition-colors"
                       >
                         {snapToGrid ? `+${divisionMeta.shortLabel}` : '+0.25s'}
                       </button>
@@ -1540,8 +1539,8 @@ export function LyricsPanel({
               data-testid="lyric-smart-merge-bar"
               className={`px-2.5 py-2 rounded-md border space-y-1.5 transition-colors ${
                 smartMergeAnalysis.mergeablePairCount > 0 || autoSmoothMerge
-                  ? 'bg-[#09111b] border-[#00d8ff]/35'
-                  : 'bg-[#07090e] border-[rgba(234,241,255,0.1)]'
+                  ? 'bg-[#09111b] border-[var(--studio-accent)]/35'
+                  : 'bg-[var(--studio-bg)] border-[rgba(234,241,255,0.1)]'
               }`}
             >
               <div className="flex items-center justify-between gap-1.5">
@@ -1553,7 +1552,7 @@ export function LyricsPanel({
                   title="Intelligently merge adjacent lyric cues separated by less than 0.5s while keeping lines readable"
                   className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold rounded border transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:pointer-events-none ${
                     smartMergeAnalysis.mergeablePairCount > 0
-                      ? 'bg-[#00d8ff]/16 hover:bg-[#00d8ff]/26 text-[#82e5ff] border-[#00d8ff]/50'
+                      ? 'bg-[var(--studio-accent)]/16 hover:bg-[var(--studio-accent)]/26 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/50'
                       : 'bg-[#10131b] text-[#8d96aa] border-[rgba(234,241,255,0.12)]'
                   }`}
                 >
@@ -1573,7 +1572,7 @@ export function LyricsPanel({
                       data-testid="lyric-smart-merge-undo-btn"
                       onClick={handleUndoSmartMerge}
                       title="Undo last adjacent lyric merge"
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[#00d8ff] border border-[#00d8ff]/40 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-[#141821] hover:bg-[#1b2130] text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/40 transition-colors whitespace-nowrap"
                     >
                       <Undo2 className="w-2.5 h-2.5" aria-hidden="true" />
                       <span>Undo</span>
@@ -1587,7 +1586,7 @@ export function LyricsPanel({
                     title="Automatically merge adjacent cues whenever their gap is under 0.5 seconds"
                     className={`px-2 py-0.5 text-[10px] font-semibold rounded border transition-colors whitespace-nowrap ${
                       autoSmoothMerge
-                        ? 'bg-[#00d8ff]/18 text-[#82e5ff] border-[#00d8ff]/55'
+                        ? 'bg-[var(--studio-accent)]/18 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/55'
                         : 'bg-[#10131b] text-[#8d96aa] hover:text-[#f5f5f8] border-[rgba(234,241,255,0.12)]'
                     }`}
                   >
@@ -1601,7 +1600,7 @@ export function LyricsPanel({
                   data-testid="lyric-smart-merge-status"
                   className={
                     smartMergeAnalysis.mergeablePairCount > 0
-                      ? 'text-[#9be8ff] truncate'
+                      ? 'text-[var(--studio-accent-strong)] truncate'
                       : 'text-[#8d96aa] truncate'
                   }
                 >
@@ -1629,12 +1628,12 @@ export function LyricsPanel({
                 animate={{ opacity: 1, y: 0 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
                 transition={{ duration: 0.16, ease: STUDIO_EASE }}
-                className="p-2.5 rounded-lg bg-[#00d8ff]/[0.08] border border-[#00d8ff]/35 space-y-2"
+                className="p-2.5 rounded-lg bg-[#00d8ff]/[0.08] border border-[var(--studio-accent)]/35 space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0">
                     <Sparkles
-                      className="w-3.5 h-3.5 text-[#00d8ff] shrink-0 mt-0.5"
+                      className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0 mt-0.5"
                       aria-hidden="true"
                     />
                     <div className="space-y-0.5 min-w-0">
@@ -1644,7 +1643,7 @@ export function LyricsPanel({
                       <p className="text-[11px] text-[#cbd3e3] leading-snug">
                         {autoSyncAnalysis.summary}
                       </p>
-                      <p className="text-[10px] font-mono tabular-nums text-[#82e5ff]">
+                      <p className="text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)]">
                         Est. error: ±{autoSyncAnalysis.currentAvgDivergenceMs}ms → ±
                         {autoSyncAnalysis.projectedAvgDivergenceMs}ms ·{' '}
                         {Math.round(autoSyncAnalysis.confidence * 100)}% fit
@@ -1668,7 +1667,7 @@ export function LyricsPanel({
                   type="button"
                   data-testid="apply-auto-sync-btn"
                   onClick={onApplyBestFitAutoSync}
-                  className="w-full py-1.5 px-2.5 text-[11px] font-bold bg-[#00d8ff] hover:bg-[#82e5ff] text-[#07141d] rounded-[5px] transition-colors whitespace-nowrap"
+                  className="w-full py-1.5 px-2.5 text-[11px] font-bold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white rounded-lg transition-colors whitespace-nowrap"
                 >
                   Apply Best-Fit (
                   {autoSyncAnalysis.suggestedShiftSec >= 0
@@ -1702,7 +1701,7 @@ export function LyricsPanel({
                       type="button"
                       data-testid="undo-auto-sync-btn"
                       onClick={onUndoAutoSync}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[10px] font-semibold text-[#f5f5f8] border border-[rgba(234,241,255,0.16)] transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--studio-bg)] hover:bg-[#141821] text-[10px] font-semibold text-[#f5f5f8] border border-[rgba(234,241,255,0.16)] transition-colors whitespace-nowrap"
                     >
                       <Undo2 className="w-2.5 h-2.5" aria-hidden="true" />
                       <span>Undo</span>
@@ -1739,13 +1738,13 @@ export function LyricsPanel({
                   onChange={(e) => setImportDraft(e.target.value)}
                   rows={4}
                   placeholder="Paste [00:12.40] LRC lines or plain lyric lines..."
-                  className="w-full p-2.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.14)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
+                  className="w-full p-2.5 text-xs bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.14)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[var(--studio-accent)]"
                 />
                 <button
                   type="button"
                   onClick={handleImportSubmit}
                   disabled={!importDraft.trim()}
-                  className="w-full py-1.5 text-xs font-bold bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 text-[#07141d] rounded-[5px] transition-colors"
+                  className="w-full py-1.5 text-xs font-bold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 text-white rounded-lg transition-colors"
                 >
                   Apply Lyrics to Timeline
                 </button>
@@ -1802,7 +1801,7 @@ export function LyricsPanel({
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff]"
+                className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)]"
               >
                 Clear search filter
               </button>
@@ -1885,10 +1884,10 @@ export function LyricsPanel({
                                 data-testid={`flow-select-cue-${index}`}
                                 onClick={(e) => handleToggleFlowSelectCue(cue.id, e.shiftKey)}
                                 title="Click to toggle · Shift+Click to select range"
-                                className={`w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center shrink-0 transition-colors ${
+                                className={`w-3.5 h-3.5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                                   isFlowSelected
-                                    ? 'bg-[#00d8ff] border-[#00d8ff] text-[#07141d]'
-                                    : 'bg-[#07090e] border-[rgba(234,241,255,0.22)] hover:border-[#00d8ff]/60 text-transparent'
+                                    ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
+                                    : 'bg-[var(--studio-bg)] border-[rgba(234,241,255,0.22)] hover:border-[var(--studio-accent)]/60 text-transparent'
                                 }`}
                               >
                                 <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
@@ -1902,9 +1901,9 @@ export function LyricsPanel({
                                 style={{ touchAction: 'none' }}
                                 className={`p-0.5 rounded transition-colors shrink-0 ${
                                   isBeingFlowDragged
-                                    ? 'text-[#00d8ff] bg-[#00d8ff]/20 cursor-grabbing'
+                                    ? 'text-[var(--studio-accent-strong)] bg-[var(--studio-accent)]/20 cursor-grabbing'
                                     : isFlowSelected
-                                      ? 'text-[#82e5ff] hover:bg-[#00d8ff]/15 cursor-grab'
+                                      ? 'text-[var(--studio-accent-strong)] hover:bg-[var(--studio-accent)]/15 cursor-grab'
                                       : 'text-[#7b8394] hover:text-[#cbd3e3] cursor-grab'
                                 }`}
                               >
@@ -1932,7 +1931,7 @@ export function LyricsPanel({
                             }
                             className={`px-1 py-0.5 rounded text-[10.5px] transition-colors shrink-0 ${
                               isActive
-                                ? 'bg-[#00d8ff] text-[#07141d] font-bold'
+                                ? 'bg-[var(--studio-accent)] text-white font-bold'
                                 : 'bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.08)]'
                             }`}
                           >
@@ -1953,7 +1952,7 @@ export function LyricsPanel({
                               if (e.key === 'Enter') e.currentTarget.blur();
                             }}
                             onBlur={(e) => handleUpdateCueField(cue.id, 'startTime', e.target.value)}
-                            className={`${flowMode ? 'w-[4.15rem] px-1 text-[10.5px]' : 'w-[4.4rem] px-1.5'} py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] text-center focus:outline-none focus:border-[#00d8ff]`}
+                            className={`${flowMode ? 'w-[4.15rem] px-1 text-[10.5px]' : 'w-[4.4rem] px-1.5'} py-0.5 bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] text-center focus:outline-none focus:border-[var(--studio-accent)]`}
                           />
                           <span className="text-[#7b8394] text-[10px]">→</span>
                           <input
@@ -1971,7 +1970,7 @@ export function LyricsPanel({
                               if (e.key === 'Enter') e.currentTarget.blur();
                             }}
                             onBlur={(e) => handleUpdateCueField(cue.id, 'endTime', e.target.value)}
-                            className={`${flowMode ? 'w-[4.15rem] px-1 text-[10.5px]' : 'w-[4.4rem] px-1.5'} py-0.5 bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] text-center focus:outline-none focus:border-[#00d8ff]`}
+                            className={`${flowMode ? 'w-[4.15rem] px-1 text-[10.5px]' : 'w-[4.4rem] px-1.5'} py-0.5 bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded text-[#f5f5f8] text-center focus:outline-none focus:border-[var(--studio-accent)]`}
                           />
                         </div>
 
@@ -1983,7 +1982,7 @@ export function LyricsPanel({
                               onClick={() => handleSelectFlowFromCue(cue.id)}
                               aria-label={`Select line ${index + 1} and all following lines`}
                               title="Select this cue and all following cues (ripple)"
-                              className="p-0.5 text-[#82e5ff]/80 hover:text-[#00d8ff] rounded hover:bg-[#00d8ff]/12 transition-colors"
+                              className="p-0.5 text-[var(--studio-accent-strong)]/80 hover:text-[var(--studio-accent-strong)] rounded hover:bg-[var(--studio-accent)]/12 transition-colors"
                             >
                               <ArrowDownToLine className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
@@ -2003,7 +2002,7 @@ export function LyricsPanel({
                             onClick={() => handleDuplicateCue(cue.id)}
                             aria-label={`Duplicate lyric line ${index + 1}`}
                             title="Duplicate line after current end time"
-                            className={`${flowMode ? 'p-0.5' : 'p-1'} text-[#a0a5b4] hover:text-[#00d8ff] rounded hover:bg-white/8 transition-colors`}
+                            className={`${flowMode ? 'p-0.5' : 'p-1'} text-[#a0a5b4] hover:text-[var(--studio-accent-strong)] rounded hover:bg-white/8 transition-colors`}
                           >
                             <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
@@ -2022,13 +2021,13 @@ export function LyricsPanel({
                       {previewCue && (
                         <div
                           data-testid={`flow-preview-time-${index}`}
-                          className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#07141d] border border-[#00d8ff]/45 text-[10px] font-mono tabular-nums text-[#82e5ff]"
+                          className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-[#07141d] border border-[var(--studio-accent)]/45 text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)]"
                         >
                           <span>
                             Drop target: {formatCueTimecode(previewCue.startTime)} →{' '}
                             {formatCueTimecode(previewCue.endTime)}
                           </span>
-                          <span className="font-bold text-[#00d8ff]">
+                          <span className="font-bold text-[var(--studio-accent-strong)]">
                             {formatFlowDeltaSec(flowPreviewResult?.appliedDeltaSec ?? 0)}
                           </span>
                         </div>
@@ -2047,8 +2046,8 @@ export function LyricsPanel({
                         data-beat-scale="1"
                         value={cue.text}
                         onChange={(e) => handleUpdateCueField(cue.id, 'text', e.target.value)}
-                        className={`w-full px-2.5 py-1.5 text-xs bg-[#07090e] border rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] transition-colors duration-75 ${
-                          isActive ? 'border-[#00d8ff]/65 font-medium' : 'border-[rgba(234,241,255,0.1)]'
+                        className={`w-full px-2.5 py-1.5 text-xs bg-[var(--studio-bg)] border rounded-md text-[#f5f5f8] focus:outline-none focus:border-[var(--studio-accent)] transition-colors duration-75 ${
+                          isActive ? 'border-[var(--studio-accent)]/65 font-medium' : 'border-[rgba(234,241,255,0.1)]'
                         }`}
                       />
                     </div>
@@ -2056,10 +2055,10 @@ export function LyricsPanel({
                     {showGapConnector && nextGap && (
                       <div
                         data-testid={`flow-gap-connector-${index}`}
-                        className="px-3 py-0.5 bg-[#08121c] border-l-2 border-l-[#00d8ff]/70 flex items-center justify-between text-[10px] font-mono tabular-nums text-[#82e5ff]/85"
+                        className="px-3 py-0.5 bg-[#08121c] border-l-2 border-l-[#00d8ff]/70 flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)]/85"
                       >
                         <span className="inline-flex items-center gap-1">
-                          <Link2 className="w-2.5 h-2.5 text-[#00d8ff]" aria-hidden="true" />
+                          <Link2 className="w-2.5 h-2.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                           <span>
                             {nextGap.gapSec >= 0
                               ? `Gap ${nextGap.gapSec.toFixed(2)}s · locked`
@@ -2075,8 +2074,8 @@ export function LyricsPanel({
                         data-testid={`lyric-tight-gap-connector-${index}`}
                         className="px-3 py-1 bg-[#08101a] border-l-2 border-l-[#00d8ff]/55 flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums"
                       >
-                        <span className="inline-flex items-center gap-1 text-[#82e5ff]/90 truncate">
-                          <GitMerge className="w-2.5 h-2.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
+                        <span className="inline-flex items-center gap-1 text-[var(--studio-accent-strong)]/90 truncate">
+                          <GitMerge className="w-2.5 h-2.5 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
                           <span>
                             {tightGapCandidate.gapSec >= 0
                               ? `${tightGapCandidate.gapSec.toFixed(2)}s gap (<0.5s)`
@@ -2088,7 +2087,7 @@ export function LyricsPanel({
                           data-testid={`lyric-merge-pair-btn-${index}`}
                           onClick={() => handleMergeSinglePair(cue.id)}
                           title="Merge these two adjacent lines for smoother viewing"
-                          className="px-1.5 py-0.5 rounded bg-[#00d8ff]/15 hover:bg-[#00d8ff]/28 text-[#82e5ff] hover:text-white border border-[#00d8ff]/40 font-sans font-semibold transition-colors whitespace-nowrap shrink-0"
+                          className="px-1.5 py-0.5 rounded bg-[var(--studio-accent)]/15 hover:bg-[var(--studio-accent)]/28 text-[var(--studio-accent-strong)] hover:text-white border border-[var(--studio-accent)]/40 font-sans font-semibold transition-colors whitespace-nowrap shrink-0"
                         >
                           Merge pair
                         </button>

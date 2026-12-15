@@ -89,12 +89,12 @@ export function StudioModuleIcon({
 
   const tileBoxClass =
     size === 'xs'
-      ? 'w-[17px] h-[17px] rounded-[4px]'
+      ? 'w-[17px] h-[17px] rounded-md'
       : size === 'sm'
-        ? 'w-5 h-5 rounded-[4px]'
+        ? 'w-5 h-5 rounded-md'
         : size === 'lg'
           ? 'w-7 h-7 rounded-[6px]'
-          : 'w-6 h-6 rounded-[5px]';
+          : 'w-6 h-6 rounded-lg';
 
   const svgClass =
     variant === 'glyph'

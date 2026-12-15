@@ -89,7 +89,7 @@ function SingleColorWheel({ id, label, value, onChange }: SingleColorWheelProps)
         <div className="pointer-events-none absolute inset-y-2 left-1/2 w-px bg-white/15" />
         {/* Draggable Puck */}
         <div
-          className="pointer-events-none absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white border-2 border-[#2680eb] shadow"
+          className="pointer-events-none absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white border-2 border-[var(--studio-accent)] shadow"
           style={{ left: `${puckLeftPct}%`, top: `${puckTopPct}%` }}
         />
       </div>
@@ -132,7 +132,7 @@ export function VideoColorWheelsPanel({
   return (
     <section
       data-testid="video-color-wheels-panel"
-      className="space-y-2.5 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+      className="space-y-2.5 p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]"
     >
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
@@ -144,7 +144,7 @@ export function VideoColorWheelsPanel({
               type="button"
               data-testid="color-wheels-auto-balance"
               onClick={onAutoBalanceColor}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#2680eb]/20 border border-[#2680eb]/70 text-[10px] font-semibold text-[#4da6ff] hover:bg-[#2680eb]/30"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--studio-accent)]/20 border border-[var(--studio-accent)]/70 text-[10px] font-semibold text-[#4da6ff] hover:bg-[var(--studio-accent)]/30"
             >
               <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
               <span>Auto Match</span>

@@ -45,7 +45,7 @@ export function PhotoColorSplitTonePanel({
               type="button"
               data-testid={`photo-split-tone-${preset.id}`}
               onClick={() => onApplyPatch(preset.patch, `Color Harmony: ${preset.name}`)}
-              className={`p-2 rounded-[4px] border text-left transition-colors ${
+              className={`p-2 rounded-md border text-left transition-colors ${
                 isActive
                   ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
@@ -55,7 +55,7 @@ export function PhotoColorSplitTonePanel({
                 <span className="text-[11px] font-semibold truncate">{preset.name}</span>
                 <span
                   aria-hidden="true"
-                  className="inline-flex items-center shrink-0 rounded-[2px] overflow-hidden border border-black/30"
+                  className="inline-flex items-center shrink-0 rounded overflow-hidden border border-black/30"
                 >
                   <span
                     className="w-2.5 h-2.5 block"
@@ -118,7 +118,7 @@ export function PhotoDeliverySizesPanel({
               onClick={() =>
                 onApplyTargetSize(preset.width, preset.height, preset.label)
               }
-              className={`px-2.5 py-1.5 rounded-[4px] border flex items-center justify-between gap-2 text-left transition-colors ${
+              className={`px-2.5 py-1.5 rounded-md border flex items-center justify-between gap-2 text-left transition-colors ${
                 isCurrent
                   ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'

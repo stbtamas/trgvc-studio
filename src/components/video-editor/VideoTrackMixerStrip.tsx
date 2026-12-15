@@ -27,7 +27,7 @@ export function VideoTrackMixerStrip({
   return (
     <section
       data-testid="video-audio-track-mixer"
-      className="p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2.5"
+      className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2.5"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5">
@@ -49,7 +49,7 @@ export function VideoTrackMixerStrip({
             <div
               key={tr.id}
               data-testid={`track-mixer-strip-${tr.id}`}
-              className="w-[82px] shrink-0 p-2 rounded-[4px] bg-[#141417] border border-[#2c2c32] flex flex-col items-center gap-1.5"
+              className="w-[82px] shrink-0 p-2 rounded-md bg-[#141417] border border-[#2c2c32] flex flex-col items-center gap-1.5"
             >
               <span className="text-[10.5px] font-mono font-semibold text-[#4da6ff]">
                 {tr.shortLabel}
@@ -64,7 +64,7 @@ export function VideoTrackMixerStrip({
                   type="button"
                   aria-pressed={tr.muted}
                   onClick={() => onToggleTrack(tr.id, 'muted')}
-                  className={`py-0.5 rounded-[2px] text-[9.5px] font-mono font-bold border ${
+                  className={`py-0.5 rounded text-[9.5px] font-mono font-bold border ${
                     tr.muted
                       ? 'bg-red-500/25 border-red-400 text-red-200'
                       : 'bg-[#1e1e22] border-[#33333a] text-[#9b9ba6] hover:text-white'
@@ -76,7 +76,7 @@ export function VideoTrackMixerStrip({
                   type="button"
                   aria-pressed={tr.solo}
                   onClick={() => onToggleTrack(tr.id, 'solo')}
-                  className={`py-0.5 rounded-[2px] text-[9.5px] font-mono font-bold border ${
+                  className={`py-0.5 rounded text-[9.5px] font-mono font-bold border ${
                     tr.solo
                       ? 'bg-amber-500/25 border-amber-400 text-amber-200'
                       : 'bg-[#1e1e22] border-[#33333a] text-[#9b9ba6] hover:text-white'
@@ -121,7 +121,7 @@ export function VideoTrackMixerStrip({
         {/* Master Bus Channel Strip */}
         <div
           data-testid="track-mixer-strip-master"
-          className="w-[88px] shrink-0 p-2 rounded-[4px] bg-[#161c28] border border-[#2680eb]/60 flex flex-col items-center gap-1.5 ml-auto"
+          className="w-[88px] shrink-0 p-2 rounded-md bg-[#161c28] border border-[var(--studio-accent)]/60 flex flex-col items-center gap-1.5 ml-auto"
         >
           <span className="text-[10.5px] font-mono font-semibold text-white inline-flex items-center gap-1">
             {masterGainPct === 0 ? (

@@ -16,8 +16,8 @@ export function StageSafeAreaOverlay({ mode }: StageSafeAreaOverlayProps) {
         className="pointer-events-none absolute inset-0 z-10 overflow-hidden rounded-lg"
       >
         {/* 90% Action Safe */}
-        <div className="absolute inset-[5%] border border-dashed border-[#00d8ff]/45 rounded-sm">
-          <span className="absolute top-1 left-1.5 font-mono text-[9px] uppercase tracking-wider text-[#00d8ff]/80 bg-[#05070c]/75 px-1 rounded">
+        <div className="absolute inset-[5%] border border-dashed border-[var(--studio-accent)]/45 rounded-sm">
+          <span className="absolute top-1 left-1.5 font-mono text-[9px] uppercase tracking-wider text-[var(--studio-accent-strong)]/80 bg-[#05070c]/75 px-1 rounded">
             Action Safe 90%
           </span>
         </div>

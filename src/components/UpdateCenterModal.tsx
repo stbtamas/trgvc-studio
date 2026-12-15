@@ -226,7 +226,7 @@ export function UpdateCenterModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden text-[var(--studio-ink)] flex flex-col max-h-[86vh]">
+      <div className="w-full max-w-3xl rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden text-[var(--studio-ink)] flex flex-col max-h-[86vh]">
         {/* Adobe Workstation Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -245,7 +245,7 @@ export function UpdateCenterModal({
             <div
               role="tablist"
               aria-label="Changelog and updates views"
-              className="grid grid-cols-2 gap-0.5 p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+              className="grid grid-cols-2 gap-0.5 p-0.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]"
             >
               <button
                 type="button"
@@ -253,9 +253,9 @@ export function UpdateCenterModal({
                 aria-selected={activeTab === 'changelog'}
                 data-testid="update-center-tab-changelog"
                 onClick={() => setActiveTab('changelog')}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-[2px] text-[11px] font-semibold whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded text-[11px] font-semibold whitespace-nowrap ${
                   activeTab === 'changelog'
-                    ? 'bg-[#2680eb] text-white'
+                    ? 'bg-[var(--studio-accent)] text-white'
                     : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                 }`}
               >
@@ -268,9 +268,9 @@ export function UpdateCenterModal({
                 aria-selected={activeTab === 'updates'}
                 data-testid="update-center-tab-updates"
                 onClick={() => setActiveTab('updates')}
-                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-[2px] text-[11px] font-semibold whitespace-nowrap ${
+                className={`inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded text-[11px] font-semibold whitespace-nowrap ${
                   activeTab === 'updates'
-                    ? 'bg-[#2680eb] text-white'
+                    ? 'bg-[var(--studio-accent)] text-white'
                     : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                 }`}
               >
@@ -284,7 +284,7 @@ export function UpdateCenterModal({
               data-testid="update-center-close-btn"
               onClick={onClose}
               aria-label="Close Changelog and Software Updates"
-              className="p-1.5 rounded-[3px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+              className="p-1.5 rounded-md text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -308,7 +308,7 @@ export function UpdateCenterModal({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search release notes (e.g. shuttle, GPU, Filter Gallery, vertical)..."
-                    className="w-full h-7 pl-8 pr-2.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[#2680eb]"
+                    className="w-full h-7 pl-8 pr-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11.5px] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[var(--studio-accent)]"
                   />
                 </div>
 
@@ -316,7 +316,7 @@ export function UpdateCenterModal({
                   <div
                     role="group"
                     aria-label="Filter changelog by category"
-                    className="inline-flex items-center gap-0.5 p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                    className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                   >
                     {CHANGELOG_CATEGORY_FILTERS.map((cat) => {
                       const active = categoryFilter === cat.id;
@@ -327,9 +327,9 @@ export function UpdateCenterModal({
                           data-testid={`changelog-filter-${cat.id}`}
                           aria-pressed={active}
                           onClick={() => setCategoryFilter(cat.id)}
-                          className={`px-2 py-0.5 rounded-[2px] text-[10.5px] font-medium whitespace-nowrap ${
+                          className={`px-2 py-0.5 rounded text-[10.5px] font-medium whitespace-nowrap ${
                             active
-                              ? 'bg-[#2680eb] text-white font-semibold'
+                              ? 'bg-[var(--studio-accent)] text-white font-semibold'
                               : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                           }`}
                         >
@@ -343,7 +343,7 @@ export function UpdateCenterModal({
                     type="button"
                     data-testid="changelog-copy-md-btn"
                     onClick={() => void handleCopyMarkdown()}
-                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] whitespace-nowrap"
+                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] whitespace-nowrap"
                   >
                     {copiedMarkdown ? (
                       <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
@@ -357,7 +357,7 @@ export function UpdateCenterModal({
 
               {/* Release Entries */}
               {filteredChangelogEntries.length === 0 ? (
-                <div className="py-10 text-center space-y-2 border border-[var(--studio-border)] rounded-[3px] bg-[var(--studio-bg)]">
+                <div className="py-10 text-center space-y-2 border border-[var(--studio-border)] rounded-md bg-[var(--studio-bg)]">
                   <p className="text-xs font-medium text-[var(--studio-ink)]">
                     No changelog entries match your filter.
                   </p>
@@ -373,7 +373,7 @@ export function UpdateCenterModal({
                   </button>
                 </div>
               ) : (
-                <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-[3px] bg-[var(--studio-bg)]">
+                <div className="divide-y divide-[var(--studio-border)] border border-[var(--studio-border)] rounded-md bg-[var(--studio-bg)]">
                   {filteredChangelogEntries.map((entry, idx) => {
                     const hasFilterActive = searchQuery.trim().length > 0 || categoryFilter !== 'all';
                     const isExpanded = hasFilterActive || (expandedVersions[entry.version] ?? idx < 2);
@@ -463,9 +463,9 @@ export function UpdateCenterModal({
               {/* Primary Release Status Card */}
               <div
                 data-testid="update-center-status-card"
-                className={`p-4 rounded-[3px] border space-y-3 ${
+                className={`p-4 rounded-md border space-y-3 ${
                   hasAnyUpdate
-                    ? 'bg-[#2680eb]/10 border-[#2680eb]/55'
+                    ? 'bg-[var(--studio-accent)]/10 border-[var(--studio-accent)]/55'
                     : 'bg-[var(--studio-bg)] border-[var(--studio-border)]'
                 }`}
               >
@@ -498,7 +498,7 @@ export function UpdateCenterModal({
                     data-testid="update-center-check-btn"
                     disabled={isChecking || isInstalling || isSavingConfig}
                     onClick={onCheckForUpdates}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50 shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50 shrink-0"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${isChecking || isSavingConfig ? 'animate-spin text-[#4da6ff]' : ''}`}
@@ -527,7 +527,7 @@ export function UpdateCenterModal({
                     {highlightLines.length > 0 && (
                       <div
                         data-testid="update-center-whats-new"
-                        className="p-3 rounded-[3px] bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-1.5"
+                        className="p-3 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-1.5"
                       >
                         <div className="text-[11px] font-semibold text-[var(--studio-ink)]">
                           What&apos;s New in v{serverUpdate.latestVersion}
@@ -542,7 +542,7 @@ export function UpdateCenterModal({
 
                     <div
                       data-testid="update-center-in-place-notice"
-                      className="flex items-start gap-2 px-3 py-2 rounded-[3px] bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-emerald-200 leading-snug"
+                      className="flex items-start gap-2 px-3 py-2 rounded-md bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-emerald-200 leading-snug"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
                       <span>
@@ -556,7 +556,7 @@ export function UpdateCenterModal({
                         data-testid="update-center-install-btn"
                         disabled={isInstalling}
                         onClick={() => void onInstallUpdate('in-place')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[3px] bg-[#2680eb] hover:bg-[#3b91f5] disabled:opacity-60 text-xs font-semibold text-white"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[var(--studio-accent)] hover:bg-[#3b91f5] disabled:opacity-60 text-xs font-semibold text-white"
                       >
                         {isInstalling ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -576,7 +576,7 @@ export function UpdateCenterModal({
                         disabled={isInstalling}
                         onClick={() => void onInstallUpdate('interactive')}
                         title="Download and open the full setup wizard manually"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50"
                       >
                         <span>Full Installer Wizard</span>
                       </button>
@@ -586,7 +586,7 @@ export function UpdateCenterModal({
                           href={serverUpdate.changelogUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)]"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)]"
                         >
                           <span>View Release on GitHub</span>
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -602,7 +602,7 @@ export function UpdateCenterModal({
                       type="button"
                       data-testid="update-center-reload-sw-btn"
                       onClick={onApplySwUpdate}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[3px] bg-[#2680eb] hover:bg-[#3b91f5] text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[var(--studio-accent)] hover:bg-[#3b91f5] text-xs font-semibold text-white"
                     >
                       <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Reload Into New Version</span>
@@ -617,7 +617,7 @@ export function UpdateCenterModal({
                       data-testid="update-center-reinstall-btn"
                       disabled={isInstalling}
                       onClick={() => void onInstallUpdate('in-place')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)] disabled:opacity-50"
                     >
                       <Download className="w-3.5 h-3.5 text-[#4da6ff]" aria-hidden="true" />
                       <span>Repair In-Place (v{serverUpdate.latestVersion})</span>
@@ -627,7 +627,7 @@ export function UpdateCenterModal({
                         href={serverUpdate.changelogUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)]"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] font-medium text-[var(--studio-ink)]"
                       >
                         <span>GitHub Releases</span>
                         <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -639,12 +639,12 @@ export function UpdateCenterModal({
                 {installProgress.status !== 'idle' && (
                   <div
                     data-testid="update-center-progress"
-                    className={`p-3 rounded-[3px] border space-y-2 ${
+                    className={`p-3 rounded-md border space-y-2 ${
                       installProgress.status === 'error'
                         ? 'bg-red-500/10 border-red-400/35 text-red-200'
                         : installProgress.status === 'ready'
                           ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
-                          : 'bg-[var(--studio-panel)] border-[#2680eb]/45 text-[var(--studio-ink)]'
+                          : 'bg-[var(--studio-panel)] border-[var(--studio-accent)]/45 text-[var(--studio-ink)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -668,7 +668,7 @@ export function UpdateCenterModal({
                       <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
-                            installProgress.status === 'ready' ? 'bg-emerald-400' : 'bg-[#2680eb]'
+                            installProgress.status === 'ready' ? 'bg-emerald-400' : 'bg-[var(--studio-accent)]'
                           }`}
                           style={{ width: `${Math.max(4, Math.min(100, installProgress.percent))}%` }}
                         />
@@ -693,7 +693,7 @@ export function UpdateCenterModal({
               </div>
 
               {/* Collapsed Advanced: Custom Update Source */}
-              <div className="rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-hidden">
+              <div className="rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-hidden">
                 <button
                   type="button"
                   data-testid="update-center-advanced-toggle"
@@ -730,13 +730,13 @@ export function UpdateCenterModal({
                         value={repoInput}
                         onChange={(e) => setRepoInput(e.target.value)}
                         placeholder={builtInRepo}
-                        className="flex-1 px-3 py-1.5 rounded-[3px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[#2680eb]"
+                        className="flex-1 px-3 py-1.5 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] text-xs text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
                       />
                       <button
                         type="submit"
                         data-testid="update-center-save-repo-btn"
                         disabled={isSavingConfig}
-                        className="px-3 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-xs font-medium text-[var(--studio-ink)] disabled:opacity-50 whitespace-nowrap"
+                        className="px-3 py-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-xs font-medium text-[var(--studio-ink)] disabled:opacity-50 whitespace-nowrap"
                       >
                         {isSavingConfig ? 'Saving...' : 'Save & Check'}
                       </button>

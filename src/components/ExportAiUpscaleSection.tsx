@@ -103,8 +103,8 @@ export function ExportAiUpscaleSection({
       data-testid="export-ai-4k-upscale-card"
       className={`p-3 rounded-lg border space-y-2.5 transition-colors ${
         settings.enabled
-          ? 'bg-[#00d8ff]/[0.06] border-[#00d8ff]/40'
-          : 'bg-[#07090e] border-[rgba(234,241,255,0.11)]'
+          ? 'bg-[#00d8ff]/[0.06] border-[var(--studio-accent)]/40'
+          : 'bg-[var(--studio-bg)] border-[rgba(234,241,255,0.11)]'
       }`}
     >
       {/* Header Row + Master Switch */}
@@ -115,7 +115,7 @@ export function ExportAiUpscaleSection({
         >
           <Sparkles
             className={`w-3.5 h-3.5 shrink-0 ${
-              settings.enabled ? 'text-[#00d8ff]' : 'text-[#a0a5b4]'
+              settings.enabled ? 'text-[var(--studio-accent-strong)]' : 'text-[#a0a5b4]'
             }`}
             aria-hidden="true"
           />
@@ -126,7 +126,7 @@ export function ExportAiUpscaleSection({
           {settings.enabled && (
             <span
               data-testid="export-ai-upscale-meta"
-              className="hidden sm:inline text-[10px] font-mono tabular-nums text-[#9be8ff] whitespace-nowrap"
+              className="hidden sm:inline text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)] whitespace-nowrap"
             >
               {activeModel.shortLabel} · +{Math.round(estOverheadSec)}s
             </span>
@@ -140,16 +140,16 @@ export function ExportAiUpscaleSection({
             data-testid="export-ai-4k-upscale-toggle"
             disabled={disabled}
             onClick={() => onToggleEnabled(!settings.enabled)}
-            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] disabled:opacity-40 ${
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] disabled:opacity-40 ${
               settings.enabled
-                ? 'bg-[#00d8ff]/25 border-[#00d8ff]'
+                ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]'
                 : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
             }`}
           >
             <span
               className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                 settings.enabled
-                  ? 'translate-x-4 bg-[#00d8ff]'
+                  ? 'translate-x-4 bg-[var(--studio-accent)]'
                   : 'translate-x-0.5 bg-[#a0a5b4]'
               }`}
             />
@@ -165,7 +165,7 @@ export function ExportAiUpscaleSection({
       {settings.enabled && (
         <div
           data-testid="export-ai-4k-upscale-config"
-          className="space-y-3 pt-2 border-t border-[#00d8ff]/20"
+          className="space-y-3 pt-2 border-t border-[var(--studio-accent)]/20"
         >
 
           {/* 1. AI Image Lab Model Selector */}
@@ -195,14 +195,14 @@ export function ExportAiUpscaleSection({
                     }
                     className={`px-2 py-1.5 rounded-md text-left transition-colors border ${
                       active
-                        ? 'bg-[#162033] text-[#f5f5f8] border-[#00d8ff]/55'
+                        ? 'bg-[#162033] text-[#f5f5f8] border-[var(--studio-accent)]/55'
                         : 'text-[#a0a5b4] hover:text-[#f5f5f8] border-transparent'
                     }`}
                   >
                     <span className="block text-[11px] font-semibold truncate">{model.label}</span>
                     <span
                       className={`block text-[10px] font-mono truncate ${
-                        active ? 'text-[#00d8ff]' : 'text-[#7b8394]'
+                        active ? 'text-[var(--studio-accent-strong)]' : 'text-[#7b8394]'
                       }`}
                     >
                       {model.badge} · ~{model.estSecPerKeyframe}s/kf
@@ -238,7 +238,7 @@ export function ExportAiUpscaleSection({
                       }
                       className={`py-1 px-1.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
                         active
-                          ? 'bg-[#162033] text-[#00d8ff] border border-[#00d8ff]/45'
+                          ? 'bg-[#162033] text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/45'
                           : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                       }`}
                     >
@@ -251,7 +251,7 @@ export function ExportAiUpscaleSection({
 
             <div className="space-y-1">
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#d6dce8]">
-                <Layers className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                <Layers className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                 <span>4K Composite Pass</span>
               </span>
               <div className="grid grid-cols-2 gap-1 bg-[#090c14] p-1 rounded-lg border border-[rgba(234,241,255,0.1)]">
@@ -286,7 +286,7 @@ export function ExportAiUpscaleSection({
                       }
                       className={`py-1 px-2 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
                         active
-                          ? 'bg-[#162033] text-[#00d8ff] border border-[#00d8ff]/45'
+                          ? 'bg-[#162033] text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/45'
                           : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                       }`}
                     >
@@ -318,7 +318,7 @@ export function ExportAiUpscaleSection({
                     stylePresetId: e.target.value,
                   }))
                 }
-                className="w-full px-2.5 py-1.5 text-xs rounded-md bg-[#090c14] border border-[rgba(234,241,255,0.12)] text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff]"
+                className="w-full px-2.5 py-1.5 text-xs rounded-md bg-[#090c14] border border-[rgba(234,241,255,0.12)] text-[#f5f5f8] focus:outline-none focus:border-[var(--studio-accent)]"
               >
                 {styleOptions.map((preset) => (
                   <option key={preset.id} value={preset.id}>
@@ -333,7 +333,7 @@ export function ExportAiUpscaleSection({
                 <label htmlFor="export-ai-blend-slider" className="font-medium text-[#d6dce8]">
                   AI 4K Blend Intensity
                 </label>
-                <span className="font-mono tabular-nums text-[#00d8ff]">
+                <span className="font-mono tabular-nums text-[var(--studio-accent-strong)]">
                   {Math.round(settings.blendStrength * 100)}%
                 </span>
               </div>
@@ -352,7 +352,7 @@ export function ExportAiUpscaleSection({
                     blendStrength: Number(e.target.value) / 100,
                   }))
                 }
-                className="w-full accent-[#00d8ff] cursor-pointer"
+                className="w-full accent-[var(--studio-accent)] cursor-pointer"
               />
             </div>
           </div>
@@ -369,7 +369,7 @@ export function ExportAiUpscaleSection({
                 data-testid="export-ai-upscale-preview-btn"
                 disabled={disabled || !hasAudio || isPreviewingKeyframe}
                 onClick={onPreviewSingleKeyframe}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium bg-[#141c2c] hover:bg-[#1c2840] border border-[#00d8ff]/40 text-[#00d8ff] disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium bg-[#141c2c] hover:bg-[#1c2840] border border-[var(--studio-accent)]/40 text-[var(--studio-accent-strong)] disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0"
               >
                 {isPreviewingKeyframe ? (
                   <>
@@ -395,7 +395,7 @@ export function ExportAiUpscaleSection({
                   data-testid={`export-ai-kf-slot-${item.index}`}
                   className={`rounded border px-2 py-1.5 text-[10px] font-mono tabular-nums space-y-1 ${
                     item.status === 'upscaling'
-                      ? 'bg-[#00d8ff]/12 border-[#00d8ff]/60 text-[#e6f9ff]'
+                      ? 'bg-[var(--studio-accent)]/12 border-[var(--studio-accent)]/60 text-[#e6f9ff]'
                       : item.status === 'done'
                         ? 'bg-emerald-500/10 border-emerald-400/40 text-emerald-200'
                         : item.status === 'error'
@@ -408,7 +408,7 @@ export function ExportAiUpscaleSection({
                       {item.label}
                     </span>
                     {item.status === 'upscaling' && (
-                      <Loader2 className="w-2.5 h-2.5 text-[#00d8ff] animate-spin shrink-0" aria-hidden="true" />
+                      <Loader2 className="w-2.5 h-2.5 text-[var(--studio-accent-strong)] animate-spin shrink-0" aria-hidden="true" />
                     )}
                     {item.status === 'done' && (
                       <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" aria-hidden="true" />
@@ -455,7 +455,7 @@ export function ExportAiUpscaleSection({
                 data-testid="export-ai-preview-comparison"
                 className="pt-1.5 border-t border-[rgba(234,241,255,0.08)] space-y-1.5"
               >
-                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#9be8ff]">
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)]">
                   <span>
                     Test Keyframe @ {formatTimecode(previewComparison.timeSec)} ·{' '}
                     {previewComparison.imageSize} ({previewComparison.model})
@@ -473,14 +473,14 @@ export function ExportAiUpscaleSection({
                     />
                   </div>
                   <div className="space-y-1">
-                    <span className="block text-[10px] text-[#00d8ff]">
+                    <span className="block text-[10px] text-[var(--studio-accent-strong)]">
                       AI {previewComparison.imageSize} Post-Processed
                     </span>
                     <img
                       src={previewComparison.afterDataUrl}
                       alt="AI 4K upscaled visualizer keyframe"
                       referrerPolicy="no-referrer"
-                      className="w-full aspect-video object-cover rounded border border-[#00d8ff]/40 bg-[#040508]"
+                      className="w-full aspect-video object-cover rounded border border-[var(--studio-accent)]/40 bg-[#040508]"
                     />
                   </div>
                 </div>

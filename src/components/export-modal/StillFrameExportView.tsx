@@ -285,7 +285,7 @@ export function StillFrameExportView({
           <div className="pb-3.5 border-b border-[rgba(234,241,255,0.09)] space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#f5f5f8]">
-                <Layers className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                <Layers className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                 <span>Still Source</span>
               </span>
               <button
@@ -298,7 +298,7 @@ export function StillFrameExportView({
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 bg-[#070a10] p-0.5 rounded-[5px] border border-[rgba(234,241,255,0.09)]">
+            <div className="grid grid-cols-3 gap-1 bg-[#070a10] p-0.5 rounded-lg border border-[rgba(234,241,255,0.09)]">
               <button
                 type="button"
                 data-testid="still-source-visualizer"
@@ -390,9 +390,9 @@ export function StillFrameExportView({
                       setStatus('idle');
                     }}
                     aria-pressed={active}
-                    className={`px-2 py-1 rounded-[4px] text-[10.5px] font-medium border whitespace-nowrap ${
+                    className={`px-2 py-1 rounded-md text-[10.5px] font-medium border whitespace-nowrap ${
                       active
-                        ? 'bg-[#2680eb] border-[#2680eb] text-white font-semibold'
+                        ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white font-semibold'
                         : 'bg-[#070a10] border-[rgba(234,241,255,0.1)] text-[#b8c1d4] hover:border-[rgba(234,241,255,0.24)] hover:text-white'
                     }`}
                   >
@@ -424,7 +424,7 @@ export function StillFrameExportView({
                 uploadedFileName || config.trackTitle || 'trgvc-still',
                 'trgvc-still'
               )}
-              className="w-full px-2.5 py-1.5 rounded-[4px] bg-[#070a10] border border-[rgba(234,241,255,0.12)] text-xs font-mono text-[#f5f5f8] placeholder:text-[#5c6578] focus:outline-none focus:border-[#2680eb]"
+              className="w-full px-2.5 py-1.5 rounded-md bg-[#070a10] border border-[rgba(234,241,255,0.12)] text-xs font-mono text-[#f5f5f8] placeholder:text-[#5c6578] focus:outline-none focus:border-[var(--studio-accent)]"
             />
           </div>
 
@@ -450,7 +450,7 @@ export function StillFrameExportView({
                       setFormatId(fmt.id);
                       setStatus('idle');
                     }}
-                    className={`w-full p-2.5 rounded-[5px] border text-left transition-colors ${
+                    className={`w-full p-2.5 rounded-lg border text-left transition-colors ${
                       active
                         ? 'bg-[#121c2c] border-[#2d8ceb] text-[#f5f5f8]'
                         : 'bg-[#070a10] border-[rgba(234,241,255,0.09)] text-[#a0a5b4] hover:border-[rgba(234,241,255,0.2)] hover:text-[#f5f5f8]'
@@ -490,7 +490,7 @@ export function StillFrameExportView({
                   role="group"
                   aria-label="Still image orientation"
                   data-testid="still-orientation-group"
-                  className="grid grid-cols-3 gap-1 bg-[#141414] p-1 rounded-[4px] border border-[rgba(255,255,255,0.09)]"
+                  className="grid grid-cols-3 gap-1 bg-[#141414] p-1 rounded-md border border-[rgba(255,255,255,0.09)]"
                 >
                   {(
                     [
@@ -510,9 +510,9 @@ export function StillFrameExportView({
                           onChangeAspectRatio(opt.id);
                           setStatus('idle');
                         }}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-[3px] text-[11px] font-medium whitespace-nowrap ${
+                        className={`flex items-center justify-center gap-1.5 py-1.5 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap ${
                           active
-                            ? 'bg-[#2680eb] text-white font-semibold'
+                            ? 'bg-[var(--studio-accent)] text-white font-semibold'
                             : 'bg-transparent text-[#a3a3a3] hover:text-white hover:bg-white/5'
                         }`}
                       >
@@ -541,7 +541,7 @@ export function StillFrameExportView({
                 {dims.width}×{dims.height} ({ratioMeta.label})
               </span>
             </div>
-            <div className="grid grid-cols-4 gap-1 bg-[#070a10] p-1 rounded-[5px] border border-[rgba(234,241,255,0.09)]">
+            <div className="grid grid-cols-4 gap-1 bg-[#070a10] p-1 rounded-lg border border-[rgba(234,241,255,0.09)]">
               {EXPORT_RESOLUTIONS.map((res) => {
                 const active = exportResolution === res.id;
                 return (
@@ -554,9 +554,9 @@ export function StillFrameExportView({
                       setStatus('idle');
                     }}
                     aria-pressed={active}
-                    className={`py-1 px-1.5 rounded-[3px] text-[11px] font-medium ${
+                    className={`py-1 px-1.5 rounded-md text-[11px] font-medium ${
                       active
-                        ? 'bg-[#2680eb] text-white font-semibold border border-[#2680eb]'
+                        ? 'bg-[var(--studio-accent)] text-white font-semibold border border-[var(--studio-accent)]'
                         : 'text-[#9aa3b5] hover:text-[#f5f5f8] border border-transparent'
                     }`}
                   >
@@ -597,7 +597,7 @@ export function StillFrameExportView({
               <span>Frame Preview</span>
               <span className="text-[#74b9ff]">{ratioMeta.label}</span>
             </div>
-            <div className="rounded-[5px] bg-[#04060a] border border-[rgba(234,241,255,0.1)] overflow-hidden flex items-center justify-center min-h-[168px]">
+            <div className="rounded-lg bg-[#04060a] border border-[rgba(234,241,255,0.1)] overflow-hidden flex items-center justify-center min-h-[168px]">
               <canvas
                 ref={previewCanvasRef}
                 data-testid="still-export-preview-canvas"
@@ -617,7 +617,7 @@ export function StillFrameExportView({
             </div>
             <div className="flex items-center justify-between font-mono tabular-nums">
               <span className="text-[#7e879c]">Encoder</span>
-              <span className="text-[#00d8ff]">Native Canvas 2D</span>
+              <span className="text-[var(--studio-accent-strong)]">Native Canvas 2D</span>
             </div>
           </div>
         </div>
@@ -674,7 +674,7 @@ export function StillFrameExportView({
             <div className="h-2 w-full rounded-full bg-[rgba(234,241,255,0.08)] overflow-hidden">
               <div
                 className={`h-full transition-[width] duration-300 ${
-                  status === 'done' ? 'bg-emerald-400' : 'bg-[#00d8ff]'
+                  status === 'done' ? 'bg-emerald-400' : 'bg-[var(--studio-accent)]'
                 }`}
                 style={{ width: status === 'done' ? '100%' : '0%' }}
               />
@@ -685,7 +685,7 @@ export function StillFrameExportView({
                 href={exportedResult.url}
                 download={exportedResult.filename}
                 data-testid="still-export-download-link"
-                className="inline-flex items-center justify-center gap-2 w-full py-2 px-3.5 rounded-[5px] bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-semibold text-emerald-100 transition-colors"
+                className="inline-flex items-center justify-center gap-2 w-full py-2 px-3.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-semibold text-emerald-100 transition-colors"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>
@@ -738,7 +738,7 @@ export function StillFrameExportView({
               <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#7e879c]">
                 Format
               </span>
-              <span className="mt-0.5 block text-[13px] font-mono font-semibold text-[#00d8ff]">
+              <span className="mt-0.5 block text-[13px] font-mono font-semibold text-[var(--studio-accent-strong)]">
                 {formatSpec.shortLabel}
               </span>
               <span className="block text-[10px] font-mono text-[#7e879c]">
@@ -801,7 +801,7 @@ export function StillFrameExportView({
             {outputFilename}
           </span>
           <span className="text-[#4a5468]">·</span>
-          <span className="text-[#00d8ff] whitespace-nowrap">{formatSpec.label}</span>
+          <span className="text-[var(--studio-accent-strong)] whitespace-nowrap">{formatSpec.label}</span>
           <span className="text-[#4a5468]">·</span>
           <span className="text-[#9aa3b5] whitespace-nowrap">
             {status === 'done' && exportedResult
@@ -821,7 +821,7 @@ export function StillFrameExportView({
             type="button"
             data-testid="still-copy-clipboard-btn"
             onClick={() => void handleCopyStillToClipboard()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#d6dce8] bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#d6dce8] bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] rounded-lg transition-colors whitespace-nowrap"
           >
             {copiedFeedback ? (
               <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
@@ -834,7 +834,7 @@ export function StillFrameExportView({
             type="button"
             data-testid="still-start-export-btn"
             onClick={() => void handleExportStill()}
-            className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-white bg-[#2680eb] hover:bg-[#3a8ff2] rounded-[5px] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-white bg-[var(--studio-accent)] hover:bg-[#3a8ff2] rounded-lg transition-colors whitespace-nowrap"
           >
             <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
             <span>

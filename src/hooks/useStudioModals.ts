@@ -11,7 +11,6 @@ export function useStudioModals() {
   const [isWindowsInstallerOpen, setIsWindowsInstallerOpen] = useState<boolean>(false);
   const [isApiKeySettingsOpen, setIsApiKeySettingsOpen] = useState<boolean>(false);
   const [isUpdateCenterOpen, setIsUpdateCenterOpen] = useState<boolean>(false);
-  const [isUpdateBannerDismissed, setIsUpdateBannerDismissed] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isHardwareOptimizerOpen, setIsHardwareOptimizerOpen] = useState<boolean>(false);
@@ -38,8 +37,6 @@ export function useStudioModals() {
     setIsApiKeySettingsOpen,
     isUpdateCenterOpen,
     setIsUpdateCenterOpen,
-    isUpdateBannerDismissed,
-    setIsUpdateBannerDismissed,
     isShortcutsOpen,
     setIsShortcutsOpen,
     isCommandPaletteOpen,

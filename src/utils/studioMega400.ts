@@ -5,7 +5,6 @@ import type {
   AudioFadeCurveId,
   CinemaFxConfig,
   CinemaLetterboxMode,
-  CinemaMirrorMode,
   ExportFps,
   ExportResolutionId,
   GpuPerformanceProfile,

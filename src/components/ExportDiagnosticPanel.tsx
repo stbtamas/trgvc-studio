@@ -132,7 +132,7 @@ export function ExportDiagnosticPanel({
                 type="button"
                 data-testid="export-stall-fallback-btn"
                 onClick={onTriggerServerFallback}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#00d8ff]/20 hover:bg-[#00d8ff]/30 border border-[#00d8ff]/50 text-[#e6f9ff] text-[11px] font-semibold transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--studio-accent)]/20 hover:bg-[var(--studio-accent)]/30 border border-[var(--studio-accent)]/50 text-[#e6f9ff] text-[11px] font-semibold transition-colors"
               >
                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
                 <span>Switch to Server Pipeline</span>
@@ -154,7 +154,7 @@ export function ExportDiagnosticPanel({
 
       <div
         data-testid="export-diagnostic-panel"
-        className="rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.12)] overflow-hidden"
+        className="rounded-lg bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.12)] overflow-hidden"
       >
         <div className="bg-[#0b0e16] border-b border-[rgba(234,241,255,0.08)]">
           <div className="px-3 py-1.5 flex items-center justify-between gap-2">
@@ -163,7 +163,7 @@ export function ExportDiagnosticPanel({
               aria-expanded={isExpanded}
               data-testid="export-diagnostic-toggle"
               onClick={() => setIsExpanded((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f5f5f8] hover:text-[#00d8ff] transition-colors min-w-0 flex-1"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#f5f5f8] hover:text-[var(--studio-accent-strong)] transition-colors min-w-0 flex-1"
             >
               <Activity
                 className={`w-3.5 h-3.5 shrink-0 ${
@@ -171,7 +171,7 @@ export function ExportDiagnosticPanel({
                     ? 'text-amber-300'
                     : syncStatus === 'drift'
                       ? 'text-amber-400'
-                      : 'text-[#00d8ff]'
+                      : 'text-[var(--studio-accent-strong)]'
                 }`}
                 aria-hidden="true"
               />
@@ -235,7 +235,7 @@ export function ExportDiagnosticPanel({
                 Δ {formatSyncDeltaLabel(lastDriftMs)}
               </span>
               {currentRenderFps !== null && currentRenderFps > 0 && status === 'rendering' && (
-                <span className="text-[#00d8ff]">· {currentRenderFps.toFixed(1)} fps</span>
+                <span className="text-[var(--studio-accent-strong)]">· {currentRenderFps.toFixed(1)} fps</span>
               )}
             </div>
           </div>
@@ -243,7 +243,7 @@ export function ExportDiagnosticPanel({
 
         {isExpanded && (
           <div className="divide-y divide-[rgba(234,241,255,0.06)]">
-            <div className="grid grid-cols-[44px_66px_66px_46px_1fr] gap-2 px-3 py-1 bg-[#090c12] text-[10px] font-mono uppercase tracking-wider text-[#7b8394]">
+            <div className="grid grid-cols-[44px_66px_66px_46px_1fr] gap-2 px-3 py-1 bg-[var(--studio-panel)] text-[10px] font-mono uppercase tracking-wider text-[#7b8394]">
               <span>Wall</span>
               <span>Frame TS</span>
               <span>Audio Pos</span>
@@ -287,7 +287,7 @@ export function ExportDiagnosticPanel({
                     <span className="text-[#f5f5f8]">
                       {formatDiagnosticTimecode(entry.frameTimestampSec)}
                     </span>
-                    <span className="text-[#a7e9ff]">
+                    <span className="text-[var(--studio-accent-strong)]">
                       {formatDiagnosticTimecode(entry.audioPlayheadSec)}
                     </span>
                     <span className={`text-right ${deltaColor}`}>
@@ -295,7 +295,7 @@ export function ExportDiagnosticPanel({
                     </span>
                     <span className="truncate" title={entry.message}>
                       {entry.workerLabel && (
-                        <span className="text-[#00d8ff]">[{entry.workerLabel}] </span>
+                        <span className="text-[var(--studio-accent-strong)]">[{entry.workerLabel}] </span>
                       )}
                       {entry.message}
                     </span>

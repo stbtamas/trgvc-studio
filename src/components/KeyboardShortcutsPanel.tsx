@@ -85,8 +85,8 @@ export function KeyboardShortcutsPanel({
             {/* Header */}
             <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-[rgba(234,241,255,0.1)] bg-[#10141e]">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-md bg-[#00d8ff]/12 border border-[#00d8ff]/35 flex items-center justify-center shrink-0">
-                  <Keyboard className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
+                <div className="w-8 h-8 rounded-md bg-[var(--studio-accent)]/12 border border-[var(--studio-accent)]/35 flex items-center justify-center shrink-0">
+                  <Keyboard className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
                   <h2
@@ -109,14 +109,14 @@ export function KeyboardShortcutsPanel({
                 data-testid="shortcuts-close-btn"
                 onClick={onClose}
                 aria-label="Close keyboard shortcuts"
-                className="p-1.5 rounded-md text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 border border-transparent hover:border-[rgba(234,241,255,0.14)] transition-colors focus-visible:outline-2 focus-visible:outline-[#00d8ff]"
+                className="p-1.5 rounded-md text-[#a0a5b4] hover:text-[#f5f5f8] hover:bg-white/8 border border-transparent hover:border-[rgba(234,241,255,0.14)] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
             {/* Search & Category Filter Toolbar */}
-            <div className="px-5 py-2.5 border-b border-[rgba(234,241,255,0.08)] bg-[#0b0e15] flex flex-col sm:flex-row sm:items-center gap-2.5">
+            <div className="px-5 py-2.5 border-b border-[rgba(234,241,255,0.08)] bg-[var(--studio-panel)] flex flex-col sm:flex-row sm:items-center gap-2.5">
               <div className="relative flex-1 min-w-0">
                 <Search
                   className="w-3.5 h-3.5 text-[#7b8394] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -129,7 +129,7 @@ export function KeyboardShortcutsPanel({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Filter hotkeys by key or action..."
-                  className="w-full pl-8 pr-8 py-1.5 text-xs bg-[#07090e] border border-[rgba(234,241,255,0.12)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[#00d8ff]"
+                  className="w-full pl-8 pr-8 py-1.5 text-xs bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.12)] rounded-md text-[#f5f5f8] placeholder:text-[#7b8394] focus:outline-none focus:border-[var(--studio-accent)]"
                 />
                 {searchQuery && (
                   <button
@@ -154,9 +154,9 @@ export function KeyboardShortcutsPanel({
                   role="tab"
                   aria-selected={selectedCategory === 'all'}
                   onClick={() => setSelectedCategory('all')}
-                  className={`px-2.5 py-1 rounded-[5px] text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
                     selectedCategory === 'all'
-                      ? 'text-[#00d8ff] bg-[#00d8ff]/12 border-[#00d8ff]/45'
+                      ? 'text-[var(--studio-accent-strong)] bg-[var(--studio-accent)]/12 border-[var(--studio-accent)]/45'
                       : 'text-[#8d95a6] hover:text-[#f5f5f8] bg-[#10141e] border-[rgba(234,241,255,0.1)]'
                   }`}
                 >
@@ -172,9 +172,9 @@ export function KeyboardShortcutsPanel({
                       role="tab"
                       aria-selected={isSelected}
                       onClick={() => setSelectedCategory(category.id)}
-                      className={`px-2.5 py-1 rounded-[5px] text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
                         isSelected
-                          ? 'text-[#00d8ff] bg-[#00d8ff]/12 border-[#00d8ff]/45'
+                          ? 'text-[var(--studio-accent-strong)] bg-[var(--studio-accent)]/12 border-[var(--studio-accent)]/45'
                           : 'text-[#8d95a6] hover:text-[#f5f5f8] bg-[#10141e] border-[rgba(234,241,255,0.1)]'
                       }`}
                     >
@@ -198,7 +198,7 @@ export function KeyboardShortcutsPanel({
                       setSearchQuery('');
                       setSelectedCategory('all');
                     }}
-                    className="px-3 py-1.5 rounded-md text-[11px] font-medium text-[#00d8ff] bg-[#00d8ff]/10 border border-[#00d8ff]/35 hover:bg-[#00d8ff]/18 transition-colors"
+                    className="px-3 py-1.5 rounded-md text-[11px] font-medium text-[var(--studio-accent-strong)] bg-[var(--studio-accent)]/10 border border-[var(--studio-accent)]/35 hover:bg-[var(--studio-accent)]/18 transition-colors"
                   >
                     Reset filter
                   </button>
@@ -225,7 +225,7 @@ export function KeyboardShortcutsPanel({
                           const inactive = item.isActive === false;
                           const statusClass =
                             item.liveTone === 'engaged'
-                              ? 'text-[#00d8ff]'
+                              ? 'text-[var(--studio-accent-strong)]'
                               : item.liveTone === 'inactive'
                                 ? 'text-[#666f80]'
                                 : 'text-[#848e9f]';
@@ -262,7 +262,7 @@ export function KeyboardShortcutsPanel({
                                     {idx > 0 && item.keyJoiner === '+' && (
                                       <span className="text-[10px] text-[#7b8394]">+</span>
                                     )}
-                                    <kbd className="font-mono text-[10.5px] font-medium text-[#f5f5f8] bg-[#181e2c] border border-[rgba(234,241,255,0.18)] shadow-[inset_0_-1px_0_rgba(0,0,0,0.65)] rounded-[4px] px-1.5 py-0.5 min-w-[24px] text-center">
+                                    <kbd className="font-mono text-[10.5px] font-medium text-[#f5f5f8] bg-[#181e2c] border border-[rgba(234,241,255,0.18)] shadow-[inset_0_-1px_0_rgba(0,0,0,0.65)] rounded-md px-1.5 py-0.5 min-w-[24px] text-center">
                                       {keyLabel}
                                     </kbd>
                                   </span>
@@ -279,7 +279,7 @@ export function KeyboardShortcutsPanel({
             </div>
 
             {/* Footer */}
-            <div className="px-5 py-2.5 border-t border-[rgba(234,241,255,0.09)] bg-[#0b0e15] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7b8394]">
+            <div className="px-5 py-2.5 border-t border-[rgba(234,241,255,0.09)] bg-[var(--studio-panel)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7b8394]">
               <span className="inline-flex items-center gap-1.5">
                 Press
                 <kbd className="font-mono text-[10px] text-[#d5dbe6] bg-[#161b27] border border-[rgba(234,241,255,0.15)] rounded px-1.5 py-0.5">

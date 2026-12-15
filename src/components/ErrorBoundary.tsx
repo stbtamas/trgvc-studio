@@ -83,7 +83,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             </div>
           </div>
 
-          <div className="p-3 rounded-[4px] bg-[#121419] border border-white/10 text-xs font-mono text-[#cbd5e1] break-words">
+          <div className="p-3 rounded-md bg-[#121419] border border-white/10 text-xs font-mono text-[#cbd5e1] break-words">
             {this.state.message}
           </div>
 
@@ -91,7 +91,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={downloadEmergencyProjectBackup}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#d8dee9] bg-[#242934] hover:bg-[#2d3342] border border-white/10 rounded-[4px] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#d8dee9] bg-[#242934] hover:bg-[#2d3342] border border-white/10 rounded-md transition-colors"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Export Backup (.json)</span>
@@ -101,7 +101,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <button
                 type="button"
                 onClick={() => this.setState({ hasError: false, message: '' })}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#d8dee9] bg-[#242934] hover:bg-[#2d3342] border border-white/10 rounded-[4px] transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#d8dee9] bg-[#242934] hover:bg-[#2d3342] border border-white/10 rounded-md transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Resume Studio</span>
@@ -114,7 +114,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   url.searchParams.set('safeExport', '1');
                   window.location.href = url.toString();
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#2680eb] hover:bg-[#3b91f5] rounded-[4px] transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[var(--studio-accent)] hover:bg-[#3b91f5] rounded-md transition-colors"
               >
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Reload &amp; Restore Project</span>

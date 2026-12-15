@@ -4,36 +4,61 @@
 [![Windows Installer CI](https://img.shields.io/github/actions/workflow/status/stbtamas/trgvc-studio/build-windows-setup.yml?style=flat-square&label=Windows%20setup.exe)](https://github.com/stbtamas/trgvc-studio/actions/workflows/build-windows-setup.yml)
 [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=flat-square)](https://www.typescriptlang.org/)
-[![Changelog](https://img.shields.io/badge/Changelog-v2.3.5-1f6feb?style=flat-square)](./CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/Changelog-v2.4.0-3b82f6?style=flat-square)](./CHANGELOG.md)
+[![Design System](https://img.shields.io/badge/Design-Obsidian%20Carbon-090b0f?style=flat-square)](./docs/DESIGN_SYSTEM.md)
 
-**TRGVC Studio** (`v2.3.5`) is an independent native Windows desktop and web production workstation unifying four creative studios and one 4K GPU delivery hub:
+**TRGVC Studio** (`v2.4.0`) is a next-generation **Obsidian-Carbon dark workstation** for native Windows desktop and web production, unifying **six dedicated creative studios** inside a calm, zero-clutter 60–30–10 workspace shell:
 
-1. **Broadcast Multi-Track Video NLE & Motion FX (2,200+ Executable Tools)** — instant zero-CPU 50GB+ / 1TB import, optional background **Auto-Proxy** for 4K/HEVC/ProRes, **3+ Video Lanes (`V3 / V2 / V1` default, expandable to `V8`) & 3+ Audio Lanes (`A1 / A2 / A3` default, expandable to `A8`) with Simultaneous 3-Video Live Playback**, **Complete Timeline Audio, Multi-Layer & Visual FX FFmpeg Export** (**all `A1/A2/A3+` added & split audio clips + embedded `V2/V3+` overlay video audio**, **Premiere-Style `FX · Gauss` lane** with Full Length or Portion timing, **`V1 / V2 / V3 / All`** layer targeting, Directional Blur, Box & true Elliptical Alpha Masks, **`V2/V3+` Z-ordered video & `P1+` PNG picture overlays**, **`V1` Free Move/Resize**, **3-Way Color Wheels, RGB Tone Curves, Chroma Key, Horizon Tilt, Frame Masks, Cinema Matte, `T1` Titles, Captions Burn-In & Watermark** live-synced across both Video Editor and Unified Export Studio), **Interactive Free Move & Resize directly on the Program Monitor**, **Free Multi-Track Audio Slicing/Trimming (`A1/A2/A3+`) & Export Audio Mix Modes (`Original + Added Audio`, `Added Audio Only`, `Original Only`)**, **Docked Source Monitor with 3-Point Insert (`,`) / Overwrite (`.`) Editing**, **8-Tool NLE Rail (`V`, `A`, `B`, `R`, `C`, `Y`, `H`, `T`)**, **Sequence Settings & 6 Workspace Layout Presets**, **cursor-anchored scroll-wheel zoom (`50%–800%`)**, **Easy Cut & Magnetic Ripple (`Q`, `W`, `Extract I/O`, `Hold`, `Close Gaps`)**, **Broadcast Audio Track Mixer & per-cut Audio Crossfades**, **Live Broadcast Scopes**, **Captions (`.SRT`/`.VTT`)**, **Multi-Keyframe Motion Strip**, **`Tools (2.2K)`**, **Resumable `.trgvc` projects + Media Relinker**, 36 Optical & Lens VFX, and strict CFR GPU export.
-2. **Photo Darkroom & Quick Filters** — **1-Click Auto Tone & Smart Look Recipes**, **8 Color Harmony & Split-Tone Recipes** (*Teal & Orange*, *Amber & Slate*, *Emerald & Rose*, *Nordic Ice*, *Gold & Indigo*, *Violet & Cyan*, *Archival Sepia*), **1-Click Delivery Dimensions** (*3000×3000 Album Cover*, *4K Backdrop*, *Portrait 4:5*, *A4 300 DPI*), drag-and-drop **Quick Filters**, **Filter Gallery** (Radial/Motion Blur, Light Leaks, Emboss, Mosaic, Cross-Process), live RGB & Luma Histogram, Input Levels, 8-Band HSL, Composition Guides, non-destructive **History Snapshots**, draggable typography, 4K AI Upscale, and multi-format export.
-3. **Audio Mastering, Categorized Visualizer, Album Creator, DistroKid Auto Audio Tune & Deep Metadata Scrubber** — **Redesigned 6-Category Audio Visualizer** (`Templates`, `Stage`, `Effects`, `Audio`, `Lyrics`, `Presets`) with **Live Quick Search**, **21 Categorized Beat-Reactive Templates** (*Circular, Spectrum, Waves, 3D* — including **Mirror Horizon**, **Liquid Halo**, and **Broadcast VU**), **Opening Flash Guard** (no frame-0 flash/glow burst), **Smooth Video Intro/Outro Fades**, **1-Click Clean Look**, and **Built-in Music Progress Bar Overlay** (`Minimal Line`, `Glow Pill`, `Timecode`), alongside a dedicated **Album Creator** preserving **true full song lengths across every album track**, **1-click `Reset All Metadata` & 100% bitexact AI-provenance wipe**, **Drag-and-Drop / Track Position Picker / Quick Sort song ordering**, **1-click Copy Artist, Composer, Producer & Lyricist to All Songs**, **1-Click Auto Audio Tune (DistroKid Master)** (`-14 LUFS` / `-1.0 dBTP`), live **Input Spectrum Visualizer**, **8 Genre Mastering Chains**, 3-band EQ, 4-mode dynamics compression, and synced lyrics.
-4. **Unified 4K GPU Export Studio & AI Creative Lab** — auto-synced Video NLE sequence export with **Multi-Track Audio Mix Mode (`Original + Added Audio` / `Added Audio Only` / `Original Only`)**, **Live Delivery Spec Compliance Bar** with 1-click **Apply Spec**, **Preflight Export Advisor with 1-click `Auto-Optimize`**, **Target File Size Cap Solver (`10/25/50/100 MB` + `Apply Cap`)**, **Custom Editable Output Filenames**, **Still Delivery Presets & `Copy PNG` to Clipboard**, **Batch Render Queue** with 1-click **Social Delivery Bundle (`16:9` + `9:16` + `1:1`)**, hardware GPU encoding (`NVENC`, `AMF`, `QSV`, `VideoToolbox`, `VAAPI`), configurable **RAM & GPU Memory Guard**, plus AI Creative Lab with **1-Click Studio Style Enhancers** across Music, 4K Image Lab, Video synthesis, and voice transcription.
+1. **Multi-Track Video Editor (`V3/V2/V1+` · `A1/A2/A3+` · 2,200+ Tools)** — instant zero-CPU 50GB+ / 1TB import, optional background **Auto-Proxy** for 4K/HEVC/ProRes, **3+ Video Lanes (`V3 / V2 / V1` default, expandable to `V8`) & 3+ Audio Lanes (`A1 / A2 / A3` default, expandable to `A8`) with Simultaneous 3-Video Live Playback**, **Complete Timeline Audio, Multi-Layer & Visual FX FFmpeg Export** (**all `A1/A2/A3+` added & split audio clips + embedded `V2/V3+` overlay video audio**, **Premiere-Style `FX · Gauss` lane** with Full Length or Portion timing, **`V1 / V2 / V3 / All`** layer targeting, Directional Blur, Box & true Elliptical Alpha Masks, **`V2/V3+` Z-ordered video & `P1+` PNG picture overlays**, **`V1` Free Move/Resize**, **3-Way Color Wheels, RGB Tone Curves, Chroma Key, Horizon Tilt, Frame Masks, Cinema Matte, `T1` Titles, Captions Burn-In & Watermark** live-synced across both Video Editor and Unified Export Studio), **Interactive Free Move & Resize directly on the Program Monitor**, **Free Multi-Track Audio Slicing/Trimming (`A1/A2/A3+`) & Export Audio Mix Modes (`Original + Added Audio`, `Added Audio Only`, `Original Only`)**, **Docked Source Monitor with 3-Point Insert (`,`) / Overwrite (`.`) Editing**, **8-Tool NLE Rail (`V`, `A`, `B`, `R`, `C`, `Y`, `H`, `T`)**, **Sequence Settings & 6 Workspace Layout Presets**, **cursor-anchored scroll-wheel zoom (`50%–800%`)**, **Easy Cut & Magnetic Ripple (`Q`, `W`, `Extract I/O`, `Hold`, `Close Gaps`)**, **Broadcast Audio Track Mixer & per-cut Audio Crossfades**, **Live Broadcast Scopes**, **Captions (`.SRT`/`.VTT`)**, **Multi-Keyframe Motion Strip**, **`Tools (2.2K)`**, **Resumable `.trgvc` projects + Media Relinker**, 36 Optical & Lens VFX, and strict CFR GPU export.
+2. **Song Visualizer (Dedicated Audio-Reactive Stage)** — promoted to its own first-class workspace on the Left Studio Rail with a **6-Category Effect Controls Inspector** (`Templates`, `Stage`, `Effects`, `Audio`, `Lyrics`, `Presets`), **Live Quick Search**, **21 Categorized Beat-Reactive Templates** (*Circular, Spectrum, Waves, 3D* — including **Mirror Horizon**, **Liquid Halo**, and **Broadcast VU**), **Opening Flash Guard** (zero frame-0 flash/glow burst), **Smooth Video Intro/Outro Fades**, **1-Click Clean Look**, **Built-in Music Progress Bar Overlay** (`Minimal Line`, `Glow Pill`, `Timecode`), Beat-Grid Snap, and live Essential Lyrics timeline sync.
+3. **Audio Studio — Pro Mastering Console, Full Album Creator & Deep AI-Metadata Scrubber** — dedicated **Album Creator** preserving **true full song lengths across every album track**, **1-click `Reset All Metadata` & 100% bitexact AI-provenance wipe**, **Drag-and-Drop / Track Position Picker / Quick Sort song ordering**, **1-click Copy Artist, Composer, Producer & Lyricist to All Songs**, **1-Click Auto Audio Tune (DistroKid Master)** (`-14 LUFS` / `-1.0 dBTP`), live **Input Spectrum Visualizer**, **8 Genre Mastering Chains**, Mastering Advisor, 3-band EQ, 4-mode dynamics compression, and synced lyrics.
+4. **Photo Darkroom & Cover Designer** — **1-Click Auto Tone & Smart Look Recipes**, **8 Color Harmony & Split-Tone Recipes** (*Teal & Orange*, *Amber & Slate*, *Emerald & Rose*, *Nordic Ice*, *Gold & Indigo*, *Violet & Cyan*, *Archival Sepia*), **1-Click Delivery Dimensions** (*3000×3000 Album Cover*, *4K Backdrop*, *Portrait 4:5*, *A4 300 DPI*), drag-and-drop **Quick Filters**, **Filter Gallery** (Radial/Motion Blur, Light Leaks, Emboss, Mosaic, Cross-Process), live RGB & Luma Histogram, Input Levels, 8-Band HSL, Composition Guides, non-destructive **History Snapshots**, draggable typography, 4K AI Upscale, and multi-format export.
+5. **AI Creative Lab & Unified 4K GPU Export Studio** — full-page **Export Studio** with auto-synced Video NLE sequence export, **Multi-Track Audio Mix Mode**, **Live Delivery Spec Compliance Bar** with 1-click **Apply Spec**, **Preflight Export Advisor (`Auto-Optimize`)**, **Target File Size Cap Solver (`10/25/50/100 MB`)**, **Custom Output Filenames**, **Still Delivery Presets & `Copy PNG`**, **Batch Render Queue + Social Delivery Bundle (`16:9` + `9:16` + `1:1`)**, GPU encoding (`NVENC`, `AMF`, `QSV`, `VideoToolbox`, `VAAPI`), configurable **RAM & GPU Memory Guard**, plus **AI Creative Lab** with **1-Click Studio Style Enhancers** across Music Composer, 4K Image Lab, Video Gen, Transcribe, Live Voice, and Release Kit.
 
-> **Latest Release Notes**: See **[CHANGELOG.md](./CHANGELOG.md)** for full version history, or open **[GitHub Releases](https://github.com/stbtamas/trgvc-studio/releases)** to download the latest signed-checksum Windows `setup.exe`.
+> **Release Notes & Architecture**: See **[CHANGELOG.md](./CHANGELOG.md)** for full release history, **[docs/DESIGN_SYSTEM.md](./docs/DESIGN_SYSTEM.md)** for the `v2.4.0` Obsidian-Carbon design system specification, or **[GitHub Releases](https://github.com/stbtamas/trgvc-studio/releases)** to download the latest signed-checksum Windows `setup.exe`.
 
 ---
 
 ## Table of Contents
 
-1. [Tutorial: How to Install & Update TRGVC Studio](#1-tutorial-how-to-install--update-trgvc-studio)
+1. [Workstation Screenshots (`v2.4.0`)](#workstation-screenshots-v240)
+2. [Tutorial: How to Install & Update TRGVC Studio](#1-tutorial-how-to-install--update-trgvc-studio)
    - [Option A — Run Instantly in Your Browser (or Install as Offline PWA)](#option-a--run-instantly-in-your-browser-or-install-as-offline-pwa)
    - [Option B — Native Windows 10/11 Desktop Installer (`setup.exe` + `SHA256SUMS.txt`)](#option-b--native-windows-1011-desktop-installer-setupexe--sha256sumstxt)
-   - [Option C — Direct In-App Updates (GitHub Auto-Update Center)](#option-c--direct-in-app-updates-github-auto-update-center)
+   - [Option C — Direct In-App Updates (GitHub Auto-Update Center)](#option-c--seamless-in-place-updates-no-reinstall-keep-login-profile--icon)
    - [Option D — Run or Build Locally from Source](#option-d--run-or-build-locally-from-source)
-2. [Tutorial: How to Use Each Studio (Step-by-Step)](#2-tutorial-how-to-use-each-studio-step-by-step)
+3. [Tutorial: How to Use Each Studio (Step-by-Step)](#2-tutorial-how-to-use-each-studio-step-by-step)
    - [Studio 1 — Multi-Track Video NLE, Broadcast Scopes & `.trgvc` Projects](#studio-1--multi-track-video-nle-broadcast-scopes--trgvc-projects)
    - [Studio 2 — Photo Darkroom, Split-Tone Harmonies & Delivery Dimensions](#studio-2--photo-darkroom-split-tone-harmonies--delivery-dimensions)
    - [Studio 3 — Audio Studio, Album Creator, Deep Metadata Scrubber & Mastering](#studio-3--audio-studio-album-creator-deep-metadata-scrubber--mastering)
    - [Studio 4 — Unified 4K GPU Export Studio & Delivery Spec Compliance](#studio-4--unified-4k-gpu-export-studio--delivery-spec-compliance)
    - [Studio 5 — AI Creative Lab & Studio Style Enhancers](#studio-5--ai-creative-lab--studio-style-enhancers)
-3. [Complete Feature Reference](#3-complete-feature-reference)
-4. [Keyboard Shortcuts (`?` / `Ctrl+K`)](#4-keyboard-shortcuts---ctrlk)
-5. [Configuring Gemini AI Features (Optional)](#5-configuring-gemini-ai-features-optional)
-6. [Architecture, Testing & API Endpoints](#6-architecture-testing--api-endpoints)
+4. [Complete Feature Reference](#3-complete-feature-reference)
+5. [Keyboard Shortcuts (`?` / `Ctrl+K`)](#4-keyboard-shortcuts---ctrlk)
+6. [Configuring Gemini AI Features (Optional)](#5-configuring-gemini-ai-features-optional)
+7. [Architecture, Testing & API Endpoints](#6-architecture-testing--api-endpoints)
+
+---
+
+## Workstation Screenshots (`v2.4.0`)
+
+Every workspace in TRGVC Studio shares the unified **Obsidian-Carbon** dark design system (`#090b0f` canvas, `#101319` panels, Studio Cobalt `#3b82f6` accents, 68px labeled Studio Rail, and 3-zone top bar with `Ctrl+K` Command Palette).
+
+| Start Hub | Multi-Track Video Editor |
+| :---: | :---: |
+| ![Start Hub](./docs/screenshots/01-start-hub.png) | ![Video Editor](./docs/screenshots/02-video-editor.png) |
+
+| Song Visualizer | Audio Studio & Mastering Console |
+| :---: | :---: |
+| ![Song Visualizer](./docs/screenshots/03-song-visualizer.png) | ![Audio Mastering](./docs/screenshots/04-audio-mastering.png) |
+
+| Album Creator & Deep AI Scrubber | Photo Darkroom |
+| :---: | :---: |
+| ![Album Creator](./docs/screenshots/05-album-creator.png) | ![Photo Darkroom](./docs/screenshots/06-photo-darkroom.png) |
+
+| AI Creative Lab | Unified Export Studio |
+| :---: | :---: |
+| ![AI Creative Lab](./docs/screenshots/07-ai-creative-lab.png) | ![Export Studio](./docs/screenshots/08-export-studio.png) |
 
 ---
 
@@ -66,7 +91,7 @@ Install the self-contained 64-bit Windows desktop application (**no external Nod
 ### Option C — Seamless In-Place Updates (No Reinstall, Keep Login Profile & Icon)
 TRGVC Studio is pre-connected to **`stbtamas/trgvc-studio`** for seamless in-place updates in both the native Windows desktop app and browser/local server sessions:
 
-1. Inside TRGVC Studio, open **Help → Check for GitHub Updates...** (or click the **v2.3.5 / Updates** button in the top bar or Start page).
+1. Inside TRGVC Studio, open **Help → Check for GitHub Updates...** (or click the **v2.4.0** status button / Start Hub **Changelog** link).
 2. Keep **Automatically check GitHub Releases on startup** enabled to receive non-blocking update prompts with full per-version changelogs whenever a newer release is published.
 3. Click **Update & Restart** *(no reinstall wizard needed)*:
    - **Windows Desktop App**: Downloads and verifies the release `setup.exe` across GitHub's HTTPS CDN redirects (`github.com` / `*.githubusercontent.com`), validates its Windows PE header, backs up your profile, stops the embedded backend cleanly, and runs a **silent in-place NSIS upgrade (`/S --updated --force-run /D=<installDir>`)** with automatic UAC fallback for protected folders. Your **signed-in profile (Firebase Auth)**, saved `.env`, settings, and **Desktop / Taskbar icon placement** stay completely intact across updates and restarts—plus an optional **Full Installer Wizard** button remains available whenever you want to change install folders.
@@ -174,7 +199,7 @@ Open **`http://localhost:3000`** in Chrome or Edge.
 
 ## 3. Complete Feature Reference
 
-- **Start Hub & Workspace Navigation**: 5-card **Quick Start Workflows** strip (including direct **Create Clean Album** launch), 5 Studio launch tiles with direct **Album Creator** shortcut, 8 workstation themes, 1,040+ Studio Feature Suite catalog, Hardware Optimizer, and interactive Changelog Center.
+- **Next-Gen Obsidian-Carbon Workstation & Start Hub**: Symmetric **3×2 6-Studio Launch Grid** (*Video Editor*, *Song Visualizer*, *Audio Studio* + direct *Open Album Creator* link, *Photo Darkroom*, *AI Creative Lab*, *Export Studio*), **4-Card Quick Start Formats** strip (*YouTube Widescreen 16:9*, *Reels / TikTok / Shorts 9:16*, *Square Visualizer 1:1*, *New Album Package*), **68px Labeled Left Studio Rail** promoting Song Visualizer to a first-class workspace, **3-Zone Top Bar** with centered `Ctrl+K` Command Palette, **6 Obsidian-Carbon Surface Themes** + Light toggle, 1,040+ Studio Feature Suite catalog, Hardware Optimizer, and interactive Changelog Center (see [docs/DESIGN_SYSTEM.md](./docs/DESIGN_SYSTEM.md)).
 - **Multi-Track Video NLE (2,200+ Tools)**: Zero-CPU 50GB+/1TB import, persisted **Auto-Proxy** toggle, **3+ Video (`V3/V2/V1`, up to `V8`) & 3+ Audio (`A1/A2/A3`, up to `A8`) default lanes with simultaneous 3-video live playback**, **Complete Timeline FX & Multi-Layer FFmpeg Export** (**Premiere-Style `FX · Gauss`** with Full Length or Portion, `V1/V2/V3/All` layer targeting, directional blur, draggable Box & true Elliptical Alpha masks, **`V2/V3+` Z-ordered video overlays**, **`V1` free move/resize**, and **3-Way Color Wheels** exported cleanly from both Video Editor and Export Studio), **Free Multi-Track Audio Slicing/Trimming (`A1/A2/A3+`) & Export Audio Mix Modes (`Original + Added Audio` / `Added Audio Only` / `Original Only`)**, rebuilt high-visibility multi-track timeline with **cursor-anchored scroll-wheel zoom (`50%–800%`)**, **Easy Cut & Magnetic Ripple (`Q`, `W`, `C`, `Extract I/O`, `Hold`, `Close Gaps`)**, **Smart Cut BPM/Interval Splitter & Auto-Chapter Markers**, **real decoded Track A1 audio waveforms with draggable Fade handles & per-cut Audio Crossfades**, reload-free Dual-Deck preview, **Interactive 3-Way Color Wheels, RGB Tone Curves & Live Broadcast Scopes**, **Multi-Keyframe Motion Diamond Strip**, **2,200+-Tool Video Editing Suite (`Tools (2.2K)`)**, **Resumable `.trgvc` Projects + Media Relinker**, `J/K/L` shuttle, 36 Optical & Lens VFX, and strict CFR GPU export.
 - **Photo Darkroom**: **1-Click Auto Tone & Smart Look Recipes**, **8 Color Harmony & Split-Tone Recipes**, **1-Click Delivery Dimensions (`3000×3000` Album Cover to `A4 300 DPI`)**, drag-and-drop Quick Filters, 8 pixel-rendered Filter Gallery presets, non-destructive History Snapshots, live RGB & Luma Histogram, Input Levels, 8-Band HSL, Composition Guides, interactive Text Tool, 4K AI Upscale, and `PNG`/`JPEG`/`WebP`/`AVIF` export.
 - **Audio Studio, Album Creator & Categorized Visualizer**: **Redesigned 6-Category Visualizer** (`Templates`, `Stage`, `Effects`, `Audio`, `Lyrics`, `Presets`) with **Live Quick Search**, **21 categorized templates** (*Mirror Horizon*, *Liquid Halo*, *Broadcast VU*, plus 18 classics), **Opening Flash Guard**, **Video Intro/Outro Fades**, **1-Click Clean Look**, and **Music Progress Bar Overlay**, paired with the **Album Creator & Deep AI-Metadata Scrubber** (multi-song import, bitexact FFmpeg tag/chapter/encoder/EXIF wipe, **Batch Title Tools**, Before → After metadata diff, sequential ISRCs, inline audition, full ZIP export with `.m3u8`/`.cue`/`.csv`), **1-Click Auto Audio Tune (DistroKid Master)**, live **Input Spectrum Visualizer**, live **Mastering Headroom & Loudness Advisor**, **8 Genre Mastering Chains**, A/B dry bypass, 3-band EQ, 4-mode dynamics compressor, `-14 LUFS` loudness normalization, 5 waveform styles, AI Auto-Lyrics, `.LRC`/`.SRT` export, Flow Mode, and `<0.5s` smart cue merge.
@@ -228,7 +253,7 @@ All Video NLE editing, Broadcast Scopes, Keyframes, Photo Darkroom tools, Audio 
 ### Build, Type-Check & Test Commands
 ```bash
 npm run lint           # TypeScript type-check (tsc --noEmit)
-npm test               # Run full 658-test cross-platform unit test suite (Windows/macOS/Linux, node:test via tsx)
+npm test               # Run full 668-test cross-platform unit test suite (Windows/macOS/Linux, node:test via tsx)
 npm run build          # Production web + desktop server build
 npm run build:setup-exe # Build native Windows NSIS installer (release/setup.exe)
 ```

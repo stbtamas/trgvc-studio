@@ -53,7 +53,7 @@ export function InspectorSectionDropdown({
           aria-controls={bodyId}
           title={description}
           onClick={() => onToggle(id)}
-          className="flex-1 min-w-0 px-2 py-2.5 flex items-center justify-between gap-2 text-left transition-colors hover:bg-[var(--studio-hover)]/45 rounded-[4px] focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
+          className="flex-1 min-w-0 px-2 py-2.5 flex items-center justify-between gap-2 text-left transition-colors hover:bg-[var(--studio-hover)]/45 rounded-md focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
         >
           <span className="flex items-center gap-2 min-w-0">
             <ChevronRight
@@ -94,7 +94,7 @@ export function InspectorSectionDropdown({
             aria-label={`Reset ${title}`}
             title={resetTitle ?? `Reset ${title} to default`}
             onClick={() => onReset(id)}
-            className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-medium rounded-[3px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
+            className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-medium rounded-md text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
           >
             <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
             <span>{resetLabel}</span>

@@ -196,7 +196,7 @@ export function PictureExportModal({
         aria-modal="true"
         aria-labelledby="picture-export-modal-title"
         data-testid="picture-export-modal"
-        className="w-full max-w-4xl max-h-[90vh] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] rounded-[6px] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-4xl max-h-[90vh] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] rounded-xl shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="h-11 px-4 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between shrink-0">
@@ -213,7 +213,7 @@ export function PictureExportModal({
             type="button"
             aria-label="Close Export As dialog"
             onClick={onClose}
-            className="p-1 rounded-[3px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
+            className="p-1 rounded-md text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -233,7 +233,7 @@ export function PictureExportModal({
             </div>
 
             <div
-              className="flex-1 min-h-[200px] rounded-[4px] border border-[var(--studio-border)] flex items-center justify-center p-3 overflow-hidden relative"
+              className="flex-1 min-h-[200px] rounded-md border border-[var(--studio-border)] flex items-center justify-center p-3 overflow-hidden relative"
               style={{
                 backgroundImage:
                   'linear-gradient(45deg, #1b1e26 25%, transparent 25%), linear-gradient(-45deg, #1b1e26 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1b1e26 75%), linear-gradient(-45deg, transparent 75%, #1b1e26 75%)',
@@ -256,19 +256,19 @@ export function PictureExportModal({
             </div>
 
             <div className="mt-3 pt-2.5 border-t border-[var(--studio-border)] grid grid-cols-3 gap-2 text-[10.5px] shrink-0">
-              <div className="p-2 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+              <div className="p-2 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                 <div className="text-[var(--studio-ink-muted)]">Source Canvas</div>
                 <div className="font-mono tabular-nums text-[var(--studio-ink)] mt-0.5">
                   {sourceWidth} × {sourceHeight}
                 </div>
               </div>
-              <div className="p-2 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+              <div className="p-2 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                 <div className="text-[var(--studio-ink-muted)]">Alpha Channel</div>
                 <div className="text-[var(--studio-ink)] mt-0.5">
                   {formatSpec.supportsAlpha ? 'Preserved (RGBA)' : 'Flattened (RGB)'}
                 </div>
               </div>
-              <div className="p-2 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+              <div className="p-2 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                 <div className="text-[var(--studio-ink-muted)]">Target Format</div>
                 <div className="font-mono text-[var(--studio-ink)] mt-0.5">
                   {formatSpec.shortLabel} ({formatSpec.extension.toUpperCase()})
@@ -293,9 +293,9 @@ export function PictureExportModal({
                   type="text"
                   value={fileNameBase}
                   onChange={(e) => setFileNameBase(e.target.value)}
-                  className="flex-1 min-w-0 px-2.5 py-1.5 text-[11.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                  className="flex-1 min-w-0 px-2.5 py-1.5 text-[11.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                 />
-                <span className="px-2 py-1.5 text-[11px] font-mono rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[var(--studio-ink-muted)] shrink-0">
+                <span className="px-2 py-1.5 text-[11px] font-mono rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[var(--studio-ink-muted)] shrink-0">
                   .{formatSpec.extension}
                 </span>
               </div>
@@ -315,7 +315,7 @@ export function PictureExportModal({
                       type="button"
                       data-testid={`picture-export-fmt-${fmt.extension}`}
                       onClick={() => setFormat(fmt.id)}
-                      className={`py-1.5 px-1.5 text-[11px] font-semibold rounded-[3px] border transition-colors whitespace-nowrap ${
+                      className={`py-1.5 px-1.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
                         selected
                           ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                           : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -382,7 +382,7 @@ export function PictureExportModal({
                     setCustomHeight(sourceHeight);
                   }
                 }}
-                className="w-full px-2.5 py-1.5 text-[11.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-2.5 py-1.5 text-[11.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               >
                 {presetCategories.map((cat) => (
                   <optgroup key={cat} label={cat}>
@@ -403,7 +403,7 @@ export function PictureExportModal({
                       key={pct}
                       type="button"
                       onClick={() => setScalePct(pct)}
-                      className={`py-1 text-[10.5px] font-mono rounded-[3px] border transition-colors ${
+                      className={`py-1 text-[10.5px] font-mono rounded-md border transition-colors ${
                         scalePct === pct
                           ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                           : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -426,7 +426,7 @@ export function PictureExportModal({
                     aria-label="Export output width in pixels"
                     value={sizePreset === 'custom' ? customWidth : targetDims.width}
                     onChange={(e) => handleCustomWidthChange(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                    className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                   />
                 </label>
 
@@ -435,7 +435,7 @@ export function PictureExportModal({
                   onClick={() => setLockAspect((v) => !v)}
                   aria-label={lockAspect ? 'Unlock export aspect ratio' : 'Lock export aspect ratio'}
                   title={lockAspect ? 'Aspect ratio locked' : 'Aspect ratio unlocked'}
-                  className={`mb-0.5 p-1.5 rounded-[3px] border transition-colors ${
+                  className={`mb-0.5 p-1.5 rounded-md border transition-colors ${
                     lockAspect
                       ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                       : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -453,7 +453,7 @@ export function PictureExportModal({
                     aria-label="Export output height in pixels"
                     value={sizePreset === 'custom' ? customHeight : targetDims.height}
                     onChange={(e) => handleCustomHeightChange(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                    className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                   />
                 </label>
               </div>
@@ -466,7 +466,7 @@ export function PictureExportModal({
                 <select
                   value={fitMode}
                   onChange={(e) => setFitMode(e.target.value as PhotoExportFitMode)}
-                  className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                  className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                 >
                   <option value="cover">Cover (Crop to Fill)</option>
                   <option value="contain">Contain (Fit Inside)</option>
@@ -479,7 +479,7 @@ export function PictureExportModal({
                 <select
                   value={resampleMode}
                   onChange={(e) => setResampleMode(e.target.value as PhotoResampleMode)}
-                  className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                  className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                 >
                   <option value="high">Bicubic / Lanczos High</option>
                   <option value="medium">Bilinear Smooth</option>
@@ -503,7 +503,7 @@ export function PictureExportModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 text-[11.5px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="px-3 py-1.5 text-[11.5px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               Cancel
             </button>
@@ -511,7 +511,7 @@ export function PictureExportModal({
               type="button"
               disabled={isExportingBatch || isExportingSingle || totalPhotosCount === 0}
               onClick={() => void onExportBatchZip(currentOptions)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               <FolderArchive className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
               <span>
@@ -525,7 +525,7 @@ export function PictureExportModal({
               data-testid="picture-export-confirm-btn"
               disabled={isExportingSingle || isExportingBatch}
               onClick={() => void onExportSingle(currentOptions)}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11.5px] font-semibold rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{isExportingSingle ? 'Exporting...' : `Export ${formatSpec.shortLabel}`}</span>

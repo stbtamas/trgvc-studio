@@ -685,11 +685,11 @@ export function AlbumBatchStudioModal({
       data-testid="album-batch-modal"
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-2 md:p-4"
     >
-      <div className="w-full max-w-[1380px] h-[92vh] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] rounded-[6px] shadow-2xl flex flex-col overflow-hidden text-[var(--studio-ink)]">
+      <div className="w-full max-w-[1380px] h-[92vh] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] rounded-xl shadow-2xl flex flex-col overflow-hidden text-[var(--studio-ink)]">
         {/* Top Adobe Studio Header */}
         <div className="h-12 px-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-[4px] bg-[#001e36] border border-[#31a8ff] text-[#31a8ff] shrink-0">
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[#001e36] border border-[#31a8ff] text-[#31a8ff] shrink-0">
               <Disc3 className="w-4 h-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
@@ -715,7 +715,7 @@ export function AlbumBatchStudioModal({
               type="button"
               data-testid="album-import-multi-btn"
               onClick={() => multiMediaInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Import Multi Media</span>
@@ -723,7 +723,7 @@ export function AlbumBatchStudioModal({
             <button
               type="button"
               onClick={() => audioInputRef.current?.click()}
-              className="hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-[4px] text-[11px] bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)]"
+              className="hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)]"
             >
               <Music className="w-3 h-3" aria-hidden="true" />
               <span>+ Audio</span>
@@ -731,7 +731,7 @@ export function AlbumBatchStudioModal({
             <button
               type="button"
               onClick={() => videoInputRef.current?.click()}
-              className="hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-[4px] text-[11px] bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)]"
+              className="hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)]"
             >
               <Film className="w-3 h-3" aria-hidden="true" />
               <span>+ Video</span>
@@ -739,7 +739,7 @@ export function AlbumBatchStudioModal({
             <button
               type="button"
               onClick={() => imageInputRef.current?.click()}
-              className="hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-[4px] text-[11px] bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)]"
+              className="hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)]"
             >
               <ImageIcon className="w-3 h-3" aria-hidden="true" />
               <span>+ Pictures</span>
@@ -753,7 +753,7 @@ export function AlbumBatchStudioModal({
                 setActiveTab('export');
                 void handleRunMultiFileExport();
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors"
             >
               {isExporting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -768,7 +768,7 @@ export function AlbumBatchStudioModal({
               data-testid="album-batch-close-btn"
               onClick={onClose}
               aria-label="Close Album Batch Studio"
-              className="p-1.5 rounded-[4px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+              className="p-1.5 rounded-md text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -881,7 +881,7 @@ export function AlbumBatchStudioModal({
                   data-testid="album-cover-upload-btn"
                   onClick={() => coverInputRef.current?.click()}
                   title="Upload Album Cover Art (embedded in audio tags or muxed to video)"
-                  className="w-20 h-20 rounded-[4px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)] hover:border-[var(--studio-accent)] flex flex-col items-center justify-center overflow-hidden shrink-0 group relative"
+                  className="w-20 h-20 rounded-md border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)] hover:border-[var(--studio-accent)] flex flex-col items-center justify-center overflow-hidden shrink-0 group relative"
                 >
                   {albumMeta.coverArtUrl ? (
                     <img
@@ -908,7 +908,7 @@ export function AlbumBatchStudioModal({
                       data-testid="album-meta-title-input"
                       value={albumMeta.albumTitle}
                       onChange={(e) => setAlbumMeta((p) => ({ ...p, albumTitle: e.target.value }))}
-                      className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
+                      className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
                     />
                   </label>
                   <label className="flex flex-col gap-0.5">
@@ -920,7 +920,7 @@ export function AlbumBatchStudioModal({
                       data-testid="album-meta-artist-input"
                       value={albumMeta.albumArtist}
                       onChange={(e) => setAlbumMeta((p) => ({ ...p, albumArtist: e.target.value }))}
-                      className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
+                      className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
                     />
                   </label>
                   <label className="flex flex-col gap-0.5">
@@ -931,7 +931,7 @@ export function AlbumBatchStudioModal({
                       type="text"
                       value={albumMeta.genre}
                       onChange={(e) => setAlbumMeta((p) => ({ ...p, genre: e.target.value }))}
-                      className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
+                      className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
                     />
                   </label>
                   <label className="flex flex-col gap-0.5">
@@ -942,7 +942,7 @@ export function AlbumBatchStudioModal({
                       type="text"
                       value={albumMeta.year}
                       onChange={(e) => setAlbumMeta((p) => ({ ...p, year: e.target.value }))}
-                      className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
+                      className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
                     />
                   </label>
                   <label className="flex flex-col gap-0.5">
@@ -953,7 +953,7 @@ export function AlbumBatchStudioModal({
                       type="text"
                       value={albumMeta.publisher}
                       onChange={(e) => setAlbumMeta((p) => ({ ...p, publisher: e.target.value }))}
-                      className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
+                      className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
                     />
                   </label>
                   <div className="flex items-end gap-1">
@@ -964,7 +964,7 @@ export function AlbumBatchStudioModal({
                         setItems((prev) => applyAlbumMetadataToAll(prev, albumMeta));
                         showToast(`Synced album metadata to all ${items.length} tracks`);
                       }}
-                      className="flex-1 px-2 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)]/20 hover:bg-[var(--studio-accent)]/35 text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/40 whitespace-nowrap"
+                      className="flex-1 px-2 py-1 text-[10.5px] font-semibold rounded-md bg-[var(--studio-accent)]/20 hover:bg-[var(--studio-accent)]/35 text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/40 whitespace-nowrap"
                     >
                       Sync All Tags
                     </button>
@@ -975,7 +975,7 @@ export function AlbumBatchStudioModal({
                         setItems((prev) => autoNumberAlbumTracks(prev));
                         showToast('Auto-numbered all tracks 01..NN');
                       }}
-                      className="px-2 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)]"
+                      className="px-2 py-1 text-[10.5px] rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink-secondary)]"
                       title="Auto-Number Tracks 01..NN"
                     >
                       01..N
@@ -1038,7 +1038,7 @@ export function AlbumBatchStudioModal({
               {items.length === 0 ? (
                 <div
                   data-testid="album-batch-empty-state"
-                  className="h-full min-h-[200px] flex flex-col items-center justify-center text-center px-6 py-8 rounded-[5px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel)]/55 space-y-2.5"
+                  className="h-full min-h-[200px] flex flex-col items-center justify-center text-center px-6 py-8 rounded-lg border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel)]/55 space-y-2.5"
                 >
                   <Upload className="w-6 h-6 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                   <div className="space-y-1">
@@ -1052,7 +1052,7 @@ export function AlbumBatchStudioModal({
                   <button
                     type="button"
                     onClick={() => multiMediaInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold transition-colors"
                   >
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Import Files</span>
@@ -1068,7 +1068,7 @@ export function AlbumBatchStudioModal({
                     key={item.id}
                     data-testid={`album-track-row-${idx}`}
                     onClick={() => setSelectedItemId(item.id)}
-                    className={`rounded-[4px] p-2 border cursor-pointer transition-colors flex items-center gap-2 ${
+                    className={`rounded-md p-2 border cursor-pointer transition-colors flex items-center gap-2 ${
                       isSelectedRow
                         ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60'
                         : 'bg-[var(--studio-panel)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
@@ -1220,7 +1220,7 @@ export function AlbumBatchStudioModal({
                 <button
                   type="button"
                   onClick={() => multiMediaInputRef.current?.click()}
-                  className="w-full py-4 px-3 rounded-[4px] border border-dashed border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] bg-[var(--studio-panel)]/50 text-center transition-colors flex flex-col items-center justify-center gap-1"
+                  className="w-full py-4 px-3 rounded-md border border-dashed border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)] bg-[var(--studio-panel)]/50 text-center transition-colors flex flex-col items-center justify-center gap-1"
                 >
                   <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--studio-ink)]">
                     <Plus className="w-4 h-4 text-[var(--studio-accent)]" />
@@ -1281,7 +1281,7 @@ export function AlbumBatchStudioModal({
             {activeTab === 'edit' && activeItem && (
               <div className="flex-1 overflow-y-auto p-3 space-y-3 text-[11.5px]">
                 {/* Trim Section */}
-                <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold flex items-center gap-1.5">
                       <Scissors className="w-3.5 h-3.5 text-[var(--studio-accent)]" />
@@ -1377,7 +1377,7 @@ export function AlbumBatchStudioModal({
                 </div>
 
                 {/* Audio Mastering Section */}
-                <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold flex items-center gap-1.5">
                       <Sliders className="w-3.5 h-3.5 text-sky-400" />
@@ -1473,7 +1473,7 @@ export function AlbumBatchStudioModal({
                 </div>
 
                 {/* Video / Picture Edit Section */}
-                <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                   <span className="font-semibold flex items-center gap-1.5">
                     <Film className="w-3.5 h-3.5 text-purple-400" />
                     <span>Video &amp; Picture Output Controls</span>
@@ -1600,7 +1600,7 @@ export function AlbumBatchStudioModal({
                             metadata: { ...it.metadata, [field]: e.target.value },
                           }))
                         }
-                        className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
+                        className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
                       />
                     </label>
                   ))}
@@ -1619,7 +1619,7 @@ export function AlbumBatchStudioModal({
                             metadata: { ...it.metadata, trackNumber: Math.max(1, Number(e.target.value) || 1) },
                           }))
                         }
-                        className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)]"
+                        className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)]"
                       />
                       <input
                         type="number"
@@ -1632,7 +1632,7 @@ export function AlbumBatchStudioModal({
                             metadata: { ...it.metadata, trackTotal: Math.max(1, Number(e.target.value) || 1) },
                           }))
                         }
-                        className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)]"
+                        className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)]"
                       />
                     </div>
                   </label>
@@ -1653,7 +1653,7 @@ export function AlbumBatchStudioModal({
                           },
                         }))
                       }
-                      className="px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)]"
+                      className="px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)]"
                     />
                   </label>
                 </div>
@@ -1705,7 +1705,7 @@ export function AlbumBatchStudioModal({
                         value={toolSearch}
                         onChange={(e) => setToolSearch(e.target.value)}
                         placeholder="Search 500 A/V trimming, editing, mastering & optimization tools..."
-                        className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
+                        className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] outline-none"
                       />
                     </div>
                     <span
@@ -1779,7 +1779,7 @@ export function AlbumBatchStudioModal({
                       <div
                         key={feat.id}
                         data-testid={`av500-tool-${feat.number}`}
-                        className={`p-2 rounded-[4px] border flex items-center justify-between gap-2 transition-colors ${
+                        className={`p-2 rounded-md border flex items-center justify-between gap-2 transition-colors ${
                           isRecent
                             ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)]/55'
                             : 'bg-[var(--studio-bg)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
@@ -1814,7 +1814,7 @@ export function AlbumBatchStudioModal({
                             type="button"
                             data-testid={`av500-apply-${feat.number}`}
                             onClick={() => handleRunTool500(feat.id)}
-                            className="px-2.5 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white"
+                            className="px-2.5 py-1 text-[10.5px] font-semibold rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white"
                           >
                             Apply
                           </button>
@@ -1830,7 +1830,7 @@ export function AlbumBatchStudioModal({
             {activeTab === 'export' && (
               <div className="flex-1 overflow-y-auto p-3 space-y-3 text-[11.5px]">
                 {/* Delivery Mode */}
-                <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                   <span className="font-semibold flex items-center gap-1.5">
                     <Layers className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Simultaneous Multi-File Delivery Mode</span>
@@ -1840,7 +1840,7 @@ export function AlbumBatchStudioModal({
                       type="button"
                       data-testid="export-mode-zip"
                       onClick={() => setExportOptions((p) => ({ ...p, mode: 'zip' }))}
-                      className={`p-2 rounded-[4px] border text-left transition-colors ${
+                      className={`p-2 rounded-md border text-left transition-colors ${
                         exportOptions.mode === 'zip'
                           ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                           : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -1855,7 +1855,7 @@ export function AlbumBatchStudioModal({
                       type="button"
                       data-testid="export-mode-individual"
                       onClick={() => setExportOptions((p) => ({ ...p, mode: 'individual' }))}
-                      className={`p-2 rounded-[4px] border text-left transition-colors ${
+                      className={`p-2 rounded-md border text-left transition-colors ${
                         exportOptions.mode === 'individual'
                           ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                           : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -1870,7 +1870,7 @@ export function AlbumBatchStudioModal({
                 </div>
 
                 {/* Audio & Video Format Selectors */}
-                <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <label className="space-y-0.5">
                       <span className="text-[10px] text-[var(--studio-ink-muted)]">Audio Output Format</span>
@@ -1947,7 +1947,7 @@ export function AlbumBatchStudioModal({
                 </div>
 
                 {/* Filename Template & Parallelism */}
-                <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                   <label className="space-y-0.5 block">
                     <div className="flex justify-between text-[10px] text-[var(--studio-ink-muted)]">
                       <span>Output Filename Pattern</span>
@@ -2006,7 +2006,7 @@ export function AlbumBatchStudioModal({
                 </div>
 
                 {/* Live Batch Plan Summary & Primary Export Button */}
-                <div className="p-3 rounded-[4px] bg-[#001e36]/60 border border-[#31a8ff]/40 space-y-2.5">
+                <div className="p-3 rounded-md bg-[#001e36]/60 border border-[#31a8ff]/40 space-y-2.5">
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div>
                       <div className="text-[10px] text-[var(--studio-ink-muted)]">Selected Files</div>
@@ -2051,7 +2051,7 @@ export function AlbumBatchStudioModal({
                     data-testid="album-start-export-btn"
                     disabled={isExporting || selectedCount === 0}
                     onClick={() => void handleRunMultiFileExport()}
-                    className="w-full py-2.5 px-3 rounded-[4px] bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-[12px] flex items-center justify-center gap-2 transition-colors"
+                    className="w-full py-2.5 px-3 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-[12px] flex items-center justify-center gap-2 transition-colors"
                   >
                     {isExporting ? (
                       <>

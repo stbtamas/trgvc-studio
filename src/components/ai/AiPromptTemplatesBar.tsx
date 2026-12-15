@@ -43,7 +43,7 @@ export function AiPromptTemplatesBar({
               onClick={() =>
                 onUpdatePrompt(enhanceStudioPrompt(currentPrompt, mod.id, category))
               }
-              className={`px-2.5 py-1 rounded-[4px] text-[11px] font-medium border transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 alreadyApplied
                   ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                   : 'bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'

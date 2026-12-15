@@ -107,7 +107,7 @@ export function WindowsInstallerModal({
       <div className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-xl bg-[#10131b] border border-[rgba(234,241,255,0.14)] shadow-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[rgba(234,241,255,0.11)] bg-[#0b0d13] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
-            <Monitor className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
+            <Monitor className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
             <h2 id="windows-installer-title" className="text-sm font-semibold text-[#f5f5f8]">
               Native Windows App Setup ({activeFilename})
             </h2>
@@ -155,7 +155,7 @@ export function WindowsInstallerModal({
                   onClick={() => void desktopBridge.openAppFolder('install')}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#0b0d13] hover:bg-[#141925] border border-white/12 text-[11px] text-[#f5f5f8] transition-colors"
                 >
-                  <FolderOpen className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                  <FolderOpen className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                   Open Install Folder
                 </button>
               </div>
@@ -165,23 +165,23 @@ export function WindowsInstallerModal({
           <p className="leading-relaxed text-[#f5f5f8]/90">
             Install <strong className="text-[#f5f5f8]">TRGVC Studio.exe</strong> as a
             standalone native Windows 10/11 (64-bit) desktop application —{' '}
-            <strong className="text-[#00d8ff]">not a web browser app</strong>. Runs in its own
+            <strong className="text-[var(--studio-accent-strong)]">not a web browser app</strong>. Runs in its own
             dedicated native window with GPU acceleration, embedded studio backend, and zero Edge or
             Chrome dependency.
           </p>
 
           <div
             data-testid="windows-installer-steps-card"
-            className="rounded-lg bg-[#07090e] border border-[#00d8ff]/25 p-3.5 space-y-2.5"
+            className="rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-accent)]/25 p-3.5 space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
-                <Zap className="w-3.5 h-3.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
+                <Zap className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
                 <span>2-Step Native Windows Install</span>
               </div>
               <span
                 data-testid="installer-pkg-meta"
-                className="font-mono text-[10px] uppercase tracking-wider text-[#00d8ff]/90"
+                className="font-mono text-[10px] uppercase tracking-wider text-[var(--studio-accent-strong)]/90"
               >
                 Native x64{pkgInfo ? ` · ${formatPackageSize(pkgInfo.estimatedBytes)}` : ''}
               </span>
@@ -192,7 +192,7 @@ export function WindowsInstallerModal({
               </li>
               <li>
                 Double-click{' '}
-                <code className="font-mono text-[#00d8ff]">{activeFilename}</code> (if Windows
+                <code className="font-mono text-[var(--studio-accent-strong)]">{activeFilename}</code> (if Windows
                 SmartScreen prompts, click <em>More info &rarr; Run anyway</em>). Choose your
                 install folder, optionally paste your Gemini API key, and click{' '}
                 <strong className="text-[#f5f5f8]">Install TRGVC Studio</strong>.
@@ -202,7 +202,7 @@ export function WindowsInstallerModal({
 
           <div
             data-testid="windows-api-key-guide-card"
-            className="rounded-lg bg-[#07090e] border border-emerald-400/25 p-3.5 space-y-2"
+            className="rounded-lg bg-[var(--studio-bg)] border border-emerald-400/25 p-3.5 space-y-2"
           >
             <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
               <KeyRound className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
@@ -224,7 +224,7 @@ export function WindowsInstallerModal({
                   <strong className="text-[#f5f5f8]">After install:</strong> Click{' '}
                   <strong className="text-[#f5f5f8]">API Key</strong> in the native window title bar
                   or open{' '}
-                  <code className="font-mono text-[#00d8ff]">
+                  <code className="font-mono text-[var(--studio-accent-strong)]">
                     Start Menu &rarr; TRGVC Studio &rarr; Configure Gemini API Key
                   </code>{' '}
                   anytime.
@@ -253,7 +253,7 @@ export function WindowsInstallerModal({
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <ShieldCheck className="w-3.5 h-3.5 mt-0.5 text-[#00d8ff] shrink-0" aria-hidden="true" />
+              <ShieldCheck className="w-3.5 h-3.5 mt-0.5 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
               <span>
                 <strong className="text-[#f5f5f8]">Seamless In-Place Updates:</strong> Future
                 updates install silently with one click (<em>Update &amp; Restart</em>) — no
@@ -266,12 +266,12 @@ export function WindowsInstallerModal({
 
           <div
             data-testid="windows-auto-update-card"
-            className="rounded-lg bg-[#07090e] border border-[rgba(234,241,255,0.12)] p-3 space-y-2"
+            className="rounded-lg bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.12)] p-3 space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[#f5f5f8] font-medium">
                 <RefreshCw
-                  className={`w-3.5 h-3.5 text-[#00d8ff] shrink-0 ${
+                  className={`w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0 ${
                     isCheckingUpdate ? 'animate-spin' : ''
                   }`}
                   aria-hidden="true"
@@ -303,7 +303,7 @@ export function WindowsInstallerModal({
                     type="button"
                     onClick={onApplySwUpdate}
                     data-testid="apply-sw-update-btn"
-                    className="px-3 py-1.5 rounded bg-[#00d8ff] hover:bg-[#82e5ff] text-[11px] font-bold text-[#07141d] transition-colors"
+                    className="px-3 py-1.5 rounded bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[11px] font-bold text-white transition-colors"
                   >
                     Reload to Apply Update
                   </button>
@@ -312,7 +312,7 @@ export function WindowsInstallerModal({
                   <a
                     href={activeDownloadPath}
                     download={activeFilename}
-                    className="px-3 py-1.5 rounded bg-[#181e2c] hover:bg-[#222a3d] border border-[#00d8ff]/40 text-[11px] font-medium text-[#00d8ff] transition-colors"
+                    className="px-3 py-1.5 rounded bg-[#181e2c] hover:bg-[#222a3d] border border-[var(--studio-accent)]/40 text-[11px] font-medium text-[var(--studio-accent-strong)] transition-colors"
                   >
                     Download v{serverUpdate.latestVersion} {activeFilename}
                   </a>
@@ -345,7 +345,7 @@ export function WindowsInstallerModal({
               download={activeFilename}
               data-testid="download-windows-exe-link"
               onClick={() => setDownloadStarted(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] rounded-lg transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Download {activeFilename}</span>

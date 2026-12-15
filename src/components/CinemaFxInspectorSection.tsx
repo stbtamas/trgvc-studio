@@ -50,7 +50,7 @@ export function CinemaFxInspectorSection({
             <label htmlFor="cinema-vignette-slider" className="text-[#cbd3e3]">
               Cinema Vignette
             </label>
-            <span className="font-mono tabular-nums text-[#00d8ff]">
+            <span className="font-mono tabular-nums text-[var(--studio-accent-strong)]">
               {Math.round(fx.vignette * 100)}%
             </span>
           </div>
@@ -63,7 +63,7 @@ export function CinemaFxInspectorSection({
             step={0.05}
             value={fx.vignette}
             onChange={(e) => patch({ vignette: Number(e.target.value) })}
-            className="w-full accent-[#00d8ff]"
+            className="w-full accent-[var(--studio-accent)]"
           />
         </div>
 
@@ -72,7 +72,7 @@ export function CinemaFxInspectorSection({
             <label htmlFor="cinema-particles-slider" className="text-[#cbd3e3]">
               Ambient Starfield &amp; Dust
             </label>
-            <span className="font-mono tabular-nums text-[#00d8ff]">
+            <span className="font-mono tabular-nums text-[var(--studio-accent-strong)]">
               {Math.round(fx.ambientParticles * 100)}%
             </span>
           </div>
@@ -85,7 +85,7 @@ export function CinemaFxInspectorSection({
             step={0.05}
             value={fx.ambientParticles}
             onChange={(e) => patch({ ambientParticles: Number(e.target.value) })}
-            className="w-full accent-[#00d8ff]"
+            className="w-full accent-[var(--studio-accent)]"
           />
         </div>
 
@@ -108,7 +108,7 @@ export function CinemaFxInspectorSection({
               step={0.03}
               value={fx.filmGrain}
               onChange={(e) => patch({ filmGrain: Number(e.target.value) })}
-              className="w-full accent-[#00d8ff]"
+              className="w-full accent-[var(--studio-accent)]"
             />
           </div>
 
@@ -130,7 +130,7 @@ export function CinemaFxInspectorSection({
               step={0.05}
               value={fx.scanlines}
               onChange={(e) => patch({ scanlines: Number(e.target.value) })}
-              className="w-full accent-[#00d8ff]"
+              className="w-full accent-[var(--studio-accent)]"
             />
           </div>
         </div>
@@ -143,7 +143,7 @@ export function CinemaFxInspectorSection({
             <label htmlFor="cinema-zoom-slider" className="text-[#cbd3e3]">
               Beat Zoom
             </label>
-            <span className="font-mono tabular-nums text-[#00d8ff]">
+            <span className="font-mono tabular-nums text-[var(--studio-accent-strong)]">
               {Math.round(fx.beatCameraZoom * 100)}%
             </span>
           </div>
@@ -156,7 +156,7 @@ export function CinemaFxInspectorSection({
             step={0.05}
             value={fx.beatCameraZoom}
             onChange={(e) => patch({ beatCameraZoom: Number(e.target.value) })}
-            className="w-full accent-[#00d8ff]"
+            className="w-full accent-[var(--studio-accent)]"
           />
         </div>
 
@@ -196,8 +196,8 @@ export function CinemaFxInspectorSection({
               onClick={() => patch({ mirrorMode: opt.id })}
               className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 fx.mirrorMode === opt.id
-                  ? 'bg-[#00d8ff]/14 text-[#00d8ff] border-[#00d8ff]/45'
-                  : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+                  ? 'bg-[var(--studio-accent)]/14 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/45'
+                  : 'bg-[var(--studio-bg)] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
               }`}
             >
               {opt.label}
@@ -226,7 +226,7 @@ export function CinemaFxInspectorSection({
             step={5}
             value={fx.hueShiftDeg}
             onChange={(e) => patch({ hueShiftDeg: Number(e.target.value) })}
-            className="w-full accent-[#00d8ff]"
+            className="w-full accent-[var(--studio-accent)]"
           />
         </div>
 
@@ -246,7 +246,7 @@ export function CinemaFxInspectorSection({
             step={5}
             value={fx.saturationPct}
             onChange={(e) => patch({ saturationPct: Number(e.target.value) })}
-            className="w-full accent-[#00d8ff]"
+            className="w-full accent-[var(--studio-accent)]"
           />
         </div>
       </div>
@@ -264,8 +264,8 @@ export function CinemaFxInspectorSection({
               onClick={() => patch({ letterbox: opt.id })}
               className={`px-2 py-1 rounded text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 fx.letterbox === opt.id
-                  ? 'bg-[#00d8ff]/14 text-[#00d8ff] border-[#00d8ff]/45'
-                  : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+                  ? 'bg-[var(--studio-accent)]/14 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/45'
+                  : 'bg-[var(--studio-bg)] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
               }`}
             >
               {opt.label}
@@ -292,7 +292,7 @@ export function CinemaFxInspectorSection({
           value={fx.watermarkText}
           onChange={(e) => patch({ watermarkText: sanitizeWatermarkText(e.target.value) })}
           placeholder="e.g. @TRGVC · STUDIO"
-          className="w-full px-2.5 py-1.5 rounded bg-[#07090e] border border-[rgba(234,241,255,0.12)] text-xs text-[#f5f5f8] placeholder-[#687185] focus:outline-none focus:border-[#00d8ff]"
+          className="w-full px-2.5 py-1.5 rounded bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.12)] text-xs text-[#f5f5f8] placeholder-[#687185] focus:outline-none focus:border-[var(--studio-accent)]"
         />
         {fx.watermarkText.length > 0 && (
           <div className="space-y-2">
@@ -304,7 +304,7 @@ export function CinemaFxInspectorSection({
               step={0.05}
               value={fx.watermarkOpacity}
               onChange={(e) => patch({ watermarkOpacity: Number(e.target.value) })}
-              className="w-full accent-[#00d8ff]"
+              className="w-full accent-[var(--studio-accent)]"
             />
             <div className="grid grid-cols-4 gap-1">
               {WATERMARK_POSITIONS.map((pos) => (
@@ -315,8 +315,8 @@ export function CinemaFxInspectorSection({
                   onClick={() => patch({ watermarkPosition: pos.id })}
                   className={`px-1.5 py-1 rounded text-[10px] font-mono border transition-colors ${
                     fx.watermarkPosition === pos.id
-                      ? 'bg-[#00d8ff]/14 text-[#00d8ff] border-[#00d8ff]/45'
-                      : 'bg-[#07090e] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
+                      ? 'bg-[var(--studio-accent)]/14 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/45'
+                      : 'bg-[var(--studio-bg)] text-[#a0a5b4] border-[rgba(234,241,255,0.1)] hover:text-[#f5f5f8]'
                   }`}
                 >
                   {pos.label}

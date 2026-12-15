@@ -1,47 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
-  Check,
-  CheckSquare,
   Clapperboard,
-  Clock,
   Copy,
   Download,
   Droplets,
   FastForward,
   Film,
-  Flag,
   FlipHorizontal2,
   FlipVertical2,
-  FolderOpen,
-  Frame,
   Layers,
   Loader2,
-  Magnet,
-  MousePointer2,
   Move,
   Pause,
-  Pin,
   Play,
-  Plus,
   Repeat,
   Rewind,
   RotateCcw,
   RotateCw,
   Scissors,
-  Search,
   SkipBack,
   SkipForward,
-  Sliders,
-  Sparkles,
   Trash2,
-  Type,
   Upload,
   Volume2,
   VolumeX,
-  Wand2,
-  Waves,
-  X,
 } from 'lucide-react';
 import { PanelResizeHandle } from './PanelResizeHandle';
 import { StudioModuleIcon } from './StudioModuleIcon';
@@ -118,16 +101,12 @@ import {
   DEFAULT_VIDEO_PREVIEW_PERF,
   executeVideoUltra500Feature,
   filterVideoUltra500Features,
-  VIDEO_ULTRA_500_CATEGORIES,
-  VIDEO_ULTRA_500_FEATURES,
   type VideoPreviewPerfConfig,
   type VideoUltra500Category,
 } from '../utils/videoEditorUltra500';
 import {
   executeVideoMaster500Feature,
   filterVideoMaster500Features,
-  VIDEO_MASTER_500_CATEGORIES,
-  VIDEO_MASTER_500_FEATURES,
   type VideoMaster500Category,
 } from '../utils/videoEditorMaster500';
 import {
@@ -212,7 +191,6 @@ import {
   findStudioTransition,
   renderCanvasTransitionFrame,
   resolveActiveTransitionAtTime,
-  type TransitionEdgeKind,
 } from '../utils/videoTransitionsEngine';
 import { VideoTimelinePro } from './VideoTimelinePro';
 import {
@@ -5525,12 +5503,6 @@ export function VideoEditorModal({
   const activeColorName =
     VIDEO_COLOR_GRADE_PRESETS.find((p) => p.id === grade.presetId)?.name ?? 'Custom Grade';
   const activeVfxIds = selectedClip ? getClipActiveVfxIds(selectedClip) : sequenceVfxIds;
-  const activeVfxName =
-    activeVfxIds.length === 0
-      ? 'Clean'
-      : activeVfxIds.length === 1
-        ? VIDEO_VFX_PRESETS.find((v) => v.id === activeVfxIds[0])?.name ?? '1 FX'
-        : `${activeVfxIds.length} Stacked FX`;
 
   const toggleActiveVfxId = (vfxId: string) => {
     if (selectedClip) {
@@ -5775,7 +5747,7 @@ export function VideoEditorModal({
             className="lg:col-start-1 lg:row-start-1 lg:justify-self-start lg:ml-[calc(var(--ve-top-left-px)+7px)] lg:w-[calc(100%-var(--ve-top-left-px)-7px)] lg:h-full min-h-0 min-w-0 flex flex-col border border-[#2f2f2f] bg-[#1d1d1d] overflow-hidden"
           >
             {/* Program Monitor Panel Tab Bar */}
-            <div className="h-8 px-2.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 text-[10.5px] shrink-0">
+            <div className="h-8 px-2.5 border-b border-[#2f2f2f] bg-[var(--studio-panel)] flex items-center justify-between gap-2 text-[10.5px] shrink-0">
               <div className="flex items-center gap-2 min-w-0 h-full">
                 <span className="inline-flex items-center h-full px-2 border-t-2 border-t-[#2d8ceb] bg-[#1d1d1d] text-[#e4e4e4] font-semibold whitespace-nowrap">
                   Program: {studioTrackTitle || 'Sequence 01'}
@@ -5809,10 +5781,10 @@ export function VideoEditorModal({
                     });
                   }}
                   title="Freely move & resize video directly on the Program Monitor"
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border font-semibold ${
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-semibold ${
                     monitorTransformEnabled
-                      ? 'bg-[#2680eb]/25 border-[#2680eb] text-[#66b8ff]'
-                      : 'bg-[#161616] border-[#383838] hover:border-[#2680eb] text-[#cccccc]'
+                      ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)] text-[#66b8ff]'
+                      : 'bg-[var(--studio-bg)] border-[#383838] hover:border-[var(--studio-accent)] text-[#cccccc]'
                   }`}
                 >
                   <Move className="w-3 h-3" />
@@ -5830,10 +5802,10 @@ export function VideoEditorModal({
                     });
                   }}
                   title="Toggle A/B Split-Screen Color Compare"
-                  className={`px-1.5 py-0.5 rounded-[2px] border font-semibold ${
+                  className={`px-1.5 py-0.5 rounded border font-semibold ${
                     compareSplitActive
-                      ? 'bg-[#2680eb]/25 border-[#2680eb] text-[#4da6ff]'
-                      : 'bg-[#161616] border-[#383838] hover:border-[#2680eb] text-[#cccccc]'
+                      ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)] text-[#4da6ff]'
+                      : 'bg-[var(--studio-bg)] border-[#383838] hover:border-[var(--studio-accent)] text-[#cccccc]'
                   }`}
                 >
                   A/B
@@ -5856,10 +5828,10 @@ export function VideoEditorModal({
                     );
                   }}
                   title="Global FX Mute — Bypass Color & VFX (Shift+E)"
-                  className={`px-1.5 py-0.5 rounded-[2px] border font-semibold italic ${
+                  className={`px-1.5 py-0.5 rounded border font-semibold italic ${
                     perfConfig.bypassColorPreview || perfConfig.bypassVfxPreview
                       ? 'bg-amber-500/20 border-amber-400/70 text-amber-300'
-                      : 'bg-[#161616] border-[#383838] hover:border-[#2680eb] text-[#4da6ff]'
+                      : 'bg-[var(--studio-bg)] border-[#383838] hover:border-[var(--studio-accent)] text-[#4da6ff]'
                   }`}
                 >
                   fx
@@ -5872,7 +5844,7 @@ export function VideoEditorModal({
                     const val = e.target.value;
                     setMonitorZoom(val === 'fit' ? 'fit' : (Number(val) as MonitorZoomPreset));
                   }}
-                  className="px-1.5 py-0.5 rounded-[2px] bg-[#161616] border border-[#383838] hover:border-[#2680eb] text-[#cccccc] text-[10px] font-mono"
+                  className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] border border-[#383838] hover:border-[var(--studio-accent)] text-[#cccccc] text-[10px] font-mono"
                 >
                   {MONITOR_ZOOM_PRESETS.map((z) => (
                     <option key={String(z.id)} value={String(z.id)}>
@@ -5897,10 +5869,10 @@ export function VideoEditorModal({
                     );
                   }}
                   title="Playback Resolution (Full / 1/2 / 1/4 Proxy Buffer Optimization)"
-                  className={`px-1.5 py-0.5 rounded-[2px] border ${
+                  className={`px-1.5 py-0.5 rounded border ${
                     perfConfig.previewScale < 1
-                      ? 'bg-[#2680eb]/20 border-[#2680eb] text-[#4da6ff]'
-                      : 'bg-[#161616] border-[#383838] hover:border-[#2680eb] text-[#cccccc]'
+                      ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[#4da6ff]'
+                      : 'bg-[var(--studio-bg)] border-[#383838] hover:border-[var(--studio-accent)] text-[#cccccc]'
                   }`}
                 >
                   {perfConfig.previewScale === 1 ? 'Full' : perfConfig.previewScale === 0.5 ? '1/2' : '1/4'}
@@ -6336,7 +6308,7 @@ export function VideoEditorModal({
                             )}
                             {cinemaFrameOverlay.guide === 'social-9x16' && (
                               <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[31.6%] border-x border-dashed border-[#31a8ff]/85 bg-[#31a8ff]/[0.04]">
-                                <span className="absolute top-1.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-[2px] bg-black/75 text-[8.5px] font-mono text-[#7bc4ff] whitespace-nowrap">
+                                <span className="absolute top-1.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-black/75 text-[8.5px] font-mono text-[#7bc4ff] whitespace-nowrap">
                                   9:16 REELS SAFE
                                 </span>
                               </div>
@@ -6350,7 +6322,7 @@ export function VideoEditorModal({
                             <div
                               data-testid="monitor-cinema-watermark"
                               style={{ opacity: cinemaFrameOverlay.watermarkOpacityPct / 100 }}
-                              className={`absolute z-20 pointer-events-none px-2 py-0.5 rounded-[3px] bg-black/50 border border-white/15 text-[10px] font-semibold tracking-[0.14em] uppercase text-white shadow-sm ${
+                              className={`absolute z-20 pointer-events-none px-2 py-0.5 rounded-md bg-black/50 border border-white/15 text-[10px] font-semibold tracking-[0.14em] uppercase text-white shadow-sm ${
                                 cinemaFrameOverlay.watermarkCorner === 'top-left'
                                   ? compareSplitActive
                                     ? 'top-9 left-3'
@@ -6386,10 +6358,10 @@ export function VideoEditorModal({
                                 ⇆
                               </div>
                             </div>
-                            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-[2px] bg-black/75 border border-white/15 text-[9.5px] font-mono uppercase tracking-wider text-white/85">
+                            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/75 border border-white/15 text-[9.5px] font-mono uppercase tracking-wider text-white/85">
                               Original {compareSplitPct}%
                             </span>
-                            <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-[2px] bg-[#2680eb]/85 border border-[#4da6ff]/50 text-[9.5px] font-mono uppercase tracking-wider text-white">
+                            <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-[var(--studio-accent)]/85 border border-[#4da6ff]/50 text-[9.5px] font-mono uppercase tracking-wider text-white">
                               Graded
                             </span>
                             <input
@@ -6415,11 +6387,11 @@ export function VideoEditorModal({
                             <span
                               className={
                                 captionStyle === 'broadcast-box'
-                                  ? 'px-3 py-1 rounded-[3px] bg-black/80 text-white text-[13px] font-medium text-center leading-snug max-w-[90%] shadow'
+                                  ? 'px-3 py-1 rounded-md bg-black/80 text-white text-[13px] font-medium text-center leading-snug max-w-[90%] shadow'
                                   : captionStyle === 'social-pop'
-                                    ? 'px-3 py-1 rounded-[4px] bg-amber-400 text-[#0c0d10] text-[14px] font-extrabold uppercase tracking-wide text-center leading-snug max-w-[90%] shadow-md'
+                                    ? 'px-3 py-1 rounded-md bg-amber-400 text-[#0c0d10] text-[14px] font-extrabold uppercase tracking-wide text-center leading-snug max-w-[90%] shadow-md'
                                     : captionStyle === 'minimal-lower'
-                                      ? 'px-2.5 py-0.5 text-white/95 text-[12px] tracking-wide bg-black/45 rounded-[2px] text-center max-w-[90%]'
+                                      ? 'px-2.5 py-0.5 text-white/95 text-[12px] tracking-wide bg-black/45 rounded text-center max-w-[90%]'
                                       : 'px-2 py-0.5 text-white text-[14px] font-bold text-center leading-snug max-w-[90%] [text-shadow:0_1px_3px_rgba(0,0,0,0.95),0_0_8px_rgba(0,0,0,0.9)]'
                               }
                             >
@@ -6447,7 +6419,7 @@ export function VideoEditorModal({
                                 type="button"
                                 data-testid="video-monitor-import-btn"
                                 onClick={() => fileInputRef.current?.click()}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[#2d8ceb] hover:bg-[#3a98f5] text-white text-[11.5px] font-semibold transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#2d8ceb] hover:bg-[#3a98f5] text-white text-[11.5px] font-semibold transition-colors"
                               >
                                 <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Import Video / Media</span>
@@ -6456,7 +6428,7 @@ export function VideoEditorModal({
                                 type="button"
                                 data-testid="video-monitor-load-demo-btn"
                                 onClick={handleLoadMultiClipStarterPack}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#22252d] hover:bg-[#2c303a] border border-[#3a3f4b] text-[#e4e8f0] text-[11.5px] font-medium transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#22252d] hover:bg-[#2c303a] border border-[#3a3f4b] text-[#e4e8f0] text-[11.5px] font-medium transition-colors"
                               >
                                 <Clapperboard className="w-3.5 h-3.5 text-[#4da6ff]" aria-hidden="true" />
                                 <span>Load Demo Sequence</span>
@@ -6471,7 +6443,7 @@ export function VideoEditorModal({
                 {statusMessage && (
                   <div
                     role="status"
-                    className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-[3px] bg-[#161b24]/95 border border-[#2d8ceb]/55 text-[10.5px] text-[#e4e4e4] shadow-lg max-w-[92%] truncate"
+                    className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-md bg-[#161b24]/95 border border-[#2d8ceb]/55 text-[10.5px] text-[#e4e4e4] shadow-lg max-w-[92%] truncate"
                   >
                     {statusMessage}
                   </div>
@@ -6482,7 +6454,7 @@ export function VideoEditorModal({
               <div
                 aria-label="Master Stereo Audio Level Meter"
                 data-testid="premiere-audio-vu-meter"
-                className="w-8 shrink-0 bg-[#161616] border-l border-[#2f2f2f] py-2 px-1 flex flex-col items-center justify-between select-none"
+                className="w-8 shrink-0 bg-[var(--studio-bg)] border-l border-[#2f2f2f] py-2 px-1 flex flex-col items-center justify-between select-none"
               >
                 <span className="text-[8.5px] font-mono text-[#767676]">dB</span>
                 <div className="flex-1 w-full my-1 flex items-end justify-center gap-[3px]">
@@ -6519,7 +6491,7 @@ export function VideoEditorModal({
             </div>
 
             {/* Authentic Premiere Pro CC Program Transport Bar */}
-            <div className="h-9 px-3 border-t border-[#2f2f2f] bg-[#232323] flex items-center justify-between gap-2 shrink-0">
+            <div className="h-9 px-3 border-t border-[#2f2f2f] bg-[var(--studio-panel)] flex items-center justify-between gap-2 shrink-0">
               {/* Left: Broadcast Blue Timecode (SMPTE / Frames / Seconds) */}
               <span
                 data-testid="video-editor-timecode"
@@ -6534,7 +6506,7 @@ export function VideoEditorModal({
                   type="button"
                   onClick={() => setInOut((prev) => ({ ...prev, inSec: Number(playheadSec.toFixed(2)) }))}
                   title="Mark In (I)"
-                  className="px-1.5 py-0.5 rounded-[2px] text-[11px] font-mono text-[#a3a3a3] hover:text-white hover:bg-[#323232]"
+                  className="px-1.5 py-0.5 rounded text-[11px] font-mono text-[#a3a3a3] hover:text-white hover:bg-[#323232]"
                 >
                   {'{'}
                 </button>
@@ -6542,7 +6514,7 @@ export function VideoEditorModal({
                   type="button"
                   onClick={() => setInOut((prev) => ({ ...prev, outSec: Number(playheadSec.toFixed(2)) }))}
                   title="Mark Out (O)"
-                  className="px-1.5 py-0.5 rounded-[2px] text-[11px] font-mono text-[#a3a3a3] hover:text-white hover:bg-[#323232]"
+                  className="px-1.5 py-0.5 rounded text-[11px] font-mono text-[#a3a3a3] hover:text-white hover:bg-[#323232]"
                 >
                   {'}'}
                 </button>
@@ -6550,7 +6522,7 @@ export function VideoEditorModal({
                   type="button"
                   onClick={() => setPlayheadSec(inOut.inSec ?? 0)}
                   title="Go to In Point (Home)"
-                  className="px-1 py-0.5 rounded-[2px] text-[10px] font-mono text-[#8e8e8e] hover:text-white hover:bg-[#323232]"
+                  className="px-1 py-0.5 rounded text-[10px] font-mono text-[#8e8e8e] hover:text-white hover:bg-[#323232]"
                 >
                   |&lt;
                 </button>
@@ -6558,7 +6530,7 @@ export function VideoEditorModal({
                   type="button"
                   onClick={() => setPlayheadSec(inOut.outSec ?? totalDurationSec)}
                   title="Go to Out Point (End)"
-                  className="px-1 py-0.5 rounded-[2px] text-[10px] font-mono text-[#8e8e8e] hover:text-white hover:bg-[#323232]"
+                  className="px-1 py-0.5 rounded text-[10px] font-mono text-[#8e8e8e] hover:text-white hover:bg-[#323232]"
                 >
                   &gt;|
                 </button>
@@ -6574,7 +6546,7 @@ export function VideoEditorModal({
                   }}
                   aria-label="Shuttle reverse (J)"
                   title="Shuttle Reverse (J: -1x / -2x / -4x / -8x)"
-                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
+                  className="p-1.5 rounded text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
                 >
                   <Rewind className="w-3.5 h-3.5" />
                 </button>
@@ -6587,7 +6559,7 @@ export function VideoEditorModal({
                   }}
                   aria-label="Step back one frame"
                   title="Step Back 1 Frame (,)"
-                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
+                  className="p-1.5 rounded text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
                 >
                   <SkipBack className="w-3.5 h-3.5" />
                 </button>
@@ -6602,7 +6574,7 @@ export function VideoEditorModal({
                     })
                   }
                   aria-label={isPlaying ? 'Pause video preview' : 'Play video preview'}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[#2680eb] hover:bg-[#3b91f5] text-white text-[11px] font-semibold whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--studio-accent)] hover:bg-[#3b91f5] text-white text-[11px] font-semibold whitespace-nowrap"
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{isPlaying ? 'Pause' : 'Play'}</span>
@@ -6616,7 +6588,7 @@ export function VideoEditorModal({
                   }}
                   aria-label="Step forward one frame"
                   title="Step Forward 1 Frame (.)"
-                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
+                  className="p-1.5 rounded text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
                 >
                   <SkipForward className="w-3.5 h-3.5" />
                 </button>
@@ -6632,17 +6604,17 @@ export function VideoEditorModal({
                   }}
                   aria-label="Shuttle forward (L)"
                   title="Shuttle Forward (L: +1x / +2x / +4x / +8x)"
-                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
+                  className="p-1.5 rounded text-[#b8b8b8] hover:text-white hover:bg-[#323232]"
                 >
                   <FastForward className="w-3.5 h-3.5" />
                 </button>
                 <span
                   data-testid="video-shuttle-badge"
                   title="Broadcast J-K-L Shuttle Speed"
-                  className={`px-1.5 py-0.5 rounded-[2px] font-mono tabular-nums text-[10px] border ${
+                  className={`px-1.5 py-0.5 rounded font-mono tabular-nums text-[10px] border ${
                     shuttleRate !== 0
-                      ? 'bg-[#2680eb]/20 border-[#2680eb] text-[#4da6ff] font-semibold'
-                      : 'bg-[#181818] border-[#333333] text-[#888888]'
+                      ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[#4da6ff] font-semibold'
+                      : 'bg-[var(--studio-bg)] border-[#333333] text-[#888888]'
                   }`}
                 >
                   {shuttleRate === 0 ? 'J·K·L' : formatShuttleBadge(shuttleRate)}
@@ -6654,7 +6626,7 @@ export function VideoEditorModal({
                     setPerfConfig((p) => ({ ...p, autoLoopPreview: !p.autoLoopPreview }))
                   }
                   title="Loop Playback"
-                  className={`p-1.5 rounded-[2px] ${
+                  className={`p-1.5 rounded ${
                     perfConfig.autoLoopPreview
                       ? 'bg-[#233245] text-[#4da6ff]'
                       : 'text-[#8e8e8e] hover:text-white hover:bg-[#323232]'
@@ -6667,7 +6639,7 @@ export function VideoEditorModal({
                   onClick={() => runNleAction('nle-mute-toggle')}
                   title={selectedClip?.muted ? 'Unmute Clip Audio' : 'Mute Clip Audio'}
                   aria-label={selectedClip?.muted ? 'Unmute Clip Audio' : 'Mute Clip Audio'}
-                  className={`p-1.5 rounded-[2px] ${
+                  className={`p-1.5 rounded ${
                     selectedClip?.muted
                       ? 'bg-amber-500/20 text-amber-300'
                       : 'text-[#8e8e8e] hover:text-white hover:bg-[#323232]'
@@ -6709,7 +6681,7 @@ export function VideoEditorModal({
                   }}
                   title="Export Frame to Photo Studio (Camera Frame Grab)"
                   aria-label="Export Frame"
-                  className="p-1.5 rounded-[2px] text-[#b8b8b8] hover:text-[#4da6ff] hover:bg-[#323232]"
+                  className="p-1.5 rounded text-[#b8b8b8] hover:text-[#4da6ff] hover:bg-[#323232]"
                 >
                   <Camera className="w-3.5 h-3.5" />
                 </button>
@@ -7770,7 +7742,7 @@ export function VideoEditorModal({
             {/* Docked Broadcast NLE Panel Tab Bar (Inspector | Source | Markers | History) */}
             <div
               data-testid="quadrant1-dock-tabs"
-              className="h-8 px-1.5 border-b border-[#2f2f2f] bg-[#232323] flex items-center gap-0.5 shrink-0"
+              className="h-8 px-1.5 border-b border-[#2f2f2f] bg-[var(--studio-panel)] flex items-center gap-0.5 shrink-0"
             >
               {(
                 [
@@ -7839,7 +7811,7 @@ export function VideoEditorModal({
                 <nav
                   aria-label="Video effects categories"
                   data-testid="video-effects-submenu"
-                  className="grid grid-cols-3 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   {(
                     [
@@ -7859,7 +7831,7 @@ export function VideoEditorModal({
                         data-testid={sub.testId}
                         aria-current={active ? 'page' : undefined}
                         onClick={() => setEffectsSubMenu(sub.id)}
-                        className={`py-1 px-1.5 rounded-[3px] text-[10.5px] font-medium whitespace-nowrap truncate ${
+                        className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium whitespace-nowrap truncate ${
                           active
                             ? 'bg-[var(--studio-accent)] text-white font-semibold'
                             : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/40'
@@ -7877,13 +7849,13 @@ export function VideoEditorModal({
                 <nav
                   aria-label="Editing workspace sections"
                   data-testid="video-edit-submenu"
-                  className="grid grid-cols-3 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   <button
                     type="button"
                     data-testid="video-edit-sub-clip"
                     onClick={() => setEditSubMenu('clip')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       editSubMenu === 'clip'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -7895,7 +7867,7 @@ export function VideoEditorModal({
                     type="button"
                     data-testid="video-edit-sub-smart"
                     onClick={() => setEditSubMenu('smart')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       editSubMenu === 'smart'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -7907,7 +7879,7 @@ export function VideoEditorModal({
                     type="button"
                     data-testid="video-edit-sub-speed"
                     onClick={() => setEditSubMenu('speed')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       editSubMenu === 'speed'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -7923,13 +7895,13 @@ export function VideoEditorModal({
                 <nav
                   aria-label="Audio workspace sections"
                   data-testid="video-audio-submenu"
-                  className="grid grid-cols-3 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   <button
                     type="button"
                     data-testid="video-audio-sub-mixer"
                     onClick={() => setAudioSubMenu('mixer')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       audioSubMenu === 'mixer'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -7941,7 +7913,7 @@ export function VideoEditorModal({
                     type="button"
                     data-testid="video-audio-sub-essential"
                     onClick={() => setAudioSubMenu('essential')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       audioSubMenu === 'essential'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -7953,7 +7925,7 @@ export function VideoEditorModal({
                     type="button"
                     data-testid="video-audio-sub-voice"
                     onClick={() => setAudioSubMenu('voice')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       audioSubMenu === 'voice'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -7969,13 +7941,13 @@ export function VideoEditorModal({
                 <nav
                   aria-label="Color workspace sections"
                   data-testid="video-color-submenu"
-                  className="grid grid-cols-3 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   <button
                     type="button"
                     data-testid="video-color-sub-grade"
                     onClick={() => setColorSubMenu('grade')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       colorSubMenu === 'grade'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -7987,7 +7959,7 @@ export function VideoEditorModal({
                     type="button"
                     data-testid="video-color-sub-curves"
                     onClick={() => setColorSubMenu('curves')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       colorSubMenu === 'curves'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -7999,7 +7971,7 @@ export function VideoEditorModal({
                     type="button"
                     data-testid="video-color-sub-luts"
                     onClick={() => setColorSubMenu('luts')}
-                    className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       colorSubMenu === 'luts'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -8015,13 +7987,13 @@ export function VideoEditorModal({
                 <nav
                   aria-label="Graphics workspace sections"
                   data-testid="video-graphics-submenu"
-                  className="grid grid-cols-2 gap-1 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   <button
                     type="button"
                     data-testid="video-graphics-sub-titles"
                     onClick={() => setGraphicsSubMenu('titles')}
-                    className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-2 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       graphicsSubMenu === 'titles'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -8033,7 +8005,7 @@ export function VideoEditorModal({
                     type="button"
                     data-testid="video-graphics-sub-frame"
                     onClick={() => setGraphicsSubMenu('frame')}
-                    className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`py-1 px-2 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                       graphicsSubMenu === 'frame'
                         ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold'
                         : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -8165,7 +8137,7 @@ export function VideoEditorModal({
               {activeTab === 'effects' && effectsSubMenu === 'vfx' && (
                 <section
                   data-testid="video-fx-lens-panel"
-                  className="space-y-2.5 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                  className="space-y-2.5 p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
@@ -8183,7 +8155,7 @@ export function VideoEditorModal({
                       aria-label="Filter video VFX category"
                       value={vfxCatFilter}
                       onChange={(e) => setVfxCatFilter(e.target.value)}
-                      className="px-1.5 py-0.5 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] shrink-0"
+                      className="px-1.5 py-0.5 text-[10.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] shrink-0"
                     >
                       <option value="all">All ({VIDEO_VFX_PRESETS.length})</option>
                       {Array.from(new Set(VIDEO_VFX_PRESETS.map((v) => v.category))).map((cat) => (
@@ -8197,7 +8169,7 @@ export function VideoEditorModal({
                   {/* After Effects Live Parameter Controls */}
                   <div
                     data-testid="video-ae-fx-controls"
-                    className="p-2 rounded-[3px] bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-2"
+                    className="p-2 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] space-y-2"
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
@@ -8282,7 +8254,7 @@ export function VideoEditorModal({
                             setEditSubMenu('clip');
                             showNotice('Added Gaussian Blur Portion on FX Track');
                           }}
-                          className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/55 text-[10px] font-semibold text-indigo-100"
+                          className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/55 text-[10px] font-semibold text-indigo-100"
                         >
                           <Droplets className="w-3 h-3 text-indigo-300" />
                           <span>+ Gauss (Portion)</span>
@@ -8309,7 +8281,7 @@ export function VideoEditorModal({
                             setEditSubMenu('clip');
                             showNotice('Added Full-Length Gaussian Blur on FX Track');
                           }}
-                          className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-indigo-500/15 hover:bg-indigo-500/30 border border-indigo-400/45 text-[10px] font-semibold text-indigo-200"
+                          className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-indigo-500/15 hover:bg-indigo-500/30 border border-indigo-400/45 text-[10px] font-semibold text-indigo-200"
                         >
                           <Droplets className="w-3 h-3 text-indigo-300" />
                           <span>+ Gauss (Full Length)</span>
@@ -8376,7 +8348,7 @@ export function VideoEditorModal({
                   {activeVfxIds.length > 0 && (
                     <div
                       data-testid="video-fx-active-stack"
-                      className="flex items-center flex-wrap gap-1 p-1.5 rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+                      className="flex items-center flex-wrap gap-1 p-1.5 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
                     >
                       <span className="text-[9.5px] font-mono text-[var(--studio-ink-muted)] mr-0.5">
                         Stacked ({activeVfxIds.length}){!selectedClip ? ' · Sequence Default' : ''}:
@@ -8392,7 +8364,7 @@ export function VideoEditorModal({
                               showNotice(`Removed FX: ${spec?.name ?? id}`);
                             }}
                             title="Click to remove this effect from the stack"
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[var(--studio-accent)]/20 border border-[var(--studio-accent)]/60 text-[9.5px] font-medium text-[var(--studio-ink)] hover:bg-red-500/20 hover:border-red-400/60"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--studio-accent)]/20 border border-[var(--studio-accent)]/60 text-[9.5px] font-medium text-[var(--studio-ink)] hover:bg-red-500/20 hover:border-red-400/60"
                           >
                             <span>{spec?.name ?? id}</span>
                             <span aria-hidden="true">×</span>
@@ -8405,7 +8377,7 @@ export function VideoEditorModal({
                           clearAllActiveVfx();
                           showNotice('Cleared all stacked Lens FX');
                         }}
-                        className="ml-auto px-1.5 py-0.5 rounded-[3px] text-[9.5px] font-mono text-[var(--studio-ink-muted)] hover:text-red-300"
+                        className="ml-auto px-1.5 py-0.5 rounded-md text-[9.5px] font-mono text-[var(--studio-ink-muted)] hover:text-red-300"
                       >
                         Clear All
                       </button>
@@ -8436,7 +8408,7 @@ export function VideoEditorModal({
                                   : `Stacked Lens FX: ${vfx.name}`
                             );
                           }}
-                          className={`px-2 py-1.5 rounded-[3px] border text-left ${
+                          className={`px-2 py-1.5 rounded-md border text-left ${
                             active
                               ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -8762,12 +8734,12 @@ export function VideoEditorModal({
               {activeTab === 'edit' && editSubMenu === 'clip' && selectedAudioClip && (
                 <section
                   data-testid="audio-layer-clip-inspector"
-                  className="space-y-2.5 p-2.5 rounded-[5px] bg-emerald-950/25 border border-emerald-500/45"
+                  className="space-y-2.5 p-2.5 rounded-lg bg-emerald-950/25 border border-emerald-500/45"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded-[2px] bg-emerald-500/25 border border-emerald-400/50 text-[9.5px] font-mono font-bold text-emerald-200 uppercase">
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/50 text-[9.5px] font-mono font-bold text-emerald-200 uppercase">
                           {selectedAudioClip.trackId}
                         </span>
                         <h3 className="text-[11px] font-semibold text-emerald-100 truncate">
@@ -8811,7 +8783,7 @@ export function VideoEditorModal({
                     );
                     return (
                       <div className="space-y-2">
-                        <div className="p-2 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                        <div className="p-2 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                           <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-emerald-300">
                             <span>Audio Piece Cut Bounds</span>
                             <span data-testid="audio-inspector-duration" className="tabular-nums text-emerald-200">
@@ -8886,7 +8858,7 @@ export function VideoEditorModal({
                                   showNotice(`Split "${selectedAudioClip.name}" at ${cutAt.toFixed(2)}s`);
                                 }
                               }}
-                              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-[10px] font-semibold text-emerald-100"
+                              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-[10px] font-semibold text-emerald-100"
                             >
                               <Scissors className="w-3 h-3" />
                               <span>Split</span>
@@ -8909,7 +8881,7 @@ export function VideoEditorModal({
                                   showNotice('Move playhead inside this audio clip to Cut Left (Q)');
                                 }
                               }}
-                              className="py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-ink)]"
+                              className="py-1 px-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-ink)]"
                             >
                               Cut L (Q)
                             </button>
@@ -8931,7 +8903,7 @@ export function VideoEditorModal({
                                   showNotice('Move playhead inside this audio clip to Cut Right (W)');
                                 }
                               }}
-                              className="py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-ink)]"
+                              className="py-1 px-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium text-[var(--studio-ink)]"
                             >
                               Cut R (W)
                             </button>
@@ -8939,7 +8911,7 @@ export function VideoEditorModal({
                         </div>
 
                         {/* Timeline Placement, Track, Gain & Fades */}
-                        <div className="p-2 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                        <div className="p-2 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                           <div className="grid grid-cols-2 gap-2">
                             <label className="block space-y-0.5">
                               <span className="text-[10px] text-[var(--studio-ink-muted)]">
@@ -8970,7 +8942,7 @@ export function VideoEditorModal({
                                     moveAudioClip(prev, selectedAudioClip.id, selectedAudioClip.startSec, nextTid)
                                   );
                                 }}
-                                className="w-full px-1.5 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                                className="w-full px-1.5 py-1 text-[10.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                               >
                                 {audioTracks.map((t) => (
                                   <option key={t.id} value={t.id}>
@@ -9015,7 +8987,7 @@ export function VideoEditorModal({
                                   )
                                 )
                               }
-                              className={`px-2 py-1 rounded-[3px] border text-[10px] font-semibold mt-3 ${
+                              className={`px-2 py-1 rounded-md border text-[10px] font-semibold mt-3 ${
                                 selectedAudioClip.muted
                                   ? 'bg-red-500/20 border-red-400/60 text-red-200'
                                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink)]'
@@ -9088,7 +9060,7 @@ export function VideoEditorModal({
                                   showNotice(`Duplicated "${selectedAudioClip.name}"`);
                                 }
                               }}
-                              className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium"
+                              className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium"
                             >
                               <Copy className="w-3 h-3" />
                               <span>Duplicate</span>
@@ -9107,7 +9079,7 @@ export function VideoEditorModal({
                                 setSelectedAudioIds([]);
                                 showNotice(`Deleted "${selectedAudioClip.name}"`);
                               }}
-                              className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-red-500/15 hover:bg-red-500/25 border border-red-400/45 text-[10.5px] font-medium text-red-200"
+                              className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-red-500/15 hover:bg-red-500/25 border border-red-400/45 text-[10.5px] font-medium text-red-200"
                             >
                               <Trash2 className="w-3 h-3" />
                               <span>Delete</span>
@@ -9123,11 +9095,11 @@ export function VideoEditorModal({
               {activeTab === 'edit' && editSubMenu === 'clip' && selectedOverlayClip && (
                 <section
                   data-testid="overlay-layer-clip-inspector"
-                  className="space-y-2.5 p-2.5 rounded-[5px] bg-purple-950/25 border border-purple-400/45"
+                  className="space-y-2.5 p-2.5 rounded-lg bg-purple-950/25 border border-purple-400/45"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="px-1.5 py-0.5 rounded-[2px] bg-purple-500/25 border border-purple-400/50 text-[9.5px] font-mono font-bold text-purple-200 uppercase">
+                      <span className="px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-[9.5px] font-mono font-bold text-purple-200 uppercase">
                         {selectedOverlayClip.trackId ?? 'V2'}
                       </span>
                       <h3 className="text-[11px] font-semibold text-purple-100 truncate">
@@ -9139,7 +9111,7 @@ export function VideoEditorModal({
                     </span>
                   </div>
 
-                  <div className="p-2 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                  <div className="p-2 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                     <div className="grid grid-cols-3 gap-1">
                       <button
                         type="button"
@@ -9164,7 +9136,7 @@ export function VideoEditorModal({
                             showNotice(`Split overlay "${selectedOverlayClip.name}" at ${cutAt.toFixed(2)}s`);
                           }
                         }}
-                        className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-purple-600/25 hover:bg-purple-600/40 border border-purple-400/50 text-[10px] font-semibold text-purple-100"
+                        className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md bg-purple-600/25 hover:bg-purple-600/40 border border-purple-400/50 text-[10px] font-semibold text-purple-100"
                       >
                         <Scissors className="w-3 h-3" />
                         <span>Split</span>
@@ -9186,7 +9158,7 @@ export function VideoEditorModal({
                             showNotice('Move playhead inside overlay to Cut Left (Q)');
                           }
                         }}
-                        className="py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
+                        className="py-1 px-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
                       >
                         Cut L (Q)
                       </button>
@@ -9207,7 +9179,7 @@ export function VideoEditorModal({
                             showNotice('Move playhead inside overlay to Cut Right (W)');
                           }
                         }}
-                        className="py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
+                        className="py-1 px-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
                       >
                         Cut R (W)
                       </button>
@@ -9326,7 +9298,7 @@ export function VideoEditorModal({
                             })
                           );
                         }}
-                        className="w-full px-1.5 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                        className="w-full px-1.5 py-1 text-[10.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                       >
                         <option value="free">Free Transform (Drag &amp; Resize on Monitor)</option>
                         <option value="pip-br">Picture-in-Picture (Bottom Right)</option>
@@ -9362,7 +9334,7 @@ export function VideoEditorModal({
                         );
                       };
                       return (
-                        <div className="p-2 rounded-[4px] bg-black/25 border border-purple-500/25 space-y-1.5">
+                        <div className="p-2 rounded-md bg-black/25 border border-purple-500/25 space-y-1.5">
                           <div className="flex items-center justify-between text-[9.5px] font-mono text-purple-200">
                             <span>FREE SIZE &amp; POSITION</span>
                             <span>
@@ -9472,7 +9444,7 @@ export function VideoEditorModal({
                             showNotice(`Duplicated overlay "${selectedOverlayClip.name}"`);
                           }
                         }}
-                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium"
+                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium"
                       >
                         <Copy className="w-3 h-3" />
                         <span>Duplicate</span>
@@ -9491,7 +9463,7 @@ export function VideoEditorModal({
                           setSelectedOverlayIds([]);
                           showNotice(`Deleted overlay "${selectedOverlayClip.name}"`);
                         }}
-                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-red-500/15 hover:bg-red-500/25 border border-red-400/45 text-[10.5px] font-medium text-red-200"
+                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-red-500/15 hover:bg-red-500/25 border border-red-400/45 text-[10.5px] font-medium text-red-200"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>Delete</span>
@@ -9504,11 +9476,11 @@ export function VideoEditorModal({
               {activeTab === 'edit' && editSubMenu === 'clip' && selectedTitleClip && (
                 <section
                   data-testid="title-layer-clip-inspector"
-                  className="space-y-2.5 p-2.5 rounded-[5px] bg-sky-950/25 border border-sky-400/45"
+                  className="space-y-2.5 p-2.5 rounded-lg bg-sky-950/25 border border-sky-400/45"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="px-1.5 py-0.5 rounded-[2px] bg-sky-500/25 border border-sky-400/50 text-[9.5px] font-mono font-bold text-sky-200 uppercase">
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/25 border border-sky-400/50 text-[9.5px] font-mono font-bold text-sky-200 uppercase">
                         T1
                       </span>
                       <h3 className="text-[11px] font-semibold text-sky-100 truncate">
@@ -9520,7 +9492,7 @@ export function VideoEditorModal({
                     </span>
                   </div>
 
-                  <div className="p-2 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+                  <div className="p-2 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
                     <div className="grid grid-cols-3 gap-1">
                       <button
                         type="button"
@@ -9545,7 +9517,7 @@ export function VideoEditorModal({
                             showNotice(`Split title "${selectedTitleClip.headline}" at ${cutAt.toFixed(2)}s`);
                           }
                         }}
-                        className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-sky-600/30 hover:bg-sky-600/45 border border-sky-400/60 text-[10px] font-semibold text-sky-100"
+                        className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md bg-sky-600/30 hover:bg-sky-600/45 border border-sky-400/60 text-[10px] font-semibold text-sky-100"
                       >
                         <Scissors className="w-3 h-3" />
                         <span>Split</span>
@@ -9567,7 +9539,7 @@ export function VideoEditorModal({
                             showNotice('Move playhead inside the title clip to Cut Left (Q)');
                           }
                         }}
-                        className="py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
+                        className="py-1 px-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
                       >
                         Cut L (Q)
                       </button>
@@ -9588,7 +9560,7 @@ export function VideoEditorModal({
                             showNotice('Move playhead inside the title clip to Cut Right (W)');
                           }
                         }}
-                        className="py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
+                        className="py-1 px-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
                       >
                         Cut R (W)
                       </button>
@@ -9608,7 +9580,7 @@ export function VideoEditorModal({
                             )
                           );
                         }}
-                        className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                        className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                       />
                     </label>
 
@@ -9625,7 +9597,7 @@ export function VideoEditorModal({
                             )
                           );
                         }}
-                        className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                        className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                       />
                     </label>
 
@@ -9684,7 +9656,7 @@ export function VideoEditorModal({
                               )
                             );
                           }}
-                          className="w-full px-1.5 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                          className="w-full px-1.5 py-1 text-[10.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                         >
                           <option value="lower-left">Lower Left</option>
                           <option value="lower-center">Lower Center</option>
@@ -9731,7 +9703,7 @@ export function VideoEditorModal({
                             showNotice(`Duplicated title "${selectedTitleClip.headline}"`);
                           }
                         }}
-                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium"
+                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium"
                       >
                         <Copy className="w-3 h-3" />
                         <span>Duplicate</span>
@@ -9746,7 +9718,7 @@ export function VideoEditorModal({
                           setSelectedTitleIds([]);
                           showNotice(`Deleted title "${selectedTitleClip.headline}"`);
                         }}
-                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-red-500/15 hover:bg-red-500/25 border border-red-400/45 text-[10.5px] font-medium text-red-200"
+                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-red-500/15 hover:bg-red-500/25 border border-red-400/45 text-[10.5px] font-medium text-red-200"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>Delete</span>
@@ -9760,11 +9732,11 @@ export function VideoEditorModal({
               {activeTab === 'edit' && editSubMenu === 'clip' && selectedGaussianBlur && (
                 <section
                   data-testid="gaussian-blur-inspector"
-                  className="space-y-2.5 p-2.5 rounded-[5px] bg-indigo-950/30 border border-indigo-400/55"
+                  className="space-y-2.5 p-2.5 rounded-lg bg-indigo-950/30 border border-indigo-400/55"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="px-1.5 py-0.5 rounded-[2px] bg-indigo-500/25 border border-indigo-400/50 text-[9.5px] font-mono font-bold text-indigo-200 uppercase">
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/50 text-[9.5px] font-mono font-bold text-indigo-200 uppercase">
                         FX · GAUSS
                       </span>
                       <h3 className="text-[11px] font-semibold text-indigo-100 truncate">
@@ -9833,7 +9805,7 @@ export function VideoEditorModal({
                             setGaussianBlurScope(prev, selectedGaussianBlur.id, 'full', Math.max(2, totalDurationSec), playheadSec)
                           );
                         }}
-                        className={`py-1 px-2 rounded-[3px] border text-[10px] font-semibold ${
+                        className={`py-1 px-2 rounded-md border text-[10px] font-semibold ${
                           selectedGaussianBlur.timeScope === 'full'
                             ? 'bg-indigo-500/35 border-indigo-300 text-white'
                             : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-white'
@@ -9851,7 +9823,7 @@ export function VideoEditorModal({
                             setGaussianBlurScope(prev, selectedGaussianBlur.id, 'portion', Math.max(2, totalDurationSec), playheadSec)
                           );
                         }}
-                        className={`py-1 px-2 rounded-[3px] border text-[10px] font-semibold ${
+                        className={`py-1 px-2 rounded-md border text-[10px] font-semibold ${
                           selectedGaussianBlur.timeScope === 'portion'
                             ? 'bg-indigo-500/35 border-indigo-300 text-white'
                             : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-white'
@@ -9931,7 +9903,7 @@ export function VideoEditorModal({
                               )
                             )
                           }
-                          className={`py-1 px-1.5 rounded-[3px] border text-[10px] font-semibold ${
+                          className={`py-1 px-1.5 rounded-md border text-[10px] font-semibold ${
                             selectedGaussianBlur.targetLayer === opt.id
                               ? 'bg-indigo-500/35 border-indigo-300 text-white'
                               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-white'
@@ -9958,7 +9930,7 @@ export function VideoEditorModal({
                             )
                           );
                         }}
-                        className="w-full px-1.5 py-1 text-[10px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                        className="w-full px-1.5 py-1 text-[10px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                       >
                         <option value="both">Horizontal &amp; Vertical</option>
                         <option value="horizontal">Horizontal Only</option>
@@ -9978,7 +9950,7 @@ export function VideoEditorModal({
                             )
                           );
                         }}
-                        className="w-full px-1.5 py-1 text-[10px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                        className="w-full px-1.5 py-1 text-[10px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                       >
                         <option value="full-frame">Full Frame</option>
                         <option value="rect">Portion Box (Drag on Video)</option>
@@ -9988,7 +9960,7 @@ export function VideoEditorModal({
                   </div>
 
                   {selectedGaussianBlur.maskShape !== 'full-frame' && (
-                    <div className="p-2 rounded-[4px] bg-black/25 border border-indigo-400/30 space-y-1.5">
+                    <div className="p-2 rounded-md bg-black/25 border border-indigo-400/30 space-y-1.5">
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="text-indigo-200 font-medium">
                           Drag &amp; resize mask box directly on Monitor
@@ -10059,7 +10031,7 @@ export function VideoEditorModal({
                           showNotice(`Split Gaussian Blur at ${cutAt.toFixed(2)}s`);
                         }
                       }}
-                      className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/50 text-[10px] font-semibold text-indigo-100"
+                      className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/50 text-[10px] font-semibold text-indigo-100"
                     >
                       <Scissors className="w-3 h-3" />
                       <span>Split</span>
@@ -10079,7 +10051,7 @@ export function VideoEditorModal({
                           showNotice('Duplicated Gaussian Blur clip');
                         }
                       }}
-                      className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
+                      className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium"
                     >
                       <Copy className="w-3 h-3" />
                       <span>Copy</span>
@@ -10092,7 +10064,7 @@ export function VideoEditorModal({
                         setSelectedGaussianBlurId(null);
                         showNotice('Deleted Gaussian Blur clip');
                       }}
-                      className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] bg-red-500/15 hover:bg-red-500/25 border border-red-400/45 text-[10px] font-medium text-red-200"
+                      className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md bg-red-500/15 hover:bg-red-500/25 border border-red-400/45 text-[10px] font-medium text-red-200"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>Delete</span>
@@ -10108,7 +10080,7 @@ export function VideoEditorModal({
                 !selectedOverlayClip &&
                 !selectedTitleClip &&
                 !selectedGaussianBlur && (
-                <div className="p-4 rounded-[5px] bg-[var(--studio-bg)] border border-dashed border-[var(--studio-border)] text-center space-y-2.5">
+                <div className="p-4 rounded-lg bg-[var(--studio-bg)] border border-dashed border-[var(--studio-border)] text-center space-y-2.5">
                   <p className="text-xs font-semibold text-[var(--studio-ink)]">
                     No clip selected
                   </p>
@@ -10119,7 +10091,7 @@ export function VideoEditorModal({
                     <button
                       type="button"
                       onClick={() => setActiveTab('effects')}
-                      className="px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                      className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                     >
                       Open Effects Menu
                     </button>
@@ -10150,7 +10122,7 @@ export function VideoEditorModal({
                     return (
                       <section
                         data-testid="v1-free-transform-section"
-                        className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                        className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                       >
                         <div className="flex items-center justify-between gap-1.5">
                           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
@@ -10161,9 +10133,9 @@ export function VideoEditorModal({
                             data-testid="v1-free-transform-btn"
                             aria-pressed={monitorTransformEnabled}
                             onClick={() => setMonitorTransformEnabled((v) => !v)}
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[10px] font-semibold ${
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${
                               monitorTransformEnabled
-                                ? 'bg-[#2680eb]/25 border-[#31a8ff] text-[#66b8ff]'
+                                ? 'bg-[var(--studio-accent)]/25 border-[#31a8ff] text-[#66b8ff]'
                                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink)] hover:border-[#31a8ff]'
                             }`}
                           >
@@ -10278,7 +10250,7 @@ export function VideoEditorModal({
                   })()}
 
                   {/* Trim Section */}
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  <section className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
                         Clip Trim &amp; Bounds
@@ -10336,14 +10308,14 @@ export function VideoEditorModal({
                         <button
                           type="button"
                           onClick={() => runNleAction('nle-trim-head')}
-                          className="px-2 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]"
+                          className="px-2 py-1 text-[10.5px] rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]"
                         >
                           Set In to Playhead
                         </button>
                         <button
                           type="button"
                           onClick={() => runNleAction('nle-trim-tail')}
-                          className="px-2 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]"
+                          className="px-2 py-1 text-[10.5px] rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]"
                         >
                           Set Out to Playhead
                         </button>
@@ -10352,7 +10324,7 @@ export function VideoEditorModal({
                   </section>
 
                   {/* Speed & Motion */}
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  <section className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
                         Speed &amp; Time Remap
@@ -10381,7 +10353,7 @@ export function VideoEditorModal({
                           key={sp}
                           type="button"
                           onClick={() => updateSelectedClip((c) => ({ ...c, speed: sp }))}
-                          className={`py-1 text-[10.5px] font-mono rounded-[3px] border ${
+                          className={`py-1 text-[10.5px] font-mono rounded-md border ${
                             Math.abs(selectedClip.speed - sp) < 0.02
                               ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
@@ -10411,7 +10383,7 @@ export function VideoEditorModal({
                                 );
                                 showNotice(`Rate Stretched clip to ${sec}.0s`);
                               }}
-                              className="px-1.5 py-0.5 rounded-[2px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-mono text-[var(--studio-ink)]"
+                              className="px-1.5 py-0.5 rounded bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-mono text-[var(--studio-ink)]"
                             >
                               {sec}s
                             </button>
@@ -10432,7 +10404,7 @@ export function VideoEditorModal({
                             setSpeedInterpolation(val);
                             showNotice(`Time Interpolation: ${val.replace('-', ' ')}`);
                           }}
-                          className="px-1.5 py-0.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10px] text-[var(--studio-ink)]"
+                          className="px-1.5 py-0.5 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[10px] text-[var(--studio-ink)]"
                         >
                           <option value="frame-sampling">Frame Sampling</option>
                           <option value="frame-blending">Frame Blending</option>
@@ -10452,7 +10424,7 @@ export function VideoEditorModal({
                               showNotice(`Applied ${ramp.label} (${ramp.speed}× · ${ramp.interpolation})`);
                             }}
                             title={ramp.hint}
-                            className="px-2 py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] text-left truncate text-[var(--studio-ink-secondary)] hover:text-white"
+                            className="px-2 py-1 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] text-left truncate text-[var(--studio-ink-secondary)] hover:text-white"
                           >
                             {ramp.label}
                           </button>
@@ -10464,7 +10436,7 @@ export function VideoEditorModal({
                   {/* Slip Content (Y) & Copy / Paste Clip Attributes */}
                   <section
                     data-testid="video-slip-and-attributes-panel"
-                    className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+                    className="space-y-2.5 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
@@ -10486,7 +10458,7 @@ export function VideoEditorModal({
                             setClips((prev) => slipClipContent(prev, selectedClip.id, delta));
                             showNotice(`Slipped source window ${delta > 0 ? `+${delta}s` : `${delta}s`} (duration locked)`);
                           }}
-                          className="py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-mono text-[var(--studio-ink)]"
+                          className="py-1 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-mono text-[var(--studio-ink)]"
                         >
                           {delta > 0 ? `+${delta}s` : `${delta}s`}
                         </button>
@@ -10502,7 +10474,7 @@ export function VideoEditorModal({
                             setCopiedAttrs(copyClipAttributes(selectedClip));
                             showNotice(`Copied attributes from "${selectedClip.name}"`);
                           }}
-                          className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink)]"
+                          className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink)]"
                         >
                           <Copy className="w-3 h-3 text-[#4da6ff]" aria-hidden="true" />
                           <span>Copy Attributes</span>
@@ -10519,7 +10491,7 @@ export function VideoEditorModal({
                             );
                             showNotice(`Pasted attributes from "${copiedAttrs.sourceClipName}"`);
                           }}
-                          className="flex-1 py-1 px-2 rounded-[3px] bg-[#2680eb] hover:bg-[#3b91f5] text-white text-[10.5px] font-semibold disabled:opacity-35"
+                          className="flex-1 py-1 px-2 rounded-md bg-[var(--studio-accent)] hover:bg-[#3b91f5] text-white text-[10.5px] font-semibold disabled:opacity-35"
                         >
                           Paste to Clip
                         </button>
@@ -10543,7 +10515,7 @@ export function VideoEditorModal({
                                   onChange={(e) =>
                                     setPasteMask((prev) => ({ ...prev, [item.key]: e.target.checked }))
                                   }
-                                  className="accent-[#2680eb]"
+                                  className="accent-[var(--studio-accent)]"
                                 />
                                 <span>{item.label}</span>
                               </label>
@@ -10565,7 +10537,7 @@ export function VideoEditorModal({
                                 );
                                 showNotice(`Applied attributes to all ${clips.length} timeline clips`);
                               }}
-                              className="w-full py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium text-[#4da6ff]"
+                              className="w-full py-1 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-medium text-[#4da6ff]"
                             >
                               Paste Attributes to All {clips.length} Clips
                             </button>
@@ -10576,7 +10548,7 @@ export function VideoEditorModal({
                   </section>
 
                   {/* Transform, Crop & Reframe */}
-                  <section className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  <section className="space-y-2.5 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
                         Transform &amp; Smart Reframe
@@ -10598,7 +10570,7 @@ export function VideoEditorModal({
                             rotateDeg: ((t.rotateDeg + 270) % 360) as 0 | 90 | 180 | 270,
                           }))
                         }
-                        className="inline-flex items-center justify-center gap-1 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]"
+                        className="inline-flex items-center justify-center gap-1 py-1 text-[10.5px] rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>-90°</span>
@@ -10611,7 +10583,7 @@ export function VideoEditorModal({
                             rotateDeg: ((t.rotateDeg + 90) % 360) as 0 | 90 | 180 | 270,
                           }))
                         }
-                        className="inline-flex items-center justify-center gap-1 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]"
+                        className="inline-flex items-center justify-center gap-1 py-1 text-[10.5px] rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)]"
                       >
                         <RotateCw className="w-3 h-3" />
                         <span>+90°</span>
@@ -10622,7 +10594,7 @@ export function VideoEditorModal({
                         onClick={() =>
                           setTransform((t) => ({ ...t, flipHorizontal: !t.flipHorizontal }))
                         }
-                        className={`inline-flex items-center justify-center gap-1 py-1 text-[10.5px] rounded-[3px] border ${
+                        className={`inline-flex items-center justify-center gap-1 py-1 text-[10.5px] rounded-md border ${
                           transform.flipHorizontal
                             ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                             : 'bg-[var(--studio-elevated)] border-[var(--studio-border)]'
@@ -10637,7 +10609,7 @@ export function VideoEditorModal({
                         onClick={() =>
                           setTransform((t) => ({ ...t, flipVertical: !t.flipVertical }))
                         }
-                        className={`inline-flex items-center justify-center gap-1 py-1 text-[10.5px] rounded-[3px] border ${
+                        className={`inline-flex items-center justify-center gap-1 py-1 text-[10.5px] rounded-md border ${
                           transform.flipVertical
                             ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                             : 'bg-[var(--studio-elevated)] border-[var(--studio-border)]'
@@ -10726,7 +10698,7 @@ export function VideoEditorModal({
                             }));
                           }
                         }}
-                        className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                        className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                       >
                         {VIDEO_CROP_PRESETS.map((cr) => (
                           <option key={cr.id} value={cr.id}>
@@ -10738,7 +10710,7 @@ export function VideoEditorModal({
                   </section>
 
                   {/* Audio & Fades */}
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  <section className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
                       Clip Audio &amp; Fades
                     </h3>
@@ -10847,7 +10819,7 @@ export function VideoEditorModal({
                       onChangeWheels={setColorWheels}
                       onAutoBalanceColor={handleAutoBalanceColor}
                     />
-                    <section className="space-y-2 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                    <section className="space-y-2 p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                       <div className="flex items-center justify-between">
                         <h3 className="text-[11px] font-semibold text-[var(--studio-ink)]">
                           Pro Color Controls
@@ -10910,7 +10882,7 @@ export function VideoEditorModal({
 
                   {/* 40 Cinema Color Grades (Dedicated LUTs sub-tab) */}
                   {colorSubMenu === 'luts' && (
-                    <section className="space-y-2 p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                    <section className="space-y-2 p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-[11px] font-semibold text-[var(--studio-ink)]">
                           40 Cinema LUTs &amp; Grades
@@ -10919,7 +10891,7 @@ export function VideoEditorModal({
                           aria-label="Filter color grades"
                           value={colorCatFilter}
                           onChange={(e) => setColorCatFilter(e.target.value)}
-                          className="px-1.5 py-0.5 text-[10.5px] rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+                          className="px-1.5 py-0.5 text-[10.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
                         >
                           <option value="all">All (40)</option>
                           <option value="cinema">Cinema</option>
@@ -10947,7 +10919,7 @@ export function VideoEditorModal({
                                 });
                                 showNotice(`Applied LUT: ${preset.name}`);
                               }}
-                              className={`px-2 py-1.5 rounded-[4px] border text-left transition-colors ${
+                              className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
                                 active
                                   ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -10984,7 +10956,7 @@ export function VideoEditorModal({
                       showNotice(`Applied graphic template: ${tpl.label}`);
                     }}
                   />
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  <section className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
                         Title &amp; Lower-Third Overlay
@@ -10996,7 +10968,7 @@ export function VideoEditorModal({
                         onClick={() =>
                           setTitleOverlay((prev) => ({ ...prev, enabled: !prev.enabled }))
                         }
-                        className={`px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] border ${
+                        className={`px-2 py-0.5 text-[10.5px] font-medium rounded-md border ${
                           titleOverlay.enabled
                             ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                             : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -11019,7 +10991,7 @@ export function VideoEditorModal({
                             headline: e.target.value,
                           }))
                         }
-                        className="w-full px-2 py-1 text-[11.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                        className="w-full px-2 py-1 text-[11.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                       />
                       <input
                         type="text"
@@ -11033,7 +11005,7 @@ export function VideoEditorModal({
                             subtitle: e.target.value,
                           }))
                         }
-                        className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                        className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                       />
                     </div>
 
@@ -11056,7 +11028,7 @@ export function VideoEditorModal({
                               }));
                               showNotice(`Applied Title Template: ${tpl.name}`);
                             }}
-                            className={`px-2 py-1.5 rounded-[3px] border text-left ${
+                            className={`px-2 py-1.5 rounded-md border text-left ${
                               active
                                 ? 'bg-[#15283d] border-[#31a8ff] text-white'
                                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -11072,7 +11044,7 @@ export function VideoEditorModal({
                     </div>
                   </section>
 
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  <section className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <div className="flex items-center justify-between">
                       <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
                         24 Clip Transitions (FFmpeg xfade)
@@ -11107,7 +11079,7 @@ export function VideoEditorModal({
                               updateSelectedClip((c) => ({ ...c, transitionInId: tr.id }));
                               showNotice(`Transition In: ${tr.name}`);
                             }}
-                            className={`px-2 py-1.5 rounded-[3px] border text-left ${
+                            className={`px-2 py-1.5 rounded-md border text-left ${
                               active
                                 ? 'bg-[#15283d] border-[#31a8ff] text-white'
                                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -11159,7 +11131,7 @@ export function VideoEditorModal({
                                 bitrateMbps: fmt.defaultBitrateMbps,
                               }))
                             }
-                            className={`p-2 rounded-[4px] border text-left transition-colors ${
+                            className={`p-2 rounded-md border text-left transition-colors ${
                               active
                                 ? 'bg-[#15283d] border-[#31a8ff] text-white'
                                 : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'
@@ -11183,7 +11155,7 @@ export function VideoEditorModal({
                   </section>
 
                   {/* Resolution, FPS, Bitrate */}
-                  <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  <section className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
                       Output Specs &amp; Cleanup
                     </h3>
@@ -11200,7 +11172,7 @@ export function VideoEditorModal({
                               setExportOptions((prev) => ({ ...prev, width: w, height: h }));
                             }
                           }}
-                          className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+                          className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
                         >
                           <option value="1280x720">720p HD (1280×720)</option>
                           <option value="1920x1080">1080p Full HD (1920×1080)</option>
@@ -11222,7 +11194,7 @@ export function VideoEditorModal({
                               fps: Number(e.target.value) as 24 | 25 | 30 | 50 | 60,
                             }))
                           }
-                          className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+                          className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
                         >
                           {[24, 25, 30, 50, 60].map((f) => (
                             <option key={f} value={f}>
@@ -11271,7 +11243,7 @@ export function VideoEditorModal({
                           onClick={() =>
                             setExportOptions((prev) => ({ ...prev, [opt.key]: !prev[opt.key] }))
                           }
-                          className={`py-1 px-1.5 text-[10px] font-medium rounded-[3px] border ${
+                          className={`py-1 px-1.5 text-[10px] font-medium rounded-md border ${
                             exportOptions[opt.key]
                               ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -11319,7 +11291,7 @@ export function VideoEditorModal({
                                     audioMixMode: modeOpt.id,
                                   }))
                                 }
-                                className={`py-1 px-1.5 rounded-[3px] border text-[9.5px] font-semibold transition-colors ${
+                                className={`py-1 px-1.5 rounded-md border text-[9.5px] font-semibold transition-colors ${
                                   active
                                     ? 'bg-emerald-500/20 border-emerald-400/75 text-emerald-200'
                                     : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -11342,7 +11314,7 @@ export function VideoEditorModal({
                   </section>
 
                   {/* Quick Delivery Recipes */}
-                  <section className="space-y-1.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                  <section className="space-y-1.5 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                     <label className="block space-y-1">
                       <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
                         20 One-Click Delivery Recipes
@@ -11364,7 +11336,7 @@ export function VideoEditorModal({
                             showNotice(`Loaded Recipe: ${rec.name}`);
                           }
                         }}
-                        className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
+                        className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)]"
                       >
                         <option value="" disabled>
                           Choose a delivery preset (YouTube, TikTok, ProRes, GIF...)
@@ -11382,13 +11354,13 @@ export function VideoEditorModal({
                   {isExporting && (
                     <div
                       data-testid="video-editor-direct-export-monitor"
-                      className="rounded-[4px] border border-[var(--studio-border)] bg-[#070a10] p-2.5 space-y-2"
+                      className="rounded-md border border-[var(--studio-border)] bg-[#070a10] p-2.5 space-y-2"
                     >
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-[9.5px] font-mono uppercase tracking-wider text-[#8d96aa]">
                           Est. Remaining
                         </span>
-                        <span className="text-xs font-mono tabular-nums font-semibold text-[#00d8ff]">
+                        <span className="text-xs font-mono tabular-nums font-semibold text-[var(--studio-accent-strong)]">
                           {directExportStatus
                             ? `${directExportStatus.progressPct.toFixed(1)}%`
                             : 'Starting…'}
@@ -11414,7 +11386,7 @@ export function VideoEditorModal({
                         </span>
                         <span className="text-right">
                           Speed:{' '}
-                          <strong className="text-[#00d8ff]">
+                          <strong className="text-[var(--studio-accent-strong)]">
                             {directExportStatus && directExportStatus.speedX > 0
                               ? `${directExportStatus.speedX.toFixed(1)}×`
                               : '—'}
@@ -11460,7 +11432,7 @@ export function VideoEditorModal({
                         ? handleOpenInExportMediaStudio()
                         : void handleRealMultiFormatExport()
                     }
-                    className="w-full py-2.5 px-3 rounded-[3px] bg-[#2d8ceb] hover:bg-[#419bf5] disabled:opacity-50 text-white text-[11.5px] font-semibold flex items-center justify-center gap-2 transition-colors"
+                    className="w-full py-2.5 px-3 rounded-md bg-[#2d8ceb] hover:bg-[#419bf5] disabled:opacity-50 text-white text-[11.5px] font-semibold flex items-center justify-center gap-2 transition-colors"
                   >
                     {isExporting ? (
                       <>
@@ -11484,7 +11456,7 @@ export function VideoEditorModal({
                     <button
                       type="button"
                       onClick={() => runNleAction('nle-export-edl')}
-                      className="py-1.5 px-2 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] inline-flex items-center justify-center gap-1"
+                      className="py-1.5 px-2 text-[10.5px] font-medium rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] inline-flex items-center justify-center gap-1"
                     >
                       <Layers className="w-3 h-3 text-[var(--studio-accent-strong)]" />
                       <span>.EDL</span>
@@ -11492,7 +11464,7 @@ export function VideoEditorModal({
                     <button
                       type="button"
                       onClick={() => runNleAction('nle-export-fcpxml')}
-                      className="py-1.5 px-2 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] inline-flex items-center justify-center gap-1"
+                      className="py-1.5 px-2 text-[10.5px] font-medium rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] inline-flex items-center justify-center gap-1"
                     >
                       <Film className="w-3 h-3 text-[var(--studio-accent-strong)]" />
                       <span>.FCPXML</span>
@@ -11500,7 +11472,7 @@ export function VideoEditorModal({
                     <button
                       type="button"
                       onClick={() => runNleAction('nle-copy-ffmpeg')}
-                      className="py-1.5 px-2 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] inline-flex items-center justify-center gap-1"
+                      className="py-1.5 px-2 text-[10.5px] font-medium rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] inline-flex items-center justify-center gap-1"
                     >
                       <Copy className="w-3 h-3 text-[var(--studio-accent-strong)]" />
                       <span>FFmpeg CLI</span>

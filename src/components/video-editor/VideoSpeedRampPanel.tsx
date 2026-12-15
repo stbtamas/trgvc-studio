@@ -53,7 +53,7 @@ export const VideoSpeedRampPanel: React.FC<VideoSpeedRampPanelProps> = ({
   return (
     <div data-testid="video-speed-ramp-panel" className="space-y-3">
       {/* Live Speed Curve Envelope */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
             <Gauge className="w-3.5 h-3.5 text-[#31a8ff]" />
@@ -72,7 +72,7 @@ export const VideoSpeedRampPanel: React.FC<VideoSpeedRampPanelProps> = ({
         </div>
 
         {/* SVG Velocity Graph */}
-        <div className="rounded-[4px] bg-[#101319] border border-[#232833] px-2 py-1.5">
+        <div className="rounded-md bg-[#101319] border border-[#232833] px-2 py-1.5">
           <svg
             viewBox="0 0 240 84"
             className="w-full h-[80px] block"
@@ -141,7 +141,7 @@ export const VideoSpeedRampPanel: React.FC<VideoSpeedRampPanelProps> = ({
       </div>
 
       {/* 1-Click Speed Ramp Presets */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#c7d0df]">
             1-Click Speed Presets
@@ -158,7 +158,7 @@ export const VideoSpeedRampPanel: React.FC<VideoSpeedRampPanelProps> = ({
                 disabled={!selectedClip}
                 data-testid={`speed-preset-${preset.id}`}
                 onClick={() => onApplyPreset(preset.id)}
-                className={`text-left px-2.5 py-2 rounded-[4px] border transition-colors disabled:opacity-40 ${
+                className={`text-left px-2.5 py-2 rounded-md border transition-colors disabled:opacity-40 ${
                   active
                     ? 'bg-[#19283b] border-[#31a8ff] text-white'
                     : 'bg-[#1d212a] border-[#2c3240] text-[#c7d0df] hover:bg-[#242a36]'
@@ -180,7 +180,7 @@ export const VideoSpeedRampPanel: React.FC<VideoSpeedRampPanelProps> = ({
       </div>
 
       {/* Optical Interpolation & Direction */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
         <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#c7d0df]">
           Time Interpolation & Direction
         </div>
@@ -191,7 +191,7 @@ export const VideoSpeedRampPanel: React.FC<VideoSpeedRampPanelProps> = ({
               type="button"
               data-testid={`speed-mode-${m.id}`}
               onClick={() => onChangeRampUi({ ...rampUi, frameMode: m.id })}
-              className={`py-1.5 rounded-[4px] text-[10px] font-medium border transition-colors ${
+              className={`py-1.5 rounded-md text-[10px] font-medium border transition-colors ${
                 rampUi.frameMode === m.id
                   ? 'bg-[#31a8ff] border-[#31a8ff] text-white'
                   : 'bg-[#1d212a] border-[#2c3240] text-[#a9b3c4] hover:text-white'
@@ -208,7 +208,7 @@ export const VideoSpeedRampPanel: React.FC<VideoSpeedRampPanelProps> = ({
             disabled={!selectedClip}
             data-testid="speed-reverse-toggle"
             onClick={onToggleReverse}
-            className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-[4px] text-[10.5px] font-medium border transition-colors disabled:opacity-40 ${
+            className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[10.5px] font-medium border transition-colors disabled:opacity-40 ${
               selectedClip?.reversed
                 ? 'bg-[#19283b] border-[#31a8ff] text-[#7bc4ff]'
                 : 'bg-[#1d212a] border-[#2c3240] text-[#b4bece] hover:bg-[#242a36]'
@@ -224,7 +224,7 @@ export const VideoSpeedRampPanel: React.FC<VideoSpeedRampPanelProps> = ({
             onClick={() =>
               onChangeRampUi({ ...rampUi, pitchLockAudio: !rampUi.pitchLockAudio })
             }
-            className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-[4px] text-[10.5px] font-medium border transition-colors ${
+            className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[10.5px] font-medium border transition-colors ${
               rampUi.pitchLockAudio
                 ? 'bg-[#19283b] border-[#31a8ff] text-[#7bc4ff]'
                 : 'bg-[#1d212a] border-[#2c3240] text-[#b4bece] hover:bg-[#242a36]'

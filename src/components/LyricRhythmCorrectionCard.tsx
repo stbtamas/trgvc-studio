@@ -145,7 +145,7 @@ export function LyricRhythmCorrectionCard({
                 ? `Shift ${plan.shiftedCueCount} lyric cues onto detected waveform beat peaks`
                 : 'All lyric cues are already aligned to detected beat peaks'
             }
-            className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold rounded-[4px] border transition-colors whitespace-nowrap disabled:opacity-40 disabled:pointer-events-none ${
+            className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold rounded-md border transition-colors whitespace-nowrap disabled:opacity-40 disabled:pointer-events-none ${
               needsCorrection
                 ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)] border-[var(--studio-accent-strong)] hover:bg-[var(--studio-accent-strong)]'
                 : 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border-[var(--studio-border-strong)] hover:bg-[var(--studio-hover)]'
@@ -161,7 +161,7 @@ export function LyricRhythmCorrectionCard({
             aria-pressed={autoCorrectEnabled}
             onClick={onToggleAutoCorrect}
             title="Automatically align lyric cues to detected waveform beat peaks whenever cues drift"
-            className={`px-1.5 py-1 text-[10px] font-semibold rounded-[4px] border transition-colors whitespace-nowrap ${
+            className={`px-1.5 py-1 text-[10px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
               autoCorrectEnabled
                 ? 'bg-[var(--studio-accent)]/20 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/60'
                 : 'bg-[var(--studio-elevated)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border-[var(--studio-border)]'
@@ -176,7 +176,7 @@ export function LyricRhythmCorrectionCard({
       {lastAppliedSummary && (
         <div
           data-testid="rhythm-correction-applied-banner"
-          className="mx-2.5 mb-2 px-2 py-1.5 rounded-[4px] bg-[var(--studio-ok)]/10 border border-[var(--studio-ok)]/30 flex items-center justify-between gap-2 text-[10px]"
+          className="mx-2.5 mb-2 px-2 py-1.5 rounded-md bg-[var(--studio-ok)]/10 border border-[var(--studio-ok)]/30 flex items-center justify-between gap-2 text-[10px]"
         >
           <div className="flex items-center gap-1.5 min-w-0 text-[var(--studio-ok)] font-mono tabular-nums">
             <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -211,7 +211,7 @@ export function LyricRhythmCorrectionCard({
             <>
               {/* Metrics Summary Strip */}
               <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono tabular-nums">
-                <div className="px-2 py-1.5 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)]">
+                <div className="px-2 py-1.5 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)]">
                   <div className="text-[9px] uppercase tracking-wider text-[var(--studio-ink-muted)] truncate">
                     Peaks ({plan.detectedBpm} BPM)
                   </div>
@@ -219,7 +219,7 @@ export function LyricRhythmCorrectionCard({
                     {plan.beatPeaks.length} beats
                   </div>
                 </div>
-                <div className="px-2 py-1.5 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)]">
+                <div className="px-2 py-1.5 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)]">
                   <div className="text-[9px] uppercase tracking-wider text-[var(--studio-ink-muted)] truncate">
                     Avg Offset
                   </div>
@@ -227,7 +227,7 @@ export function LyricRhythmCorrectionCard({
                     ±{plan.beforeAvgErrorMs}→{plan.afterAvgErrorMs}ms
                   </div>
                 </div>
-                <div className="px-2 py-1.5 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)]">
+                <div className="px-2 py-1.5 rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)]">
                   <div className="text-[9px] uppercase tracking-wider text-[var(--studio-ink-muted)] truncate">
                     Sync Score
                   </div>
@@ -255,7 +255,7 @@ export function LyricRhythmCorrectionCard({
 
                 <div
                   data-testid="rhythm-waveform-viz"
-                  className="relative h-14 w-full rounded-[4px] bg-[var(--studio-stage-well)] border border-[var(--studio-border)] overflow-hidden"
+                  className="relative h-14 w-full rounded-md bg-[var(--studio-stage-well)] border border-[var(--studio-border)] overflow-hidden"
                 >
                   <svg
                     viewBox="0 0 320 56"
@@ -375,7 +375,7 @@ export function LyricRhythmCorrectionCard({
                         aria-pressed={active}
                         title={m.title}
                         onClick={() => onChangeOptions({ mode: m.id })}
-                        className={`px-1.5 py-1 text-[10px] font-medium rounded-[4px] border transition-colors truncate ${
+                        className={`px-1.5 py-1 text-[10px] font-medium rounded-md border transition-colors truncate ${
                           active
                             ? 'bg-[var(--studio-accent)]/20 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/60 font-semibold'
                             : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border-[var(--studio-border)]'
@@ -402,7 +402,7 @@ export function LyricRhythmCorrectionCard({
                           data-testid={`rhythm-window-${ms}`}
                           aria-pressed={active}
                           onClick={() => onChangeOptions({ maxSnapWindowMs: ms })}
-                          className={`py-0.5 text-[9.5px] font-mono tabular-nums rounded-[3px] border transition-colors ${
+                          className={`py-0.5 text-[9.5px] font-mono tabular-nums rounded-md border transition-colors ${
                             active
                               ? 'bg-[var(--studio-accent)]/20 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/60 font-semibold'
                               : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border-[var(--studio-border)]'
@@ -427,7 +427,7 @@ export function LyricRhythmCorrectionCard({
                           data-testid={`rhythm-strength-${pct}`}
                           aria-pressed={active}
                           onClick={() => onChangeOptions({ strengthPct: pct })}
-                          className={`py-0.5 text-[9.5px] font-mono tabular-nums rounded-[3px] border transition-colors ${
+                          className={`py-0.5 text-[9.5px] font-mono tabular-nums rounded-md border transition-colors ${
                             active
                               ? 'bg-[var(--studio-accent)]/20 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/60 font-semibold'
                               : 'bg-[var(--studio-panel)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border-[var(--studio-border)]'
@@ -479,7 +479,7 @@ export function LyricRhythmCorrectionCard({
                 </div>
                 <div
                   data-testid="rhythm-cue-preview-list"
-                  className="max-h-32 overflow-y-auto studio-scroll divide-y divide-[var(--studio-border)] rounded-[4px] border border-[var(--studio-border)] bg-[var(--studio-panel)]"
+                  className="max-h-32 overflow-y-auto studio-scroll divide-y divide-[var(--studio-border)] rounded-md border border-[var(--studio-border)] bg-[var(--studio-panel)]"
                 >
                   {plan.items.map((item, idx) => (
                     <button
@@ -523,7 +523,7 @@ export function LyricRhythmCorrectionCard({
                   data-testid="rhythm-correction-apply-btn"
                   disabled={!hasShiftableCues}
                   onClick={onApplyCorrection}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[var(--studio-accent-ink)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[var(--studio-accent-ink)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
                 >
                   <Zap className="w-3 h-3" aria-hidden="true" />
                   <span>
@@ -536,7 +536,7 @@ export function LyricRhythmCorrectionCard({
                   <button
                     type="button"
                     onClick={onUndoCorrection}
-                    className="inline-flex items-center gap-1 px-2 py-1.5 text-[10.5px] font-medium rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)] transition-colors"
+                    className="inline-flex items-center gap-1 px-2 py-1.5 text-[10.5px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)] transition-colors"
                   >
                     <Undo2 className="w-3 h-3" aria-hidden="true" />
                     <span>Undo</span>

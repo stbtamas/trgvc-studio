@@ -80,7 +80,7 @@ export function VideoEditorVerticalToolbar({
       role="toolbar"
       aria-label="Vertical editing tools"
       data-testid="premiere-vertical-toolbar"
-      className="w-9 shrink-0 bg-[#232323] border-r border-[#2f2f2f] py-1.5 flex flex-col items-center gap-0.5 select-none overflow-y-auto studio-scroll"
+      className="w-10 shrink-0 bg-[var(--studio-panel-header)] border-r border-[var(--studio-border)] py-2 flex flex-col items-center gap-1 select-none overflow-y-auto studio-scroll"
     >
       {toolItems.map((item) => {
         const Icon = item.icon;
@@ -94,10 +94,10 @@ export function VideoEditorVerticalToolbar({
             aria-pressed={isActive}
             onClick={() => selectTool(item.id)}
             title={item.title}
-            className={`w-7 h-6 rounded-[3px] flex items-center justify-center shrink-0 ${
+            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-colors ${
               isActive
-                ? 'bg-[#2680eb] text-white'
-                : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
+                ? 'bg-[var(--studio-accent)] text-white shadow-sm'
+                : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
             }`}
           >
             <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -105,7 +105,7 @@ export function VideoEditorVerticalToolbar({
         );
       })}
 
-      <span className="w-5 h-px bg-[#333333] my-0.5 shrink-0" />
+      <span className="w-5 h-px bg-[var(--studio-border-strong)] my-0.5 shrink-0" />
 
       <button
         type="button"
@@ -114,10 +114,10 @@ export function VideoEditorVerticalToolbar({
         onClick={onToggleMultiSelectMode}
         title="Multi-Select Marquee Mode (Shift+Drag)"
         aria-label="Multi-Select Mode"
-        className={`w-7 h-6 rounded-[3px] flex items-center justify-center shrink-0 ${
+        className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-colors ${
           multiSelectMode
-            ? 'bg-[#2680eb] text-white'
-            : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
+            ? 'bg-[var(--studio-accent)] text-white shadow-sm'
+            : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
         }`}
       >
         <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
@@ -128,10 +128,10 @@ export function VideoEditorVerticalToolbar({
         onClick={onToggleSnap}
         title="Snap in Timeline (S)"
         aria-label="Snap in Timeline"
-        className={`w-7 h-6 rounded-[3px] flex items-center justify-center shrink-0 ${
+        className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-colors ${
           snapEnabled
-            ? 'bg-[#233245] text-[#4da6ff] border border-[#2680eb]/60'
-            : 'text-[#9d9d9d] hover:text-white hover:bg-[#323232]'
+            ? 'bg-[var(--studio-accent)]/15 text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/50'
+            : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
         }`}
       >
         <Magnet className="w-3.5 h-3.5" aria-hidden="true" />
@@ -141,7 +141,7 @@ export function VideoEditorVerticalToolbar({
         onClick={onAddMarker}
         title="Add Sequence Marker (M)"
         aria-label="Add Sequence Marker"
-        className="w-7 h-6 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-amber-300 hover:bg-[#323232] shrink-0"
+        className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--studio-ink-muted)] hover:text-amber-300 hover:bg-[var(--studio-hover)] shrink-0 transition-colors"
       >
         <Flag className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
@@ -150,7 +150,7 @@ export function VideoEditorVerticalToolbar({
         onClick={onAddDemoClip}
         title="Append Clip to V1"
         aria-label="Append Clip to V1"
-        className="w-7 h-6 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-white hover:bg-[#323232] shrink-0"
+        className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] shrink-0 transition-colors"
       >
         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
@@ -161,7 +161,7 @@ export function VideoEditorVerticalToolbar({
         onClick={onDeleteSelection}
         title="Delete Selected Timeline Items (Delete / Backspace)"
         aria-label="Delete Selected Timeline Items"
-        className="w-7 h-6 rounded-[3px] flex items-center justify-center text-[#9d9d9d] hover:text-red-300 hover:bg-red-500/20 disabled:opacity-30 mt-auto shrink-0"
+        className="w-7 h-7 rounded-md flex items-center justify-center text-[var(--studio-ink-muted)] hover:text-red-300 hover:bg-red-500/15 disabled:opacity-30 mt-auto shrink-0 transition-colors"
       >
         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
       </button>

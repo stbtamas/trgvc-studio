@@ -1082,13 +1082,13 @@ export function VideoTimelinePro({
       className="flex-1 min-w-0 h-full bg-[#11151d] flex flex-col select-none overflow-hidden relative"
     >
       {/* Pro Multi-Track Sequence Action, Easy-Cut Magnetic & Zoom Bar */}
-      <div className="h-9 px-2.5 border-b border-[#262d3b] bg-[#181d27] flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+      <div className="h-9 px-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-1.5 shrink-0 overflow-x-auto">
         <div className="flex items-center gap-1 shrink-0">
           {/* Select / Multi-Select / Razor Tool Group */}
           <div
             role="group"
             aria-label="Timeline editing tool"
-            className="inline-flex items-center rounded-[4px] bg-[#0e1219] border border-[#2a3242] p-0.5 mr-0.5"
+            className="inline-flex items-center rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5"
           >
             <button
               type="button"
@@ -1099,10 +1099,10 @@ export function VideoTimelinePro({
                 if (multiSelectMode && onToggleMultiSelectMode) onToggleMultiSelectMode();
               }}
               title="Select & Trim Tool (V)"
-              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-medium rounded transition-colors whitespace-nowrap ${
                 toolMode === 'select' && !multiSelectMode
-                  ? 'bg-[#2d8ceb] text-white shadow-sm'
-                  : 'text-[#9aa7bd] hover:text-white'
+                  ? 'bg-[var(--studio-accent)] text-white shadow-sm'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
               <MousePointer2 className="w-3 h-3" />
@@ -1118,10 +1118,10 @@ export function VideoTimelinePro({
                   onToggleMultiSelectMode();
                 }}
                 title="Multi-Select Mode — click multiple clips or Shift+drag marquee box"
-                className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-medium rounded transition-colors whitespace-nowrap ${
                   multiSelectMode
-                    ? 'bg-[#2d8ceb] text-white font-semibold'
-                    : 'text-[#9aa7bd] hover:text-white'
+                    ? 'bg-[var(--studio-accent)] text-white font-semibold'
+                    : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                 }`}
               >
                 <CheckSquare className="w-3 h-3" />
@@ -1137,10 +1137,10 @@ export function VideoTimelinePro({
                 onSetToolMode('razor');
               }}
               title="Razor Easy-Cut Tool (C) — click any clip to split cleanly"
-              className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-medium rounded transition-colors whitespace-nowrap ${
                 toolMode === 'razor'
                   ? 'bg-amber-500 text-slate-950 font-semibold'
-                  : 'text-[#9aa7bd] hover:text-white'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
               <Scissors className="w-3 h-3" />
@@ -1155,9 +1155,9 @@ export function VideoTimelinePro({
             disabled={totalTimelineItemCount === 0}
             onClick={() => onSplitAtTime(playheadSec)}
             title="Split selected layer clip (V1, V2/P1, or A2/A3+) at current playhead (Ctrl+K)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10.5px] font-medium text-[#e6edf8] disabled:opacity-35 whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[10.5px] font-medium text-[var(--studio-ink)] disabled:opacity-35 whitespace-nowrap transition-colors"
           >
-            <Scissors className="w-3 h-3 text-[#4db5ff]" />
+            <Scissors className="w-3 h-3 text-[var(--studio-accent-strong)]" />
             <span>Split</span>
           </button>
 
@@ -1165,7 +1165,7 @@ export function VideoTimelinePro({
             <div
               role="group"
               aria-label="Magnetic Ripple Easy Cut"
-              className="inline-flex items-center rounded-[3px] overflow-hidden border border-[#313c50]"
+              className="inline-flex items-center rounded-md overflow-hidden border border-[#313c50]"
             >
               <button
                 type="button"
@@ -1201,7 +1201,7 @@ export function VideoTimelinePro({
               disabled={v1Locked}
               onClick={onExtractInOutRange}
               title="Extract marked In/Out range and magnetically join surrounding clips"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/55 text-[10px] font-semibold text-amber-200 whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/55 text-[10px] font-semibold text-amber-200 whitespace-nowrap"
             >
               <Scissors className="w-3 h-3" />
               <span>Extract I/O</span>
@@ -1215,7 +1215,7 @@ export function VideoTimelinePro({
               disabled={v1Locked || clips.length === 0}
               onClick={onFreezeFrameAtPlayhead}
               title="Insert 2.0s Hold / Freeze Frame at playhead"
-              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-medium text-[#c8d5e8] hover:text-amber-200 disabled:opacity-35 whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-medium text-[#c8d5e8] hover:text-amber-200 disabled:opacity-35 whitespace-nowrap"
             >
               <PauseCircle className="w-3 h-3 text-amber-400" />
               <span>Hold</span>
@@ -1228,7 +1228,7 @@ export function VideoTimelinePro({
               data-testid="timeline-add-gauss-btn"
               onClick={() => onAddGaussianBlur('portion', playheadSec)}
               title="Add Premiere-style Gaussian Blur FX clip (Portion or Full Length, V1/V2/All, Frame or Mask)"
-              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-[3px] border text-[10px] font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-semibold transition-colors whitespace-nowrap ${
                 gaussianBlurs.length > 0
                   ? 'bg-indigo-500/20 border-indigo-400/70 text-indigo-200 hover:bg-indigo-500/30'
                   : 'bg-[#212836] hover:bg-indigo-950/60 border-[#313c50] hover:border-indigo-400/60 text-[#c8d5e8] hover:text-indigo-200'
@@ -1257,7 +1257,7 @@ export function VideoTimelinePro({
                 if (targetId) openAudioCrossfadeEditor(targetId);
               }}
               title="Add or edit Audio Crossfade (Constant Power / Constant Gain / Exponential) between video clips"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border text-[10px] font-semibold transition-colors disabled:opacity-35 whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-semibold transition-colors disabled:opacity-35 whitespace-nowrap ${
                 audioXfadePopover || activeAudioCrossfadeCount > 0
                   ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200 hover:bg-emerald-500/30'
                   : 'bg-[#212836] border-[#313c50] text-[#c8d5e8] hover:border-emerald-400/60 hover:text-emerald-200'
@@ -1277,7 +1277,7 @@ export function VideoTimelinePro({
             onClick={onDuplicateClip}
             title="Duplicate selected clip on any layer (Ctrl+D)"
             aria-label="Duplicate selected clip"
-            className="p-1.5 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-35"
+            className="p-1.5 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-35"
           >
             <Copy className="w-3 h-3" />
           </button>
@@ -1288,7 +1288,7 @@ export function VideoTimelinePro({
             onClick={() => onMoveSelectedClip('left')}
             title="Move clip earlier"
             aria-label="Move clip earlier"
-            className="p-1.5 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-35"
+            className="p-1.5 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-35"
           >
             <MoveLeft className="w-3 h-3" />
           </button>
@@ -1298,7 +1298,7 @@ export function VideoTimelinePro({
             onClick={() => onMoveSelectedClip('right')}
             title="Move clip later"
             aria-label="Move clip later"
-            className="p-1.5 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-35"
+            className="p-1.5 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-35"
           >
             <MoveRight className="w-3 h-3" />
           </button>
@@ -1309,7 +1309,7 @@ export function VideoTimelinePro({
             onClick={onUndo}
             title="Undo timeline edit (Ctrl+Z)"
             aria-label="Undo timeline edit"
-            className="p-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-30"
+            className="p-1 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-30"
           >
             <Undo2 className="w-3 h-3" />
           </button>
@@ -1319,7 +1319,7 @@ export function VideoTimelinePro({
             onClick={onRedo}
             title="Redo timeline edit (Ctrl+Shift+Z)"
             aria-label="Redo timeline edit"
-            className="p-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-30"
+            className="p-1 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[#a9b8cf] hover:text-white disabled:opacity-30"
           >
             <Redo2 className="w-3 h-3" />
           </button>
@@ -1341,7 +1341,7 @@ export function VideoTimelinePro({
                 ? `Delete ${totalSelectedCount} selected clips`
                 : 'Delete selected clip from timeline'
             }
-            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-[3px] border text-[10px] font-medium transition-colors disabled:opacity-30 whitespace-nowrap ${
+            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-medium transition-colors disabled:opacity-30 whitespace-nowrap ${
               totalSelectedCount > 1
                 ? 'bg-red-500/25 border-red-400/65 text-red-100 hover:bg-red-500/40 font-semibold'
                 : 'bg-[#212836] hover:bg-red-500/20 border-[#313c50] hover:border-red-400/55 text-[#b5c2d8] hover:text-red-200'
@@ -1359,7 +1359,7 @@ export function VideoTimelinePro({
               onClick={onClearTimeline}
               title="Remove all clips from the timeline (Undoable with Ctrl+Z)"
               aria-label="Clear timeline"
-              className="px-1.5 py-1 rounded-[3px] bg-[#212836] hover:bg-red-500/20 border border-[#313c50] hover:border-red-400/55 text-[10px] font-medium text-[#8d9cb5] hover:text-red-200 disabled:opacity-30 whitespace-nowrap"
+              className="px-1.5 py-1 rounded-md bg-[#212836] hover:bg-red-500/20 border border-[#313c50] hover:border-red-400/55 text-[10px] font-medium text-[#8d9cb5] hover:text-red-200 disabled:opacity-30 whitespace-nowrap"
             >
               Clear
             </button>
@@ -1375,10 +1375,10 @@ export function VideoTimelinePro({
               aria-pressed={magneticRippleEnabled}
               onClick={onToggleMagneticRipple}
               title="Magnetic Auto-Attach — cutting, trimming, or deleting automatically snaps clips flush to the previous clip with zero gaps"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] border text-[10px] font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-semibold transition-colors whitespace-nowrap ${
                 magneticRippleEnabled
-                  ? 'bg-emerald-500/20 border-emerald-400/75 text-emerald-200'
-                  : 'bg-[#212836] border-[#313c50] text-[#8d9cb5] hover:text-white'
+                  ? 'bg-emerald-500/18 border-emerald-400/65 text-emerald-200'
+                  : 'bg-[var(--studio-elevated)] border-[var(--studio-border-strong)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
               <Link2 className="w-3 h-3" />
@@ -1392,7 +1392,7 @@ export function VideoTimelinePro({
               data-testid="timeline-close-gaps-btn"
               onClick={onMagneticCloseGaps}
               title="Magnetically close empty gaps on overlay & extra audio tracks"
-              className="px-1.5 py-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-medium text-[#b5c2d8] hover:text-emerald-200 whitespace-nowrap"
+              className="px-1.5 py-1 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-medium text-[#b5c2d8] hover:text-emerald-200 whitespace-nowrap"
             >
               Close Gaps
             </button>
@@ -1404,7 +1404,7 @@ export function VideoTimelinePro({
             aria-pressed={snapEnabled}
             onClick={onToggleSnap}
             title="Toggle magnetic snapping to cuts, clips, and markers (S)"
-            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-[3px] border text-[10px] font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border text-[10px] font-medium transition-colors whitespace-nowrap ${
               snapEnabled
                 ? 'bg-[#2d8ceb]/25 border-[#31a8ff] text-[#8fd0ff]'
                 : 'bg-[#212836] border-[#313c50] text-[#8d9cb5]'
@@ -1422,7 +1422,7 @@ export function VideoTimelinePro({
             onClick={onAddMarkerAtPlayhead}
             title="Add timeline marker at playhead (M)"
             aria-label="Add timeline marker at playhead"
-            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-medium text-[#b5c2d8] hover:text-white whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-medium text-[#b5c2d8] hover:text-white whitespace-nowrap"
           >
             <Flag className="w-3 h-3 text-amber-400" />
             <span className="hidden xl:inline">Mark</span>
@@ -1432,7 +1432,7 @@ export function VideoTimelinePro({
             type="button"
             onClick={onSetInPoint}
             title="Mark In Point (I)"
-            className="px-1.5 py-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-mono text-[#b5c2d8] hover:text-white whitespace-nowrap"
+            className="px-1.5 py-1 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-mono text-[#b5c2d8] hover:text-white whitespace-nowrap"
           >
             In
           </button>
@@ -1440,7 +1440,7 @@ export function VideoTimelinePro({
             type="button"
             onClick={onSetOutPoint}
             title="Mark Out Point (O)"
-            className="px-1.5 py-1 rounded-[3px] bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-mono text-[#b5c2d8] hover:text-white whitespace-nowrap"
+            className="px-1.5 py-1 rounded-md bg-[#212836] hover:bg-[#2a3447] border border-[#313c50] text-[10px] font-mono text-[#b5c2d8] hover:text-white whitespace-nowrap"
           >
             Out
           </button>
@@ -1449,7 +1449,7 @@ export function VideoTimelinePro({
               type="button"
               onClick={onClearInOut}
               title="Clear In/Out range"
-              className="px-1 py-1 rounded-[3px] text-[10px] text-[#8d9cb5] hover:text-white whitespace-nowrap"
+              className="px-1 py-1 rounded-md text-[10px] text-[#8d9cb5] hover:text-white whitespace-nowrap"
             >
               ×
             </button>
@@ -1498,7 +1498,7 @@ export function VideoTimelinePro({
                     }
                   }}
                   title={preset.description}
-                  className={`px-2 py-1 rounded-[3px] border text-[10px] font-medium transition-colors whitespace-nowrap ${
+                  className={`px-2 py-1 rounded-md border text-[10px] font-medium transition-colors whitespace-nowrap ${
                     isSelected
                       ? 'bg-emerald-500/30 border-emerald-300 text-white font-semibold'
                       : 'bg-[#091412] border-emerald-500/30 text-emerald-200/80 hover:border-emerald-400/70 hover:text-white'
@@ -1509,7 +1509,7 @@ export function VideoTimelinePro({
               );
             })}
 
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] bg-[#091412] border border-emerald-500/30">
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#091412] border border-emerald-500/30">
               <span className="text-[9.5px] text-emerald-300/80">Duration</span>
               <input
                 type="range"
@@ -1543,7 +1543,7 @@ export function VideoTimelinePro({
                     audioXfadeDraftCurve === 'none' ? 0 : audioXfadeDraftDur
                   );
                 }}
-                className="px-2 py-1 rounded-[3px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[10px] whitespace-nowrap"
+                className="px-2 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[10px] whitespace-nowrap"
               >
                 Apply to All {clips.length - 1} Cuts
               </button>
@@ -1746,7 +1746,7 @@ export function VideoTimelinePro({
                   style={{ left: `${hoverPct}%` }}
                   className="absolute top-0 bottom-0 w-px bg-white/30 pointer-events-none z-20"
                 >
-                  <span className="absolute top-0.5 left-1 px-1 rounded-[2px] bg-[#0b1018]/90 text-[8.5px] font-mono tabular-nums text-[#cde3ff] whitespace-nowrap">
+                  <span className="absolute top-0.5 left-1 px-1 rounded bg-[#0b1018]/90 text-[8.5px] font-mono tabular-nums text-[#cde3ff] whitespace-nowrap">
                     {formatRulerTime(hoverTimeSec)}
                   </span>
                 </div>
@@ -1776,7 +1776,7 @@ export function VideoTimelinePro({
                       onRemoveMarker(mk.id);
                     }}
                     title={`${mk.label} (${mk.timeSec.toFixed(1)}s) — Click to jump, double-click to remove`}
-                    className={`absolute top-0.5 ${alignClass} z-20 px-1 py-0.5 rounded-[2px] bg-[#111827]/95 border text-[8.5px] font-medium text-white leading-none whitespace-nowrap hover:brightness-125`}
+                    className={`absolute top-0.5 ${alignClass} z-20 px-1 py-0.5 rounded bg-[#111827]/95 border text-[8.5px] font-medium text-white leading-none whitespace-nowrap hover:brightness-125`}
                   >
                     {mk.label}
                   </button>
@@ -1879,7 +1879,7 @@ export function VideoTimelinePro({
                         title={`${gb.name} · ${gb.blurriness}px (${targetBadge} · ${
                           gb.timeScope === 'full' ? 'Full Length' : `${effStart.toFixed(1)}s–${(effStart + effDur).toFixed(1)}s`
                         }) — Drag to move, pull edges to trim portion, or click to edit`}
-                        className={`group absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 select-none overflow-hidden transition-colors ${
+                        className={`group absolute top-1 bottom-1 rounded-md border px-2 flex items-center justify-between gap-1 select-none overflow-hidden transition-colors ${
                           toolMode === 'razor' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
                         } ${
                           isBlurSel
@@ -2249,7 +2249,7 @@ export function VideoTimelinePro({
                           }}
                           className="absolute top-0 bottom-0 w-0.5 bg-[#2d8ceb] pointer-events-none z-30"
                         >
-                          <span className="absolute top-1 left-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
+                          <span className="absolute top-1 left-1.5 px-1.5 py-0.5 rounded bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
                             Drop on {shortCode} · {dropTrackHighlight.timeSec.toFixed(1)}s
                           </span>
                         </div>
@@ -2411,7 +2411,7 @@ export function VideoTimelinePro({
                                   width: `calc(${widthPct}% - 2px)`,
                                   borderTopColor: slot.clip.colorTag,
                                 }}
-                                className={`group absolute top-1 bottom-1 rounded-[4px] border border-t-[3px] flex flex-col justify-between px-2.5 py-1 transition-colors overflow-hidden ${
+                                className={`group absolute top-1 bottom-1 rounded-md border border-t-[3px] flex flex-col justify-between px-2.5 py-1 transition-colors overflow-hidden ${
                                   isMultiSelected && (multiSelectMode || totalSelectedCount > 1)
                                     ? 'bg-[#1a375c] border-[#3da0ff] ring-1 ring-[#3da0ff]/75 text-white'
                                     : isPrimary
@@ -2447,7 +2447,7 @@ export function VideoTimelinePro({
                                     {(multiSelectMode || totalSelectedCount > 1) && (
                                       <span
                                         aria-hidden="true"
-                                        className={`w-3.5 h-3.5 rounded-[2px] border flex items-center justify-center shrink-0 ${
+                                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
                                           isMultiSelected
                                             ? 'bg-[#2d8ceb] border-[#2d8ceb] text-white'
                                             : 'bg-[#0e1420] border-[#4b5b76] text-transparent'
@@ -2475,7 +2475,7 @@ export function VideoTimelinePro({
                                           );
                                         }}
                                         style={{ backgroundColor: slot.clip.colorTag }}
-                                        className="w-2.5 h-2.5 rounded-[2px] shrink-0 border border-white/30 hover:scale-125 transition-transform"
+                                        className="w-2.5 h-2.5 rounded shrink-0 border border-white/30 hover:scale-125 transition-transform"
                                       />
                                     )}
                                     <span className="text-[11.5px] font-semibold truncate tracking-tight">
@@ -2501,7 +2501,7 @@ export function VideoTimelinePro({
                                             onDeleteSelectedClip();
                                           }
                                         }}
-                                        className="relative z-20 w-4 h-4 rounded-[2px] flex items-center justify-center text-[11px] font-bold leading-none text-[#a3b3cc] hover:text-white hover:bg-red-500/85 transition-colors"
+                                        className="relative z-20 w-4 h-4 rounded flex items-center justify-center text-[11px] font-bold leading-none text-[#a3b3cc] hover:text-white hover:bg-red-500/85 transition-colors"
                                       >
                                         ×
                                       </button>
@@ -2594,7 +2594,7 @@ export function VideoTimelinePro({
                                     }
                                     setDropTransitionClipId(null);
                                   }}
-                                  className={`absolute bottom-1 translate-x-1 z-20 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[9px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
+                                  className={`absolute bottom-1 translate-x-1 z-20 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
                                     isIntroDropTarget
                                       ? 'bg-[#17395f] border-[#31a8ff] text-white scale-105 ring-2 ring-[#31a8ff]/70'
                                       : activeIntroTr
@@ -2656,7 +2656,7 @@ export function VideoTimelinePro({
                                     }
                                     setDropTransitionClipId(null);
                                   }}
-                                  className={`absolute bottom-1 -translate-x-1/2 z-20 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[9px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
+                                  className={`absolute bottom-1 -translate-x-1/2 z-20 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
                                     isTrDropTarget
                                       ? 'bg-[#17395f] border-[#31a8ff] text-white scale-105 ring-2 ring-[#31a8ff]/70'
                                       : activeTr
@@ -2720,7 +2720,7 @@ export function VideoTimelinePro({
                                     }
                                     setDropTransitionClipId(null);
                                   }}
-                                  className={`absolute bottom-1 -translate-x-[calc(100%+4px)] z-20 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[9px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
+                                  className={`absolute bottom-1 -translate-x-[calc(100%+4px)] z-20 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
                                     isOutroDropTarget
                                       ? 'bg-[#2b2108] border-amber-400 text-amber-100 scale-105 ring-2 ring-amber-400/70'
                                       : activeOutroTr
@@ -2773,7 +2773,7 @@ export function VideoTimelinePro({
                           }}
                           className="absolute top-0 bottom-0 w-0.5 bg-[#2d8ceb] pointer-events-none z-30"
                         >
-                          <span className="absolute top-0.5 left-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
+                          <span className="absolute top-0.5 left-1.5 px-1.5 py-0.5 rounded bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
                             Drop on {shortCode} · {dropTrackHighlight.timeSec.toFixed(1)}s
                           </span>
                         </div>
@@ -2792,7 +2792,7 @@ export function VideoTimelinePro({
                               ? onAddPictureToTrack(track.id)
                               : onAddQuickBroll(track.id)
                           }
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] text-[#7c8ca6] transition-colors disabled:opacity-35 ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] text-[#7c8ca6] transition-colors disabled:opacity-35 ${
                             isPicture
                               ? 'hover:text-violet-300 hover:bg-violet-500/10'
                               : 'hover:text-purple-300 hover:bg-purple-500/10'
@@ -2873,7 +2873,7 @@ export function VideoTimelinePro({
                                 }
                               }}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                              className={`group/ov absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
+                              className={`group/ov absolute top-1 bottom-1 rounded-md border px-2 flex items-center justify-between gap-1 overflow-hidden ${
                                 track.locked
                                   ? 'cursor-not-allowed'
                                   : toolMode === 'razor'
@@ -2921,7 +2921,7 @@ export function VideoTimelinePro({
                                 {(multiSelectMode || totalSelectedCount > 1) && (
                                   <span
                                     aria-hidden="true"
-                                    className={`w-3 h-3 rounded-[2px] border flex items-center justify-center shrink-0 ${
+                                    className={`w-3 h-3 rounded border flex items-center justify-center shrink-0 ${
                                       isOvSelected
                                         ? 'bg-[#2d8ceb] border-[#2d8ceb] text-white'
                                         : 'bg-[#0e1420] border-[#4b5b76] text-transparent'
@@ -2938,7 +2938,7 @@ export function VideoTimelinePro({
                                     onCycleBrollLayout(ov.id);
                                   }}
                                   title="Click to cycle PiP / Split / Full / Blend layout"
-                                  className="px-1 py-0.5 rounded-[2px] bg-purple-900/70 hover:bg-purple-700/80 border border-purple-400/40 font-mono tabular-nums text-[8.5px] text-purple-200 shrink-0"
+                                  className="px-1 py-0.5 rounded bg-purple-900/70 hover:bg-purple-700/80 border border-purple-400/40 font-mono tabular-nums text-[8.5px] text-purple-200 shrink-0"
                                 >
                                   {LAYOUT_SHORT[ov.layout]}
                                 </button>
@@ -2963,7 +2963,7 @@ export function VideoTimelinePro({
                                         : ov.startSec + ov.durationSec / 2;
                                       onSplitOverlayClipAtTime(ov.id, cutAt);
                                     }}
-                                    className={`p-0.5 rounded-[2px] text-purple-200 hover:text-amber-300 hover:bg-black/35 transition-opacity ${
+                                    className={`p-0.5 rounded text-purple-200 hover:text-amber-300 hover:bg-black/35 transition-opacity ${
                                       isOvSelected ? 'opacity-100' : 'opacity-0 group-hover/ov:opacity-100'
                                     }`}
                                   >
@@ -3013,7 +3013,7 @@ export function VideoTimelinePro({
                                 onOpenTitlesTab();
                               }
                             }}
-                            className={`h-5 px-2.5 rounded-[3px] border text-[10px] flex items-center gap-1.5 transition-colors max-w-full truncate disabled:opacity-40 ${
+                            className={`h-5 px-2.5 rounded-md border text-[10px] flex items-center gap-1.5 transition-colors max-w-full truncate disabled:opacity-40 ${
                               titleOverlay.enabled
                                 ? 'bg-sky-950/75 border-sky-400/50 text-sky-100 hover:border-sky-300'
                                 : 'bg-transparent border-transparent text-[#7c8ca6] hover:text-sky-300 hover:bg-sky-500/10'
@@ -3094,7 +3094,7 @@ export function VideoTimelinePro({
                                   }
                                 }}
                                 style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                                className={`group/title absolute top-0.5 bottom-0.5 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
+                                className={`group/title absolute top-0.5 bottom-0.5 rounded-md border px-2 flex items-center justify-between gap-1 overflow-hidden ${
                                   track.locked
                                     ? 'cursor-not-allowed'
                                     : toolMode === 'razor'
@@ -3160,7 +3160,7 @@ export function VideoTimelinePro({
                                           inside ? playheadSec : tc.startSec + tc.durationSec / 2
                                         );
                                       }}
-                                      className={`p-0.5 rounded-[2px] text-sky-200 hover:text-amber-300 hover:bg-black/40 transition-opacity ${
+                                      className={`p-0.5 rounded text-sky-200 hover:text-amber-300 hover:bg-black/40 transition-opacity ${
                                         isTitleSelected ? 'opacity-100' : 'opacity-0 group-hover/title:opacity-100'
                                       }`}
                                     >
@@ -3176,7 +3176,7 @@ export function VideoTimelinePro({
                                         e.stopPropagation();
                                         onRemoveTitleClip(tc.id);
                                       }}
-                                      className="p-0.5 rounded-[2px] text-sky-300/80 hover:text-rose-300"
+                                      className="p-0.5 rounded text-sky-300/80 hover:text-rose-300"
                                     >
                                       <X className="w-2.5 h-2.5" />
                                     </button>
@@ -3191,7 +3191,7 @@ export function VideoTimelinePro({
                               data-testid="timeline-add-title-btn"
                               onClick={() => onAddTitleClip(playheadSec)}
                               title="Add another title clip at playhead"
-                              className="absolute right-1 top-1/2 -translate-y-1/2 z-20 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[2px] bg-[#0b121c]/90 border border-sky-500/45 text-[9px] text-sky-200 hover:border-sky-300 hover:text-white"
+                              className="absolute right-1 top-1/2 -translate-y-1/2 z-20 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#0b121c]/90 border border-sky-500/45 text-[9px] text-sky-200 hover:border-sky-300 hover:text-white"
                             >
                               <Plus className="w-2.5 h-2.5" />
                               <span>Title</span>
@@ -3212,7 +3212,7 @@ export function VideoTimelinePro({
                     >
                       {replaceWithStudioAudio ? (
                         <>
-                          <div className="absolute inset-1 rounded-[3px] bg-[#0d1e1b] border border-emerald-500/40 overflow-hidden flex items-center px-1 gap-[2px] pointer-events-none">
+                          <div className="absolute inset-1 rounded-md bg-[#0d1e1b] border border-emerald-500/40 overflow-hidden flex items-center px-1 gap-[2px] pointer-events-none">
                             {waveformBars.map((amp, i) => (
                               <span
                                 key={i}
@@ -3233,7 +3233,7 @@ export function VideoTimelinePro({
                               <button
                                 type="button"
                                 onClick={onToggleStudioAudio}
-                                className="px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 bg-emerald-500/30 border-emerald-400/70 text-emerald-100"
+                                className="px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 bg-emerald-500/30 border-emerald-400/70 text-emerald-100"
                               >
                                 Using Studio Track
                               </button>
@@ -3341,7 +3341,7 @@ export function VideoTimelinePro({
                                     left: `calc(${leftPct}% + 1px)`,
                                     width: `calc(${widthPct}% - 2px)`,
                                   }}
-                                  className={`absolute top-1 bottom-1 rounded-[3px] border overflow-hidden select-none transition-colors ${
+                                  className={`absolute top-1 bottom-1 rounded-md border overflow-hidden select-none transition-colors ${
                                     toolMode === 'razor' ? 'cursor-crosshair' : 'cursor-pointer'
                                   } ${
                                     isClipSelected
@@ -3477,7 +3477,7 @@ export function VideoTimelinePro({
                                               steps.length;
                                             onUpdateClipGain(clip.id, steps[nextIdx]);
                                           }}
-                                          className="px-1 py-0.5 rounded-[2px] bg-[#071112]/85 border border-emerald-400/35 text-[8.5px] font-mono tabular-nums text-emerald-200 hover:border-emerald-300"
+                                          className="px-1 py-0.5 rounded bg-[#071112]/85 border border-emerald-400/35 text-[8.5px] font-mono tabular-nums text-emerald-200 hover:border-emerald-300"
                                         >
                                           {dbApprox}
                                         </button>
@@ -3491,7 +3491,7 @@ export function VideoTimelinePro({
                                             e.stopPropagation();
                                             onToggleClipMute(clip.id);
                                           }}
-                                          className={`p-0.5 rounded-[2px] border transition-colors ${
+                                          className={`p-0.5 rounded border transition-colors ${
                                             clip.muted
                                               ? 'bg-rose-500/30 border-rose-400/60 text-rose-200'
                                               : 'bg-[#071112]/80 border-emerald-400/25 text-emerald-200/80 hover:text-white'
@@ -3518,7 +3518,7 @@ export function VideoTimelinePro({
                                           left: `calc(${leftPct}% - ${xfadeWidthPct / 2}%)`,
                                           width: `${xfadeWidthPct}%`,
                                         }}
-                                        className="absolute top-1 bottom-1 z-15 pointer-events-none rounded-[2px] bg-emerald-400/18 border border-emerald-400/65 overflow-hidden"
+                                        className="absolute top-1 bottom-1 z-15 pointer-events-none rounded bg-emerald-400/18 border border-emerald-400/65 overflow-hidden"
                                       >
                                         <svg
                                           viewBox="0 0 100 100"
@@ -3570,7 +3570,7 @@ export function VideoTimelinePro({
                                         e.stopPropagation();
                                         openAudioCrossfadeEditor(clip.id);
                                       }}
-                                      className={`absolute bottom-1 -translate-x-1/2 z-25 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] border text-[8.5px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
+                                      className={`absolute bottom-1 -translate-x-1/2 z-25 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[8.5px] font-mono font-semibold shadow-md transition-all whitespace-nowrap ${
                                         activeAudioXfade
                                           ? 'bg-[#092921]/95 border-emerald-400 text-emerald-200 hover:brightness-125'
                                           : 'bg-[#0b1315]/90 border-[#2f4544] text-[#84a6a2] hover:border-emerald-400 hover:text-emerald-200'
@@ -3592,7 +3592,7 @@ export function VideoTimelinePro({
                             <button
                               type="button"
                               onClick={onToggleStudioAudio}
-                              className="absolute right-1.5 bottom-1 z-20 px-1.5 py-0.5 rounded-[3px] text-[9px] font-medium border transition-colors whitespace-nowrap bg-[#0b121c]/90 border-[#38465d] text-[#b5c2d8] hover:text-white"
+                              className="absolute right-1.5 bottom-1 z-20 px-1.5 py-0.5 rounded-md text-[9px] font-medium border transition-colors whitespace-nowrap bg-[#0b121c]/90 border-[#38465d] text-[#b5c2d8] hover:text-white"
                             >
                               Use Studio Track
                             </button>
@@ -3609,7 +3609,7 @@ export function VideoTimelinePro({
                             <button
                               type="button"
                               onClick={onToggleStudioAudio}
-                              className="px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 bg-[#0b121c]/90 border-[#38465d] text-[#b5c2d8] hover:text-white"
+                              className="px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors whitespace-nowrap shrink-0 bg-[#0b121c]/90 border-[#38465d] text-[#b5c2d8] hover:text-white"
                             >
                               Use Studio Track
                             </button>
@@ -3644,7 +3644,7 @@ export function VideoTimelinePro({
                           }}
                           className="absolute top-0 bottom-0 w-0.5 bg-[#2d8ceb] pointer-events-none z-30"
                         >
-                          <span className="absolute top-0.5 left-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
+                          <span className="absolute top-0.5 left-1.5 px-1.5 py-0.5 rounded bg-[#2d8ceb] text-white text-[9px] font-mono font-semibold whitespace-nowrap shadow">
                             Drop on {shortCode} · {dropTrackHighlight.timeSec.toFixed(1)}s
                           </span>
                         </div>
@@ -3655,7 +3655,7 @@ export function VideoTimelinePro({
                           data-testid={`timeline-add-audio-${track.id}`}
                           disabled={track.locked}
                           onClick={() => onAddAudioToTrack?.(track.id)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] text-[#7c8ca6] hover:text-emerald-300 hover:bg-emerald-500/10 transition-colors disabled:opacity-35"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] text-[#7c8ca6] hover:text-emerald-300 hover:bg-emerald-500/10 transition-colors disabled:opacity-35"
                         >
                           <Plus className="w-3 h-3" />
                           <span>Drop Audio / Music / SFX here or click to add ({shortCode})</span>
@@ -3746,7 +3746,7 @@ export function VideoTimelinePro({
                                 }
                               }}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                              className={`group/aud absolute top-1 bottom-1 rounded-[3px] border px-2 flex items-center justify-between gap-1 overflow-hidden ${
+                              className={`group/aud absolute top-1 bottom-1 rounded-md border px-2 flex items-center justify-between gap-1 overflow-hidden ${
                                 track.locked
                                   ? 'cursor-not-allowed'
                                   : toolMode === 'razor'
@@ -3884,7 +3884,7 @@ export function VideoTimelinePro({
                                 {(multiSelectMode || totalSelectedCount > 1) && (
                                   <span
                                     aria-hidden="true"
-                                    className={`w-3 h-3 rounded-[2px] border flex items-center justify-center shrink-0 ${
+                                    className={`w-3 h-3 rounded border flex items-center justify-center shrink-0 ${
                                       isAudSelected
                                         ? 'bg-[#2d8ceb] border-[#2d8ceb] text-white'
                                         : 'bg-[#0e1420] border-[#4b5b76] text-transparent'
@@ -3918,7 +3918,7 @@ export function VideoTimelinePro({
                                         : ac.startSec + ac.durationSec / 2;
                                       onSplitAudioClipAtTime(ac.id, cutAt);
                                     }}
-                                    className={`p-0.5 rounded-[2px] text-emerald-200 hover:text-amber-300 hover:bg-black/40 transition-opacity ${
+                                    className={`p-0.5 rounded text-emerald-200 hover:text-amber-300 hover:bg-black/40 transition-opacity ${
                                       isAudSelected ? 'opacity-100' : 'opacity-0 group-hover/aud:opacity-100'
                                     }`}
                                   >
@@ -3942,7 +3942,7 @@ export function VideoTimelinePro({
                                               : 100;
                                       onUpdateAudioClipGain(ac.id, nextVol);
                                     }}
-                                    className="px-1 py-0.5 rounded-[2px] bg-black/35 hover:bg-black/55 font-mono tabular-nums text-[8.5px] text-emerald-200 shrink-0"
+                                    className="px-1 py-0.5 rounded bg-black/35 hover:bg-black/55 font-mono tabular-nums text-[8.5px] text-emerald-200 shrink-0"
                                   >
                                     {ac.volumePct}%
                                   </button>
@@ -3956,7 +3956,7 @@ export function VideoTimelinePro({
                                       e.stopPropagation();
                                       onToggleAudioClipMute(ac.id);
                                     }}
-                                    className={`p-0.5 rounded-[2px] hover:bg-black/40 shrink-0 ${
+                                    className={`p-0.5 rounded hover:bg-black/40 shrink-0 ${
                                       ac.muted ? 'text-red-300' : 'text-emerald-200/85 hover:text-white'
                                     }`}
                                   >
@@ -4010,7 +4010,7 @@ export function VideoTimelinePro({
                   style={{ left: `${hoverPct}%` }}
                   className="absolute top-0 bottom-0 w-0 border-l border-dashed border-amber-400"
                 >
-                  <span className="absolute top-1 left-1 px-1 py-0.5 rounded-[2px] bg-amber-500 text-slate-950 text-[8.5px] font-mono font-bold tabular-nums whitespace-nowrap shadow">
+                  <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-amber-500 text-slate-950 text-[8.5px] font-mono font-bold tabular-nums whitespace-nowrap shadow">
                     Cut {formatRulerTime(hoverTimeSec)}
                   </span>
                 </div>
@@ -4043,7 +4043,7 @@ export function VideoTimelinePro({
               data-testid="timeline-add-video-track-btn"
               onClick={() => onAddTrack('video')}
               title="Add another Video / B-Roll track (V3, V4...)"
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] bg-[#1c2330] hover:bg-[#1a2f4d] border border-[#2d3749] hover:border-sky-400/60 text-[9.5px] font-mono font-semibold text-sky-300 whitespace-nowrap"
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#1c2330] hover:bg-[#1a2f4d] border border-[#2d3749] hover:border-sky-400/60 text-[9.5px] font-mono font-semibold text-sky-300 whitespace-nowrap"
             >
               <Plus className="w-2.5 h-2.5" />
               <span>V</span>
@@ -4053,7 +4053,7 @@ export function VideoTimelinePro({
               data-testid="timeline-add-picture-track-btn"
               onClick={() => onAddTrack('picture')}
               title="Add a Picture / Image overlay track (P1, P2...)"
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] bg-[#1c2330] hover:bg-violet-950/70 border border-[#2d3749] hover:border-violet-400/60 text-[9.5px] font-mono font-semibold text-violet-300 whitespace-nowrap"
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#1c2330] hover:bg-violet-950/70 border border-[#2d3749] hover:border-violet-400/60 text-[9.5px] font-mono font-semibold text-violet-300 whitespace-nowrap"
             >
               <Plus className="w-2.5 h-2.5" />
               <span>Pic</span>
@@ -4063,7 +4063,7 @@ export function VideoTimelinePro({
               data-testid="timeline-add-audio-track-btn"
               onClick={() => onAddTrack('audio')}
               title="Add another Audio track (A3, A4...)"
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] bg-[#1c2330] hover:bg-emerald-950/70 border border-[#2d3749] hover:border-emerald-400/60 text-[9.5px] font-mono font-semibold text-emerald-300 whitespace-nowrap"
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#1c2330] hover:bg-emerald-950/70 border border-[#2d3749] hover:border-emerald-400/60 text-[9.5px] font-mono font-semibold text-emerald-300 whitespace-nowrap"
             >
               <Plus className="w-2.5 h-2.5" />
               <span>A</span>
@@ -4074,7 +4074,7 @@ export function VideoTimelinePro({
                 data-testid="timeline-add-gauss-track-btn"
                 onClick={() => onAddGaussianBlur('portion', playheadSec)}
                 title="Add Gaussian Blur FX clip (Portion or Full Length)"
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[3px] bg-[#1c2330] hover:bg-indigo-950/70 border border-[#2d3749] hover:border-indigo-400/60 text-[9.5px] font-mono font-semibold text-indigo-300 whitespace-nowrap"
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[#1c2330] hover:bg-indigo-950/70 border border-[#2d3749] hover:border-indigo-400/60 text-[9.5px] font-mono font-semibold text-indigo-300 whitespace-nowrap"
               >
                 <Plus className="w-2.5 h-2.5" />
                 <span>Gauss</span>
@@ -4092,7 +4092,7 @@ export function VideoTimelinePro({
           data-testid="timeline-minimap"
           onPointerDown={handleMinimapPointerDown}
           title="Sequence overview — click or drag to pan timeline"
-          className="flex-1 min-w-[90px] h-3 rounded-[2px] bg-[#0b0f16] border border-[#252e3f] relative overflow-hidden cursor-ew-resize"
+          className="flex-1 min-w-[90px] h-3 rounded bg-[#0b0f16] border border-[#252e3f] relative overflow-hidden cursor-ew-resize"
         >
           {timelineSlots.map((slot) => (
             <span
@@ -4114,7 +4114,7 @@ export function VideoTimelinePro({
               left: `${scrollState.leftRatio * 100}%`,
               width: `${Math.min(100, scrollState.widthRatio * 100)}%`,
             }}
-            className="absolute inset-y-0 border border-white/55 bg-white/10 rounded-[2px] pointer-events-none"
+            className="absolute inset-y-0 border border-white/55 bg-white/10 rounded pointer-events-none"
           />
         </div>
 
@@ -4126,7 +4126,7 @@ export function VideoTimelinePro({
           onClick={cycleDensity}
           title={`Track height density: ${trackDensity} — click to cycle Compact / Normal / Tall`}
           aria-label={`Cycle timeline track density (current: ${trackDensity})`}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#1c2330] hover:bg-[#263042] border border-[#2d3749] text-[9.5px] font-sans font-medium text-[#b5c2d8] hover:text-white whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#1c2330] hover:bg-[#263042] border border-[#2d3749] text-[9.5px] font-sans font-medium text-[#b5c2d8] hover:text-white whitespace-nowrap shrink-0"
         >
           <Rows3 className="w-3 h-3 text-[#7fb6ea]" />
           <span className="capitalize">{trackDensity}</span>
@@ -4185,7 +4185,7 @@ export function VideoTimelinePro({
             left: Math.min(window.innerWidth - 208, Math.max(8, clipContextMenu.x)),
             top: Math.min(window.innerHeight - 252, Math.max(8, clipContextMenu.y)),
           }}
-          className="fixed z-[120] w-48 rounded-[5px] bg-[#141a24] border border-[#313d52] shadow-2xl py-1 text-[11px] text-[#dce5f5]"
+          className="fixed z-[120] w-48 rounded-lg bg-[#141a24] border border-[#313d52] shadow-2xl py-1 text-[11px] text-[#dce5f5]"
         >
           <div className="px-2.5 py-1 border-b border-[#252f42] text-[10px] font-mono text-[#8fa0bc] truncate">
             {clipContextMenu.name}

@@ -100,7 +100,7 @@ export function VideoCaptionsPanel({
       />
 
       {/* Top Action Bar */}
-      <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+      <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
             <Subtitles className="w-3.5 h-3.5 text-[#4da6ff]" aria-hidden="true" />
@@ -112,9 +112,9 @@ export function VideoCaptionsPanel({
             aria-checked={burnInEnabled}
             data-testid="captions-burnin-toggle"
             onClick={onToggleBurnIn}
-            className={`px-2 py-0.5 rounded-[3px] border text-[10px] font-semibold ${
+            className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
               burnInEnabled
-                ? 'bg-[#2680eb] border-[#2680eb] text-white'
+                ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
             }`}
           >
@@ -132,9 +132,9 @@ export function VideoCaptionsPanel({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onChangeStyle(st.id)}
-                className={`py-1 px-1 rounded-[3px] border text-[10px] font-medium truncate ${
+                className={`py-1 px-1 rounded-md border text-[10px] font-medium truncate ${
                   active
-                    ? 'bg-[#2680eb] border-[#2680eb] text-white font-semibold'
+                    ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white font-semibold'
                     : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-white'
                 }`}
               >
@@ -149,7 +149,7 @@ export function VideoCaptionsPanel({
             type="button"
             data-testid="captions-add-cue-btn"
             onClick={handleAddCue}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-[3px] bg-[#2680eb] hover:bg-[#3b91f5] text-white text-[11px] font-semibold"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md bg-[var(--studio-accent)] hover:bg-[#3b91f5] text-white text-[11px] font-semibold"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Add Caption at Playhead</span>
@@ -158,7 +158,7 @@ export function VideoCaptionsPanel({
             type="button"
             onClick={() => srtInputRef.current?.click()}
             title="Import .SRT or .VTT caption file"
-            className="inline-flex items-center gap-1 py-1.5 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] text-[var(--studio-ink)]"
+            className="inline-flex items-center gap-1 py-1.5 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] text-[var(--studio-ink)]"
           >
             <Upload className="w-3 h-3 text-[#4da6ff]" aria-hidden="true" />
             <span>SRT</span>
@@ -168,7 +168,7 @@ export function VideoCaptionsPanel({
             data-testid="captions-export-srt-btn"
             onClick={() => handleExport('srt')}
             title="Download .SRT subtitle file"
-            className="inline-flex items-center gap-1 py-1.5 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] text-[var(--studio-ink)]"
+            className="inline-flex items-center gap-1 py-1.5 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] text-[var(--studio-ink)]"
           >
             <Download className="w-3 h-3 text-emerald-400" aria-hidden="true" />
             <span>.SRT</span>
@@ -177,7 +177,7 @@ export function VideoCaptionsPanel({
             type="button"
             onClick={() => handleExport('vtt')}
             title="Download WebVTT subtitle file"
-            className="inline-flex items-center gap-1 py-1.5 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] text-[var(--studio-ink)]"
+            className="inline-flex items-center gap-1 py-1.5 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] text-[var(--studio-ink)]"
           >
             <span>.VTT</span>
           </button>
@@ -186,7 +186,7 @@ export function VideoCaptionsPanel({
 
       {/* Caption Cue List */}
       {captions.length === 0 ? (
-        <div className="p-4 rounded-[4px] bg-[var(--studio-bg)] border border-dashed border-[var(--studio-border)] text-center space-y-1">
+        <div className="p-4 rounded-md bg-[var(--studio-bg)] border border-dashed border-[var(--studio-border)] text-center space-y-1">
           <p className="text-[11px] font-medium text-[var(--studio-ink)]">No caption cues yet</p>
           <p className="text-[10px] text-[var(--studio-ink-muted)]">
             Add timed captions at the playhead or import an existing .SRT subtitle track.
@@ -200,9 +200,9 @@ export function VideoCaptionsPanel({
               <div
                 key={cue.id}
                 data-testid={`caption-cue-${cue.id}`}
-                className={`p-2 rounded-[4px] border space-y-1.5 ${
+                className={`p-2 rounded-md border space-y-1.5 ${
                   isActive
-                    ? 'bg-[#172336] border-[#2680eb]'
+                    ? 'bg-[#172336] border-[var(--studio-accent)]'
                     : 'bg-[var(--studio-bg)] border-[var(--studio-border)]'
                 }`}
               >
@@ -232,7 +232,7 @@ export function VideoCaptionsPanel({
                           )
                         );
                       }}
-                      className="w-12 px-1 py-0.5 rounded-[2px] bg-[#141416] border border-[#333] text-right text-[10px] text-white"
+                      className="w-12 px-1 py-0.5 rounded bg-[#141416] border border-[#333] text-right text-[10px] text-white"
                     />
                     <input
                       type="number"
@@ -246,7 +246,7 @@ export function VideoCaptionsPanel({
                           captions.map((c) => (c.id === cue.id ? { ...c, endSec: v } : c))
                         );
                       }}
-                      className="w-12 px-1 py-0.5 rounded-[2px] bg-[#141416] border border-[#333] text-right text-[10px] text-white"
+                      className="w-12 px-1 py-0.5 rounded bg-[#141416] border border-[#333] text-right text-[10px] text-white"
                     />
                     <button
                       type="button"
@@ -267,7 +267,7 @@ export function VideoCaptionsPanel({
                       captions.map((c) => (c.id === cue.id ? { ...c, text: e.target.value } : c))
                     )
                   }
-                  className="w-full px-2 py-1 rounded-[3px] bg-[#121214] border border-[#2f2f35] text-[11px] text-white resize-none focus:outline-none focus:border-[#2680eb]"
+                  className="w-full px-2 py-1 rounded-md bg-[#121214] border border-[#2f2f35] text-[11px] text-white resize-none focus:outline-none focus:border-[var(--studio-accent)]"
                 />
               </div>
             );

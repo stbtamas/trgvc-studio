@@ -64,7 +64,7 @@ export function AudioMasteringSection({
   return (
     <div data-testid="pro-audio-editor" className="space-y-3.5">
       {/* Master Bypass Row */}
-      <div className="flex items-center justify-between gap-2 p-2.5 rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)]">
+      <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)]">
         <div className="min-w-0">
           <span className="block text-xs font-semibold text-[var(--studio-ink)]">
             Mastering Chain
@@ -78,7 +78,7 @@ export function AudioMasteringSection({
           data-testid="audio-master-bypass-toggle"
           aria-pressed={!master.bypass}
           onClick={() => updateMaster({ bypass: !master.bypass })}
-          className={`px-2.5 py-1 rounded-[4px] text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 border ${
+          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 border ${
             master.bypass
               ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink-muted)] border-[var(--studio-border)]'
               : 'bg-[var(--studio-accent)]/15 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/50'
@@ -108,7 +108,7 @@ export function AudioMasteringSection({
                   }),
                 })
               }
-              className="px-2.5 py-2 text-left rounded-[5px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/50 transition-colors"
+              className="px-2.5 py-2 text-left rounded-lg bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/50 transition-colors"
             >
               <span className="block text-[11px] font-semibold text-[var(--studio-ink)] truncate">
                 {preset.name}
@@ -182,7 +182,7 @@ export function AudioMasteringSection({
                       truePeakCeilingDb: target.ceiling,
                     })
                   }
-                  className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`py-1 px-1.5 rounded-md text-[10.5px] font-medium border transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                       : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -252,7 +252,7 @@ export function AudioMasteringSection({
         <span className="block text-xs font-medium text-[var(--studio-ink)]">
           Dynamics Compressor
         </span>
-        <div className="grid grid-cols-2 gap-1 bg-[var(--studio-panel)] p-1 rounded-[5px] border border-[var(--studio-border)]">
+        <div className="grid grid-cols-2 gap-1 bg-[var(--studio-panel)] p-1 rounded-lg border border-[var(--studio-border)]">
           {Object.values(AUDIO_COMPRESSOR_PRESETS).map((comp) => {
             const active = master.compressor === comp.id;
             const compTip =
@@ -267,7 +267,7 @@ export function AudioMasteringSection({
                 aria-pressed={active}
                 title={compTip}
                 onClick={() => updateMaster({ compressor: comp.id })}
-                className={`py-1.5 px-2 rounded-[4px] text-[11px] font-medium transition-colors whitespace-nowrap border ${
+                className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap border ${
                   active
                     ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border-[var(--studio-accent)]/60'
                     : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border-transparent'
@@ -467,7 +467,7 @@ export function AudioMasteringSection({
                   type="button"
                   data-testid={`master-channel-mode-${m.id}`}
                   onClick={() => updateMaster({ channelMode: m.id })}
-                  className={`py-1 px-1 rounded-[4px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`py-1 px-1 rounded-md text-[10px] font-medium border transition-colors whitespace-nowrap ${
                     channelMode === m.id
                       ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                       : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -543,7 +543,7 @@ export function AudioMasteringSection({
                   key={c.id}
                   type="button"
                   onClick={() => updateMaster({ fadeCurve: c.id })}
-                  className={`px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors whitespace-nowrap ${
                     fadeCurve === c.id
                       ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                       : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'

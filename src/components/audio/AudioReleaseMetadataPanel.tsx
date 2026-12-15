@@ -166,7 +166,7 @@ export function AudioReleaseMetadataPanel({
     .replace(/^-|-$/g, '') || 'release';
 
   const inputCls =
-    'w-full px-2.5 py-1.5 rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)]/70 focus:outline-none focus:border-[var(--studio-accent)] transition-colors';
+    'w-full px-2.5 py-1.5 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)]/70 focus:outline-none focus:border-[var(--studio-accent)] transition-colors';
   const labelCls = 'block text-[11px] font-medium text-[var(--studio-ink-secondary)] mb-1';
 
   return (
@@ -205,7 +205,7 @@ export function AudioReleaseMetadataPanel({
             type="button"
             data-testid="metadata-autofill-btn"
             onClick={handleAutoFillFromSession}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-[11.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
             <span>Auto-Fill Session</span>
@@ -221,7 +221,7 @@ export function AudioReleaseMetadataPanel({
                 'application/json'
               )
             }
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-[11.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
           >
             <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
             <span>DDEX JSON</span>
@@ -237,7 +237,7 @@ export function AudioReleaseMetadataPanel({
                 'text/csv;charset=utf-8'
               )
             }
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-[11.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Catalog CSV</span>
@@ -253,7 +253,7 @@ export function AudioReleaseMetadataPanel({
                 'text/plain;charset=utf-8'
               )
             }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-[11.5px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11.5px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Cue Sheet</span>
@@ -285,7 +285,7 @@ export function AudioReleaseMetadataPanel({
               aria-selected={active}
               data-testid={`metadata-subtab-${tab.id}`}
               onClick={() => setSubSection(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
                 active
                   ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] shadow-sm'
                   : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -975,7 +975,7 @@ export function AudioReleaseMetadataPanel({
                   <button
                     type="button"
                     onClick={() => coverInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
                   >
                     <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Replace Artwork</span>
@@ -991,7 +991,7 @@ export function AudioReleaseMetadataPanel({
                         coverArtHeight: 0,
                       })
                     }
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[5px] text-xs text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/30"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/30"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Remove</span>
@@ -1014,7 +1014,7 @@ export function AudioReleaseMetadataPanel({
                 <button
                   type="button"
                   onClick={() => coverInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
                 >
                   <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Upload Cover Art</span>

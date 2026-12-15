@@ -109,7 +109,7 @@ export function VideoMotionAndKeyPanel({
     <div data-testid="video-pro-motion-key-panel" className="space-y-3">
       {/* 1. MOTION KEYFRAMES (KEN BURNS) */}
       {(mode === 'all' || mode === 'motion') && (
-      <section className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+      <section className="space-y-2.5 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Move className="w-3.5 h-3.5 text-[#2d8ceb]" aria-hidden="true" />
@@ -132,7 +132,7 @@ export function VideoMotionAndKeyPanel({
               data-testid="video-motion-toggle"
               aria-checked={motion.enabled}
               onClick={() => onChangeMotion({ ...motion, enabled: !motion.enabled })}
-              className={`px-2 py-0.5 text-[10px] font-semibold rounded-[3px] border transition-colors ${
+              className={`px-2 py-0.5 text-[10px] font-semibold rounded-md border transition-colors ${
                 motion.enabled
                   ? 'bg-[#2d8ceb] border-[#2d8ceb] text-white'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -159,7 +159,7 @@ export function VideoMotionAndKeyPanel({
                     presetId: preset.id,
                   })
                 }
-                className={`px-2 py-1.5 rounded-[3px] border text-left transition-colors ${
+                className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
                   active
                     ? 'bg-[#15283d] border-[#2d8ceb] text-white'
                     : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -189,7 +189,7 @@ export function VideoMotionAndKeyPanel({
               type="button"
               data-testid={`video-motion-easing-${curve.id}`}
               onClick={() => onChangeMotion({ ...motion, easing: curve.id })}
-              className={`px-1 py-1 text-[9.5px] rounded-[3px] border whitespace-nowrap transition-colors ${
+              className={`px-1 py-1 text-[9.5px] rounded-md border whitespace-nowrap transition-colors ${
                 motion.easing === curve.id
                   ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff] font-semibold'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -203,7 +203,7 @@ export function VideoMotionAndKeyPanel({
         {/* Multi-Point Keyframe Diamond Strip */}
         <div
           data-testid="video-keyframe-diamond-strip"
-          className="p-2 rounded-[3px] bg-[#12151c] border border-[var(--studio-border)] space-y-2"
+          className="p-2 rounded-md bg-[#12151c] border border-[var(--studio-border)] space-y-2"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--studio-ink-secondary)]">
@@ -216,7 +216,7 @@ export function VideoMotionAndKeyPanel({
                 data-testid="video-keyframe-add-btn"
                 onClick={handleAddKeyframeAtPlayhead}
                 title={`Add keyframe at ${Math.round(clampedPlayhead01 * 100)}% of clip`}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[#1b2d44] hover:bg-[#233c5c] border border-[#2d8ceb]/60 text-[9.5px] font-medium text-[#9ad0ff] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#1b2d44] hover:bg-[#233c5c] border border-[#2d8ceb]/60 text-[9.5px] font-medium text-[#9ad0ff] transition-colors whitespace-nowrap"
               >
                 <Plus className="w-2.5 h-2.5" aria-hidden="true" />
                 <span>Add @ {Math.round(clampedPlayhead01 * 100)}%</span>
@@ -233,7 +233,7 @@ export function VideoMotionAndKeyPanel({
                   }}
                   title="Delete selected keyframe"
                   aria-label="Delete selected keyframe"
-                  className="p-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-red-950/60 border border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-red-300 transition-colors"
+                  className="p-1 rounded-md bg-[var(--studio-elevated)] hover:bg-red-950/60 border border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-red-300 transition-colors"
                 >
                   <Trash2 className="w-2.5 h-2.5" aria-hidden="true" />
                 </button>
@@ -247,7 +247,7 @@ export function VideoMotionAndKeyPanel({
               {/* Playhead Position Indicator */}
               <div
                 style={{ left: `${clampedPlayhead01 * 100}%` }}
-                className="absolute -top-2.5 bottom-0 h-5 w-px bg-[#00d8ff]/80 pointer-events-none"
+                className="absolute -top-2.5 bottom-0 h-5 w-px bg-[var(--studio-accent)]/80 pointer-events-none"
               />
               {/* Keyframe Diamonds */}
               {effectiveKeyframes.map((kf) => {
@@ -385,7 +385,7 @@ export function VideoMotionAndKeyPanel({
       {/* 2. CHROMA KEY (GREEN / BLUE / CUSTOM SCREEN) */}
       {(mode === 'all' || mode === 'keying') && (
       <>
-      <section className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+      <section className="space-y-2.5 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Pipette className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
@@ -407,7 +407,7 @@ export function VideoMotionAndKeyPanel({
               data-testid="video-chroma-key-toggle"
               aria-checked={chromaKey.enabled}
               onClick={() => onChangeChromaKey({ ...chromaKey, enabled: !chromaKey.enabled })}
-              className={`px-2 py-0.5 text-[10px] font-semibold rounded-[3px] border transition-colors ${
+              className={`px-2 py-0.5 text-[10px] font-semibold rounded-md border transition-colors ${
                 chromaKey.enabled
                   ? 'bg-emerald-600 border-emerald-500 text-white'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -430,14 +430,14 @@ export function VideoMotionAndKeyPanel({
               onClick={() =>
                 onChangeChromaKey({ ...chromaKey, enabled: true, keyColorHex: preset.hex })
               }
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-[3px] border text-[10px] font-medium transition-colors ${
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors ${
                 chromaKey.keyColorHex.toLowerCase() === preset.hex
                   ? 'bg-[#233245] border-[#2d8ceb] text-white'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
               }`}
             >
               <span
-                className="w-2.5 h-2.5 rounded-[2px] border border-white/25 shrink-0"
+                className="w-2.5 h-2.5 rounded border border-white/25 shrink-0"
                 style={{ backgroundColor: preset.hex }}
               />
               <span>{preset.label}</span>
@@ -450,7 +450,7 @@ export function VideoMotionAndKeyPanel({
             onChange={(e) =>
               onChangeChromaKey({ ...chromaKey, enabled: true, keyColorHex: e.target.value })
             }
-            className="w-7 h-6 rounded-[3px] bg-transparent border border-[var(--studio-border)] cursor-pointer"
+            className="w-7 h-6 rounded-md bg-transparent border border-[var(--studio-border)] cursor-pointer"
           />
         </div>
 
@@ -519,7 +519,7 @@ export function VideoMotionAndKeyPanel({
                     bgMode: e.target.value as VideoChromaKeySettings['bgMode'],
                   })
                 }
-                className="px-1.5 py-0.5 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="px-1.5 py-0.5 text-[10.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               >
                 <option value="solid">Solid Color</option>
                 <option value="black">Pure Black</option>
@@ -533,7 +533,7 @@ export function VideoMotionAndKeyPanel({
                   onChange={(e) =>
                     onChangeChromaKey({ ...chromaKey, bgColorHex: e.target.value })
                   }
-                  className="w-6 h-5 rounded-[3px] border border-[var(--studio-border)] cursor-pointer"
+                  className="w-6 h-5 rounded-md border border-[var(--studio-border)] cursor-pointer"
                 />
               )}
             </div>
@@ -542,7 +542,7 @@ export function VideoMotionAndKeyPanel({
       </section>
 
       {/* 3. FRAME MASK SHAPES & COMPOSITE BLEND */}
-      <section className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+      <section className="space-y-2.5 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Crop className="w-3.5 h-3.5 text-[#2d8ceb]" aria-hidden="true" />
@@ -566,7 +566,7 @@ export function VideoMotionAndKeyPanel({
               type="button"
               data-testid={`video-mask-shape-${s.id}`}
               onClick={() => onChangeFrameMask({ ...frameMask, shape: s.id })}
-              className={`px-1 py-1 text-[10px] font-medium rounded-[3px] border transition-colors ${
+              className={`px-1 py-1 text-[10px] font-medium rounded-md border transition-colors ${
                 frameMask.shape === s.id
                   ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -608,7 +608,7 @@ export function VideoMotionAndKeyPanel({
                   blendMode: e.target.value as VideoBlendModeId,
                 })
               }
-              className="w-full px-1.5 py-1 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-1.5 py-1 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             >
               {blendModes.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -681,7 +681,7 @@ export function VideoScopesAndComparePanel({
   return (
     <section
       data-testid="video-live-scopes-panel"
-      className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
+      className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
@@ -695,7 +695,7 @@ export function VideoScopesAndComparePanel({
           data-testid="video-compare-split-btn"
           aria-pressed={compareSplit}
           onClick={onToggleCompareSplit}
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors ${
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors ${
             compareSplit
               ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -710,7 +710,7 @@ export function VideoScopesAndComparePanel({
       <div
         role="tablist"
         aria-label="Video color scope mode"
-        className="grid grid-cols-4 gap-0.5 p-0.5 rounded-[3px] bg-[#12151c] border border-[var(--studio-border)]"
+        className="grid grid-cols-4 gap-0.5 p-0.5 rounded-md bg-[#12151c] border border-[var(--studio-border)]"
       >
         {scopeTabs.map((tab) => {
           const active = scopeMode === tab.id;
@@ -722,7 +722,7 @@ export function VideoScopesAndComparePanel({
               aria-selected={active}
               data-testid={`video-scope-mode-${tab.id}`}
               onClick={() => setScopeMode(tab.id)}
-              className={`py-0.5 px-1 rounded-[2px] text-[9.5px] font-medium whitespace-nowrap truncate transition-colors ${
+              className={`py-0.5 px-1 rounded text-[9.5px] font-medium whitespace-nowrap truncate transition-colors ${
                 active
                   ? 'bg-[#2d8ceb] text-white font-semibold'
                   : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -737,7 +737,7 @@ export function VideoScopesAndComparePanel({
       {/* Live Scope Viewport */}
       <div
         data-testid={`video-scope-canvas-${scopeMode}`}
-        className="h-24 rounded-[4px] bg-[#080a0f] border border-[#2a2f3a] p-1 relative overflow-hidden"
+        className="h-24 rounded-md bg-[#080a0f] border border-[#2a2f3a] p-1 relative overflow-hidden"
       >
         {scopeMode === 'histogram' && (
           <svg
@@ -929,7 +929,7 @@ export function VideoScopesAndComparePanel({
           type="button"
           data-testid="video-grab-frame-png-btn"
           onClick={onGrabFramePng}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-[3px] text-[10.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] transition-colors"
+          className="flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[10.5px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] transition-colors"
         >
           <Camera className="w-3 h-3 text-[#2d8ceb]" aria-hidden="true" />
           <span>Export Frame PNG</span>
@@ -939,7 +939,7 @@ export function VideoScopesAndComparePanel({
             type="button"
             data-testid="video-send-frame-to-photo-btn"
             onClick={onSendFrameToPhoto}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-[3px] text-[10.5px] font-medium bg-[#182738] hover:bg-[#1f344b] border border-[#2d8ceb]/60 text-[#9ad0ff] transition-colors"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-2 py-1 rounded-md text-[10.5px] font-medium bg-[#182738] hover:bg-[#1f344b] border border-[#2d8ceb]/60 text-[#9ad0ff] transition-colors"
           >
             <Aperture className="w-3 h-3" aria-hidden="true" />
             <span>Edit in Photo</span>
@@ -958,7 +958,7 @@ interface VideoAudioMixerPanelProps {
 export function VideoAudioMixerPanel({ mixer, onChangeMixer }: VideoAudioMixerPanelProps) {
   return (
     <div data-testid="video-pro-audio-mixer-panel" className="space-y-3">
-      <section className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+      <section className="space-y-2.5 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Volume2 className="w-3.5 h-3.5 text-[#2d8ceb]" aria-hidden="true" />
@@ -1062,7 +1062,7 @@ export function VideoAudioMixerPanel({ mixer, onChangeMixer }: VideoAudioMixerPa
         </div>
       </section>
 
-      <section className="space-y-2.5 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+      <section className="space-y-2.5 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <div className="flex items-center gap-1.5">
           <Sliders className="w-3.5 h-3.5 text-[#2d8ceb]" aria-hidden="true" />
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
@@ -1104,7 +1104,7 @@ export function VideoAudioMixerPanel({ mixer, onChangeMixer }: VideoAudioMixerPa
             role="switch"
             aria-checked={mixer.dialogueBoost}
             onClick={() => onChangeMixer({ ...mixer, dialogueBoost: !mixer.dialogueBoost })}
-            className={`px-2 py-1.5 rounded-[3px] border text-[10.5px] font-medium transition-colors ${
+            className={`px-2 py-1.5 rounded-md border text-[10.5px] font-medium transition-colors ${
               mixer.dialogueBoost
                 ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -1118,7 +1118,7 @@ export function VideoAudioMixerPanel({ mixer, onChangeMixer }: VideoAudioMixerPa
             data-testid="video-audio-autoduck-toggle"
             aria-checked={mixer.autoDuckMusic}
             onClick={() => onChangeMixer({ ...mixer, autoDuckMusic: !mixer.autoDuckMusic })}
-            className={`px-2 py-1.5 rounded-[3px] border text-[10.5px] font-medium transition-colors ${
+            className={`px-2 py-1.5 rounded-md border text-[10.5px] font-medium transition-colors ${
               mixer.autoDuckMusic
                 ? 'bg-[#233245] border-[#2d8ceb] text-[#8fc7ff]'
                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'

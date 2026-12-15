@@ -24,7 +24,7 @@ export function VideoEssentialGraphicsPanel({
   return (
     <section
       data-testid="video-essential-graphics-panel"
-      className="p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2"
+      className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5">
@@ -45,9 +45,9 @@ export function VideoEssentialGraphicsPanel({
               key={c}
               type="button"
               onClick={() => setCat(c)}
-              className={`px-2 py-0.5 rounded-[3px] text-[10px] whitespace-nowrap border ${
+              className={`px-2 py-0.5 rounded-md text-[10px] whitespace-nowrap border ${
                 active
-                  ? 'bg-[#2680eb] border-[#2680eb] text-white font-semibold'
+                  ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white font-semibold'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-white'
               }`}
             >
@@ -65,7 +65,7 @@ export function VideoEssentialGraphicsPanel({
             type="button"
             data-testid={`graphic-tpl-${tpl.id}`}
             onClick={() => onApplyTemplate(tpl)}
-            className="p-2 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] hover:border-[#2680eb]/70 text-left transition-colors space-y-1"
+            className="p-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 text-left transition-colors space-y-1"
           >
             <div className="flex items-center justify-between gap-1">
               <span

@@ -20,12 +20,12 @@ export function TrgvcBrandMark({
 }: TrgvcBrandMarkProps) {
   const iconBox =
     size === 'xs'
-      ? 'w-[18px] h-[18px] rounded-[3px]'
+      ? 'w-[18px] h-[18px] rounded-md'
       : size === 'sm'
-        ? 'w-6 h-6 rounded-[4px]'
+        ? 'w-6 h-6 rounded-md'
         : size === 'lg'
           ? 'w-9 h-9 rounded-[6px]'
-          : 'w-7 h-7 rounded-[5px]';
+          : 'w-7 h-7 rounded-lg';
 
   const svgSize =
     size === 'xs'
@@ -40,7 +40,7 @@ export function TrgvcBrandMark({
     <span className={`inline-flex items-center gap-2 shrink-0 select-none ${className}`}>
       <span
         aria-hidden="true"
-        className={`relative inline-flex items-center justify-center ${iconBox} bg-[#0d111a] border border-[rgba(125,175,255,0.34)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] overflow-hidden shrink-0`}
+        className={`relative inline-flex items-center justify-center ${iconBox} bg-[var(--studio-panel)] border border-[rgba(125,175,255,0.34)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] overflow-hidden shrink-0`}
       >
         <svg
           viewBox="0 0 100 100"

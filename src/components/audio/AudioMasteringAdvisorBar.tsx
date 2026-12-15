@@ -30,7 +30,7 @@ export function AudioMasteringAdvisorBar({
     <section
       data-testid="audio-mastering-advisor"
       aria-label="Mastering headroom and loudness diagnostics"
-      className="rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)] p-3 space-y-2.5"
+      className="rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] p-3 space-y-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -74,7 +74,7 @@ export function AudioMasteringAdvisorBar({
                 loudnessTargetLufs: audioMaster.loudnessTargetLufs ?? -14,
               })
             }
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
           >
             <Wrench className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
             <span>Enable Safe Limiter &amp; -14 LUFS</span>

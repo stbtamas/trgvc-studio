@@ -17,9 +17,9 @@ export function PWAInstallButton() {
         onClick={() => void install()}
         data-testid="pwa-install-btn"
         title="Install TRGVC Studio as a standalone desktop or mobile app with auto-updates"
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[#00d8ff]/40 rounded-[5px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff]"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[var(--studio-accent)]/40 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)]"
       >
-        <Download className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+        <Download className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
         <span className="hidden xl:inline">Install App</span>
       </button>
     );
@@ -32,9 +32,9 @@ export function PWAInstallButton() {
           type="button"
           onClick={() => setShowIOSGuide(true)}
           data-testid="pwa-install-ios-btn"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.16)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#f5f5f8] bg-[#10131b] hover:bg-[#181e2c] border border-[rgba(234,241,255,0.16)] rounded-lg transition-colors whitespace-nowrap shrink-0"
         >
-          <Download className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+          <Download className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
           <span>Install</span>
         </button>
 
@@ -80,7 +80,7 @@ export function OfflineIndicator() {
       data-testid="offline-indicator"
       className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg bg-amber-500/95 px-3 py-1.5 text-xs font-medium text-[#07090e] shadow-lg"
     >
-      <span className="h-2 w-2 rounded-full bg-[#07090e] animate-pulse" aria-hidden="true" />
+      <span className="h-2 w-2 rounded-full bg-[var(--studio-bg)] animate-pulse" aria-hidden="true" />
       <span>Offline Mode — Cached studio &amp; local rendering active.</span>
     </div>
   );

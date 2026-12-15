@@ -91,7 +91,7 @@ export function MemoryGuardPanel({
                   ? level === 'aggressive'
                     ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/55'
                     : level === 'standard'
-                      ? 'bg-[#00d8ff]/15 text-[#8cecff] border border-[#00d8ff]/50'
+                      ? 'bg-[var(--studio-accent)]/15 text-[#8cecff] border border-[var(--studio-accent)]/50'
                       : 'bg-amber-500/15 text-amber-200 border border-amber-400/45'
                   : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
               }`}
@@ -164,11 +164,11 @@ export function MemoryGuardPanel({
 
       <div
         data-testid="export-memory-guard-budget"
-        className="flex items-center justify-between gap-2 text-[10px] font-mono tabular-nums text-emerald-300/95"
+        className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono tabular-nums text-emerald-300/95"
       >
-        <span className="truncate">
-          {resourceBudget.maxWorkers}× worker · {resourceBudget.ringBufferSize}× ring ·{' '}
-          {resourceBudget.chunkFrameCount}f burst · recycle {resourceBudget.workerRecycleFrames}f
+        <span>
+          {resourceBudget.maxWorkers}w · {resourceBudget.ringBufferSize} ring ·{' '}
+          {resourceBudget.chunkFrameCount}f burst · {resourceBudget.workerRecycleFrames}f recycle
         </span>
         <span className="shrink-0">
           {isBusy && (workerRecycleCount > 0 || memoryPauseCount > 0)
@@ -177,10 +177,10 @@ export function MemoryGuardPanel({
         </span>
       </div>
 
-      <div className="pt-1.5 border-t border-[rgba(234,241,255,0.08)] flex items-center justify-between gap-2">
+      <div className="pt-2 border-t border-[var(--studio-border)] flex items-center justify-between gap-2">
         <div
           data-testid="export-gc-status"
-          className="text-[10px] text-[#98a1b5] truncate min-w-0 flex-1"
+          className="text-[10px] text-[var(--studio-ink-muted)] truncate min-w-0 flex-1"
         >
           {lastGcReport ? (
             <span className="text-emerald-300">{lastGcReport.summary}</span>
@@ -204,7 +204,7 @@ export function MemoryGuardPanel({
               onChangeIsPurgingGpuCache(false);
             }
           }}
-          className="px-2 py-0.5 rounded bg-[#151b29] hover:bg-[#1e273b] border border-[rgba(234,241,255,0.16)] text-[10px] font-medium text-[#d6dff2] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
+          className="px-2 py-0.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[10px] font-medium text-[var(--studio-ink)] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
         >
           {isPurgingGpuCache ? 'Purging...' : 'Purge GPU Cache'}
         </button>

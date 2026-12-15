@@ -70,14 +70,14 @@ export function MediaRelinkModal({
             type="button"
             onClick={onCancel}
             aria-label="Close media relinker"
-            className="p-1.5 rounded-[4px] text-[#9aa3b2] hover:text-white hover:bg-[#2d313b]"
+            className="p-1.5 rounded-md text-[#9aa3b2] hover:text-white hover:bg-[#2d313b]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-4 space-y-3 overflow-y-auto studio-scroll">
-          <div className="flex items-center justify-between gap-2 p-2.5 rounded-[5px] bg-[#14161a] border border-[#2b2e36]">
+          <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#14161a] border border-[#2b2e36]">
             <div className="text-[11px] text-[#cbd5e1]">
               Matched{' '}
               <span className="font-mono font-semibold text-emerald-300">
@@ -89,7 +89,7 @@ export function MediaRelinkModal({
               type="button"
               data-testid="media-relink-pick-btn"
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-1.5 rounded-[4px] bg-[#2d8ceb] hover:bg-[#1f7ad6] text-white text-[11px] font-semibold inline-flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-md bg-[#2d8ceb] hover:bg-[#1f7ad6] text-white text-[11px] font-semibold inline-flex items-center gap-1.5"
             >
               <FolderOpen className="w-3.5 h-3.5" />
               Locate &amp; Relink Files...
@@ -113,7 +113,7 @@ export function MediaRelinkModal({
               return (
                 <div
                   key={item.fileIndex}
-                  className={`px-3 py-2 rounded-[4px] border flex items-center justify-between gap-3 ${
+                  className={`px-3 py-2 rounded-md border flex items-center justify-between gap-3 ${
                     linked
                       ? 'bg-emerald-950/30 border-emerald-500/40'
                       : 'bg-[#14161a] border-[#2b2e36]'
@@ -149,7 +149,7 @@ export function MediaRelinkModal({
           <button
             type="button"
             onClick={onCancel}
-            className="px-3 py-1.5 rounded-[4px] bg-[#2a2d36] hover:bg-[#353945] text-[#cbd5e1] text-[11px] font-medium"
+            className="px-3 py-1.5 rounded-md bg-[#2a2d36] hover:bg-[#353945] text-[#cbd5e1] text-[11px] font-medium"
           >
             Cancel
           </button>
@@ -157,7 +157,7 @@ export function MediaRelinkModal({
             type="button"
             data-testid="media-relink-apply-btn"
             onClick={() => onApplyRelink(matchedFiles)}
-            className="px-3.5 py-1.5 rounded-[4px] bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold"
+            className="px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold"
           >
             {matchedCount === missingItems.length
               ? 'Apply & Resume Timeline'

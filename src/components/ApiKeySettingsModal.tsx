@@ -261,7 +261,7 @@ export function ApiKeySettingsModal({
       data-testid="api-key-settings-modal"
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-lg flex flex-col rounded-[6px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden text-[var(--studio-ink)]">
+      <div className="w-full max-w-lg flex flex-col rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden text-[var(--studio-ink)]">
         {/* Title bar */}
         <div className="px-4 py-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -275,7 +275,7 @@ export function ApiKeySettingsModal({
             onClick={onClose}
             aria-label="Close Gemini API Key Setup"
             data-testid="api-key-modal-close-btn"
-            className="p-1 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] rounded-[4px] hover:bg-[var(--studio-hover)] transition-colors"
+            className="p-1 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] rounded-md hover:bg-[var(--studio-hover)] transition-colors"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -292,7 +292,7 @@ export function ApiKeySettingsModal({
           {/* Active status banner */}
           <div
             data-testid="api-key-status-banner"
-            className="rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] px-3 py-2.5 space-y-1"
+            className="rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] px-3 py-2.5 space-y-1"
           >
             {loadingStatus ? (
               <div className="flex items-center gap-2 text-[var(--studio-ink-muted)] font-mono text-[11px]">
@@ -376,7 +376,7 @@ export function ApiKeySettingsModal({
                       placeholder="AIza..."
                       autoComplete="off"
                       spellCheck={false}
-                      className="w-full pl-2.5 pr-8 py-2 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] focus:outline-none font-mono text-[12px] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)]"
+                      className="w-full pl-2.5 pr-8 py-2 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] focus:border-[var(--studio-accent)] focus:outline-none font-mono text-[12px] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)]"
                     />
                     <button
                       type="button"
@@ -397,7 +397,7 @@ export function ApiKeySettingsModal({
                     onClick={() => void handlePaste()}
                     disabled={busyAction !== null}
                     data-testid="api-key-paste-btn"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11.5px] font-medium text-[var(--studio-ink)] transition-colors shrink-0 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11.5px] font-medium text-[var(--studio-ink)] transition-colors shrink-0 disabled:opacity-50"
                   >
                     <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Paste</span>
@@ -414,7 +414,7 @@ export function ApiKeySettingsModal({
               </div>
             </>
           ) : (
-            <div className="rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-3 text-[11.5px] text-[var(--studio-ink-secondary)] leading-relaxed">
+            <div className="rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] p-3 text-[11.5px] text-[var(--studio-ink-secondary)] leading-relaxed">
               In-app key editing is enabled when running the installed native Windows desktop app
               (or local localhost studio). On hosted web previews, configure{' '}
               <code className="font-mono text-[var(--studio-ink)]">GEMINI_API_KEY</code> in your
@@ -425,7 +425,7 @@ export function ApiKeySettingsModal({
           {feedback && (
             <div
               data-testid="api-key-feedback"
-              className={`rounded-[4px] border px-3 py-2 text-[11.5px] leading-snug ${feedbackColorClass}`}
+              className={`rounded-md border px-3 py-2 text-[11.5px] leading-snug ${feedbackColorClass}`}
             >
               {feedback.text}
             </div>
@@ -442,7 +442,7 @@ export function ApiKeySettingsModal({
                   onClick={() => void handleRemoveKey()}
                   disabled={busyAction !== null || !status?.configured}
                   data-testid="api-key-remove-btn"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-red-500/15 border border-[var(--studio-border)] text-[11.5px] font-medium text-[var(--studio-danger)] disabled:opacity-40 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-red-500/15 border border-[var(--studio-border)] text-[11.5px] font-medium text-[var(--studio-danger)] disabled:opacity-40 transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Remove</span>
@@ -452,7 +452,7 @@ export function ApiKeySettingsModal({
                   onClick={() => void handleTestKey()}
                   disabled={busyAction !== null}
                   data-testid="api-key-test-btn"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11.5px] font-medium text-[var(--studio-accent-strong)] disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11.5px] font-medium text-[var(--studio-accent-strong)] disabled:opacity-50 transition-colors"
                 >
                   {busyAction === 'test' && (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -467,7 +467,7 @@ export function ApiKeySettingsModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-1.5 rounded-[4px] text-[11.5px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
+              className="px-3 py-1.5 rounded-md text-[11.5px] font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
             >
               Close
             </button>
@@ -477,7 +477,7 @@ export function ApiKeySettingsModal({
                 onClick={() => void handleSaveKey(false)}
                 disabled={busyAction !== null || !apiKeyInput.trim()}
                 data-testid="api-key-save-btn"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11.5px] font-semibold disabled:opacity-45 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11.5px] font-semibold disabled:opacity-45 transition-colors"
               >
                 {busyAction === 'save' && (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

@@ -130,7 +130,7 @@ export const MonitorTransformOverlay: React.FC<MonitorTransformOverlayProps> = (
         }}
         title="Drag to move freely · Pull corners or edges to resize · Hold Shift for proportional corner resize"
         className={`absolute pointer-events-auto border-2 ${borderColor} ${
-          isEllipse ? 'rounded-full' : 'rounded-[2px]'
+          isEllipse ? 'rounded-full' : 'rounded'
         } ${dragging ? 'cursor-grabbing' : 'cursor-move'} shadow-[0_0_0_1px_rgba(0,0,0,0.65)]`}
       >
         {/* Floating HUD Tag (flips inside top edge when box is near top of monitor so it never clips) */}
@@ -138,7 +138,7 @@ export const MonitorTransformOverlay: React.FC<MonitorTransformOverlayProps> = (
           onPointerDown={(e) => e.stopPropagation()}
           className={`absolute ${
             hudInsideTop ? 'top-1.5 left-1.5' : '-top-6 left-0'
-          } z-20 inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-[3px] border text-[9.5px] font-mono whitespace-nowrap shadow-md ${badgeAccent}`}
+          } z-20 inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md border text-[9.5px] font-mono whitespace-nowrap shadow-md ${badgeAccent}`}
         >
           <span className="font-semibold">{label}</span>
           <span className="opacity-85">
@@ -171,7 +171,7 @@ export const MonitorTransformOverlay: React.FC<MonitorTransformOverlayProps> = (
             key={h.id}
             data-testid={`transform-handle-${h.id}`}
             onPointerDown={(e) => startDrag(e, h.id)}
-            className={`absolute ${h.posClass} ${h.cursorClass} w-3.5 h-3.5 rounded-[2px] border ${handleBg} shadow-md hover:scale-125 transition-transform pointer-events-auto z-20`}
+            className={`absolute ${h.posClass} ${h.cursorClass} w-3.5 h-3.5 rounded border ${handleBg} shadow-md hover:scale-125 transition-transform pointer-events-auto z-20`}
           />
         ))}
       </div>

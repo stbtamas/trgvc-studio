@@ -129,7 +129,7 @@ export function VisualEffectsSection({
           type="button"
           data-testid="clean-studio-look-btn"
           onClick={() => onUpdateConfig(CLEAN_STUDIO_LOOK_PATCH)}
-          className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[var(--studio-accent)]/45 bg-[var(--studio-accent)]/10 hover:bg-[var(--studio-accent)]/18 text-[11px] font-medium text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+          className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-[var(--studio-accent)]/45 bg-[var(--studio-accent)]/10 hover:bg-[var(--studio-accent)]/18 text-[11px] font-medium text-[var(--studio-ink)] transition-colors whitespace-nowrap"
         >
           <Sparkles className="w-3 h-3 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
           <span>Apply Clean Look (No Flash / No Bloom)</span>
@@ -182,7 +182,7 @@ export function VisualEffectsSection({
                 type="button"
                 data-testid={`outer-glow-preset-${preset.label.toLowerCase()}`}
                 onClick={() => onUpdateConfig({ outerGlowIntensity: preset.value })}
-                className={`py-1 px-1.5 rounded-[4px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                className={`py-1 px-1.5 rounded-md text-[10px] font-medium border transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
                     : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -290,7 +290,7 @@ export function VisualEffectsSection({
                       motionBlur: preset.value,
                     })
                   }
-                  className={`py-1 px-1.5 rounded-[4px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`py-1 px-1.5 rounded-md text-[10px] font-medium border transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
                       : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -399,7 +399,7 @@ export function VisualEffectsSection({
                       glowBloomIntensity: preset.value,
                     })
                   }
-                  className={`py-1 px-1.5 rounded-[4px] text-[10px] font-medium border transition-colors whitespace-nowrap ${
+                  className={`py-1 px-1.5 rounded-md text-[10px] font-medium border transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/60 text-[var(--studio-accent-strong)]'
                       : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'

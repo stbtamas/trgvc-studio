@@ -40,7 +40,7 @@ export const AudioGenreMasterPanel: React.FC<AudioGenreMasterPanelProps> = ({
             type="button"
             data-testid="audio-genre-reset-btn"
             onClick={onResetTransparent}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
             <span>Neutral Master</span>
@@ -56,7 +56,7 @@ export const AudioGenreMasterPanel: React.FC<AudioGenreMasterPanelProps> = ({
                 type="button"
                 data-testid={`audio-genre-preset-${preset.id}`}
                 onClick={() => onApplyGenre(preset.id)}
-                className={`text-left p-3 rounded-[5px] border transition-colors flex flex-col justify-between gap-2 ${
+                className={`text-left p-3 rounded-lg border transition-colors flex flex-col justify-between gap-2 ${
                   active
                     ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                     : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'
@@ -103,7 +103,7 @@ export const AudioGenreMasterPanel: React.FC<AudioGenreMasterPanelProps> = ({
             <span className="text-[var(--studio-ink-muted)]">Est. Master:</span>
             <span
               data-testid="audio-estimated-lufs"
-              className="px-2 py-0.5 rounded-[4px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] font-semibold"
+              className="px-2 py-0.5 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] font-semibold"
             >
               {estimatedLufs} LUFS
             </span>
@@ -129,7 +129,7 @@ export const AudioGenreMasterPanel: React.FC<AudioGenreMasterPanelProps> = ({
               <div
                 key={p.id}
                 data-testid={`audio-platform-check-${p.id}`}
-                className="rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-border)] p-3 space-y-1.5"
+                className="rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] p-3 space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11.5px] font-semibold text-[var(--studio-ink)]">

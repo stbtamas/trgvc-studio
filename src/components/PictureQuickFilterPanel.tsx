@@ -66,7 +66,7 @@ export function PictureQuickFilterPanel({
       {/* Compact Header Strip */}
       <div className="px-3 py-1.5 border-b border-[var(--studio-border)]/70 bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-[#2F8BFF] shrink-0" aria-hidden="true" />
+          <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
           <span className="text-[11px] font-semibold text-[var(--studio-ink)] whitespace-nowrap">
             Quick Filters
           </span>
@@ -79,7 +79,7 @@ export function PictureQuickFilterPanel({
         <div
           role="group"
           aria-label="Quick Filter Categories"
-          className="flex items-center gap-0.5 bg-[var(--studio-bg)] p-0.5 rounded-[3px] border border-[var(--studio-border)]"
+          className="flex items-center gap-0.5 bg-[var(--studio-bg)] p-0.5 rounded-md border border-[var(--studio-border)]"
         >
           {QUICK_FILTER_CATEGORIES.map((cat) => {
             const selected = activeCategory === cat.id;
@@ -90,9 +90,9 @@ export function PictureQuickFilterPanel({
                 data-testid={`quick-filter-cat-${cat.id}`}
                 aria-pressed={selected}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`px-2 py-0.5 text-[10px] font-medium rounded-[2px] transition-colors whitespace-nowrap ${
+                className={`px-2 py-0.5 text-[10px] font-medium rounded transition-colors whitespace-nowrap ${
                   selected
-                    ? 'bg-[#2F8BFF] text-white'
+                    ? 'bg-[var(--studio-accent)] text-white'
                     : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
                 }`}
               >
@@ -129,7 +129,7 @@ export function PictureQuickFilterPanel({
             disabled={!hasActiveFilter}
             onClick={onResetFilter}
             title="Reset filter grading back to original tone"
-            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-35 disabled:pointer-events-none transition-colors whitespace-nowrap"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
             <span>Reset</span>
@@ -158,9 +158,9 @@ export function PictureQuickFilterPanel({
               onDragEnd={handleDragEnd}
               onClick={() => onApplyFilter(preset.id)}
               style={{ width: `${cardWidth}px`, height: `${cardHeight}px` }}
-              className={`group relative shrink-0 rounded-[4px] overflow-hidden border text-left transition-all cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F8BFF] ${
+              className={`group relative shrink-0 rounded-md overflow-hidden border text-left transition-all cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2F8BFF] ${
                 isActive
-                  ? 'border-[#2F8BFF] ring-1 ring-[#2F8BFF]/60 shadow-[0_0_0_1px_rgba(47,139,255,0.3)]'
+                  ? 'border-[var(--studio-accent)] ring-1 ring-[#2F8BFF]/60 shadow-[0_0_0_1px_rgba(47,139,255,0.3)]'
                   : 'border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
               } ${isDragging ? 'opacity-50 scale-[0.97]' : 'opacity-100'}`}
             >
@@ -183,7 +183,7 @@ export function PictureQuickFilterPanel({
               {/* Subtle Drag Grip Indicator */}
               <span
                 aria-hidden="true"
-                className="absolute top-1 left-1 p-0.5 rounded-[2px] bg-black/55 text-white/75 group-hover:text-white transition-colors pointer-events-none"
+                className="absolute top-1 left-1 p-0.5 rounded bg-black/55 text-white/75 group-hover:text-white transition-colors pointer-events-none"
               >
                 <GripVertical className="w-2.5 h-2.5" />
               </span>
@@ -192,7 +192,7 @@ export function PictureQuickFilterPanel({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2F8BFF] shadow-[0_0_6px_#2F8BFF] pointer-events-none"
+                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[var(--studio-accent)] shadow-[0_0_6px_#2F8BFF] pointer-events-none"
                 />
               )}
 

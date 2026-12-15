@@ -123,7 +123,7 @@ export function LyricFlowTrack({
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#8d96aa]">
         <span>00:00</span>
-        <span className="text-[#9be8ff]">
+        <span className="text-[var(--studio-accent-strong)]">
           {isDragging
             ? `Drop shift: ${formatFlowDeltaSec(activeDeltaSec)}`
             : hasCluster && groupBounds
@@ -162,7 +162,7 @@ export function LyricFlowTrack({
               <div
                 key={`ghost-${origCue.id}`}
                 aria-hidden="true"
-                className="absolute top-2 bottom-2 rounded-[3px] border border-dashed border-[#00d8ff]/40 bg-[#00d8ff]/[0.06] pointer-events-none"
+                className="absolute top-2 bottom-2 rounded-md border border-dashed border-[var(--studio-accent)]/40 bg-[#00d8ff]/[0.06] pointer-events-none"
                 style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
               />
             );
@@ -180,7 +180,7 @@ export function LyricFlowTrack({
             <div
               key={cue.id}
               title={cue.text}
-              className="absolute top-2 bottom-2 rounded-[3px] bg-white/10 border border-white/15 pointer-events-none"
+              className="absolute top-2 bottom-2 rounded-md bg-white/10 border border-white/15 pointer-events-none"
               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
             />
           );
@@ -198,10 +198,10 @@ export function LyricFlowTrack({
             data-testid="flow-linked-cluster"
             onPointerDown={handleClusterPointerDown}
             title="Drag horizontally and drop to shift all selected lyric cues while locking relative gaps"
-            className={`absolute top-1 bottom-1 rounded-[4px] border transition-colors ${
+            className={`absolute top-1 bottom-1 rounded-md border transition-colors ${
               isDragging
-                ? 'bg-[#00d8ff]/25 border-[#00d8ff] shadow-[0_0_12px_rgba(0,216,255,0.35)] cursor-grabbing'
-                : 'bg-[#00d8ff]/14 border-[#00d8ff]/70 hover:bg-[#00d8ff]/22 cursor-grab'
+                ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)] shadow-[0_0_12px_rgba(0,216,255,0.35)] cursor-grabbing'
+                : 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)]/70 hover:bg-[var(--studio-accent)]/22 cursor-grab'
             }`}
             style={{
               left: `${clusterLeftPct}%`,
@@ -219,7 +219,7 @@ export function LyricFlowTrack({
                 <div
                   key={cue.id}
                   aria-hidden="true"
-                  className="absolute top-1 bottom-1 rounded-[2px] bg-[#00d8ff]/65 border border-[#82e5ff]/80 pointer-events-none"
+                  className="absolute top-1 bottom-1 rounded bg-[var(--studio-accent)]/65 border border-[#82e5ff]/80 pointer-events-none"
                   style={{
                     left: `${Math.max(0, Math.min(100, relLeft))}%`,
                     width: `${Math.min(100 - Math.max(0, relLeft), relWidth)}%`,
@@ -229,7 +229,7 @@ export function LyricFlowTrack({
             })}
 
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-[#07141d]/85 text-[#82e5ff] text-[9px] font-mono font-bold shadow">
+              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-[#07141d]/85 text-[var(--studio-accent-strong)] text-[9px] font-mono font-bold shadow">
                 <GripHorizontal className="w-2.5 h-2.5" aria-hidden="true" />
                 {selectedIds.length > 1 && <Link2 className="w-2.5 h-2.5" aria-hidden="true" />}
               </span>

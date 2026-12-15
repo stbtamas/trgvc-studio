@@ -291,7 +291,7 @@ export function AudioMasteringWorkspace({
                       onChange={(e) => onUpdateConfig({ trackTitle: e.target.value })}
                       placeholder="Track Title"
                       aria-label="Track title"
-                      className="px-2.5 py-1 text-xs font-semibold rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)] min-w-[160px]"
+                      className="px-2.5 py-1 text-xs font-semibold rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)] min-w-[160px]"
                     />
                     <input
                       type="text"
@@ -299,7 +299,7 @@ export function AudioMasteringWorkspace({
                       onChange={(e) => onUpdateConfig({ artistName: e.target.value })}
                       placeholder="Artist Name"
                       aria-label="Artist name"
-                      className="px-2.5 py-1 text-xs rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] min-w-[140px]"
+                      className="px-2.5 py-1 text-xs rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] min-w-[140px]"
                     />
                   </div>
 
@@ -330,7 +330,7 @@ export function AudioMasteringWorkspace({
                       if (e.key === 'ArrowRight') onSeek(Math.min(duration, currentTime + 5));
                       if (e.key === 'ArrowLeft') onSeek(Math.max(0, currentTime - 5));
                     }}
-                    className="relative flex-1 min-h-[48px] h-20 rounded-[5px] bg-[#0a0c12] border border-[var(--studio-border)] overflow-hidden cursor-pointer select-none px-1 flex items-center gap-[2px]"
+                    className="relative flex-1 min-h-[48px] h-20 rounded-lg bg-[#0a0c12] border border-[var(--studio-border)] overflow-hidden cursor-pointer select-none px-1 flex items-center gap-[2px]"
                   >
                     {resolvedTrim.isTrimmed && (
                       <>
@@ -376,7 +376,7 @@ export function AudioMasteringWorkspace({
                         type="button"
                         onClick={() => onSeek(resolvedTrim.isTrimmed ? resolvedTrim.startSec : 0)}
                         aria-label="Jump to start"
-                        className="p-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+                        className="p-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
                       >
                         <SkipBack className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -384,7 +384,7 @@ export function AudioMasteringWorkspace({
                         type="button"
                         onClick={onTogglePlay}
                         data-testid="audio-studio-play-btn"
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
                       >
                         {isPlaying ? (
                           <Pause className="w-3.5 h-3.5" aria-hidden="true" />
@@ -397,7 +397,7 @@ export function AudioMasteringWorkspace({
                         type="button"
                         onClick={onToggleMute}
                         aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
-                        className="p-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+                        className="p-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
                       >
                         {isMuted ? (
                           <VolumeX className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
@@ -410,7 +410,7 @@ export function AudioMasteringWorkspace({
                         onClick={onToggleLoop}
                         aria-pressed={isLooping}
                         aria-label="Loop playback"
-                        className={`p-1.5 rounded-[4px] border transition-colors ${
+                        className={`p-1.5 rounded-md border transition-colors ${
                           isLooping
                             ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                             : 'bg-[var(--studio-elevated)] border-transparent text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -429,7 +429,7 @@ export function AudioMasteringWorkspace({
                           onChange={(e) =>
                             onChangePlaybackRate(Number(e.target.value) as 0.5 | 0.75 | 1 | 1.25 | 1.5)
                           }
-                          className="px-1.5 py-0.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[11px]"
+                          className="px-1.5 py-0.5 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[11px]"
                         >
                           <option value={0.5}>0.5×</option>
                           <option value={0.75}>0.75×</option>
@@ -515,13 +515,13 @@ export function AudioMasteringWorkspace({
               <div
                 data-testid="audio-studio-empty-state"
                 style={{ minHeight: `${emptyCardPx}px` }}
-                className="rounded-[8px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/60 p-6 text-center flex flex-col items-center justify-center space-y-3.5 overflow-hidden"
+                className="rounded-xl border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-panel)]/70 p-7 text-center flex flex-col items-center justify-center space-y-4 overflow-hidden"
               >
-                <div className="w-11 h-11 rounded-[8px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center mx-auto text-[var(--studio-accent-strong)]">
+                <div className="w-12 h-12 rounded-xl bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center mx-auto text-[var(--studio-accent-strong)] shadow-sm">
                   <Music2 className="w-5 h-5" aria-hidden="true" />
                 </div>
-                <div className="space-y-1 max-w-md mx-auto">
-                  <h2 className="text-base font-semibold text-[var(--studio-ink)]">
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <h2 className="font-display text-base font-semibold tracking-tight text-[var(--studio-ink)]">
                     Import an audio track to begin mastering
                   </h2>
                   <p className="text-xs text-[var(--studio-ink-secondary)] leading-relaxed">
@@ -532,7 +532,7 @@ export function AudioMasteringWorkspace({
                   <button
                     type="button"
                     onClick={onTriggerUploadAudio}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white shadow-sm transition-colors"
                   >
                     <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Import Audio File</span>
@@ -541,7 +541,7 @@ export function AudioMasteringWorkspace({
                     type="button"
                     data-testid="audio-empty-open-album-btn"
                     onClick={() => setActiveMenu('album')}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
                   >
                     <Disc3 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                     <span>Open Album Creator</span>
@@ -551,7 +551,7 @@ export function AudioMasteringWorkspace({
                       type="button"
                       data-testid="audio-load-demo-btn"
                       onClick={onLoadDemoAudio}
-                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
                     >
                       <Music2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                       <span>Load Demo Track</span>
@@ -560,7 +560,7 @@ export function AudioMasteringWorkspace({
                   <button
                     type="button"
                     onClick={() => setActiveMenu('metadata')}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
                   >
                     <FileBadge2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                     <span>Prepare Release Metadata</span>
@@ -593,14 +593,17 @@ export function AudioMasteringWorkspace({
           {activeMenu === 'mastering' && (
             <section
               data-testid="audio-section-mastering"
-              className="rounded-[6px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-4 sm:p-5 space-y-3"
+              className="rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border)] p-5 space-y-4"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--studio-border)]">
                 <div className="flex items-center gap-2">
                   <Sliders className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                  <h2 className="text-xs font-semibold text-[var(--studio-ink)]">
-                    Pro Mastering Console (EQ, Dynamics, Loudness &amp; Stereo Imaging)
+                  <h2 className="font-display text-[13px] font-semibold tracking-tight text-[var(--studio-ink)]">
+                    Pro Mastering Console
                   </h2>
+                  <span className="hidden sm:inline text-[11px] text-[var(--studio-ink-muted)]">
+                    EQ, Dynamics, Loudness &amp; Stereo Imaging
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -720,7 +723,7 @@ export function AudioMasteringWorkspace({
                 <button
                   type="button"
                   onClick={onSendToVideoVisualizer}
-                  className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-[5px] text-xs font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
                 >
                   <Clapperboard className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                   <span>Open Song &amp; Visualizer</span>

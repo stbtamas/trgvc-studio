@@ -275,7 +275,7 @@ export function PictureResizeUpscalePanel({
       {/* SECTION 1: AI UPSCALE & SMART REFRAME */}
       <div
         data-testid="picture-ai-upscale-section"
-        className="p-3 rounded-[4px] bg-[var(--studio-bg)]/80 border border-[var(--studio-accent)]/40 space-y-3"
+        className="p-3 rounded-md bg-[var(--studio-bg)]/80 border border-[var(--studio-accent)]/40 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5">
@@ -301,7 +301,7 @@ export function PictureResizeUpscalePanel({
               data-testid="ai-upscale-swap-dims"
               onClick={handleSwapAiDimensions}
               title="Swap Width and Height (16:9 ↔ 9:16)"
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
             >
               <ArrowLeftRight className="w-2.5 h-2.5" />
               <span>Swap W↔H</span>
@@ -317,7 +317,7 @@ export function PictureResizeUpscalePanel({
                   data-testid={`ai-upscale-aspect-${opt.id.replace(':', '-')}`}
                   aria-pressed={active}
                   onClick={() => handleSelectAspectPreset(opt.id)}
-                  className={`py-1.5 px-1 rounded-[3px] border text-center transition-colors ${
+                  className={`py-1.5 px-1 rounded-md border text-center transition-colors ${
                     active
                       ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                       : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -356,7 +356,7 @@ export function PictureResizeUpscalePanel({
                   data-testid={`ai-upscale-res-${tier.id}`}
                   aria-pressed={active}
                   onClick={() => handleSelectResolutionTier(tier.id)}
-                  className={`px-2 py-1.5 rounded-[3px] border text-left transition-colors ${
+                  className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
                     active
                       ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                       : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -402,7 +402,7 @@ export function PictureResizeUpscalePanel({
                 aria-label="AI upscale target width"
                 value={aiCustomW}
                 onChange={(e) => handleAiCustomWidthChange(Number(e.target.value))}
-                className="w-full px-2 py-1 text-[11px] font-mono tabular-nums rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-2 py-1 text-[11px] font-mono tabular-nums rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               />
             </label>
             <button
@@ -411,7 +411,7 @@ export function PictureResizeUpscalePanel({
               aria-label={aiLockAspect ? 'Unlock custom upscale aspect ratio' : 'Lock custom upscale aspect ratio'}
               title={aiLockAspect ? 'Aspect ratio locked' : 'Free width & height unlocked'}
               onClick={() => setAiLockAspect((v) => !v)}
-              className={`mb-0.5 p-1.5 rounded-[3px] border transition-colors ${
+              className={`mb-0.5 p-1.5 rounded-md border transition-colors ${
                 aiLockAspect
                   ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -429,13 +429,13 @@ export function PictureResizeUpscalePanel({
                 aria-label="AI upscale target height"
                 value={aiCustomH}
                 onChange={(e) => handleAiCustomHeightChange(Number(e.target.value))}
-                className="w-full px-2 py-1 text-[11px] font-mono tabular-nums rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-2 py-1 text-[11px] font-mono tabular-nums rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               />
             </label>
           </div>
 
           {targetSpec.isAspectRatioChanged && (
-            <div className="px-2 py-1 rounded-[3px] bg-[var(--studio-accent)]/10 border border-[var(--studio-accent)]/30 text-[10px] text-[var(--studio-ink-secondary)]">
+            <div className="px-2 py-1 rounded-md bg-[var(--studio-accent)]/10 border border-[var(--studio-accent)]/30 text-[10px] text-[var(--studio-ink-secondary)]">
               AI will reframe &amp; expand scene edges to exact{' '}
               <strong className="text-[var(--studio-ink)]">
                 {targetSpec.targetWidth}×{targetSpec.targetHeight}
@@ -453,7 +453,7 @@ export function PictureResizeUpscalePanel({
               aria-label="AI Upscale Model"
               value={aiModel}
               onChange={(e) => setAiModel(e.target.value as AiUpscaleModelId)}
-              className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             >
               <option value="gemini-nano-banana-2.1">Nano Banana 2.1</option>
               <option value="gemini-3-pro-image">Nano Banana Pro</option>
@@ -468,7 +468,7 @@ export function PictureResizeUpscalePanel({
               data-testid="ai-upscale-fit-select"
               value={aiFitMode}
               onChange={(e) => setAiFitMode(e.target.value as AiUpscaleFitMode)}
-              className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             >
               <option value="cover">Smart Fill (No Bars)</option>
               <option value="contain">Fit Whole Image</option>
@@ -483,7 +483,7 @@ export function PictureResizeUpscalePanel({
             aria-label="AI Restoration Profile"
             value={aiStyle}
             onChange={(e) => setAiStyle(e.target.value as AiUpscaleStyleMode)}
-            className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+            className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
           >
             <option value="photo-realism">Photo Realism &amp; Film Detail</option>
             <option value="portrait-studio">Studio Portrait &amp; Natural Skin</option>
@@ -510,7 +510,7 @@ export function PictureResizeUpscalePanel({
               styleMode: aiStyle,
             })
           }
-          className="w-full py-2 px-3 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-60 text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+          className="w-full py-2 px-3 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-60 text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
         >
           {isAiUpscaling ? (
             <>
@@ -533,7 +533,7 @@ export function PictureResizeUpscalePanel({
         {aiUpscaleError && (
           <div
             role="alert"
-            className="p-2 rounded-[3px] bg-red-500/10 border border-red-500/35 text-[10.5px] text-red-200 flex items-start gap-1.5"
+            className="p-2 rounded-md bg-red-500/10 border border-red-500/35 text-[10.5px] text-red-200 flex items-start gap-1.5"
           >
             <AlertCircle className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" />
             <span>{aiUpscaleError}</span>
@@ -557,7 +557,7 @@ export function PictureResizeUpscalePanel({
                   aiFitMode
                 )
               }
-              className="w-full py-1.5 px-2.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/55 text-[11px] font-semibold text-[var(--studio-ink)] transition-colors"
+              className="w-full py-1.5 px-2.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/55 text-[11px] font-semibold text-[var(--studio-ink)] transition-colors"
             >
               Offline Super-Res → {targetSpec.targetWidth}×{targetSpec.targetHeight}
             </button>
@@ -568,7 +568,7 @@ export function PictureResizeUpscalePanel({
               data-testid="picture-local-upscale-2x-btn"
               disabled={isAiUpscaling}
               onClick={() => onRunLocalSuperRes(2)}
-              className="py-1.5 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-medium text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="py-1.5 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-medium text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               Local Super-Res 2×
             </button>
@@ -577,7 +577,7 @@ export function PictureResizeUpscalePanel({
               data-testid="picture-local-upscale-4x-btn"
               disabled={isAiUpscaling}
               onClick={() => onRunLocalSuperRes(4)}
-              className="py-1.5 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-medium text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="py-1.5 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-medium text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               Local Super-Res 4×
             </button>
@@ -588,7 +588,7 @@ export function PictureResizeUpscalePanel({
       {/* SECTION 2: FREE IMAGE RESIZE */}
       <div
         data-testid="picture-image-resize-section"
-        className="p-3 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2.5"
+        className="p-3 rounded-md bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2.5"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5">
@@ -606,7 +606,7 @@ export function PictureResizeUpscalePanel({
               key={pct}
               type="button"
               onClick={() => handleQuickScale(pct)}
-              className="py-1 text-[10.5px] font-mono rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+              className="py-1 text-[10.5px] font-mono rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
             >
               {pct}%
             </button>
@@ -625,7 +625,7 @@ export function PictureResizeUpscalePanel({
               type="button"
               title={`${preset.w}×${preset.h} (16:9)`}
               onClick={() => handleQuickResizePreset(preset.w, preset.h)}
-              className="py-1 text-[10px] font-mono rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+              className="py-1 text-[10px] font-mono rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
             >
               {preset.label}
             </button>
@@ -643,7 +643,7 @@ export function PictureResizeUpscalePanel({
               aria-label="Image resize width"
               value={imgW}
               onChange={(e) => handleImgWidthChange(Number(e.target.value))}
-              className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             />
           </label>
           <button
@@ -651,7 +651,7 @@ export function PictureResizeUpscalePanel({
             data-testid="picture-resize-lock-aspect"
             aria-label={lockAspect ? 'Unlock resize aspect ratio' : 'Lock resize aspect ratio'}
             onClick={() => setLockAspect((v) => !v)}
-            className={`mb-0.5 p-1.5 rounded-[3px] border transition-colors ${
+            className={`mb-0.5 p-1.5 rounded-md border transition-colors ${
               lockAspect
                 ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                 : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-muted)]'
@@ -669,7 +669,7 @@ export function PictureResizeUpscalePanel({
               aria-label="Image resize height"
               value={imgH}
               onChange={(e) => handleImgHeightChange(Number(e.target.value))}
-              className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             />
           </label>
         </div>
@@ -681,7 +681,7 @@ export function PictureResizeUpscalePanel({
               aria-label="Image resize fit mode"
               value={imgFitMode}
               onChange={(e) => setImgFitMode(e.target.value as AiUpscaleFitMode)}
-              className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             >
               <option value="cover">Smart Fill (Cover)</option>
               <option value="contain">Fit Inside (Contain)</option>
@@ -695,7 +695,7 @@ export function PictureResizeUpscalePanel({
               aria-label="Image resize resampling filter"
               value={resampleMode}
               onChange={(e) => setResampleMode(e.target.value as PhotoResampleMode)}
-              className="w-full px-2 py-1.5 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-2 py-1.5 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             >
               <option value="high">Bicubic High</option>
               <option value="medium">Bilinear</option>
@@ -708,14 +708,14 @@ export function PictureResizeUpscalePanel({
           type="button"
           data-testid="picture-apply-resize-btn"
           onClick={() => onApplyImageResize(imgW, imgH, resampleMode, imgFitMode)}
-          className="w-full py-1.5 px-3 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/60 text-[11.5px] font-semibold text-[var(--studio-ink)] transition-colors"
+          className="w-full py-1.5 px-3 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-accent)]/60 text-[11.5px] font-semibold text-[var(--studio-ink)] transition-colors"
         >
           Apply Image Resize ({imgW}×{imgH})
         </button>
       </div>
 
       {/* SECTION 3: CANVAS SIZE (3x3 ANCHOR) */}
-      <div className="p-3 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2.5">
+      <div className="p-3 rounded-md bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2.5">
         <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)] inline-flex items-center gap-1.5">
           <Maximize2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
           <span>Canvas Size (Expand / Crop Frame)</span>
@@ -731,7 +731,7 @@ export function PictureResizeUpscalePanel({
               aria-label="Canvas resize width"
               value={canvasW}
               onChange={(e) => setCanvasW(Math.max(16, Math.min(8192, Number(e.target.value) || width)))}
-              className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             />
           </label>
           <label className="space-y-1 text-[10px]">
@@ -743,7 +743,7 @@ export function PictureResizeUpscalePanel({
               aria-label="Canvas resize height"
               value={canvasH}
               onChange={(e) => setCanvasH(Math.max(16, Math.min(8192, Number(e.target.value) || height)))}
-              className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="w-full px-2 py-1.5 text-[11.5px] font-mono tabular-nums rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             />
           </label>
         </div>
@@ -759,7 +759,7 @@ export function PictureResizeUpscalePanel({
                   title={cell.label}
                   aria-label={`Canvas anchor ${cell.label}`}
                   onClick={() => setAnchor(cell.id)}
-                  className={`h-6 rounded-[2px] border flex items-center justify-center transition-colors ${
+                  className={`h-6 rounded border flex items-center justify-center transition-colors ${
                     anchor === cell.id
                       ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                       : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
@@ -805,7 +805,7 @@ export function PictureResizeUpscalePanel({
           onClick={() =>
             onApplyCanvasResize(canvasW, canvasH, anchor, transparentBg ? null : canvasFillHex)
           }
-          className="w-full py-1.5 px-3 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-medium text-[var(--studio-ink)] transition-colors"
+          className="w-full py-1.5 px-3 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[11px] font-medium text-[var(--studio-ink)] transition-colors"
         >
           Apply Canvas Size ({canvasW}×{canvasH})
         </button>

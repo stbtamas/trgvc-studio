@@ -35,7 +35,7 @@ export const PhotoSmartFinishPanel: React.FC<PhotoSmartFinishPanelProps> = ({
   return (
     <div data-testid="photo-smart-finish-panel" className="space-y-3">
       {/* 1-Click Auto Tone & Smart Balance */}
-      <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+      <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
             <Wand2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
@@ -48,7 +48,7 @@ export const PhotoSmartFinishPanel: React.FC<PhotoSmartFinishPanelProps> = ({
           type="button"
           data-testid="photo-smart-auto-tone-btn"
           onClick={onApplyAutoTone}
-          className="w-full py-1.5 px-2.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
+          className="w-full py-1.5 px-2.5 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold transition-colors inline-flex items-center justify-center gap-1.5"
         >
           <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
           <span>1-Click Auto Tone &amp; Exposure Balance</span>
@@ -69,7 +69,7 @@ export const PhotoSmartFinishPanel: React.FC<PhotoSmartFinishPanelProps> = ({
                   type="button"
                   data-testid={`photo-aspect-${asp.id.replace(':', 'x')}`}
                   onClick={() => onSelectAspect(asp.id)}
-                  className={`py-1 px-1 rounded-[3px] text-[10px] font-medium border transition-colors ${
+                  className={`py-1 px-1 rounded-md text-[10px] font-medium border transition-colors ${
                     active
                       ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)] font-semibold'
                       : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -85,7 +85,7 @@ export const PhotoSmartFinishPanel: React.FC<PhotoSmartFinishPanelProps> = ({
       </div>
 
       {/* 8 Editorial & Film Smart Look Recipes */}
-      <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+      <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
             Smart Look Recipes
@@ -102,7 +102,7 @@ export const PhotoSmartFinishPanel: React.FC<PhotoSmartFinishPanelProps> = ({
               type="button"
               data-testid={`photo-recipe-cat-${cat.toLowerCase()}`}
               onClick={() => setCategory(cat)}
-              className={`px-2 py-0.5 rounded-[3px] text-[10px] font-medium border transition-colors ${
+              className={`px-2 py-0.5 rounded-md text-[10px] font-medium border transition-colors ${
                 category === cat
                   ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
                   : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -122,7 +122,7 @@ export const PhotoSmartFinishPanel: React.FC<PhotoSmartFinishPanelProps> = ({
                 type="button"
                 data-testid={`photo-smart-recipe-${recipe.id}`}
                 onClick={() => onApplyRecipe(recipe)}
-                className={`text-left p-2 rounded-[4px] border transition-colors space-y-0.5 ${
+                className={`text-left p-2 rounded-md border transition-colors space-y-0.5 ${
                   active
                     ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                     : 'bg-[var(--studio-panel)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:border-[var(--studio-border-strong)] hover:text-[var(--studio-ink)]'

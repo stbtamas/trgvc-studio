@@ -195,7 +195,7 @@ export function StudioOmni1000Hub({
         {/* Top Bar: Clean Title + Search + Smart Mix + Undo + Close */}
         <div className="h-14 px-4 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-            <div className="w-7 h-7 rounded-[5px] bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center text-[var(--studio-accent-strong)]">
+            <div className="w-7 h-7 rounded-lg bg-[var(--studio-elevated)] border border-[var(--studio-border-strong)] flex items-center justify-center text-[var(--studio-accent-strong)]">
               <Sparkles className="w-4 h-4" aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -225,7 +225,7 @@ export function StudioOmni1000Hub({
                 data-testid="omni-1000-search-input"
                 placeholder="Search 1,040 tools (Portra, Spotify -14, YouTube 4K60, ARRI, Lyria, #0042)..."
                 aria-label="Search 1,040 studio features"
-                className="w-full h-8 pl-8 pr-3 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[var(--studio-accent)]"
+                className="w-full h-8 pl-8 pr-3 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-xs text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[var(--studio-accent)]"
               />
             </div>
 
@@ -237,7 +237,7 @@ export function StudioOmni1000Hub({
                 setSubCategory(e.target.value);
                 setVisibleCount(PAGE_SIZE);
               }}
-              className="hidden md:block h-8 px-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-xs text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] max-w-[180px]"
+              className="hidden md:block h-8 px-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-xs text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] max-w-[180px]"
             >
               <option value="all">All Subcategories</option>
               {subCategories.map((sub) => (
@@ -254,7 +254,7 @@ export function StudioOmni1000Hub({
               data-testid="omni-1000-smart-mix-btn"
               onClick={handleSmartMix}
               title="Apply a harmonious 3-part Visualizer + Audio Mastering + Cinema FX pairing"
-              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-[5px] text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[var(--studio-accent-ink)] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[var(--studio-accent-ink)] transition-colors whitespace-nowrap shrink-0"
             >
               <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Smart Mix</span>
@@ -266,7 +266,7 @@ export function StudioOmni1000Hub({
               disabled={!canUndo}
               onClick={onUndo}
               title="Undo last applied preset (Ctrl+Z)"
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
             >
               <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden lg:inline">Undo</span>
@@ -277,7 +277,7 @@ export function StudioOmni1000Hub({
               onClick={onClose}
               data-testid="omni-1000-close-btn"
               aria-label="Close Feature Suite"
-              className="h-8 w-8 inline-flex items-center justify-center rounded-[5px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors shrink-0"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors shrink-0"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -296,7 +296,7 @@ export function StudioOmni1000Hub({
                 setSubCategory('all');
                 setVisibleCount(PAGE_SIZE);
               }}
-              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[5px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 selectedNav === 'all'
                   ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)]'
                   : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60 border border-transparent'
@@ -319,7 +319,7 @@ export function StudioOmni1000Hub({
                 setSubCategory('all');
                 setVisibleCount(PAGE_SIZE);
               }}
-              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[5px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 selectedNav === 'favorites'
                   ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)]'
                   : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60 border border-transparent'
@@ -342,7 +342,7 @@ export function StudioOmni1000Hub({
                 setSubCategory('all');
                 setVisibleCount(PAGE_SIZE);
               }}
-              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[5px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 selectedNav === 'recent'
                   ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)]'
                   : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60 border border-transparent'
@@ -375,7 +375,7 @@ export function StudioOmni1000Hub({
                     setSubCategory('all');
                     setVisibleCount(PAGE_SIZE);
                   }}
-                  className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-[5px] text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)]'
                       : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60 border border-transparent'
@@ -450,7 +450,7 @@ export function StudioOmni1000Hub({
                         setSubCategory('all');
                         setSelectedNav('all');
                       }}
-                      className="mt-1 px-3 py-1.5 rounded-[5px] text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
+                      className="mt-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)]"
                     >
                       Show All {OMNI_1000_FEATURES.length} Features
                     </button>
@@ -480,11 +480,11 @@ export function StudioOmni1000Hub({
                                   aria-hidden="true"
                                 >
                                   <span
-                                    className="w-2.5 h-2.5 rounded-[2px] border border-white/15"
+                                    className="w-2.5 h-2.5 rounded border border-white/15"
                                     style={{ backgroundColor: feat.swatches[0] }}
                                   />
                                   <span
-                                    className="w-2.5 h-2.5 rounded-[2px] border border-white/15"
+                                    className="w-2.5 h-2.5 rounded border border-white/15"
                                     style={{ backgroundColor: feat.swatches[1] }}
                                   />
                                 </span>
@@ -511,7 +511,7 @@ export function StudioOmni1000Hub({
                               aria-label={isFav ? `Remove ${feat.title} from favorites` : `Save ${feat.title} to favorites`}
                               aria-pressed={isFav}
                               onClick={() => toggleFavorite(feat.id)}
-                              className={`p-1.5 rounded-[4px] transition-colors ${
+                              className={`p-1.5 rounded-md transition-colors ${
                                 isFav
                                   ? 'text-amber-400 hover:text-amber-300'
                                   : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
@@ -527,7 +527,7 @@ export function StudioOmni1000Hub({
                               type="button"
                               data-testid={`omni-apply-${feat.id}`}
                               onClick={() => handleTriggerApply(feat)}
-                              className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-[4px] text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                              className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap ${
                                 isApplied
                                   ? 'bg-[var(--studio-accent)] text-[var(--studio-accent-ink)]'
                                   : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-accent)] text-[var(--studio-ink)] hover:text-[var(--studio-accent-ink)] border border-[var(--studio-border-strong)] hover:border-[var(--studio-accent)]'
@@ -554,7 +554,7 @@ export function StudioOmni1000Hub({
                         type="button"
                         data-testid="omni-1000-load-more-btn"
                         onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-                        className="px-4 py-1.5 rounded-[5px] text-xs font-medium bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
+                        className="px-4 py-1.5 rounded-lg text-xs font-medium bg-[var(--studio-panel)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors"
                       >
                         Load Next {Math.min(PAGE_SIZE, filteredFeatures.length - displayedFeatures.length)} Features
                       </button>
@@ -562,7 +562,7 @@ export function StudioOmni1000Hub({
                         type="button"
                         data-testid="omni-1000-show-all-btn"
                         onClick={() => setVisibleCount(filteredFeatures.length)}
-                        className="px-3.5 py-1.5 rounded-[5px] text-xs font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
+                        className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors"
                       >
                         Show All {filteredFeatures.length}
                       </button>
@@ -589,7 +589,7 @@ export function StudioOmni1000Hub({
                   data-testid={`omni-theme-btn-${theme.id}`}
                   onClick={() => onSelectSurfaceTheme(theme.id)}
                   title={theme.tagline}
-                  className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 border ${
+                  className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 border ${
                     active
                       ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border-[var(--studio-accent)]'
                       : 'bg-transparent text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border-transparent hover:border-[var(--studio-border)]'

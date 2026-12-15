@@ -12,17 +12,13 @@ import {
   Headphones,
   Image as ImageIcon,
   KeyRound,
-  Layers,
   Loader2,
   Pause,
   Play,
   PlayCircle,
-  ShieldCheck,
   Sliders,
   Sparkles,
   Square,
-  Video,
-  Volume2,
   X,
 } from 'lucide-react';
 import { ASPECT_RATIOS, VISUALIZER_TEMPLATES } from '../constants/presets';
@@ -64,18 +60,14 @@ import {
   computeLiveExportProgress,
   estimateExportTiming,
   formatElapsedClock,
-  formatEtaDuration,
   formatMinutesHoursDuration,
 } from '../utils/exportEta';
 import {
   buildMediaExportFilename,
-  EXPORT_AUDIO_FORMATS,
-  EXPORT_VIDEO_FORMATS,
   getAudioFormatSpec,
   getVideoFormatSpec,
 } from '../utils/exportFormats';
 import {
-  EXPORT_RESOLUTIONS,
   formatBitrateMbps,
   getResolutionDimensions,
 } from '../utils/exportResolution';
@@ -96,7 +88,6 @@ import {
   type WebCodecsProbeResult,
 } from '../utils/gpuAcceleration';
 import {
-  EXPORT_FPS_OPTIONS,
   EXPORT_MAX_UPLOAD_GB,
   formatExportFileSize,
   type ExportCapabilities,
@@ -114,8 +105,6 @@ import {
   fetchServerMemorySnapshot,
   loadSavedGpuUtilizationMode,
   loadSavedGuardSensitivity,
-  MEMORY_GUARD_SENSITIVITY_ORDER,
-  MEMORY_GUARD_SENSITIVITY_PROFILES,
   paceExportMemoryBetweenChunks,
   planBoundedWorkerBatches,
   planGpuWorkerStepDownLadder,
@@ -136,7 +125,6 @@ import {
 import {
   flushAllRenderPerfCaches,
   flushLightweightRenderCaches,
-  getOffscreenTextureRegistryStats,
 } from '../utils/renderPerfCache';
 import {
   prepareSafeExportGpuMemory,
@@ -174,11 +162,6 @@ import type {
   ExportWorkerRequest,
   ExportWorkerResponse,
 } from '../workers/exportRenderWorker';
-import {
-  computeBitrateForTargetFileSizeMb,
-  planHardwareEncodingOptimization,
-  VIDEO_DELIVERY_PROFILES,
-} from '../utils/audioVideoProEngine';
 import {
   buildKeyframeUpscalePrompt,
   compositeUpscaledKeyframePlate,
@@ -681,7 +664,6 @@ export function ExportModal({
     isHardwareGpu: effectiveHardwareGpu,
     gpuUtilizationMode,
   });
-  const activeGuardProfile = MEMORY_GUARD_SENSITIVITY_PROFILES[guardSensitivity];
   const recommendedWorkers = resourceBudget.maxWorkers;
   const estimatedVramMb = estimateExportVramMb({
     width: dimensions.width,
@@ -3360,7 +3342,6 @@ export function ExportModal({
   const outputRuntimeVerbose = formatMinutesHoursDuration(clipDuration);
   const estimatedRunVerbose = formatMinutesHoursDuration(exportEstimate.estimatedTotalSec);
   const elapsedClock = formatElapsedClock(totalElapsedSec);
-  const elapsedVerbose = formatMinutesHoursDuration(totalElapsedSec);
   const projectedTotalSec = Math.max(totalElapsedSec, totalElapsedSec + liveProgress.remainingSec);
 
   const effectiveVideoJob = videoExportJob ?? directVideoJob;
@@ -3413,7 +3394,7 @@ export function ExportModal({
     : 'fixed inset-0 z-50 bg-[#020408]/88 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4';
   const shellClasses = inlineMode
     ? 'flex-1 min-h-0 flex flex-col bg-[var(--studio-bg)] overflow-hidden'
-    : 'w-[96vw] max-w-[1320px] max-h-[94vh] flex flex-col rounded-md bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden';
+    : 'w-[96vw] max-w-[1320px] max-h-[94vh] flex flex-col rounded-2xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden';
 
   return (
     <div
@@ -3643,7 +3624,7 @@ export function ExportModal({
             {!isAudioOnly ? (
               <>
                 {/* GPU Acceleration */}
-                <div className="p-2.5 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-1.5">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label
                       htmlFor="export-gpu-switch"
@@ -3652,7 +3633,7 @@ export function ExportModal({
                       <Cpu
                         className={`w-3.5 h-3.5 shrink-0 ${
                           exportGpuAcceleration && !isCpuOnlyVideoFormat
-                            ? 'text-[#00d8ff]'
+                            ? 'text-[var(--studio-accent-strong)]'
                             : 'text-[#a0a5b4]'
                         }`}
                         aria-hidden="true"
@@ -3667,16 +3648,16 @@ export function ExportModal({
                       data-testid="export-gpu-toggle"
                       disabled={isBusy || isCpuOnlyVideoFormat}
                       onClick={() => onChangeGpuAcceleration(!exportGpuAcceleration)}
-                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00d8ff] disabled:opacity-40 ${
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--studio-accent)] disabled:opacity-40 ${
                         exportGpuAcceleration && !isCpuOnlyVideoFormat
-                          ? 'bg-[#00d8ff]/25 border-[#00d8ff]'
+                          ? 'bg-[var(--studio-accent)]/25 border-[var(--studio-accent)]'
                           : 'bg-[#141821] border-[rgba(234,241,255,0.18)]'
                       }`}
                     >
                       <span
                         className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                           exportGpuAcceleration && !isCpuOnlyVideoFormat
-                            ? 'translate-x-4 bg-[#00d8ff]'
+                            ? 'translate-x-4 bg-[var(--studio-accent)]'
                             : 'translate-x-0.5 bg-[#a0a5b4]'
                         }`}
                       />
@@ -3746,7 +3727,7 @@ export function ExportModal({
                                 onClick={() => setGpuPipelinePreference(opt.id)}
                                 className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
                                   active
-                                    ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/40'
+                                    ? 'bg-[#181e2c] text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/40'
                                     : opt.available
                                       ? 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                                       : 'text-[#6a7284] hover:text-[#a0a5b4] border border-transparent'
@@ -3789,7 +3770,7 @@ export function ExportModal({
                           }}
                           className={`px-2 py-0.5 rounded text-[10px] font-medium transition-colors whitespace-nowrap ${
                             gpuUtilizationMode === 'balanced'
-                              ? 'bg-[#181e2c] text-[#00d8ff] border border-[#00d8ff]/45'
+                              ? 'bg-[#181e2c] text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/45'
                               : 'text-[#a0a5b4] hover:text-[#f5f5f8] border border-transparent'
                           }`}
                         >
@@ -3905,9 +3886,9 @@ export function ExportModal({
             ) : (
               /* Audio-Only Mastering & Stem Details in Column 2 */
               <div className="space-y-3">
-                <div className="p-3 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-2">
+                <div className="p-3 rounded-md bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] space-y-2">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#f5f5f8]">
-                    <Headphones className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <Headphones className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                     <span>Studio Audio Stem Specification</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
@@ -3917,7 +3898,7 @@ export function ExportModal({
                     </div>
                     <div className="p-2 rounded bg-[#0c1018] border border-[rgba(234,241,255,0.08)]">
                       <span className="block text-[9.5px] uppercase text-[#7e879c]">Quality</span>
-                      <span className="text-[#00d8ff] font-semibold">{activeAudioSpec.qualityLabel}</span>
+                      <span className="text-[var(--studio-accent-strong)] font-semibold">{activeAudioSpec.qualityLabel}</span>
                     </div>
                   </div>
                   <p className="text-[11px] text-[#9aa3b5] leading-relaxed">
@@ -3925,9 +3906,9 @@ export function ExportModal({
                   </p>
                 </div>
 
-                <div className="p-3 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] space-y-1.5">
+                <div className="p-3 rounded-md bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] space-y-1.5">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#f5f5f8]">
-                    <Sliders className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+                    <Sliders className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                     <span>Mastering DSP Chain</span>
                   </div>
                   <p className="text-[11px] text-[#9aa3b5] leading-snug">
@@ -3976,7 +3957,7 @@ export function ExportModal({
                       : status === 'error'
                         ? 'text-red-400'
                         : isBusy
-                          ? 'text-[#00d8ff]'
+                          ? 'text-[var(--studio-accent-strong)]'
                           : 'text-[#9aa3b5]'
                   }`}
                 >
@@ -4021,7 +4002,7 @@ export function ExportModal({
                 <div className="mt-1 flex items-center gap-1.5 text-xs text-[#9aa3b5] min-w-0">
                   {isBusy ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin shrink-0" aria-hidden="true" />
+                      <Loader2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] animate-spin shrink-0" aria-hidden="true" />
                       <span className="truncate text-[#d5deef]">
                         {activeRunMode === 'preview' ? '5s Preview · ' : ''}
                         {isAudioOnly
@@ -4084,7 +4065,7 @@ export function ExportModal({
               {status === 'error' && errorMessage && (
                 <div
                   role="alert"
-                  className="p-2.5 rounded-[5px] bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2"
+                  className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2"
                 >
                   <p className="leading-relaxed">{errorMessage}</p>
                   {aiUpscaleSettings.enabled && !isAudioOnly && (
@@ -4107,7 +4088,7 @@ export function ExportModal({
                           onClick={onOpenApiKeySettings}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.18)] text-[#f5f5f8] text-[10.5px] font-medium"
                         >
-                          <KeyRound className="w-3 h-3 text-[#00d8ff]" aria-hidden="true" />
+                          <KeyRound className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                           <span>API Key</span>
                         </button>
                       )}
@@ -4146,7 +4127,7 @@ export function ExportModal({
                       href={downloadUrl}
                       download={downloadFilename}
                       data-testid="download-export-link"
-                      className="inline-flex items-center justify-center gap-2 w-full py-2 px-3.5 rounded-[5px] bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-semibold text-emerald-100 transition-colors"
+                      className="inline-flex items-center justify-center gap-2 w-full py-2 px-3.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-xs font-semibold text-emerald-100 transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
@@ -4170,7 +4151,7 @@ export function ExportModal({
                         completed
                           ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
                           : current
-                            ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#00d8ff]'
+                            ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                             : 'bg-transparent border-[rgba(234,241,255,0.16)] text-[#687287]'
                       }`}
                     >
@@ -4245,7 +4226,7 @@ export function ExportModal({
                 <span className="block text-[9.5px] font-mono uppercase tracking-wider text-[#7e879c]">
                   {isBusy ? 'Projected' : 'Throughput'}
                 </span>
-                <span className="mt-0.5 block text-[13px] font-mono tabular-nums font-semibold text-[#00d8ff] truncate">
+                <span className="mt-0.5 block text-[13px] font-mono tabular-nums font-semibold text-[var(--studio-accent-strong)] truncate">
                   {isBusy
                     ? liveSyncMetrics.renderFps
                       ? `${Math.round(liveSyncMetrics.renderFps)} fps`
@@ -4362,9 +4343,9 @@ export function ExportModal({
                       setIsPreviewPlaying(true);
                       setShowFastPreview((prev) => !prev);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:pointer-events-none ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 disabled:pointer-events-none ${
                       showFastPreview
-                        ? 'bg-[#00d8ff]/15 border-[#00d8ff] text-[#00d8ff]'
+                        ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-accent-strong)]'
                         : 'bg-[#0b0f18] border-[rgba(234,241,255,0.12)] text-[#a0a5b4] hover:text-[#f5f5f8]'
                     }`}
                   >
@@ -4406,14 +4387,14 @@ export function ExportModal({
                       />
                       {isPreviewPreparing && (
                         <div className="absolute inset-0 flex items-center justify-center bg-[#07090e]/80 text-xs text-[#a0a5b4] gap-2">
-                          <Loader2 className="w-3.5 h-3.5 text-[#00d8ff] animate-spin" aria-hidden="true" />
+                          <Loader2 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)] animate-spin" aria-hidden="true" />
                           <span>Preparing preview...</span>
                         </div>
                       )}
                     </div>
                     <div className="h-1 rounded-full bg-white/10 overflow-hidden">
                       <div
-                        className="h-full bg-[#00d8ff] transition-[width] duration-75"
+                        className="h-full bg-[var(--studio-accent)] transition-[width] duration-75"
                         style={{ width: `${Math.round(previewProgress * 100)}%` }}
                       />
                     </div>
@@ -4451,7 +4432,7 @@ export function ExportModal({
               {downloadFilename}
             </span>
             <span className="text-[#566075] shrink-0" aria-hidden="true">·</span>
-            <span className="text-[#00d8ff] whitespace-nowrap shrink-0">
+            <span className="text-[var(--studio-accent-strong)] whitespace-nowrap shrink-0">
               Est. {estimatedRunVerbose}
             </span>
           </div>
@@ -4464,7 +4445,7 @@ export function ExportModal({
                   setActiveRunMode('full');
                   setStatus('idle');
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-red-200 hover:text-white bg-red-500/12 hover:bg-red-500/22 border border-red-400/40 rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-red-200 hover:text-white bg-red-500/12 hover:bg-red-500/22 border border-red-400/40 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <Square className="w-3 h-3 fill-current" aria-hidden="true" />
                 <span>Cancel Export</span>
@@ -4474,7 +4455,7 @@ export function ExportModal({
                 <button
                   type="button"
                   onClick={() => void handleStartExport('preview')}
-                  className="px-3 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
+                  className="px-3 py-1.5 text-xs font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
                 >
                   Re-Run 5s Preview
                 </button>
@@ -4482,7 +4463,7 @@ export function ExportModal({
                   href={downloadUrl}
                   download={downloadFilename}
                   data-testid="download-export-link"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#d6dce8] bg-[#141821] hover:bg-[#1c2333] border border-[rgba(234,241,255,0.14)] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--studio-ink)] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Save 5s .{(exportedSummary.extension).toUpperCase()}</span>
@@ -4494,7 +4475,7 @@ export function ExportModal({
                     if (rangeMode === 'preview') setRangeMode('full');
                     void handleStartExport('full');
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-white bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   {isAudioOnly ? (
                     <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4506,17 +4487,19 @@ export function ExportModal({
               </>
             ) : status === 'done' && downloadUrl ? (
               <>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-3.5 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
-                >
-                  Close
-                </button>
+                {!inlineMode && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-3.5 py-1.5 text-xs font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Close
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleStartExport('full')}
-                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-white bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   {isAudioOnly ? (
                     <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
@@ -4530,19 +4513,21 @@ export function ExportModal({
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-3.5 py-1.5 text-xs font-medium text-[#a0a5b4] hover:text-[#f5f5f8] transition-colors whitespace-nowrap shrink-0"
-                >
-                  Close
-                </button>
+                {!inlineMode && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-3.5 py-1.5 text-xs font-medium text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Close
+                  </button>
+                )}
                 {audioBlob && rangeMode !== 'preview' && fullClipDuration > PREVIEW_EXPORT_BUFFER_SEC + 0.5 && (
                   <button
                     type="button"
                     data-testid="quick-preview-export-btn"
                     onClick={() => void handleStartExport('preview')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#00d8ff] bg-[#00d8ff]/10 hover:bg-[#00d8ff]/18 border border-[#00d8ff]/45 rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--studio-accent-strong)] bg-[var(--studio-accent)]/10 hover:bg-[var(--studio-accent)]/18 border border-[var(--studio-accent)]/45 rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>5s Preview</span>
@@ -4553,7 +4538,7 @@ export function ExportModal({
                   disabled={!audioBlob}
                   onClick={() => void handleStartExport()}
                   data-testid="start-export-btn"
-                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-[#07141d] bg-[#00d8ff] hover:bg-[#82e5ff] disabled:opacity-40 disabled:pointer-events-none rounded-[5px] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-1.5 text-xs font-bold text-white bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 disabled:pointer-events-none rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   {rangeMode === 'preview' ? (
                     <PlayCircle className="w-3.5 h-3.5" aria-hidden="true" />

@@ -49,7 +49,7 @@ export function VisualizerProgressBarControls({
               data-testid={`progress-bar-style-${styleOpt.id}`}
               aria-pressed={active}
               onClick={() => onChange({ ...cfg, style: styleOpt.id })}
-              className={`py-1.5 px-2 rounded-[4px] border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+              className={`py-1.5 px-2 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                 active
                   ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                   : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
@@ -73,7 +73,7 @@ export function VisualizerProgressBarControls({
                   data-testid={`progress-bar-pos-${pos.id}`}
                   aria-pressed={active}
                   onClick={() => onChange({ ...cfg, position: pos.id })}
-                  className={`py-1 px-2 rounded-[4px] border text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`py-1 px-2 rounded-md border text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)]/60 text-[var(--studio-ink)]'
                       : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'

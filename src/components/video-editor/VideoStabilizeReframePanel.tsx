@@ -36,7 +36,7 @@ export const VideoStabilizeReframePanel: React.FC<VideoStabilizeReframePanelProp
   return (
     <div data-testid="video-stabilize-reframe-panel" className="space-y-3">
       {/* Warp Stabilizer & Horizon Level */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
             <Compass className="w-3.5 h-3.5 text-[#31a8ff]" />
@@ -62,7 +62,7 @@ export const VideoStabilizeReframePanel: React.FC<VideoStabilizeReframePanelProp
               type="button"
               data-testid={`stabilize-mode-${mode}`}
               onClick={() => onChangeSettings({ ...settings, stabilizeMode: mode })}
-              className={`py-1.5 rounded-[4px] text-[10.5px] font-medium border transition-colors ${
+              className={`py-1.5 rounded-md text-[10.5px] font-medium border transition-colors ${
                 settings.stabilizeMode === mode
                   ? 'bg-[#19283b] border-[#31a8ff] text-[#7bc4ff]'
                   : 'bg-[#1d212a] border-[#2c3240] text-[#9aa4b5] hover:text-white'
@@ -122,7 +122,7 @@ export const VideoStabilizeReframePanel: React.FC<VideoStabilizeReframePanelProp
         </div>
 
         {scale > 1 && (
-          <div className="flex items-center justify-between px-2 py-1 rounded-[4px] bg-[#11141a] border border-[#232833] text-[10px] text-[#8d98ab]">
+          <div className="flex items-center justify-between px-2 py-1 rounded-md bg-[#11141a] border border-[#232833] text-[10px] text-[#8d98ab]">
             <span>Auto Edge-Fill Compensation</span>
             <span className="font-mono text-[#7bc4ff]">{Math.round(scale * 100)}%</span>
           </div>
@@ -130,7 +130,7 @@ export const VideoStabilizeReframePanel: React.FC<VideoStabilizeReframePanelProp
       </div>
 
       {/* Lens Distortion Correction */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2">
         <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
           <Camera className="w-3.5 h-3.5 text-[#31a8ff]" />
           Lens De-Fish & Optics
@@ -142,7 +142,7 @@ export const VideoStabilizeReframePanel: React.FC<VideoStabilizeReframePanelProp
               type="button"
               data-testid={`lens-profile-${lp.id}`}
               onClick={() => onChangeSettings({ ...settings, lensProfile: lp.id })}
-              className={`py-1.5 px-2 rounded-[4px] text-[10.5px] font-medium border transition-colors ${
+              className={`py-1.5 px-2 rounded-md text-[10.5px] font-medium border transition-colors ${
                 settings.lensProfile === lp.id
                   ? 'bg-[#19283b] border-[#31a8ff] text-white'
                   : 'bg-[#1d212a] border-[#2c3240] text-[#b4bece] hover:bg-[#242a36]'
@@ -155,7 +155,7 @@ export const VideoStabilizeReframePanel: React.FC<VideoStabilizeReframePanelProp
       </div>
 
       {/* 1-Click Auto-Reframe for Social & Cinema */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
             <Maximize2 className="w-3.5 h-3.5 text-[#31a8ff]" />
@@ -175,7 +175,7 @@ export const VideoStabilizeReframePanel: React.FC<VideoStabilizeReframePanelProp
                 onClick={() =>
                   onApplyAutoReframe(preset.aspect, preset.zoomPct, preset.fitMode)
                 }
-                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-[4px] border text-left transition-colors ${
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md border text-left transition-colors ${
                   active
                     ? 'bg-[#19283b] border-[#31a8ff] text-white'
                     : 'bg-[#1d212a] border-[#2c3240] text-[#c7d0df] hover:bg-[#242a36]'

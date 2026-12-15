@@ -113,7 +113,7 @@ export function VisualizerTemplateBrowser({
               title={cat.id === 'abstract' ? '3D & Abstract' : cat.label}
               data-testid={`template-category-${cat.id}`}
               onClick={() => setActiveCategory(cat.id)}
-              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-[4px] text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+              className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[10.5px] font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                 isSelected
                   ? 'bg-[var(--studio-accent)]/18 text-[var(--studio-ink)] border border-[var(--studio-accent)]/60'
                   : 'bg-[var(--studio-bg)] text-[var(--studio-ink-muted)] border border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
@@ -138,7 +138,7 @@ export function VisualizerTemplateBrowser({
               title={tpl.description}
               onClick={() => onSelectTemplate(tpl.id)}
               aria-pressed={active}
-              className={`text-left px-2.5 py-2 rounded-[5px] border transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+              className={`text-left px-2.5 py-2 rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                 active
                   ? 'bg-[var(--studio-accent)]/14 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                   : 'bg-[var(--studio-bg)]/80 border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-hover)]/40 hover:text-[var(--studio-ink)]'

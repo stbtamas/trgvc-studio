@@ -373,7 +373,7 @@ export function StagePreview({
                 aria-label={showInspector ? 'Hide studio inspector' : 'Show studio inspector'}
                 aria-pressed={showInspector}
                 title={showInspector ? 'Hide Effect Controls' : 'Show Effect Controls'}
-                className={`hidden md:inline-flex items-center justify-center p-0.5 rounded-[3px] transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                className={`hidden md:inline-flex items-center justify-center p-0.5 rounded-md transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                   showInspector
                     ? 'text-[var(--studio-accent-strong)] hover:bg-[var(--studio-hover)]'
                     : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
@@ -402,7 +402,7 @@ export function StagePreview({
               data-testid="stage-scale-readout"
               onClick={() => onChangeVisualizerScale?.(1)}
               title="Click to reset visualizer scale to 100% (0)"
-              className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] bg-[var(--studio-accent)]/15 border border-[var(--studio-accent)]/40 text-[10.5px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--studio-accent)]/15 border border-[var(--studio-accent)]/40 text-[10.5px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               <span>Scale {Math.round(normalizedScale * 100)}%</span>
               <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
@@ -481,7 +481,7 @@ export function StagePreview({
               aria-label={showLyricsPanel ? 'Hide lyrics panel' : 'Show lyrics panel'}
               aria-pressed={showLyricsPanel}
               title={showLyricsPanel ? 'Hide Essential Lyrics' : 'Show Essential Lyrics'}
-              className={`hidden md:inline-flex items-center justify-center p-0.5 rounded-[3px] transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+              className={`hidden md:inline-flex items-center justify-center p-0.5 rounded-md transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
                 showLyricsPanel
                   ? 'text-[var(--studio-accent-strong)] hover:bg-[var(--studio-hover)]'
                   : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
@@ -497,7 +497,7 @@ export function StagePreview({
       <div className="px-2.5 py-1 border-b border-[var(--studio-border)] bg-[var(--studio-panel)] flex items-center justify-between gap-1.5 text-[11px] overflow-x-auto">
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="hidden 2xl:inline text-[var(--studio-ink-muted)] whitespace-nowrap">Target:</span>
-          <div className="inline-flex items-center p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+          <div className="inline-flex items-center p-0.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
             <button
               type="button"
               data-testid="drag-target-visualizer"
@@ -553,12 +553,12 @@ export function StagePreview({
                     key={step}
                     data-testid={`stage-beat-step-${step}`}
                     data-active={active ? 'true' : 'false'}
-                    className={`w-4 h-4 rounded-[3px] inline-flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                    className={`w-4 h-4 rounded-md inline-flex items-center justify-center text-[10px] font-semibold transition-colors ${
                       active
                         ? step === 1
-                          ? 'bg-[#e273ee] text-[#07090e]'
-                          : 'bg-[#00d8ff] text-[#07090e]'
-                        : 'bg-[#141821] text-[#7b8394]'
+                          ? 'bg-[var(--studio-accent-strong)] text-white'
+                          : 'bg-[var(--studio-accent)] text-white'
+                        : 'bg-[var(--studio-elevated)] text-[var(--studio-ink-muted)]'
                     }`}
                   >
                     {step}
@@ -577,7 +577,7 @@ export function StagePreview({
                       clampBeatPhaseOffsetMs(beatPhaseOffsetMs - BEAT_ALIGNMENT_LIMITS.nudgeMs)
                     )
                   }
-                  className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)]"
+                  className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-[var(--studio-border)] transition-colors"
                 >
                   -10ms
                 </button>
@@ -587,12 +587,12 @@ export function StagePreview({
                     data-testid="stage-phase-readout"
                     onClick={() => onChangeBeatPhaseOffset(0)}
                     title="Click to reset beat phase offset to 0 ms"
-                    className="min-w-[46px] text-center text-[#00d8ff] hover:text-[#f5f5f8] underline decoration-dotted underline-offset-2 transition-colors"
+                    className="min-w-[46px] text-center text-[var(--studio-accent-strong)] hover:text-[var(--studio-ink)] underline decoration-dotted underline-offset-2 transition-colors"
                   >
                     {formatPhaseOffsetMs(beatPhaseOffsetMs)}
                   </button>
                 ) : (
-                  <span data-testid="stage-phase-readout" className="min-w-[46px] text-center text-[#82e5ff]">
+                  <span data-testid="stage-phase-readout" className="min-w-[46px] text-center text-[var(--studio-accent-strong)]">
                     {formatPhaseOffsetMs(beatPhaseOffsetMs)}
                   </span>
                 )}
@@ -605,7 +605,7 @@ export function StagePreview({
                       clampBeatPhaseOffsetMs(beatPhaseOffsetMs + BEAT_ALIGNMENT_LIMITS.nudgeMs)
                     )
                   }
-                  className="px-1.5 py-0.5 rounded bg-[#07090e] hover:bg-[#141821] text-[#a0a5b4] hover:text-[#f5f5f8] border border-[rgba(234,241,255,0.1)]"
+                  className="px-1.5 py-0.5 rounded bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] border border-[var(--studio-border)] transition-colors"
                 >
                   +10ms
                 </button>
@@ -690,7 +690,7 @@ export function StagePreview({
               aria-pressed={safeAreaMode !== 'off'}
               onClick={onCycleSafeAreaMode}
               title="Cycle Safe-Area Guides (Off → Broadcast 16:9 → Reels/TikTok 9:16)"
-              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 safeAreaMode !== 'off'
                   ? 'bg-amber-400/12 text-amber-200 border-amber-300/45'
                   : 'bg-[var(--studio-bg)] text-[var(--studio-ink-muted)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
@@ -714,7 +714,7 @@ export function StagePreview({
               onClick={onCaptureSnapshot}
               aria-label="Save high-res PNG frame snapshot"
               title="Capture high-res PNG stage snapshot (P)"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[11px] font-sans font-medium bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-sans font-medium bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] transition-colors whitespace-nowrap shrink-0"
             >
               <Camera className="w-3 h-3" aria-hidden="true" />
             </button>
@@ -728,7 +728,7 @@ export function StagePreview({
               aria-label={isCinemaMode ? 'Exit cinema full-stage mode' : 'Enter cinema full-stage mode'}
               title={isCinemaMode ? 'Exit Cinema Mode (F)' : 'Distraction-Free Cinema Mode (F)'}
               onClick={onToggleCinemaMode}
-              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-sans font-medium border transition-colors whitespace-nowrap shrink-0 ${
                 isCinemaMode
                   ? 'bg-[var(--studio-accent)]/16 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/50'
                   : 'bg-[var(--studio-bg)] text-[var(--studio-ink-muted)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-border-strong)]'
@@ -817,7 +817,7 @@ export function StagePreview({
                 const delta = e.deltaY < 0 ? 0.1 : -0.1;
                 onChangeVisualizerScale(stepVisualizerScale(normalizedScale, delta));
               }}
-              className={`w-full h-full rounded-xl border border-[var(--studio-border-strong)] shadow-2xl bg-[#07090e] touch-none select-none transition-transform duration-150 ${
+              className={`w-full h-full rounded-xl border border-[var(--studio-border-strong)] shadow-2xl bg-[var(--studio-bg)] touch-none select-none transition-transform duration-150 ${
                 isDraggingCanvas ? 'cursor-grabbing' : 'cursor-grab'
               }`}
               style={{
@@ -831,8 +831,8 @@ export function StagePreview({
                 className="absolute inset-0 z-10 flex items-center justify-center bg-[#07090e]/72 backdrop-blur-[2px] rounded-xl pointer-events-auto"
               >
                 <div className="flex flex-col items-center text-center px-6 py-5 max-w-sm rounded-lg bg-[#0d111a]/92 border border-[rgba(234,241,255,0.12)] shadow-2xl space-y-3">
-                  <div className="w-10 h-10 rounded-md bg-[#00d8ff]/12 border border-[#00d8ff]/30 flex items-center justify-center">
-                    <Music2 className="w-5 h-5 text-[#00d8ff]" aria-hidden="true" />
+                  <div className="w-10 h-10 rounded-md bg-[var(--studio-accent)]/12 border border-[var(--studio-accent)]/30 flex items-center justify-center">
+                    <Music2 className="w-5 h-5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                   </div>
                   <div className="space-y-1">
                     <p className="text-[13px] font-semibold text-[#f5f7fb]">
@@ -908,7 +908,7 @@ export function StagePreview({
             <StageSafeAreaOverlay mode={safeAreaMode} />
 
             {isFileDragOver && (
-              <div className="pointer-events-none absolute inset-0 rounded-lg border-2 border-dashed border-[#00d8ff] bg-[#07090e]/80 backdrop-blur-sm flex items-center justify-center z-20">
+              <div className="pointer-events-none absolute inset-0 rounded-lg border-2 border-dashed border-[var(--studio-accent)] bg-[#07090e]/80 backdrop-blur-sm flex items-center justify-center z-20">
                 <span className="text-xs font-medium text-[#f5f5f8]">
                   Drop audio track or cover art image to load
                 </span>

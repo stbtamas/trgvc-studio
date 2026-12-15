@@ -49,7 +49,7 @@ export function VideoToneCurvesPanel({
   return (
     <div data-testid="video-tone-curves-panel" className="space-y-3">
       {/* Quick 1-Click Curve Looks */}
-      <section className="p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+      <section className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
             RGB Tone Curves
@@ -85,9 +85,9 @@ export function VideoToneCurvesPanel({
                 data-testid={`curve-channel-${ch.id}`}
                 aria-pressed={active}
                 onClick={() => setChannel(ch.id)}
-                className={`inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-[3px] border text-[10px] font-medium transition-colors ${
+                className={`inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md border text-[10px] font-medium transition-colors ${
                   active
-                    ? 'bg-[var(--studio-elevated)] border-[#2680eb] text-white font-semibold'
+                    ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)] text-white font-semibold'
                     : 'bg-[#121214] border-[#2d2d32] text-[#8e929b] hover:text-white'
                 }`}
               >
@@ -99,7 +99,7 @@ export function VideoToneCurvesPanel({
         </div>
 
         {/* Clean Live Curve Graph */}
-        <div className="rounded-[4px] bg-[#0e0f12] border border-[#2a2c32] p-2">
+        <div className="rounded-md bg-[#0e0f12] border border-[#2a2c32] p-2">
           <svg
             viewBox="0 0 100 100"
             className="w-full h-28 block overflow-visible"
@@ -167,7 +167,7 @@ export function VideoToneCurvesPanel({
                 step={1}
                 value={activePts[ctrl.key]}
                 onChange={(e) => updatePoint(ctrl.key, Number(e.target.value))}
-                className="w-full accent-[#2680eb] h-1.5"
+                className="w-full accent-[var(--studio-accent)] h-1.5"
               />
             </label>
           ))}
@@ -195,7 +195,7 @@ export function VideoToneCurvesPanel({
                   onNotify?.(`Applied ${preset.label} tone curve`);
                 }}
                 title={preset.description}
-                className="px-2 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-left"
+                className="px-2 py-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-left"
               >
                 <div className="text-[10.5px] font-medium text-[var(--studio-ink)] truncate">
                   {preset.label}
@@ -207,7 +207,7 @@ export function VideoToneCurvesPanel({
       </section>
 
       {/* Secondary Skin & Finishing Finisher */}
-      <section className="p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+      <section className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
         <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
           Secondary Color Finish
         </h4>
@@ -237,7 +237,7 @@ export function VideoToneCurvesPanel({
                   [ctrl.key]: Number(e.target.value),
                 })
               }
-              className="w-full accent-[#2680eb] h-1.5"
+              className="w-full accent-[var(--studio-accent)] h-1.5"
             />
           </label>
         ))}

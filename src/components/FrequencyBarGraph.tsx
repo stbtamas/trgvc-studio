@@ -200,14 +200,14 @@ export function FrequencyBarGraph({
       data-playing={isPlaying ? 'true' : 'false'}
       data-active-bands="0"
       data-peak-db="-60"
-      className="rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] px-1.5 pt-1.5 pb-1 space-y-1"
+      className="rounded-md bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] px-1.5 pt-1.5 pb-1 space-y-1"
     >
       <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#7b8394]">
         <span className="uppercase tracking-wider text-[#a0a5b4]">Input Spectrum</span>
         <span
           ref={peakReadoutRef}
           data-testid="inspector-frequency-readout"
-          className={isPlaying ? 'text-[#00d8ff]' : 'text-[#7b8394]'}
+          className={isPlaying ? 'text-[var(--studio-accent-strong)]' : 'text-[#7b8394]'}
         >
           {isPlaying ? 'LIVE' : 'IDLE'}
         </span>
@@ -217,7 +217,7 @@ export function FrequencyBarGraph({
           ref={canvasRef}
           data-testid="inspector-frequency-canvas"
           aria-label="Real-time audio input frequency bar graph"
-          className="block w-full rounded-[3px]"
+          className="block w-full rounded-md"
         />
       </div>
       <div

@@ -269,163 +269,6 @@ function createInitialPhotoAsset(
   };
 }
 
-function createProceduralSampleCanvas(
-  kind: 'concert' | 'sunset' | 'vinyl',
-  width = 1280,
-  height = 800
-): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = width;
-  c.height = height;
-  const ctx = c.getContext('2d');
-  if (!ctx) return c;
-
-  if (kind === 'concert') {
-    const bg = ctx.createLinearGradient(0, 0, width, height);
-    bg.addColorStop(0, '#090d1a');
-    bg.addColorStop(0.5, '#131d38');
-    bg.addColorStop(1, '#1e1035');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-
-    const beamColors = [
-      'rgba(56, 189, 248, 0.28)',
-      'rgba(168, 85, 247, 0.26)',
-      'rgba(59, 130, 246, 0.25)',
-      'rgba(236, 72, 153, 0.20)',
-    ];
-    for (let i = 0; i < 6; i += 1) {
-      const topX = width * (0.18 + i * 0.13);
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(topX - 18, 0);
-      ctx.lineTo(topX + 18, 0);
-      ctx.lineTo(topX + 220 - i * 35, height);
-      ctx.lineTo(topX - 220 - i * 20, height);
-      ctx.closePath();
-      const g = ctx.createLinearGradient(topX, 0, topX, height);
-      g.addColorStop(0, beamColors[i % beamColors.length]);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.fill();
-      ctx.restore();
-    }
-
-    const orb = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.48,
-      20,
-      width * 0.5,
-      height * 0.48,
-      height * 0.36
-    );
-    orb.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-    orb.addColorStop(0.25, 'rgba(96, 165, 250, 0.55)');
-    orb.addColorStop(0.65, 'rgba(139, 92, 246, 0.18)');
-    orb.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = orb;
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.fillStyle = '#070910';
-    ctx.fillRect(0, height * 0.78, width, height * 0.22);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, height * 0.78);
-    ctx.lineTo(width, height * 0.78);
-    ctx.stroke();
-  } else if (kind === 'sunset') {
-    const sky = ctx.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, '#172554');
-    sky.addColorStop(0.38, '#7c2d12');
-    sky.addColorStop(0.62, '#f97316');
-    sky.addColorStop(0.76, '#fde047');
-    sky.addColorStop(1, '#0f172a');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, width, height);
-
-    const sun = ctx.createRadialGradient(
-      width * 0.62,
-      height * 0.56,
-      10,
-      width * 0.62,
-      height * 0.56,
-      170
-    );
-    sun.addColorStop(0, '#fffbeb');
-    sun.addColorStop(0.35, 'rgba(253, 224, 71, 0.85)');
-    sun.addColorStop(1, 'rgba(249, 115, 22, 0)');
-    ctx.fillStyle = sun;
-    ctx.fillRect(0, 0, width, height);
-
-    const ridges = [
-      { yBase: 0.64, amp: 75, freq: 0.0045, fill: '#311b3b' },
-      { yBase: 0.73, amp: 55, freq: 0.0065, fill: '#1e1633' },
-      { yBase: 0.83, amp: 36, freq: 0.009, fill: '#0c0a1d' },
-    ];
-    ridges.forEach((r, idx) => {
-      ctx.beginPath();
-      ctx.moveTo(0, height);
-      for (let x = 0; x <= width; x += 16) {
-        const y =
-          height * r.yBase -
-          Math.sin(x * r.freq + idx * 1.7) * r.amp -
-          Math.cos(x * r.freq * 2.3) * (r.amp * 0.35);
-        ctx.lineTo(x, y);
-      }
-      ctx.lineTo(width, height);
-      ctx.closePath();
-      ctx.fillStyle = r.fill;
-      ctx.fill();
-    });
-  } else {
-    const bg = ctx.createRadialGradient(
-      width * 0.35,
-      height * 0.35,
-      40,
-      width * 0.5,
-      height * 0.5,
-      width * 0.75
-    );
-    bg.addColorStop(0, '#292524');
-    bg.addColorStop(0.6, '#171717');
-    bg.addColorStop(1, '#0a0a0a');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, width, height);
-
-    const cx = width * 0.52;
-    const cy = height * 0.5;
-    const maxR = Math.min(width, height) * 0.42;
-    ctx.beginPath();
-    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
-    ctx.fillStyle = '#0e0f12';
-    ctx.fill();
-
-    for (let r = maxR * 0.38; r < maxR * 0.96; r += 6) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle = r % 12 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    const lblGrad = ctx.createLinearGradient(cx - 90, cy - 90, cx + 90, cy + 90);
-    lblGrad.addColorStop(0, '#f59e0b');
-    lblGrad.addColorStop(1, '#dc2626');
-    ctx.beginPath();
-    ctx.arc(cx, cy, maxR * 0.32, 0, Math.PI * 2);
-    ctx.fillStyle = lblGrad;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
-    ctx.fillStyle = '#0a0a0a';
-    ctx.fill();
-  }
-
-  return c;
-}
-
 function makeThumbnailDataUrl(canvas: HTMLCanvasElement): string {
   const thumb = document.createElement('canvas');
   thumb.width = 160;
@@ -1090,7 +933,6 @@ export function PictureEditorWorkspace({
   const activeStrokeRef = useRef<BrushStrokeItem | null>(null);
 
   const [copiedSettings, setCopiedSettings] = useState<PhotoDevelopSettings | null>(null);
-  const [copiedProTools, setCopiedProTools] = useState<PhotoProToolsState | null>(null);
   const [loupeReadout, setLoupeReadout] = useState<{
     r: number;
     g: number;
@@ -1344,34 +1186,6 @@ export function PictureEditorWorkspace({
     },
     [mutateActivePhoto]
   );
-
-  const handleCopyEdits = useCallback(() => {
-    if (!activePhoto) return;
-    setCopiedSettings({
-      ...activePhoto.settings,
-      textOverlay: { ...activePhoto.settings.textOverlay },
-    });
-    setCopiedProTools(clonePhotoProTools(activePhoto.proTools ?? createDefaultPhotoProTools()));
-    onNotify?.('Copied color, HSL, curve, and FX settings');
-  }, [activePhoto, onNotify]);
-
-  const handlePasteEdits = useCallback(() => {
-    if (!activePhoto || !copiedSettings) return;
-    mutateActivePhoto(
-      (photo) => ({
-        ...photo,
-        settings: {
-          ...copiedSettings,
-          textOverlay: { ...photo.settings.textOverlay },
-        },
-        proTools: copiedProTools
-          ? clonePhotoProTools(copiedProTools)
-          : photo.proTools ?? createDefaultPhotoProTools(),
-      }),
-      'Paste Edit Settings'
-    );
-    onNotify?.('Pasted edit settings onto current photo');
-  }, [activePhoto, copiedProTools, copiedSettings, mutateActivePhoto, onNotify]);
 
   const handleUndo = useCallback(() => {
     if (!activePhoto) return;
@@ -2762,7 +2576,7 @@ export function PictureEditorWorkspace({
         <div className="mt-auto pt-2 border-t border-[var(--studio-border)] flex flex-col items-center gap-1">
           <label
             title="Active Foreground Color"
-            className="w-7 h-7 rounded-[3px] border border-white/30 overflow-hidden cursor-pointer block shadow"
+            className="w-7 h-7 rounded-md border border-white/30 overflow-hidden cursor-pointer block shadow"
             style={{ backgroundColor: brushColor }}
           >
             <input
@@ -2795,7 +2609,7 @@ export function PictureEditorWorkspace({
               type="button"
               data-testid="picture-import-btn"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
             >
               <Upload className="w-3 h-3" aria-hidden="true" />
               <span>Import</span>
@@ -2810,7 +2624,7 @@ export function PictureEditorWorkspace({
                 setCopiedSettings({ ...activePhoto.settings });
                 onNotify?.('Copied Develop grade settings');
               }}
-              className="px-1 py-1 text-[10px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
+              className="px-1 py-1 text-[10px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
             >
               <Copy className="w-2.5 h-2.5" />
               <span>Copy</span>
@@ -2823,7 +2637,7 @@ export function PictureEditorWorkspace({
                 updateActiveSettings({ ...copiedSettings }, 'Paste Grade');
                 onNotify?.('Pasted Develop grade settings');
               }}
-              className="px-1 py-1 text-[10px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
+              className="px-1 py-1 text-[10px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
             >
               <Layers className="w-2.5 h-2.5" />
               <span>Paste</span>
@@ -2837,7 +2651,7 @@ export function PictureEditorWorkspace({
                 setPhotos((prev) => prev.map((p) => ({ ...p, settings: { ...gradeCopy } })));
                 onNotify?.(`Synced grade across all ${photos.length} photos`);
               }}
-              className="px-1 py-1 text-[10px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
+              className="px-1 py-1 text-[10px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-35 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-1"
             >
               <Sparkles className="w-2.5 h-2.5 text-[var(--studio-accent-strong)]" />
               <span>Sync</span>
@@ -2857,7 +2671,7 @@ export function PictureEditorWorkspace({
             {photos.length === 0 ? (
               <div
                 data-testid="picture-bin-empty"
-                className="h-full min-h-[140px] flex flex-col items-center justify-center text-center px-2.5 py-5 rounded-[4px] border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/45 space-y-2"
+                className="h-full min-h-[140px] flex flex-col items-center justify-center text-center px-2.5 py-5 rounded-md border border-dashed border-[var(--studio-border-strong)] bg-[var(--studio-bg)]/45 space-y-2"
               >
                 <Upload className="w-4 h-4 text-[var(--studio-ink-muted)]" aria-hidden="true" />
                 <p className="text-[10.5px] font-medium text-[var(--studio-ink-secondary)]">
@@ -2879,7 +2693,7 @@ export function PictureEditorWorkspace({
               return (
                 <div
                   key={item.id}
-                  className={`rounded-[4px] border transition-colors overflow-hidden ${
+                  className={`rounded-md border transition-colors overflow-hidden ${
                     selected
                       ? 'bg-[var(--studio-elevated)] border-[var(--studio-accent)]'
                       : 'bg-[var(--studio-bg)]/60 border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
@@ -2898,7 +2712,7 @@ export function PictureEditorWorkspace({
                       src={item.thumbnailUrl}
                       alt={item.name}
                       referrerPolicy="no-referrer"
-                      className="w-10 h-8 rounded-[2px] object-cover bg-black shrink-0 border border-white/10"
+                      className="w-10 h-8 rounded object-cover bg-black shrink-0 border border-white/10"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-[10.5px] font-medium text-[var(--studio-ink)] truncate">
@@ -2934,7 +2748,7 @@ export function PictureEditorWorkspace({
                           setPhotos((prev) => [clone, ...prev]);
                           setSelectedPhotoId(dupId);
                         }}
-                        className="px-1.5 py-0.5 text-[9.5px] rounded-[2px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)]"
+                        className="px-1.5 py-0.5 text-[9.5px] rounded bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] text-[var(--studio-ink-secondary)]"
                       >
                         Duplicate
                       </button>
@@ -2948,7 +2762,7 @@ export function PictureEditorWorkspace({
                             return next;
                           });
                         }}
-                        className="p-1 rounded-[2px] text-[var(--studio-ink-muted)] hover:text-red-400"
+                        className="p-1 rounded text-[var(--studio-ink-muted)] hover:text-red-400"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -2982,7 +2796,7 @@ export function PictureEditorWorkspace({
       )}
 
       {/* CENTER STAGE: Photoshop Contextual Options Bar + Interactive Canvas + Footer Bar */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#121317]">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[var(--studio-bg)]">
         {/* Top Photoshop Options Bar */}
         <div className="min-h-10 px-2.5 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-2 shrink-0">
           {/* Left: Filmstrip + Undo/Redo + Quick Photoshop Actions */}
@@ -3069,7 +2883,7 @@ export function PictureEditorWorkspace({
             {(activeTool === 'brush' || activeTool === 'eraser' || activeTool === 'dodge-burn') && (
               <div className="flex items-center gap-2 pl-2 border-l border-[var(--studio-border)] text-[10.5px]">
                 {activeTool === 'dodge-burn' && (
-                  <div className="flex rounded-[3px] overflow-hidden border border-[var(--studio-border)]">
+                  <div className="flex rounded-md overflow-hidden border border-[var(--studio-border)]">
                     <button
                       type="button"
                       onClick={() => setDodgeBurnSubMode('dodge')}
@@ -3143,7 +2957,7 @@ export function PictureEditorWorkspace({
                     key={sk}
                     type="button"
                     onClick={() => setActiveShapeKind(sk)}
-                    className={`px-1.5 py-0.5 text-[10px] rounded-[2px] border capitalize ${
+                    className={`px-1.5 py-0.5 text-[10px] rounded border capitalize ${
                       activeShapeKind === sk
                         ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                         : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
@@ -3163,7 +2977,7 @@ export function PictureEditorWorkspace({
                       key={asp}
                       type="button"
                       onClick={() => updateActiveSettings({ cropAspect: asp }, `Crop ${asp}`)}
-                      className={`px-1.5 py-0.5 text-[10px] font-mono rounded-[2px] border ${
+                      className={`px-1.5 py-0.5 text-[10px] font-mono rounded border ${
                         settings.cropAspect === asp
                           ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                           : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
@@ -3192,7 +3006,7 @@ export function PictureEditorWorkspace({
                   'Rotate CCW'
                 )
               }
-              className="p-1.5 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+              className="p-1.5 rounded-md text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -3209,7 +3023,7 @@ export function PictureEditorWorkspace({
                   'Rotate CW'
                 )
               }
-              className="p-1.5 rounded-[3px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+              className="p-1.5 rounded-md text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
             >
               <RotateCw className="w-3.5 h-3.5" />
             </button>
@@ -3218,7 +3032,7 @@ export function PictureEditorWorkspace({
               title="Flip Horizontal"
               aria-label="Flip Horizontal"
               onClick={() => updateActiveSettings((cur) => ({ ...cur, flipX: !cur.flipX }), 'Flip Horizontal')}
-              className={`p-1.5 rounded-[3px] ${
+              className={`p-1.5 rounded-md ${
                 settings.flipX
                   ? 'bg-[var(--studio-accent)]/25 text-[var(--studio-accent-strong)]'
                   : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
@@ -3231,7 +3045,7 @@ export function PictureEditorWorkspace({
               title="Flip Vertical"
               aria-label="Flip Vertical"
               onClick={() => updateActiveSettings((cur) => ({ ...cur, flipY: !cur.flipY }), 'Flip Vertical')}
-              className={`p-1.5 rounded-[3px] ${
+              className={`p-1.5 rounded-md ${
                 settings.flipY
                   ? 'bg-[var(--studio-accent)]/25 text-[var(--studio-accent-strong)]'
                   : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
@@ -3253,7 +3067,7 @@ export function PictureEditorWorkspace({
                   `Composition Guide: ${PHOTO_COMPOSITION_GUIDES.find((g) => g.id === next)?.label ?? 'Off'}`
                 );
               }}
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-md border whitespace-nowrap ${
                 compositionGuide !== 'none'
                   ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -3285,7 +3099,7 @@ export function PictureEditorWorkspace({
                 );
               }}
               title="Toggle Fast Proxy Preview vs Full HQ Preview"
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-md border whitespace-nowrap ${
                 previewPerfMode === 'fast'
                   ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -3300,7 +3114,7 @@ export function PictureEditorWorkspace({
               data-testid="picture-split-compare-btn"
               onClick={() => setSplitCompare((v) => !v)}
               title="Before / After Split Wipe"
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] border whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-md border whitespace-nowrap ${
                 splitCompare
                   ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                   : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -3316,7 +3130,7 @@ export function PictureEditorWorkspace({
               onPointerUp={() => setHoldOriginal(false)}
               onPointerLeave={() => setHoldOriginal(false)}
               title="Hold to view original unedited image"
-              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] whitespace-nowrap"
             >
               <Eye className="w-3 h-3" />
               <span>Orig</span>
@@ -3329,7 +3143,7 @@ export function PictureEditorWorkspace({
                 const v = e.target.value;
                 setZoomPct(v === 'fit' ? 'fit' : (Number(v) as ZoomLevelValue));
               }}
-              className="px-1.5 py-1 text-[10.5px] font-mono rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+              className="px-1.5 py-1 text-[10.5px] font-mono rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
             >
               <option value="fit">Fit</option>
               <option value="25">25%</option>
@@ -3381,7 +3195,7 @@ export function PictureEditorWorkspace({
             <div
               className={`relative inline-flex items-center justify-center shadow-2xl border transition-all ${
                 isCanvasFilterDragOver
-                  ? 'border-[#2F8BFF] ring-2 ring-[#2F8BFF]/55'
+                  ? 'border-[var(--studio-accent)] ring-2 ring-[#2F8BFF]/55'
                   : 'border-white/10'
               }`}
               style={{
@@ -3429,10 +3243,10 @@ export function PictureEditorWorkspace({
               {isCanvasFilterDragOver && (
                 <div
                   data-testid="picture-canvas-filter-dropzone"
-                  className="absolute inset-0 z-10 pointer-events-none flex items-center justify-center bg-[#061224]/30 border-2 border-dashed border-[#2F8BFF]"
+                  className="absolute inset-0 z-10 pointer-events-none flex items-center justify-center bg-[#061224]/30 border-2 border-dashed border-[var(--studio-accent)]"
                 >
-                  <div className="px-3.5 py-2 rounded-[4px] bg-[#0a0f18]/92 border border-[#2F8BFF]/80 text-[#f5f7fb] shadow-xl flex items-center gap-2 text-xs font-semibold">
-                    <Sparkles className="w-3.5 h-3.5 text-[#2F8BFF]" aria-hidden="true" />
+                  <div className="px-3.5 py-2 rounded-md bg-[#0a0f18]/92 border border-[var(--studio-accent)]/80 text-[#f5f7fb] shadow-xl flex items-center gap-2 text-xs font-semibold">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                     <span>
                       Drop to apply {draggingQuickFilter ? draggingQuickFilter.name : 'Quick Filter'}
                     </span>
@@ -3496,16 +3310,16 @@ export function PictureEditorWorkspace({
                         letterSpacing: `${editingTextLayer.letterSpacing * (displayH / 1080)}px`,
                         lineHeight: 1.18,
                       }}
-                      className="min-w-[160px] max-w-[78vw] px-3 py-1 rounded-[4px] border border-dashed border-[#38bdf8] bg-black/55 backdrop-blur-xs outline-none resize-none shadow-lg"
+                      className="min-w-[160px] max-w-[78vw] px-3 py-1 rounded-md border border-dashed border-[#38bdf8] bg-black/55 backdrop-blur-xs outline-none resize-none shadow-lg"
                     />
-                    <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] bg-[#090d16]/90 border border-[#38bdf8]/45 text-[10px] text-[#cbd5e1] shadow-md">
+                    <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#090d16]/90 border border-[#38bdf8]/45 text-[10px] text-[#cbd5e1] shadow-md">
                       <span>Shift+Enter for new line · Esc to finish</span>
                       <button
                         type="button"
                         data-inline-text-keep="true"
                         data-testid="canvas-inline-text-done-btn"
                         onClick={handleCommitInlineText}
-                        className="px-1.5 py-0.5 rounded-[2px] bg-[#00d8ff] text-[#07141d] font-semibold hover:brightness-110"
+                        className="px-1.5 py-0.5 rounded bg-[var(--studio-accent)] text-white font-semibold hover:brightness-110"
                       >
                         Done
                       </button>
@@ -3535,7 +3349,7 @@ export function PictureEditorWorkspace({
                   type="button"
                   data-testid="picture-empty-import-btn"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Import Photos</span>
@@ -3610,7 +3424,7 @@ export function PictureEditorWorkspace({
                       void handleImportFiles([file]);
                     }, 'image/png');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] text-xs font-medium transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] text-xs font-medium transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
                   <span>Load Sample Photo</span>
@@ -3686,7 +3500,7 @@ export function PictureEditorWorkspace({
             {loupeReadout && (
               <span className="inline-flex items-center gap-1.5">
                 <span
-                  className="w-2.5 h-2.5 rounded-[2px] border border-white/25 inline-block"
+                  className="w-2.5 h-2.5 rounded border border-white/25 inline-block"
                   style={{ backgroundColor: loupeReadout.hex }}
                 />
                 <span>
@@ -3703,7 +3517,7 @@ export function PictureEditorWorkspace({
                 disabled={!activePhoto}
                 data-testid="picture-send-to-ai-btn"
                 onClick={handleSendToAiLab}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-40 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-40 border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
               >
                 <Wand2 className="w-3 h-3 text-[var(--studio-accent-strong)]" />
                 <span>AI Image Lab</span>
@@ -3715,7 +3529,7 @@ export function PictureEditorWorkspace({
                 disabled={!activePhoto}
                 data-testid="picture-send-to-stage-btn"
                 onClick={() => void handleSendToAudioStage()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-40 border border-[var(--studio-accent)]/45 text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] disabled:opacity-40 border border-[var(--studio-accent)]/45 text-[var(--studio-ink)] transition-colors whitespace-nowrap"
               >
                 <Send className="w-3 h-3 text-[var(--studio-accent-strong)]" />
                 <span>Send to Stage</span>
@@ -3726,7 +3540,7 @@ export function PictureEditorWorkspace({
               disabled={!activePhoto}
               data-testid="picture-open-export-modal-btn"
               onClick={openExportAsModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 text-white transition-colors whitespace-nowrap"
             >
               <Download className="w-3 h-3" />
               <span>Export As…</span>
@@ -3778,7 +3592,7 @@ export function PictureEditorWorkspace({
               {histogram.highlightClipPct}%
             </span>
           </div>
-          <div className="flex-1 min-h-[40px] w-full rounded-[3px] bg-[#0d0f14] border border-[var(--studio-border)] overflow-hidden relative">
+          <div className="flex-1 min-h-[40px] w-full rounded-md bg-[#0d0f14] border border-[var(--studio-border)] overflow-hidden relative">
             <svg
               viewBox={`0 0 ${histogram.luma.length} 100`}
               preserveAspectRatio="none"
@@ -3876,7 +3690,7 @@ export function PictureEditorWorkspace({
               {/* Photoshop History Snapshots (Instant A/B Look Recall) */}
               <div
                 data-testid="photo-history-snapshots"
-                className="p-2.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2"
+                className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
@@ -3894,7 +3708,7 @@ export function PictureEditorWorkspace({
                       setActiveSnapshotId(nextList[0]?.id ?? null);
                       onNotify?.(`Saved ${nextList[0]?.name ?? 'Snapshot'} for instant A/B recall`);
                     }}
-                    className="px-2 py-0.5 rounded-[2px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[10px] font-semibold whitespace-nowrap"
+                    className="px-2 py-0.5 rounded bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[10px] font-semibold whitespace-nowrap"
                   >
                     + Snapshot
                   </button>
@@ -3910,7 +3724,7 @@ export function PictureEditorWorkspace({
                       return (
                         <div
                           key={snap.id}
-                          className={`inline-flex items-center rounded-[2px] border text-[10px] overflow-hidden ${
+                          className={`inline-flex items-center rounded border text-[10px] overflow-hidden ${
                             isCurrent
                               ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
@@ -4133,7 +3947,7 @@ export function PictureEditorWorkspace({
                       key={curve.id}
                       type="button"
                       onClick={() => updateActiveSettings({ toneCurve: curve.id }, `Curve ${curve.label}`)}
-                      className={`px-2 py-1.5 text-[11px] font-medium rounded-[3px] border text-left transition-colors ${
+                      className={`px-2 py-1.5 text-[11px] font-medium rounded-md border text-left transition-colors ${
                         settings.toneCurve === curve.id
                           ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                           : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -4204,7 +4018,7 @@ export function PictureEditorWorkspace({
                 </div>
                 {settings.duotoneEnabled && (
                   <div className="grid grid-cols-2 gap-2 text-[10.5px]">
-                    <label className="flex items-center justify-between px-2 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]">
+                    <label className="flex items-center justify-between px-2 py-1.5 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)]">
                       <span>Shadows</span>
                       <input
                         type="color"
@@ -4213,7 +4027,7 @@ export function PictureEditorWorkspace({
                         className="w-5 h-4 bg-transparent cursor-pointer"
                       />
                     </label>
-                    <label className="flex items-center justify-between px-2 py-1.5 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]">
+                    <label className="flex items-center justify-between px-2 py-1.5 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)]">
                       <span>Highlights</span>
                       <input
                         type="color"
@@ -4231,7 +4045,7 @@ export function PictureEditorWorkspace({
                 <h3 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
                   Split Toning
                 </h3>
-                <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-[var(--studio-ink-secondary)]">Shadow Tint</span>
                     <input
@@ -4251,7 +4065,7 @@ export function PictureEditorWorkspace({
                     onChange={(shadowTintAmount) => updateActiveSettings({ shadowTintAmount })}
                   />
                 </div>
-                <div className="p-2.5 rounded-[4px] bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2">
+                <div className="p-2.5 rounded-md bg-[var(--studio-bg)]/60 border border-[var(--studio-border)] space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-[var(--studio-ink-secondary)]">Highlight Tint</span>
                     <input
@@ -4400,7 +4214,7 @@ export function PictureEditorWorkspace({
                       data-testid={`ps-fg-preset-${recipe.id}`}
                       onClick={() => updateActiveSettings(recipe.patch, `Filter: ${recipe.name}`)}
                       title={recipe.description}
-                      className="px-2 py-1.5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[var(--studio-accent)] text-left transition-colors"
+                      className="px-2 py-1.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] hover:border-[var(--studio-accent)] text-left transition-colors"
                     >
                       <div className="text-[10.5px] font-semibold text-[var(--studio-ink)] truncate">
                         {recipe.name}
@@ -4486,7 +4300,7 @@ export function PictureEditorWorkspace({
                 <div className="space-y-2 pt-1 border-t border-[var(--studio-border)]/70">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-[var(--studio-ink-secondary)]">Analog Light Leak</span>
-                    <div className="inline-flex items-center gap-0.5 p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                    <div className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
                       {(['none', 'warm', 'prism', 'vintage'] as const).map((mode) => (
                         <button
                           key={mode}
@@ -4501,7 +4315,7 @@ export function PictureEditorWorkspace({
                                   : Math.max(45, settings.lightLeakStrength ?? 0),
                             })
                           }
-                          className={`px-1.5 py-0.5 text-[10px] rounded-[2px] capitalize transition-colors ${
+                          className={`px-1.5 py-0.5 text-[10px] rounded capitalize transition-colors ${
                             (settings.lightLeakMode ?? 'none') === mode
                               ? 'bg-[var(--studio-accent)] text-white font-semibold'
                               : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -4777,7 +4591,7 @@ export function PictureEditorWorkspace({
                       key={cat.id}
                       type="button"
                       onClick={() => setPresetCategory(cat.id)}
-                      className={`px-2 py-0.5 text-[10px] rounded-[3px] border transition-colors ${
+                      className={`px-2 py-0.5 text-[10px] rounded-md border transition-colors ${
                         presetCategory === cat.id
                           ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                           : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -4827,7 +4641,7 @@ export function PictureEditorWorkspace({
                             `LUT: ${preset.name}`
                           )
                         }
-                        className={`p-2 rounded-[4px] border text-left transition-colors cursor-grab active:cursor-grabbing ${
+                        className={`p-2 rounded-md border text-left transition-colors cursor-grab active:cursor-grabbing ${
                           active
                             ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)]'
                             : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
@@ -4884,7 +4698,7 @@ export function PictureEditorWorkspace({
                           key={pos.id}
                           type="button"
                           onClick={() => updateActiveSettings({ trgvcWatermarkPosition: pos.id })}
-                          className={`px-2 py-1 text-[10px] rounded-[3px] border ${
+                          className={`px-2 py-1 text-[10px] rounded-md border ${
                             settings.trgvcWatermarkPosition === pos.id
                               ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                               : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
@@ -4925,7 +4739,7 @@ export function PictureEditorWorkspace({
                       key={fr.id}
                       type="button"
                       onClick={() => updateActiveSettings({ frameStyle: fr.id }, `Frame ${fr.label}`)}
-                      className={`px-2 py-1.5 text-[10.5px] rounded-[3px] border text-left ${
+                      className={`px-2 py-1.5 text-[10.5px] rounded-md border text-left ${
                         settings.frameStyle === fr.id
                           ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
                           : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
@@ -4967,7 +4781,7 @@ export function PictureEditorWorkspace({
             <button
               type="button"
               onClick={openExportAsModal}
-              className="w-full py-2 px-3 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-2 px-3 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export As… (7 Formats &amp; 13 Sizes)</span>
@@ -4976,7 +4790,7 @@ export function PictureEditorWorkspace({
               <button
                 type="button"
                 onClick={() => void handleSendToAudioStage()}
-                className="w-full py-1.5 px-3 rounded-[4px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] text-[11px] inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full py-1.5 px-3 rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] text-[11px] inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <ImagePlus className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
                 <span>Set as Audio Visualizer Backdrop</span>

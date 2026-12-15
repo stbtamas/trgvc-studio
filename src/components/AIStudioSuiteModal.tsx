@@ -263,7 +263,7 @@ export function AIStudioSuiteModal({
   const [imageCustomHeight, setImageCustomHeight] = useState<number>(2160);
   const [imageLockAspect, setImageLockAspect] = useState<boolean>(false);
   const [imageFitMode, setImageFitMode] = useState<AiUpscaleFitMode>('cover');
-  const [imageSize, setImageSize] = useState<ImageResolutionOption>('4K');
+  const [, setImageSize] = useState<ImageResolutionOption>('4K');
   const [imageSource, setImageSource] = useState<{
     base64: string;
     mimeType: string;

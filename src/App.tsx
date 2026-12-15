@@ -90,14 +90,9 @@ const PictureEditorWorkspace = lazy(() =>
 );
 import type {
   AudioMetrics,
-  ExportStreamMode,
   GpuPerformanceProfile,
   LyricCue,
   PalettePreset,
-  SafeAreaGuideMode,
-  StageGridOverlayMode,
-  StudioThemeMode,
-  TimelineMarker,
   VisualizerConfig,
   WorkspaceLayoutPreset,
 } from './types';
@@ -107,9 +102,7 @@ import {
   resolveActivePalette,
 } from './utils/albumArtPalette';
 import {
-  AUDIO_COMPRESSOR_PRESETS,
   computeFadeGainAtTime,
-  dbToLinearGain,
   normalizeAudioMaster,
 } from './utils/audioMaster';
 import {
@@ -137,8 +130,6 @@ import {
   estimateBpmFromPcm,
   estimateKeyFromPcm,
   extractWaveformPeaksFromPcm,
-  type DecodedAudioData,
-  type DetectedMusicalKey,
 } from './utils/bpmAnalyzer';
 import { createDemoWavBlob, DEMO_LYRICS, DEMO_TRACK_META } from './utils/demoAudio';
 import {
@@ -200,7 +191,6 @@ import {
   switchABSlot,
   undoStudioHistory,
   type ABCompareSlots,
-  type ABLoopRegion,
   type ABSlotId,
   type StudioCommandItem,
   type StudioHistoryState,
@@ -224,7 +214,6 @@ import {
 import {
   addTimelineMarker,
   stepFrameTime,
-  type TimelinePlaybackRate,
 } from './utils/timelineEditor';
 import {
   getDivisionMeta,
@@ -410,17 +399,13 @@ export default function App() {
     audioRef,
     audioCtxRef,
     analyserRef,
-    mediaDestRef,
     masterFadeGainRef,
     beatFadeGainNodeRef,
     isPlayingRef,
     isLoopingRef,
     durationRef,
-    ensureAudioGraph,
-    ensureAudioDestinationStream,
     handleTogglePlay,
     handleSeek,
-    handleSeekAndPlay,
     handlePause,
     handleToggleMute,
     handleToggleLoop,
@@ -488,7 +473,6 @@ export default function App() {
     setIsCinemaMode,
     handleToggleCinemaMode,
     safeAreaMode,
-    setSafeAreaMode,
     handleCycleSafeAreaMode,
     stageGridMode,
     setStageGridMode,

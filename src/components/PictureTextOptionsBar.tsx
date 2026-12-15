@@ -55,7 +55,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
           type="button"
           data-testid="picture-text-bar-add-btn"
           onClick={onAddNewText}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[3px] bg-[var(--studio-accent)] text-white text-[11px] font-medium hover:brightness-110 transition-all shrink-0"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--studio-accent)] text-white text-[11px] font-medium hover:brightness-110 transition-all shrink-0"
         >
           <Plus className="w-3 h-3" aria-hidden="true" />
           <span>New Text Overlay</span>
@@ -78,7 +78,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
           data-testid="text-bar-edit-inline-btn"
           onClick={() => onStartInlineEdit(activeTextLayer.id)}
           title="Edit text directly on canvas (or double-click text)"
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[var(--studio-accent)]/18 border border-[var(--studio-accent)]/50 text-[var(--studio-ink)] font-medium hover:bg-[var(--studio-accent)]/28 transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--studio-accent)]/18 border border-[var(--studio-accent)]/50 text-[var(--studio-ink)] font-medium hover:bg-[var(--studio-accent)]/28 transition-colors"
         >
           <Pencil className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
           <span>Edit Text</span>
@@ -89,7 +89,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
           onClick={onAddNewText}
           title="Add another text overlay"
           aria-label="Add another text overlay"
-          className="p-1 rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
+          className="p-1 rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]"
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -103,7 +103,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
         onChange={(e) =>
           onUpdateTextLayer(activeTextLayer.id, { fontFamily: e.target.value }, true)
         }
-        className="px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] max-w-[148px]"
+        className="px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] max-w-[148px]"
       >
         {PHOTOSHOP_FONT_FAMILIES.map((f) => (
           <option key={f.id} value={f.id}>
@@ -113,7 +113,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
       </select>
 
       {/* Font Size Stepper */}
-      <div className="inline-flex items-center rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] overflow-hidden">
+      <div className="inline-flex items-center rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] overflow-hidden">
         <button
           type="button"
           aria-label="Decrease font size"
@@ -153,7 +153,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
       </div>
 
       {/* Bold / Italic */}
-      <div className="inline-flex items-center rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] overflow-hidden">
+      <div className="inline-flex items-center rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] overflow-hidden">
         <button
           type="button"
           aria-label="Toggle bold text"
@@ -219,7 +219,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
         })}
         <label
           title="Custom text color"
-          className="ml-0.5 inline-flex items-center justify-center w-5 h-5 rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] cursor-pointer overflow-hidden"
+          className="ml-0.5 inline-flex items-center justify-center w-5 h-5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] cursor-pointer overflow-hidden"
         >
           <input
             type="color"
@@ -233,7 +233,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
       </div>
 
       {/* Alignment */}
-      <div className="inline-flex items-center rounded-[3px] border border-[var(--studio-border)] bg-[var(--studio-elevated)] overflow-hidden">
+      <div className="inline-flex items-center rounded-md border border-[var(--studio-border)] bg-[var(--studio-elevated)] overflow-hidden">
         {(
           [
             { id: 'left', icon: AlignLeft, label: 'Align text left' },
@@ -272,7 +272,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
         <span className="text-[10px] font-mono uppercase text-[var(--studio-ink-muted)] hidden xl:inline">
           Pos
         </span>
-        <div className="grid grid-cols-3 gap-[2px] p-[2px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)]">
+        <div className="grid grid-cols-3 gap-[2px] p-[2px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)]">
           {TEXT_ANCHOR_POSITIONS.map((anchor) => {
             const isNear =
               Math.abs(activeTextLayer.xNorm - anchor.xNorm) < 0.06 &&
@@ -311,7 +311,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
           const val = e.target.value as TextStylePresetId;
           if (val) onApplyStylePreset(activeTextLayer.id, val);
         }}
-        className="px-2 py-1 text-[10.5px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)]"
+        className="px-2 py-1 text-[10.5px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)]"
       >
         <option value="">Style Presets…</option>
         {TEXT_OVERLAY_STYLE_PRESETS.map((preset) => (
@@ -328,7 +328,7 @@ export const PictureTextOptionsBar: React.FC<PictureTextOptionsBarProps> = ({
         data-testid="text-bar-delete-btn"
         title="Delete selected text layer"
         onClick={() => onDeleteTextLayer(activeTextLayer.id)}
-        className="ml-auto p-1 rounded-[3px] text-[var(--studio-ink-muted)] hover:text-red-400 hover:bg-red-500/10 transition-colors"
+        className="ml-auto p-1 rounded-md text-[var(--studio-ink-muted)] hover:text-red-400 hover:bg-red-500/10 transition-colors"
       >
         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
       </button>

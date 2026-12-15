@@ -44,7 +44,7 @@ export function LiveAudioMeterStrip({
         <div className="w-7 h-1.5 rounded-full bg-[#121722] overflow-hidden">
           <div
             ref={bassBarRef}
-            className="h-full bg-[#00d8ff] transition-[width] duration-75"
+            className="h-full bg-[var(--studio-accent)] transition-[width] duration-75"
             style={{ width: isPlaying ? '24%' : '8%' }}
           />
         </div>

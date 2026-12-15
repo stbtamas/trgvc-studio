@@ -33,7 +33,7 @@ export function VideoEssentialSoundPanel({
   return (
     <div data-testid="video-essential-sound-panel" className="space-y-3">
       {/* 4 Clean Broadcast Audio Role Cards */}
-      <section className="p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+      <section className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
             Essential Sound Type
@@ -52,9 +52,9 @@ export function VideoEssentialSoundPanel({
                 data-testid={`essential-sound-${profile.id}`}
                 aria-pressed={active}
                 onClick={() => onApplyRole(profile.id, duckingPct, loudnessTarget)}
-                className={`p-2 rounded-[4px] border text-left transition-colors space-y-1 ${
+                className={`p-2 rounded-md border text-left transition-colors space-y-1 ${
                   active
-                    ? 'bg-[#2680eb]/15 border-[#2680eb] text-white'
+                    ? 'bg-[var(--studio-accent)]/15 border-[var(--studio-accent)] text-white'
                     : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
                 }`}
               >
@@ -75,7 +75,7 @@ export function VideoEssentialSoundPanel({
       </section>
 
       {/* Auto-Ducking & Target Broadcast Loudness */}
-      <section className="p-2.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2.5">
+      <section className="p-2.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2.5">
         <div className="flex items-center gap-1.5">
           <Volume2 className="w-3.5 h-3.5 text-[#4da6ff]" aria-hidden="true" />
           <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-ink-secondary)]">
@@ -101,7 +101,7 @@ export function VideoEssentialSoundPanel({
               onChangeDucking(val);
               onApplyRole(activeRole, val, loudnessTarget);
             }}
-            className="w-full accent-[#2680eb] h-1.5"
+            className="w-full accent-[var(--studio-accent)] h-1.5"
           />
         </label>
 
@@ -120,9 +120,9 @@ export function VideoEssentialSoundPanel({
                     onChangeLoudness(target.id);
                     onApplyRole(activeRole, duckingPct, target.id);
                   }}
-                  className={`px-2 py-1.5 rounded-[3px] border text-left transition-colors ${
+                  className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
                     active
-                      ? 'bg-[#2680eb]/20 border-[#2680eb] text-white'
+                      ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-white'
                       : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
                   }`}
                 >

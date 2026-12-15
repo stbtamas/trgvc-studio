@@ -56,7 +56,7 @@ export function AudioTrimSection({
     >
       <div className="flex items-center justify-between gap-2 text-xs">
         <span className="inline-flex items-center gap-1.5 font-medium text-neutral-200 whitespace-nowrap">
-          <Scissors className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
+          <Scissors className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
           <span>Audio Trim</span>
         </span>
         <div className="flex items-center gap-2 min-w-0">
@@ -72,7 +72,7 @@ export function AudioTrimSection({
               type="button"
               data-testid="trim-reset-btn"
               onClick={() => onUpdateConfig({ audioTrim: DEFAULT_AUDIO_TRIM })}
-              className="text-[11px] text-[#00d8ff] hover:text-[#82e5ff] transition-colors whitespace-nowrap shrink-0"
+              className="text-[11px] text-[var(--studio-accent-strong)] hover:text-[var(--studio-accent-strong)] transition-colors whitespace-nowrap shrink-0"
             >
               Reset
             </button>
@@ -83,7 +83,7 @@ export function AudioTrimSection({
       {/* Full-track waveform trim preview */}
       <div
         aria-hidden="true"
-        className="relative h-8 flex items-center gap-[1.5px] px-1 rounded-md bg-[#07090e] border border-[rgba(234,241,255,0.1)] overflow-hidden"
+        className="relative h-8 flex items-center gap-[1.5px] px-1 rounded-md bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.1)] overflow-hidden"
       >
         {fullTrackPeaks.map((peak, idx) => {
           const pct = (idx / Math.max(1, fullTrackPeaks.length)) * 100;
@@ -100,14 +100,14 @@ export function AudioTrimSection({
           );
         })}
         <div
-          className="absolute top-0 bottom-0 bg-[#00d8ff]/10 border-x border-[#00d8ff]/50 pointer-events-none"
+          className="absolute top-0 bottom-0 bg-[var(--studio-accent)]/10 border-x border-[var(--studio-accent)]/50 pointer-events-none"
           style={{
             left: `${trimStartPct}%`,
             width: `${Math.max(0, trimEndPct - trimStartPct)}%`,
           }}
         />
         <div
-          className="absolute top-0 bottom-0 w-0.5 bg-[#00d8ff] pointer-events-none"
+          className="absolute top-0 bottom-0 w-0.5 bg-[var(--studio-accent)] pointer-events-none"
           style={{ left: `${trimStartPct}%` }}
         />
         <div
@@ -184,7 +184,7 @@ export function AudioTrimSection({
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
             }}
-            className="w-14 px-1.5 py-1 text-[11px] font-mono tabular-nums text-center bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            className="w-14 px-1.5 py-1 text-[11px] font-mono tabular-nums text-center bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[var(--studio-accent)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
           />
         </div>
 
@@ -253,7 +253,7 @@ export function AudioTrimSection({
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
             }}
-            className="w-14 px-1.5 py-1 text-[11px] font-mono tabular-nums text-center bg-[#07090e] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[#00d8ff] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            className="w-14 px-1.5 py-1 text-[11px] font-mono tabular-nums text-center bg-[var(--studio-bg)] border border-[rgba(234,241,255,0.11)] rounded-md text-[#f5f5f8] focus:outline-none focus:border-[var(--studio-accent)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
           />
         </div>
       </div>

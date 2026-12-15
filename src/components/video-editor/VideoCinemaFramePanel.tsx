@@ -32,7 +32,7 @@ export const VideoCinemaFramePanel: React.FC<VideoCinemaFramePanelProps> = ({
   return (
     <div data-testid="video-cinema-frame-panel" className="space-y-3">
       {/* Cinema Letterbox Matte */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
             <Film className="w-3.5 h-3.5 text-[#31a8ff]" />
@@ -60,7 +60,7 @@ export const VideoCinemaFramePanel: React.FC<VideoCinemaFramePanelProps> = ({
                 type="button"
                 data-testid={`cinema-matte-${opt.id.replace(/[^a-z0-9]/gi, '-')}`}
                 onClick={() => onChange({ ...settings, matteRatio: opt.id })}
-                className={`px-2 py-1.5 rounded-[4px] border text-left transition-colors ${
+                className={`px-2 py-1.5 rounded-md border text-left transition-colors ${
                   active
                     ? 'bg-[#19283b] border-[#31a8ff] text-white'
                     : 'bg-[#1d212a] border-[#2c3240] text-[#b9c3d4] hover:bg-[#242a36]'
@@ -75,7 +75,7 @@ export const VideoCinemaFramePanel: React.FC<VideoCinemaFramePanelProps> = ({
       </div>
 
       {/* Composition & Social Framing Guides */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
             <Grid3x3 className="w-3.5 h-3.5 text-[#31a8ff]" />
@@ -93,7 +93,7 @@ export const VideoCinemaFramePanel: React.FC<VideoCinemaFramePanelProps> = ({
                 type="button"
                 data-testid={`cinema-guide-${opt.id}`}
                 onClick={() => onChange({ ...settings, guide: opt.id })}
-                className={`px-2.5 py-1.5 rounded-[4px] border text-left transition-colors ${
+                className={`px-2.5 py-1.5 rounded-md border text-left transition-colors ${
                   active
                     ? 'bg-[#19283b] border-[#31a8ff] text-white'
                     : 'bg-[#1d212a] border-[#2c3240] text-[#b9c3d4] hover:bg-[#242a36]'
@@ -108,7 +108,7 @@ export const VideoCinemaFramePanel: React.FC<VideoCinemaFramePanelProps> = ({
       </div>
 
       {/* Broadcast Channel Bug / Watermark */}
-      <div className="rounded-[5px] bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
+      <div className="rounded-lg bg-[#161920] border border-[#262b36] p-3 space-y-2.5">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#d5dce6]">
             <Stamp className="w-3.5 h-3.5 text-[#31a8ff]" />
@@ -120,7 +120,7 @@ export const VideoCinemaFramePanel: React.FC<VideoCinemaFramePanelProps> = ({
             onClick={() =>
               onChange({ ...settings, watermarkEnabled: !settings.watermarkEnabled })
             }
-            className={`px-2.5 py-0.5 rounded-[4px] text-[10px] font-semibold border transition-colors ${
+            className={`px-2.5 py-0.5 rounded-md text-[10px] font-semibold border transition-colors ${
               settings.watermarkEnabled
                 ? 'bg-[#31a8ff] border-[#31a8ff] text-white'
                 : 'bg-[#1d212a] border-[#2c3240] text-[#9aa4b5] hover:text-white'
@@ -146,7 +146,7 @@ export const VideoCinemaFramePanel: React.FC<VideoCinemaFramePanelProps> = ({
               value={settings.watermarkText}
               onChange={(e) => onChange({ ...settings, watermarkText: e.target.value })}
               placeholder="TRGVC STUDIO"
-              className="w-full px-2.5 py-1.5 rounded-[4px] bg-[#11141a] border border-[#2c3240] text-[11.5px] text-[#e5ebf5] focus:outline-none focus:border-[#31a8ff]"
+              className="w-full px-2.5 py-1.5 rounded-md bg-[#11141a] border border-[#2c3240] text-[11.5px] text-[#e5ebf5] focus:outline-none focus:border-[#31a8ff]"
             />
           </div>
 
@@ -157,7 +157,7 @@ export const VideoCinemaFramePanel: React.FC<VideoCinemaFramePanelProps> = ({
                 type="button"
                 data-testid={`watermark-corner-${c.id}`}
                 onClick={() => onChange({ ...settings, watermarkCorner: c.id })}
-                className={`py-1 rounded-[4px] text-[10px] font-medium border transition-colors ${
+                className={`py-1 rounded-md text-[10px] font-medium border transition-colors ${
                   settings.watermarkCorner === c.id
                     ? 'bg-[#19283b] border-[#31a8ff] text-[#7bc4ff]'
                     : 'bg-[#1d212a] border-[#2c3240] text-[#9aa4b5] hover:text-white'

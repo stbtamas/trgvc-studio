@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.5';
+export const APP_VERSION = '2.4.0';
 export const DEFAULT_GITHUB_REPO = 'stbtamas/trgvc-studio';
 
 export interface ChangelogSection {
@@ -750,6 +750,30 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.4.0',
+    date: '2026-12-15',
+    title: 'TRGVC Studio v2.4.0 — Next-Generation Obsidian-Carbon Dark Workstation Redesign & Codebase Modernization',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Changed',
+        items: [
+          'Next-Gen Obsidian-Carbon Design System Across Every Mode: Unified all 6 workspaces (Video Editor, Song Visualizer, Audio Studio & Album Creator, Photo Darkroom, AI Creative Lab, and Export Studio) plus every dialog and popover onto a cohesive 60-30-10 Obsidian-Carbon surface hierarchy with unified Cobalt accents, hairline borders, crisp rounded-md/rounded-xl geometry, and Plus Jakarta Sans + DM Sans + JetBrains Mono tabular-nums typography.',
+          'Streamlined Primary Navigation & Start Hub: Rebuilt the Start Hub with 6 symmetric studio cards and 4 quick-start format presets, upgraded the Left Studio Rail to a 68px labeled workspace switcher with Song Visualizer as a first-class workspace, streamlined the 3-zone Top Header with centered Ctrl+K quick search, and removed redundant secondary bars and blocking startup modals.',
+          'Codebase Cleanup & Dead-Code Removal: Removed obsolete utility files, legacy unused screenshots, dead modal state, and 100+ unused imports and handlers across core workspaces while preserving all 668 unit tests and full desktop/server parity.',
+        ],
+      },
+      {
+        heading: 'Documentation',
+        items: [
+          'Fresh High-Resolution Studio Screenshots & Modernized Docs: Captured brand-new 1440×900 dark workstation screenshots across all 8 studio views, added a visual showcase gallery to README.md, published docs/DESIGN_SYSTEM.md, and refreshed CHANGELOG.md.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Complete next-generation Obsidian-Carbon dark workstation redesign across every single mode (Start Hub, Video Editor, Song Visualizer, Audio Studio, Album Creator, Photo Darkroom, AI Creative Lab, Export Studio, and all modals), dead-code & legacy asset cleanup, brand-new 1440x900 screenshots across all modes, and fully updated documentation, README, and CHANGELOG.',
+  },
   {
     version: '2.3.5',
     date: '2026-12-15',

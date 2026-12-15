@@ -46,7 +46,7 @@ export function AutoAudioTuneBar({
     <section
       data-testid="audio-single-autotune-bar"
       aria-label="1-Click Auto Audio Tune for streaming distribution"
-      className="rounded-[5px] bg-[var(--studio-panel)] border border-[var(--studio-accent)]/35 p-3 space-y-2.5"
+      className="rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-accent)]/35 p-3 space-y-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0 space-y-0.5">
@@ -73,7 +73,7 @@ export function AutoAudioTuneBar({
             data-testid="audio-single-autotune-profile"
             value={profileId}
             onChange={(e) => setProfileId(e.target.value as AutoTuneProfileId)}
-            className="px-2.5 py-1.5 rounded-[4px] text-[11px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
+            className="px-2.5 py-1.5 rounded-md text-[11px] bg-[var(--studio-bg)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] focus:outline-none focus:border-[var(--studio-accent)]"
           >
             {AUTO_TUNE_DISTRIBUTION_PROFILES.map((p) => (
               <option key={p.id} value={p.id}>
@@ -86,7 +86,7 @@ export function AutoAudioTuneBar({
             type="button"
             data-testid="audio-single-autotune-btn"
             onClick={handleRunAutoTune}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{hasAudio ? '1-Click Auto-Tune Song' : 'Load DistroKid Target Chain'}</span>
@@ -102,7 +102,7 @@ export function AutoAudioTuneBar({
               }}
               aria-label="Reset mastering sliders to flat default"
               title="Reset to flat default"
-              className="p-1.5 rounded-[4px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors"
+              className="p-1.5 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             </button>

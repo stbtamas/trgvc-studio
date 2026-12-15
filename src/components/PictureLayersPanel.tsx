@@ -83,7 +83,7 @@ export function PictureLayersPanel({
               type="button"
               data-testid="layers-add-text-btn"
               onClick={onAddTextLayer}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
             >
               <Type className="w-3 h-3" />
               <span>+ Text</span>
@@ -92,7 +92,7 @@ export function PictureLayersPanel({
               type="button"
               data-testid="layers-add-shape-btn"
               onClick={() => onAddShapeLayer('rect')}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               <Shapes className="w-3 h-3 text-[var(--studio-accent-strong)]" />
               <span>+ Shape</span>
@@ -114,7 +114,7 @@ export function PictureLayersPanel({
               key={sp.id}
               type="button"
               onClick={() => onAddShapeLayer(sp.id)}
-              className="py-1 text-[10px] rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-0.5 transition-colors"
+              className="py-1 text-[10px] rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] inline-flex items-center justify-center gap-0.5 transition-colors"
             >
               <Plus className="w-2.5 h-2.5" />
               <span>{sp.label}</span>
@@ -134,7 +134,7 @@ export function PictureLayersPanel({
             return (
               <div
                 key={layer.id}
-                className={`px-2 py-1.5 rounded-[3px] border flex items-center gap-1.5 transition-colors ${
+                className={`px-2 py-1.5 rounded-md border flex items-center gap-1.5 transition-colors ${
                   selected
                     ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)]'
                     : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
@@ -209,7 +209,7 @@ export function PictureLayersPanel({
             return (
               <div
                 key={layer.id}
-                className={`px-2 py-1.5 rounded-[3px] border flex items-center gap-1.5 transition-colors ${
+                className={`px-2 py-1.5 rounded-md border flex items-center gap-1.5 transition-colors ${
                   selected
                     ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)]'
                     : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] hover:border-[var(--studio-border-strong)]'
@@ -263,7 +263,7 @@ export function PictureLayersPanel({
 
           {/* Base Background Image Layer */}
           <div
-            className={`px-2 py-1.5 rounded-[3px] border flex items-center gap-2 ${
+            className={`px-2 py-1.5 rounded-md border flex items-center gap-2 ${
               selectedLayerRef === null
                 ? 'bg-[var(--studio-bg)] border-[var(--studio-border-strong)]'
                 : 'bg-[var(--studio-bg)]/50 border-[var(--studio-border)]'
@@ -290,7 +290,7 @@ export function PictureLayersPanel({
       {activeText && (
         <div
           data-testid="active-text-layer-inspector"
-          className="p-3 rounded-[4px] bg-[var(--studio-bg)]/75 border border-[var(--studio-accent)]/40 space-y-2.5"
+          className="p-3 rounded-md bg-[var(--studio-bg)]/75 border border-[var(--studio-accent)]/40 space-y-2.5"
         >
           <div className="flex items-center justify-between">
             <h4 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
@@ -307,7 +307,7 @@ export function PictureLayersPanel({
             rows={2}
             value={activeText.text}
             onChange={(e) => onUpdateTextLayer(activeText.id, { text: e.target.value })}
-            className="w-full px-2.5 py-1.5 text-[12px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] resize-none"
+            className="w-full px-2.5 py-1.5 text-[12px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] resize-none"
           />
 
           <div className="grid grid-cols-2 gap-1.5">
@@ -317,7 +317,7 @@ export function PictureLayersPanel({
                 aria-label="Text font family"
                 value={activeText.fontFamily}
                 onChange={(e) => onUpdateTextLayer(activeText.id, { fontFamily: e.target.value }, true)}
-                className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               >
                 {PHOTOSHOP_FONT_FAMILIES.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -335,7 +335,7 @@ export function PictureLayersPanel({
                 onChange={(e) =>
                   onUpdateTextLayer(activeText.id, { blendMode: e.target.value as PhotoBlendMode }, true)
                 }
-                className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               >
                 {PHOTOSHOP_BLEND_MODES.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -359,7 +359,7 @@ export function PictureLayersPanel({
                     true
                   )
                 }
-                className="w-full px-1.5 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-1.5 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               >
                 <option value={400}>Regular</option>
                 <option value={600}>SemiBold</option>
@@ -381,7 +381,7 @@ export function PictureLayersPanel({
                     true
                   )
                 }
-                className="w-full px-1.5 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-1.5 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               >
                 <option value="left">Left</option>
                 <option value="center">Center</option>
@@ -393,7 +393,7 @@ export function PictureLayersPanel({
               <button
                 type="button"
                 onClick={() => onUpdateTextLayer(activeText.id, { italic: !activeText.italic }, true)}
-                className={`py-1 text-[11px] italic font-serif rounded-[3px] border transition-colors ${
+                className={`py-1 text-[11px] italic font-serif rounded-md border transition-colors ${
                   activeText.italic
                     ? 'bg-[var(--studio-accent)] text-white border-[var(--studio-accent)]'
                     : 'bg-[var(--studio-elevated)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
@@ -405,7 +405,7 @@ export function PictureLayersPanel({
           </div>
 
           <div className="grid grid-cols-3 gap-2 text-[10.5px]">
-            <label className="flex items-center justify-between gap-1 bg-[var(--studio-elevated)] px-2 py-1 rounded-[3px] border border-[var(--studio-border)]">
+            <label className="flex items-center justify-between gap-1 bg-[var(--studio-elevated)] px-2 py-1 rounded-md border border-[var(--studio-border)]">
               <span className="text-[var(--studio-ink-muted)]">Fill</span>
               <input
                 type="color"
@@ -415,7 +415,7 @@ export function PictureLayersPanel({
                 className="w-5 h-4 bg-transparent cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between gap-1 bg-[var(--studio-elevated)] px-2 py-1 rounded-[3px] border border-[var(--studio-border)]">
+            <label className="flex items-center justify-between gap-1 bg-[var(--studio-elevated)] px-2 py-1 rounded-md border border-[var(--studio-border)]">
               <span className="text-[var(--studio-ink-muted)]">Stroke</span>
               <input
                 type="color"
@@ -425,7 +425,7 @@ export function PictureLayersPanel({
                 className="w-5 h-4 bg-transparent cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between gap-1 bg-[var(--studio-elevated)] px-2 py-1 rounded-[3px] border border-[var(--studio-border)]">
+            <label className="flex items-center justify-between gap-1 bg-[var(--studio-elevated)] px-2 py-1 rounded-md border border-[var(--studio-border)]">
               <span className="text-[var(--studio-ink-muted)]">Box</span>
               <input
                 type="checkbox"
@@ -540,7 +540,7 @@ export function PictureLayersPanel({
       {activeShape && (
         <div
           data-testid="active-shape-layer-inspector"
-          className="p-3 rounded-[4px] bg-[var(--studio-bg)]/75 border border-emerald-500/40 space-y-2.5"
+          className="p-3 rounded-md bg-[var(--studio-bg)]/75 border border-emerald-500/40 space-y-2.5"
         >
           <div className="flex items-center justify-between">
             <h4 className="text-[11.5px] font-semibold text-[var(--studio-ink)]">
@@ -560,7 +560,7 @@ export function PictureLayersPanel({
                 onChange={(e) =>
                   onUpdateShapeLayer(activeShape.id, { shape: e.target.value as PhotoShapeKind }, true)
                 }
-                className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               >
                 <option value="rect">Rectangle</option>
                 <option value="ellipse">Ellipse / Circle</option>
@@ -576,7 +576,7 @@ export function PictureLayersPanel({
                 onChange={(e) =>
                   onUpdateShapeLayer(activeShape.id, { blendMode: e.target.value as PhotoBlendMode }, true)
                 }
-                className="w-full px-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
+                className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)]"
               >
                 {PHOTOSHOP_BLEND_MODES.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -588,7 +588,7 @@ export function PictureLayersPanel({
           </div>
 
           <div className="grid grid-cols-2 gap-2 text-[10.5px]">
-            <label className="flex items-center justify-between bg-[var(--studio-elevated)] px-2 py-1 rounded-[3px] border border-[var(--studio-border)]">
+            <label className="flex items-center justify-between bg-[var(--studio-elevated)] px-2 py-1 rounded-md border border-[var(--studio-border)]">
               <span className="text-[var(--studio-ink-muted)]">Fill</span>
               <input
                 type="color"
@@ -598,7 +598,7 @@ export function PictureLayersPanel({
                 className="w-5 h-4 bg-transparent cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between bg-[var(--studio-elevated)] px-2 py-1 rounded-[3px] border border-[var(--studio-border)]">
+            <label className="flex items-center justify-between bg-[var(--studio-elevated)] px-2 py-1 rounded-md border border-[var(--studio-border)]">
               <span className="text-[var(--studio-ink-muted)]">Stroke</span>
               <input
                 type="color"
@@ -707,7 +707,7 @@ export function PictureLayersPanel({
                 key={entry.id}
                 type="button"
                 onClick={() => onJumpToHistoryIndex(idx)}
-                className={`w-full px-2 py-1 text-left text-[10.5px] rounded-[2px] flex items-center justify-between transition-colors ${
+                className={`w-full px-2 py-1 text-left text-[10.5px] rounded flex items-center justify-between transition-colors ${
                   isCurrent
                     ? 'bg-[var(--studio-accent)]/25 text-[var(--studio-ink)] font-semibold'
                     : isFuture

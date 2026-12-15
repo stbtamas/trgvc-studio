@@ -321,7 +321,7 @@ export function VideoTransitionsPanel({
     <div data-testid="video-transitions-panel" className="space-y-3">
       {/* Multi-Point Transition Placement Selector (Start, Cuts between Clips, Video End) */}
       {timelineSlots.length === 0 ? (
-        <section className="p-3 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
+        <section className="p-3 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2">
           <div className="flex items-center gap-2 text-[11.5px] font-semibold text-[var(--studio-ink)]">
             <Waves className="w-3.5 h-3.5 text-[#31a8ff] shrink-0" />
             <span>Load Clips to Add Video Transitions</span>
@@ -333,7 +333,7 @@ export function VideoTransitionsPanel({
             type="button"
             data-testid="transitions-load-multiclip-btn"
             onClick={onLoadMultiClipPack}
-            className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold transition-colors"
+            className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[11px] font-semibold transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Load 3-Clip Multi-Video Pack</span>
@@ -342,7 +342,7 @@ export function VideoTransitionsPanel({
       ) : (
         <section
           data-testid="transitions-active-cut-card"
-          className="p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2.5"
+          className="p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] space-y-2.5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -362,7 +362,7 @@ export function VideoTransitionsPanel({
                 data-testid="transitions-preview-cut-btn"
                 onClick={() => onPreviewTransitionTarget(activePoint.target)}
                 title="Jump playhead just before this transition and play live preview"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[10.5px] font-semibold shrink-0 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-[10.5px] font-semibold shrink-0 whitespace-nowrap"
               >
                 <Play className="w-3 h-3" />
                 <span>Preview</span>
@@ -385,7 +385,7 @@ export function VideoTransitionsPanel({
                     type="button"
                     data-testid={pt.testId}
                     onClick={() => onSelectTransitionTarget(pt.target)}
-                    className={`px-2 py-1 rounded-[3px] text-[10px] font-mono border transition-colors whitespace-nowrap ${
+                    className={`px-2 py-1 rounded-md text-[10px] font-mono border transition-colors whitespace-nowrap ${
                       isSel
                         ? isOutroDip
                           ? 'bg-[#2b2108] border-amber-400 text-amber-100 font-semibold'
@@ -415,7 +415,7 @@ export function VideoTransitionsPanel({
                 type="button"
                 data-testid="transitions-load-multiclip-btn"
                 onClick={onLoadMultiClipPack}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-semibold text-[var(--studio-ink)] whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10px] font-semibold text-[var(--studio-ink)] whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3 h-3" />
                 <span>3-Clip Demo</span>
@@ -434,7 +434,7 @@ export function VideoTransitionsPanel({
                   if (!activeTransition) return;
                   onApplyTransitionToAllCuts(activeTransition.id, activeDurationSec);
                 }}
-                className="py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink)] disabled:opacity-35 whitespace-nowrap"
+                className="py-1 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink)] disabled:opacity-35 whitespace-nowrap"
               >
                 Apply to All Cuts ({cutPoints.length})
               </button>
@@ -443,7 +443,7 @@ export function VideoTransitionsPanel({
                 data-testid="transitions-reset-cut-btn"
                 disabled={!activeTransition}
                 onClick={() => onApplyTransitionToTarget(activePoint.target, 'tr-cut', 0)}
-                className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-red-500/15 border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink-muted)] hover:text-red-300 disabled:opacity-35 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-md bg-[var(--studio-elevated)] hover:bg-red-500/15 border border-[var(--studio-border)] text-[10.5px] font-medium text-[var(--studio-ink-muted)] hover:text-red-300 disabled:opacity-35 whitespace-nowrap"
               >
                 <Trash2 className="w-3 h-3" />
                 <span>Clear {activePoint.shortLabel}</span>
@@ -456,14 +456,14 @@ export function VideoTransitionsPanel({
       {/* Always-Visible Transition Duration Slider (Controls Start, Cut, or End independently) */}
       <section
         data-testid="transitions-duration-control-card"
-        className="p-2.5 rounded-[4px] bg-[#161a22] border border-[#2d8ceb]/40 space-y-2"
+        className="p-2.5 rounded-md bg-[#161a22] border border-[#2d8ceb]/40 space-y-2"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[11px] font-semibold text-[#e4e4e4] whitespace-nowrap">
               {activePoint ? `${activePoint.shortLabel} Duration` : 'Transition Duration'}
             </span>
-            <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1d2d42] text-[#7dd3fc] truncate">
+            <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-[#1d2d42] text-[#7dd3fc] truncate">
               {activeTransition ? activeTransition.name : 'Default'}
             </span>
           </div>
@@ -496,10 +496,10 @@ export function VideoTransitionsPanel({
                 type="button"
                 data-testid={`transition-duration-preset-${sec}`}
                 onClick={() => handleDurationSliderChange(sec)}
-                className={`py-0.5 rounded-[2px] text-[9.5px] font-mono tabular-nums border transition-colors ${
+                className={`py-0.5 rounded text-[9.5px] font-mono tabular-nums border transition-colors ${
                   isPresetActive
                     ? 'bg-[#2d8ceb] border-[#2d8ceb] text-white font-semibold'
-                    : 'bg-[#232323] border-[#333333] text-[#a3a3a3] hover:text-white hover:border-[#2d8ceb]/60'
+                    : 'bg-[var(--studio-panel)] border-[#333333] text-[#a3a3a3] hover:text-white hover:border-[#2d8ceb]/60'
                 }`}
               >
                 {sec}s
@@ -542,7 +542,7 @@ export function VideoTransitionsPanel({
                     onLoadMultiClipPack();
                   }
                 }}
-                className={`p-2 rounded-[4px] border text-left transition-colors flex flex-col gap-1.5 ${
+                className={`p-2 rounded-md border text-left transition-colors flex flex-col gap-1.5 ${
                   isSelected
                     ? 'bg-[#142a44] border-[#31a8ff] text-white'
                     : 'bg-[var(--studio-bg)] border-[var(--studio-border-strong)] hover:border-[#31a8ff]/70 text-[var(--studio-ink)]'
@@ -569,7 +569,7 @@ export function VideoTransitionsPanel({
       </section>
 
       {/* Full Video Transitions Library */}
-      <section className="space-y-2 p-2.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+      <section className="space-y-2 p-2.5 rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)]">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-[11px] font-semibold text-[var(--studio-ink-secondary)]">
             All Video Transitions ({STUDIO_VIDEO_TRANSITIONS.length})
@@ -585,7 +585,7 @@ export function VideoTransitionsPanel({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search Wave, Dip to Black, Wipe..."
             aria-label="Search video transitions"
-            className="w-full pl-7 pr-2 py-1 text-[11px] rounded-[3px] bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[#31a8ff]"
+            className="w-full pl-7 pr-2 py-1 text-[11px] rounded-md bg-[var(--studio-elevated)] border border-[var(--studio-border)] text-[var(--studio-ink)] placeholder:text-[var(--studio-ink-muted)] focus:outline-none focus:border-[#31a8ff]"
           />
         </div>
 
@@ -604,7 +604,7 @@ export function VideoTransitionsPanel({
                 aria-selected={active}
                 data-testid={`transition-cat-${cat.id}`}
                 onClick={() => setCategory(cat.id)}
-                className={`px-2 py-0.5 rounded-[3px] text-[10px] font-medium transition-colors whitespace-nowrap ${
+                className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[var(--studio-accent)] text-white'
                     : 'bg-[var(--studio-elevated)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -639,7 +639,7 @@ export function VideoTransitionsPanel({
                   }
                 }}
                 title={`${tr.name} — Click to apply to ${activePoint?.shortLabel ?? 'slot'} or drag onto timeline Start / Cut / End`}
-                className={`w-full p-1.5 rounded-[4px] border text-left flex items-center gap-2 transition-colors ${
+                className={`w-full p-1.5 rounded-md border text-left flex items-center gap-2 transition-colors ${
                   isSelected
                     ? 'bg-[#162d47] border-[#31a8ff] text-white'
                     : 'bg-[var(--studio-elevated)]/70 border-[var(--studio-border)] hover:border-[#31a8ff]/55 text-[var(--studio-ink)]'
@@ -679,7 +679,7 @@ export function VideoTransitionsPanel({
         return (
           <section
             data-testid="transitions-panel-audio-crossfade"
-            className="space-y-2 p-2.5 rounded-[4px] bg-[#0c1b18] border border-emerald-500/40"
+            className="space-y-2 p-2.5 rounded-md bg-[#0c1b18] border border-emerald-500/40"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -710,7 +710,7 @@ export function VideoTransitionsPanel({
                         preset.id === 'none' ? 0 : currentDur || preset.defaultDurationSec
                       )
                     }
-                    className={`px-2 py-1 rounded-[3px] border text-[10px] font-medium text-left transition-colors ${
+                    className={`px-2 py-1 rounded-md border text-[10px] font-medium text-left transition-colors ${
                       selected
                         ? 'bg-emerald-500/30 border-emerald-300 text-white font-semibold'
                         : 'bg-[#081210] border-emerald-500/25 text-emerald-200/80 hover:border-emerald-400/60 hover:text-white'
@@ -749,7 +749,7 @@ export function VideoTransitionsPanel({
                       currentDur
                     )
                   }
-                  className="px-2 py-0.5 rounded-[3px] bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[9.5px] whitespace-nowrap shrink-0"
+                  className="px-2 py-0.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[9.5px] whitespace-nowrap shrink-0"
                 >
                   Apply All
                 </button>

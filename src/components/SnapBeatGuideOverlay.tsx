@@ -208,7 +208,7 @@ export function SnapBeatGuideOverlay({
         </svg>
 
         {isDragging && !isLyricTarget && (
-          <div className="absolute top-full mt-1 px-1.5 py-0.5 rounded bg-[#07090e]/92 border border-[#00d8ff]/45 text-[10px] font-mono tabular-nums text-[#82e5ff] whitespace-nowrap">
+          <div className="absolute top-full mt-1 px-1.5 py-0.5 rounded bg-[#07090e]/92 border border-[var(--studio-accent)]/45 text-[10px] font-mono tabular-nums text-[var(--studio-accent-strong)] whitespace-nowrap">
             X {formatVisualizerOffsetPct(visualizerOffset.x)} · Y{' '}
             {formatVisualizerOffsetPct(visualizerOffset.y)}
             {snapEnabled && (snappedX !== null || snappedY !== null) ? ' · SNAP' : ''}
