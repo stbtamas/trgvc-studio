@@ -179,57 +179,47 @@ export function AudioMasteringWorkspace({
     >
       {/* LEFT + CENTER: Dedicated Audio Workstation with Clean Section Menu */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[var(--studio-panel)] overflow-hidden">
-        {/* Clean Audio Studio Sub-Header with Segmented Menu */}
-        <div className="min-h-10 py-1.5 px-4 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-center gap-2 shrink-0">
-              <Music2 className="w-4 h-4 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-              <h1 className="text-xs font-semibold text-[var(--studio-ink)] whitespace-nowrap">
-                Audio Studio
-              </h1>
-            </div>
-
-            {/* Clean Segmented Audio Menu */}
-            <nav
-              aria-label="Audio studio sections"
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)]"
-            >
-              {(
-                [
-                  { id: 'mastering', label: 'Mastering', icon: Sliders },
-                  { id: 'album', label: 'Album Creator', icon: Disc3 },
-                  { id: 'presets', label: 'Genre & Targets', icon: Music2 },
-                  { id: 'trim', label: 'Trim & Loops', icon: Scissors },
-                  { id: 'metadata', label: 'Release Metadata', icon: FileBadge2 },
-                ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                const active = activeMenu === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    data-testid={`audio-menu-${tab.id}`}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => setActiveMenu(tab.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
-                        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+        {/* Streamlined Single-Row Audio Studio Sub-Header */}
+        <div className="min-h-11 py-1.5 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 shrink-0">
+          <nav
+            aria-label="Audio studio sections"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-x-auto min-w-0"
+          >
+            {(
+              [
+                { id: 'mastering', label: 'Mastering', icon: Sliders },
+                { id: 'album', label: 'Album Creator', icon: Disc3 },
+                { id: 'presets', label: 'Presets', icon: Music2 },
+                { id: 'trim', label: 'Trim & Loops', icon: Scissors },
+                { id: 'metadata', label: 'Metadata', icon: FileBadge2 },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeMenu === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`audio-menu-${tab.id}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setActiveMenu(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 ${
+                      active ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-muted)]'
                     }`}
-                  >
-                    <Icon
-                      className={`w-3.5 h-3.5 ${
-                        active ? 'text-[var(--studio-accent-strong)]' : 'text-[var(--studio-ink-muted)]'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+                    aria-hidden="true"
+                  />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -241,7 +231,7 @@ export function AudioMasteringWorkspace({
                   audioMaster: { ...cur, bypass: !cur.bypass },
                 });
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium border transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
                 config.audioMaster?.bypass
                   ? 'bg-amber-500/15 border-amber-400/60 text-amber-300'
                   : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)]'
@@ -255,30 +245,20 @@ export function AudioMasteringWorkspace({
               type="button"
               onClick={onTriggerUploadAudio}
               data-testid="audio-studio-import-btn"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-              <span>{hasAudio ? 'Replace Audio' : 'Import Audio'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenAlbumBatch}
-              data-testid="audio-studio-batch-btn"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-            >
-              <Disc3 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Album Batch</span>
+              <span>{hasAudio ? 'Replace' : 'Import Audio'}</span>
             </button>
 
             <button
               type="button"
               onClick={onSendToVideoVisualizer}
               data-testid="audio-send-to-visualizer-btn"
-              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+              className="hidden 2xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
             >
               <Clapperboard className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-              <span>Open in Visualizer</span>
+              <span>Visualizer</span>
             </button>
 
             <button
@@ -286,10 +266,10 @@ export function AudioMasteringWorkspace({
               disabled={!hasAudio}
               onClick={onOpenAudioExport}
               data-testid="audio-studio-export-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] disabled:opacity-40 text-white transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Export Audio</span>
+              <span>Export</span>
             </button>
           </div>
         </div>

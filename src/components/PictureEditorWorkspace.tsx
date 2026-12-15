@@ -2744,7 +2744,7 @@ export function PictureEditorWorkspace({
               aria-pressed={active}
               title={`${tool.label} (${tool.shortcut})`}
               onClick={() => setActiveTool(tool.id)}
-              className={`relative w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
+              className={`relative w-8 h-8 rounded-md flex items-center justify-center transition-colors ${
                 active
                   ? 'bg-[var(--studio-accent)] text-white shadow-sm'
                   : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
@@ -2992,7 +2992,7 @@ export function PictureEditorWorkspace({
               onClick={() => setShowFilmstrip((v) => !v)}
               aria-label="Toggle Photo Bin Filmstrip"
               title="Toggle Photo Bin"
-              className={`p-1.5 rounded-[3px] border transition-colors ${
+              className={`p-1.5 rounded-md border transition-colors ${
                 showFilmstrip
                   ? 'bg-[var(--studio-elevated)] border-[var(--studio-border-strong)] text-[var(--studio-ink)]'
                   : 'border-transparent text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
@@ -3001,7 +3001,7 @@ export function PictureEditorWorkspace({
               <PanelLeft className="w-3.5 h-3.5" />
             </button>
 
-            <div className="flex items-center rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-hidden">
+            <div className="flex items-center rounded-md bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-hidden">
               <button
                 type="button"
                 data-testid="picture-undo-btn"
@@ -3030,24 +3030,24 @@ export function PictureEditorWorkspace({
               type="button"
               data-testid="picture-toolbar-add-text-btn"
               onClick={() => handleAddTextLayer(0.5, 0.5)}
-              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] whitespace-nowrap transition-colors"
             >
-              <Type className="w-3 h-3 text-[var(--studio-accent-strong)]" />
-              <span>Add Text</span>
+              <Type className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
+              <span>Text</span>
             </button>
 
             <button
               type="button"
               data-testid="picture-toolbar-resize-ai-btn"
               onClick={() => setInspectorTab('resize')}
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[3px] border whitespace-nowrap transition-colors ${
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border whitespace-nowrap transition-colors ${
                 inspectorTab === 'resize'
-                  ? 'bg-[var(--studio-accent)]/20 border-[var(--studio-accent)] text-[var(--studio-ink)]'
+                  ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)]/60 text-[var(--studio-ink)]'
                   : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border-[var(--studio-border)] text-[var(--studio-ink)]'
               }`}
             >
-              <Scaling className="w-3 h-3 text-[var(--studio-accent-strong)]" />
-              <span>Resize &amp; AI Upscale</span>
+              <Scaling className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
+              <span>Resize / AI</span>
             </button>
 
             <button
@@ -3055,39 +3055,15 @@ export function PictureEditorWorkspace({
               data-testid="picture-toggle-quick-filters-btn"
               aria-pressed={showQuickFilters}
               onClick={() => setShowQuickFilters((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-[3px] border whitespace-nowrap transition-colors ${
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border whitespace-nowrap transition-colors ${
                 showQuickFilters
-                  ? 'bg-[#2F8BFF]/20 border-[#2F8BFF] text-[var(--studio-ink)]'
+                  ? 'bg-[var(--studio-accent)]/18 border-[var(--studio-accent)]/60 text-[var(--studio-ink)]'
                   : 'bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border-[var(--studio-border)] text-[var(--studio-ink-secondary)]'
               }`}
             >
-              <Sparkles className="w-3 h-3 text-[#2F8BFF]" aria-hidden="true" />
-              <span>Quick Filters</span>
+              <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+              <span>Filters</span>
             </button>
-
-            <div className="inline-flex items-center rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-hidden">
-              <button
-                type="button"
-                data-testid="picture-copy-edits-btn"
-                disabled={!activePhoto}
-                onClick={handleCopyEdits}
-                title="Copy all color, HSL, curve, and FX settings from current photo"
-                className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-35 whitespace-nowrap transition-colors"
-              >
-                <Copy className="w-3 h-3" aria-hidden="true" />
-                <span>Copy Edits</span>
-              </button>
-              <button
-                type="button"
-                data-testid="picture-paste-edits-btn"
-                disabled={!activePhoto || !copiedSettings}
-                onClick={handlePasteEdits}
-                title="Paste copied settings onto current photo"
-                className="px-2 py-1 text-[10.5px] font-medium border-l border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] disabled:opacity-35 whitespace-nowrap transition-colors"
-              >
-                Paste
-              </button>
-            </div>
 
             {/* Contextual Tool Options */}
             {(activeTool === 'brush' || activeTool === 'eraser' || activeTool === 'dodge-burn') && (

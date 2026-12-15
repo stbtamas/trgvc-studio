@@ -37,34 +37,34 @@
     --font-sans: 'DM Sans', 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* Authentic Adobe Premiere Pro / Photoshop / After Effects Dark Charcoal */
-    --studio-palette-bg: #181818;
-    --studio-palette-surface: #232323;
-    --studio-palette-well: #111111;
-    --studio-palette-primary: #2680eb;
-    --studio-palette-secondary: #4da6ff;
+    /* Modern Obsidian-Carbon Pro Workstation Palette (60-30-10 discipline) */
+    --studio-palette-bg: #0f1116;
+    --studio-palette-surface: #161920;
+    --studio-palette-well: #090b0f;
+    --studio-palette-primary: #3b82f6;
+    --studio-palette-secondary: #60a5fa;
 
-    --studio-frame: #0f0f0f;
-    --studio-bg: #181818;
-    --studio-panel: #232323;
-    --studio-panel-header: #2b2b2b;
-    --studio-elevated: #303030;
-    --studio-hover: #3b3b3b;
-    --studio-border: rgba(255, 255, 255, 0.085);
-    --studio-border-strong: rgba(255, 255, 255, 0.16);
-    --studio-ink: #e8e8e8;
-    --studio-ink-secondary: #bdbdbd;
-    --studio-ink-muted: #8a8a8a;
-    --studio-accent: #2680eb;
-    --studio-accent-strong: #4da6ff;
+    --studio-frame: #090b0f;
+    --studio-bg: #0f1116;
+    --studio-panel: #161920;
+    --studio-panel-header: #1b1f27;
+    --studio-elevated: #212631;
+    --studio-hover: #29303e;
+    --studio-border: rgba(255, 255, 255, 0.075);
+    --studio-border-strong: rgba(255, 255, 255, 0.14);
+    --studio-ink: #f3f5f8;
+    --studio-ink-secondary: #b4bccb;
+    --studio-ink-muted: #7c8598;
+    --studio-accent: #3b82f6;
+    --studio-accent-strong: #60a5fa;
     --studio-accent-ink: #ffffff;
-    --studio-ok: #34d399;
+    --studio-ok: #22c55e;
     --studio-warn: #f59e0b;
     --studio-danger: #ef4444;
-    --studio-stage-well: #111111;
-    --studio-wave-bar: rgba(232, 232, 232, 0.34);
-    --studio-wave-bar-dim: rgba(232, 232, 232, 0.12);
-    --studio-wave-bar-active: #4da6ff;
+    --studio-stage-well: #090b0f;
+    --studio-wave-bar: rgba(243, 245, 248, 0.32);
+    --studio-wave-bar-dim: rgba(243, 245, 248, 0.11);
+    --studio-wave-bar-active: #60a5fa;
 
     color-scheme: dark;
     transition:
@@ -76,50 +76,50 @@
   }
 
   .studio-light {
-    /* Adobe Spectrum Light x Windows 11 Light Workstation */
-    --studio-frame: #d1d1d1;
-    --studio-bg: #eaeaea;
-    --studio-panel: #f5f5f5;
-    --studio-panel-header: #ededed;
-    --studio-elevated: #ffffff;
-    --studio-hover: #e1e1e1;
-    --studio-border: rgba(0, 0, 0, 0.11);
-    --studio-border-strong: rgba(0, 0, 0, 0.2);
-    --studio-ink: #1e1e1e;
-    --studio-ink-secondary: #464646;
-    --studio-ink-muted: #6e6e6e;
-    --studio-accent: #1473e6;
-    --studio-accent-strong: #0d66d0;
+    /* Refined Daylight Studio Light */
+    --studio-frame: #dfe3eb;
+    --studio-bg: #f1f3f7;
+    --studio-panel: #ffffff;
+    --studio-panel-header: #f7f8fb;
+    --studio-elevated: #f3f5f9;
+    --studio-hover: #e6eaf2;
+    --studio-border: rgba(15, 23, 42, 0.09);
+    --studio-border-strong: rgba(15, 23, 42, 0.16);
+    --studio-ink: #0f172a;
+    --studio-ink-secondary: #334155;
+    --studio-ink-muted: #64748b;
+    --studio-accent: #2563eb;
+    --studio-accent-strong: #1d4ed8;
     --studio-accent-ink: #ffffff;
-    --studio-ok: #047857;
+    --studio-ok: #15803d;
     --studio-warn: #b45309;
-    --studio-danger: #b91c1c;
-    --studio-stage-well: #dcdcdc;
-    --studio-wave-bar: rgba(30, 30, 30, 0.32);
-    --studio-wave-bar-dim: rgba(30, 30, 30, 0.1);
-    --studio-wave-bar-active: #1473e6;
+    --studio-danger: #dc2626;
+    --studio-stage-well: #e2e6ef;
+    --studio-wave-bar: rgba(15, 23, 42, 0.28);
+    --studio-wave-bar-dim: rgba(15, 23, 42, 0.09);
+    --studio-wave-bar-active: #2563eb;
 
     color-scheme: light;
   }
 
   /* 8 Curated Professional Studio Surface Themes */
   [data-surface-theme='graphite-pro'] {
-    --studio-frame: #0f0f0f;
-    --studio-bg: #181818;
-    --studio-panel: #232323;
-    --studio-panel-header: #2b2b2b;
-    --studio-elevated: #303030;
-    --studio-hover: #3b3b3b;
-    --studio-border: rgba(255, 255, 255, 0.085);
-    --studio-border-strong: rgba(255, 255, 255, 0.16);
-    --studio-ink: #e8e8e8;
-    --studio-ink-secondary: #bdbdbd;
-    --studio-ink-muted: #8a8a8a;
-    --studio-accent: #2680eb;
-    --studio-accent-strong: #4da6ff;
+    --studio-frame: #090b0f;
+    --studio-bg: #0f1116;
+    --studio-panel: #161920;
+    --studio-panel-header: #1b1f27;
+    --studio-elevated: #212631;
+    --studio-hover: #29303e;
+    --studio-border: rgba(255, 255, 255, 0.075);
+    --studio-border-strong: rgba(255, 255, 255, 0.14);
+    --studio-ink: #f3f5f8;
+    --studio-ink-secondary: #b4bccb;
+    --studio-ink-muted: #7c8598;
+    --studio-accent: #3b82f6;
+    --studio-accent-strong: #60a5fa;
     --studio-accent-ink: #ffffff;
-    --studio-stage-well: #111111;
-    --studio-wave-bar-active: #4da6ff;
+    --studio-stage-well: #090b0f;
+    --studio-wave-bar-active: #60a5fa;
   }
 
   [data-surface-theme='midnight-slate'] {
@@ -283,7 +283,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Adobe Spectrum precision sliders */
+  /* Modern Precision Studio Sliders */
   input[type='range'] {
     -webkit-appearance: none;
     appearance: none;
@@ -292,8 +292,8 @@
   }
 
   input[type='range']::-webkit-slider-runnable-track {
-    height: 2px;
-    border-radius: 1px;
+    height: 3px;
+    border-radius: 9999px;
     background: var(--studio-border-strong);
   }
 
@@ -301,32 +301,32 @@
     -webkit-appearance: none;
     appearance: none;
     margin-top: -5px;
-    height: 12px;
-    width: 12px;
+    height: 13px;
+    width: 13px;
     border-radius: 9999px;
-    background: var(--studio-ink);
+    background: #ffffff;
     border: 2px solid var(--studio-accent);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-    transition: transform 0.1s ease, background-color 0.1s ease;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.48);
+    transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
   }
 
   input[type='range']::-webkit-slider-thumb:hover {
-    transform: scale(1.12);
+    transform: scale(1.14);
     background: var(--studio-accent-strong);
     border-color: #ffffff;
   }
 
   input[type='range']::-moz-range-track {
-    height: 2px;
-    border-radius: 1px;
+    height: 3px;
+    border-radius: 9999px;
     background: var(--studio-border-strong);
   }
 
   input[type='range']::-moz-range-thumb {
-    height: 12px;
-    width: 12px;
+    height: 13px;
+    width: 13px;
     border-radius: 9999px;
-    background: var(--studio-ink);
+    background: #ffffff;
     border: 2px solid var(--studio-accent);
   }
 }

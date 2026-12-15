@@ -3428,26 +3428,25 @@ export function ExportModal({
         className={shellClasses}
       >
         {/* UNIFIED TRGVC EXPORT STUDIO HEADER */}
-        <div className="px-4 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <StudioModuleIcon kind="export" size="sm" />
-            <h2
-              id="export-modal-title"
-              className="text-[13px] font-semibold text-[var(--studio-ink)] whitespace-nowrap"
-            >
-              Export Studio
-            </h2>
-            <span className="hidden lg:inline text-[10.5px] text-[var(--studio-ink-muted)] font-mono whitespace-nowrap">
-              · Render Engine
-            </span>
-          </div>
+        <div className="min-h-11 px-4 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          {!inlineMode && (
+            <div className="flex items-center gap-2 min-w-0">
+              <StudioModuleIcon kind="export" size="sm" />
+              <h2
+                id="export-modal-title"
+                className="text-[13px] font-semibold text-[var(--studio-ink)] whitespace-nowrap"
+              >
+                Export Studio
+              </h2>
+            </div>
+          )}
 
-          {/* Unified 4-Destination Switcher (Always Available Across All Export Types) */}
+          {/* Unified 4-Destination Switcher */}
           <div
             role="tablist"
             aria-label="Export Destination"
             data-testid="export-studio-tab-bar"
-            className="grid grid-cols-4 gap-1 bg-[var(--studio-bg)] p-0.5 rounded-[4px] border border-[var(--studio-border)]"
+            className="inline-flex items-center gap-0.5 bg-[var(--studio-bg)] p-0.5 rounded-lg border border-[var(--studio-border)] overflow-x-auto"
           >
             {EXPORT_STUDIO_TABS.map((tab) => {
               const Icon = tabIconMap[tab.id];
@@ -3461,14 +3460,16 @@ export function ExportModal({
                   disabled={anyTabBusy}
                   data-testid={`export-studio-tab-${tab.id}`}
                   onClick={() => handleSelectStudioTab(tab.id)}
-                  className={`inline-flex items-center justify-center gap-1.5 py-1 px-3 rounded-[3px] text-[11.5px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md text-[11.5px] font-medium transition-colors whitespace-nowrap disabled:opacity-50 ${
                     active
-                      ? 'bg-[var(--studio-accent)] text-white'
-                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60'
+                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
                   }`}
                 >
                   <Icon
-                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : ''}`}
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      active ? 'text-[var(--studio-accent-strong)]' : ''
+                    }`}
                     aria-hidden="true"
                   />
                   <span>{tab.label}</span>
@@ -3488,19 +3489,20 @@ export function ExportModal({
                 <span className="truncate">Master DSP active</span>
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                cancelActiveExport();
-                onClearVideoExportJob?.();
-                onClose();
-              }}
-              aria-label={inlineMode ? 'Return to editor' : 'Close export studio'}
-              className="px-2 py-1 text-[11px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] rounded-[3px] border border-[var(--studio-border)] hover:bg-[var(--studio-hover)] inline-flex items-center gap-1 transition-colors"
-            >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-              {inlineMode && <span>Back</span>}
-            </button>
+            {!inlineMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  cancelActiveExport();
+                  onClearVideoExportJob?.();
+                  onClose();
+                }}
+                aria-label="Close export studio"
+                className="p-1.5 text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] rounded-md border border-[var(--studio-border)] hover:bg-[var(--studio-hover)] inline-flex items-center transition-colors"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 

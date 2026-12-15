@@ -1083,11 +1083,11 @@ export function AIStudioSuiteModal({
   if (!isOpen) return null;
 
   const tabs: Array<{ id: AIStudioTab; label: string; sub: string; icon: typeof Mic }> = [
-    { id: 'transcribe', label: 'Transcribe', sub: 'Mic to Text', icon: Mic },
-    { id: 'music', label: 'Music Gen', sub: 'Lyria 3', icon: Music },
-    { id: 'live', label: 'Live Voice', sub: 'Real-Time', icon: PhoneCall },
-    { id: 'video', label: 'Video Studio', sub: 'Text & Animate', icon: Film },
-    { id: 'image', label: '4K Image Lab', sub: '1K · 2K · 4K', icon: ImageIcon },
+    { id: 'music', label: 'Music Composer', sub: 'Songs & Clips', icon: Music },
+    { id: 'image', label: '4K Image Lab', sub: 'Create & Upscale', icon: ImageIcon },
+    { id: 'video', label: 'Video Gen', sub: 'Text & Animate', icon: Film },
+    { id: 'transcribe', label: 'Transcribe', sub: 'Mic to Lyrics', icon: Mic },
+    { id: 'live', label: 'Live Voice', sub: 'Director', icon: PhoneCall },
     { id: 'release-kit', label: 'Release Kit', sub: 'Pitch & Promo', icon: FileText },
   ];
 
@@ -1110,96 +1110,91 @@ export function AIStudioSuiteModal({
             : 'w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl overflow-hidden text-[var(--studio-ink)]'
         }
       >
-        {/* Header */}
-        <div className="px-4 py-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Wand2 className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
-            <div className="flex items-baseline gap-2 min-w-0">
-              <h2 id="ai-studio-suite-title" className="text-[12.5px] font-semibold truncate">
-                TRGVC AI Creative Lab
+        {/* Modal-Only Header (docked mode already shows AI Creative Lab in the Top Header breadcrumb) */}
+        {!isDocked && (
+          <div className="px-4 py-2.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Wand2 className="w-4 h-4 text-[var(--studio-accent-strong)] shrink-0" aria-hidden="true" />
+              <h2 id="ai-studio-suite-title" className="text-[13px] font-semibold truncate">
+                AI Creative Lab
               </h2>
-              <p className="hidden md:inline text-[11px] text-[var(--studio-ink-muted)] truncate">
-                Lyria 3 Music · 4K Image Lab · Omni Video · Mic Transcribe · Live Voice
-              </p>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!isDocked && onOpenApiKeySettings && (
-              <button
-                type="button"
-                data-testid="ai-studio-api-key-btn"
-                onClick={onOpenApiKeySettings}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-[4px] border bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-accent)] transition-colors"
-                title="Configure Gemini API Key"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
-                <span>API Key</span>
-              </button>
-            )}
-            {user && (
-              <button
-                type="button"
-                data-testid="ai-history-toggle-btn"
-                onClick={() => setShowHistory((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-[4px] border transition-colors ${
-                  showHistory
-                    ? 'bg-[var(--studio-accent)]/15 text-[var(--studio-accent)] border-[var(--studio-accent)]/40'
-                    : 'bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] border-[var(--studio-border)] hover:text-[var(--studio-ink)]'
-                }`}
-              >
-                <History className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Cloud History ({aiCreations.length})</span>
-              </button>
-            )}
-            {!isDocked && (
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenApiKeySettings && (
+                <button
+                  type="button"
+                  data-testid="ai-studio-api-key-btn"
+                  onClick={onOpenApiKeySettings}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] border-[var(--studio-border)] hover:text-[var(--studio-ink)] hover:border-[var(--studio-accent)] transition-colors"
+                  title="Configure AI API Key"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
+                  <span>API Key</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close AI Creative Studio"
                 data-testid="ai-studio-close-btn"
-                className="p-1.5 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] rounded-[4px] hover:bg-[var(--studio-elevated)] transition-colors"
+                className="p-1.5 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] rounded-md hover:bg-[var(--studio-elevated)] transition-colors"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Navigation Tabs */}
+        {/* Unified AI Module Bar */}
         <div
           role="tablist"
           aria-label="AI Studio Modules"
-          className="px-4 py-2 border-b border-[var(--studio-border)] bg-[var(--studio-bg)]/40 flex items-center gap-1.5 overflow-x-auto shrink-0"
+          className="min-h-11 px-4 py-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-3 overflow-x-auto shrink-0"
         >
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`ai-tab-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
-                  active
-                    ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border-[var(--studio-accent)]/60'
-                    : 'bg-transparent text-[var(--studio-ink-muted)] border-transparent hover:text-[var(--studio-ink)] hover:bg-[var(--studio-elevated)]/60'
-                }`}
-              >
-                <Icon
-                  className={`w-3.5 h-3.5 ${active ? 'text-[var(--studio-accent)]' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>{tab.label}</span>
-                <span className="hidden sm:inline text-[10px] font-mono text-[var(--studio-ink-muted)]">
-                  {tab.sub}
-                </span>
-              </button>
-            );
-          })}
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`ai-tab-${tab.id}`}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
+                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-3.5 h-3.5 ${active ? 'text-[var(--studio-accent-strong)]' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {user && (
+            <button
+              type="button"
+              data-testid="ai-history-toggle-btn"
+              onClick={() => setShowHistory((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                showHistory
+                  ? 'bg-[var(--studio-accent)]/15 text-[var(--studio-accent-strong)] border-[var(--studio-accent)]/40'
+                  : 'bg-[var(--studio-elevated)] text-[var(--studio-ink-secondary)] border-[var(--studio-border)] hover:text-[var(--studio-ink)]'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>History ({aiCreations.length})</span>
+            </button>
+          )}
         </div>
 
         {/* Main Workspace + Optional Cloud History Drawer */}
@@ -1215,8 +1210,8 @@ export function AIStudioSuiteModal({
                       Record vocals, spoken verses, or notes with your mic and send straight to Synced Lyrics.
                     </p>
                   </div>
-                  <span className="text-[11px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                    gemini-3.5-transcribe
+                  <span className="text-[11px] font-medium text-[var(--studio-ink-muted)] shrink-0">
+                    Speech-to-Lyrics
                   </span>
                 </div>
 
@@ -1423,8 +1418,8 @@ export function AIStudioSuiteModal({
                       Generate original clips or full-length songs and load them directly onto your TRGVC Studio audio visualizer stage.
                     </p>
                   </div>
-                  <span className="text-[11px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                    {musicMode === 'pro' ? 'lyria-3-pro-preview' : 'lyria-3-clip-preview'}
+                  <span className="text-[11px] font-medium text-[var(--studio-ink-muted)] shrink-0">
+                    {musicMode === 'pro' ? 'Full-Length Master' : '30s Concept Clip'}
                   </span>
                 </div>
 
@@ -1450,8 +1445,8 @@ export function AIStudioSuiteModal({
                         }`}
                       >
                         <div className="text-xs font-semibold">Short Clip (Up to 30s)</div>
-                        <div className="text-[10px] font-mono text-[var(--studio-ink-muted)] mt-0.5">
-                          lyria-3-clip-preview · Fast
+                        <div className="text-[10.5px] text-[var(--studio-ink-muted)] mt-0.5">
+                          Fast concept preview
                         </div>
                       </button>
                       <button
@@ -1465,8 +1460,8 @@ export function AIStudioSuiteModal({
                         }`}
                       >
                         <div className="text-xs font-semibold">Full-Length Track</div>
-                        <div className="text-[10px] font-mono text-[var(--studio-ink-muted)] mt-0.5">
-                          lyria-3-pro-preview · Complete song
+                        <div className="text-[10.5px] text-[var(--studio-ink-muted)] mt-0.5">
+                          Complete structured song
                         </div>
                       </button>
                     </div>
@@ -1659,7 +1654,7 @@ export function AIStudioSuiteModal({
                     </p>
                   </div>
                   <span className="text-[11px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                    gemini-3.8-live · 16kHz/24kHz PCM
+                    Low-Latency Voice · 24kHz PCM
                   </span>
                 </div>
 
@@ -1868,8 +1863,8 @@ export function AIStudioSuiteModal({
                       Generate cinematic b-roll from text or upload any photo to animate it into 16:9 or 9:16 video.
                     </p>
                   </div>
-                  <span className="text-[11px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                    gemini-omni-1.2-flash
+                  <span className="text-[11px] font-medium text-[var(--studio-ink-muted)] shrink-0">
+                    Cinema Video Synthesis
                   </span>
                 </div>
 
@@ -2111,7 +2106,7 @@ export function AIStudioSuiteModal({
                     </p>
                   </div>
                   <span className="text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] shrink-0">
-                    gemini-nano-banana-2.1 · {targetDims.label} ({targetDims.megapixels} MP)
+                    Output · {targetDims.label} ({targetDims.megapixels} MP)
                   </span>
                 </div>
 

@@ -847,7 +847,7 @@ export function StagePreview({
                       type="button"
                       data-testid="audio-stage-import-btn"
                       onClick={onTriggerUploadAudio}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[5px] bg-[#0099cc] hover:bg-[#00b4ec] text-white text-xs font-semibold transition-colors"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold transition-colors shadow-sm"
                     >
                       <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Import Audio</span>

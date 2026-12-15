@@ -1,23 +1,16 @@
 import {
-  Camera,
-  Crosshair,
+  Aperture,
+  Clapperboard,
   Disc3,
-  Frame,
+  Download,
   Home,
   Keyboard,
-  Maximize2,
-  Minimize2,
-  MonitorDown,
-  MousePointer2,
-  PanelLeft,
-  PanelRight,
-  Shuffle,
+  Music2,
   Sliders,
   Sparkles,
-  Type,
+  Wand2,
 } from 'lucide-react';
 import type { SafeAreaGuideMode } from '../types';
-import { StudioModuleIcon } from './StudioModuleIcon';
 import type { StudioPrimarySection } from './TopHeader';
 
 interface StudioToolRailProps {
@@ -25,6 +18,7 @@ interface StudioToolRailProps {
   videoSubMode?: 'editor' | 'visualizer';
   onReturnHome?: () => void;
   onSelectSection: (section: StudioPrimarySection) => void;
+  onSelectVideoSubMode?: (mode: 'editor' | 'visualizer') => void;
   showInspector: boolean;
   showLyricsPanel: boolean;
   showBeatGuide: boolean;
@@ -48,276 +42,180 @@ interface StudioToolRailProps {
 }
 
 /**
- * Docked vertical workstation tool rail on the far left.
- * Top group switches the 4 core studios + Export;
- * middle group exposes stage tools; bottom group opens Batch & Pro utilities.
+ * Primary left-docked labeled Studio Navigation Rail (68px).
+ * Acts as the single, clear source of truth for switching between TRGVC Studio's
+ * 6 first-class workspaces: Video, Visualizer, Audio, Photo, AI Lab, and Export.
  */
 export function StudioToolRail({
   activeSection,
   videoSubMode = 'editor',
   onReturnHome,
   onSelectSection,
-  showInspector,
-  showLyricsPanel,
-  showBeatGuide,
-  safeAreaMode,
-  isCinemaMode,
-  onFocusVisuals,
-  onFocusLyrics,
-  onToggleInspector,
-  onToggleLyricsPanel,
-  onToggleBeatGuide,
-  onCycleSafeAreaMode,
-  onRemixLook,
-  onCaptureSnapshot,
-  onToggleCinemaMode,
+  onSelectVideoSubMode,
   onOpenAlbumBatch,
   onOpenProTools,
-  onOpenWindowsInstaller,
   onToggleShortcuts,
 }: StudioToolRailProps) {
-  const toolBtn = (active = false) =>
-    `relative w-7 h-7 rounded-[4px] inline-flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
-      active
-        ? 'bg-[var(--studio-accent)]/22 text-[var(--studio-accent-strong)] border border-[var(--studio-accent)]/60'
-        : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] border border-transparent'
-    }`;
+  const navItems: Array<{
+    id: string;
+    testId: string;
+    label: string;
+    title: string;
+    active: boolean;
+    icon: typeof Clapperboard;
+    onClick: () => void;
+  }> = [
+    {
+      id: 'video',
+      testId: 'tool-rail-video-btn',
+      label: 'Video',
+      title: 'Multi-Track Video Editor (Alt+2)',
+      active: activeSection === 'video' && videoSubMode === 'editor',
+      icon: Clapperboard,
+      onClick: () => {
+        onSelectSection('video');
+        onSelectVideoSubMode?.('editor');
+      },
+    },
+    {
+      id: 'visualizer',
+      testId: 'tool-rail-visualizer-btn',
+      label: 'Visualizer',
+      title: 'Song & Audio-Reactive Visualizer',
+      active: activeSection === 'video' && videoSubMode === 'visualizer',
+      icon: Sparkles,
+      onClick: () => {
+        onSelectSection('video');
+        onSelectVideoSubMode?.('visualizer');
+      },
+    },
+    {
+      id: 'audio',
+      testId: 'tool-rail-audio-btn',
+      label: 'Audio',
+      title: 'Audio Mastering, Lyrics & Album Creator (Alt+1)',
+      active: activeSection === 'audio',
+      icon: Music2,
+      onClick: () => onSelectSection('audio'),
+    },
+    {
+      id: 'picture',
+      testId: 'tool-rail-picture-btn',
+      label: 'Photo',
+      title: 'Photo Darkroom & Cover Designer (Alt+3)',
+      active: activeSection === 'picture',
+      icon: Aperture,
+      onClick: () => onSelectSection('picture'),
+    },
+    {
+      id: 'ai',
+      testId: 'tool-rail-ai-btn',
+      label: 'AI Lab',
+      title: 'AI Creative Lab — Music, Image, Video & Voice (Alt+4)',
+      active: activeSection === 'ai',
+      icon: Wand2,
+      onClick: () => onSelectSection('ai'),
+    },
+    {
+      id: 'export',
+      testId: 'tool-rail-export-btn',
+      label: 'Export',
+      title: 'Unified Export Studio (Alt+5)',
+      active: activeSection === 'export',
+      icon: Download,
+      onClick: () => onSelectSection('export'),
+    },
+  ];
 
   return (
     <aside
-      aria-label="Studio tool rail"
+      aria-label="Primary studio navigation"
       data-testid="studio-tool-rail"
-      className="hidden md:flex flex-col items-center justify-between w-10 shrink-0 bg-[var(--studio-panel)] py-2 select-none"
+      className="hidden md:flex flex-col items-center justify-between w-[68px] shrink-0 bg-[var(--studio-panel)] border-r border-[var(--studio-border)] py-2.5 px-1.5 select-none"
     >
-      {/* Top Group: Home + Primary Studio Pillars + Contextual Visualizer Stage Tools */}
-      <div className="flex flex-col items-center gap-1">
+      {/* Top: Home + 6 First-Class Workspaces */}
+      <nav aria-label="Studio workspaces" className="w-full flex flex-col items-center gap-1">
         {onReturnHome && (
           <>
             <button
               type="button"
               data-testid="tool-rail-home-btn"
               onClick={onReturnHome}
-              title="TRGVC Studio Start Page"
-              aria-label="Return to Start Page"
-              className={toolBtn(false)}
+              title="TRGVC Studio Start Hub"
+              aria-label="Return to Start Hub"
+              className="w-full py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/75 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)]"
             >
-              <Home className="w-3.5 h-3.5" aria-hidden="true" />
+              <Home className="w-4 h-4" aria-hidden="true" />
+              <span className="text-[10px] font-medium leading-none tracking-tight">Home</span>
             </button>
-            <span className="w-5 h-px bg-[var(--studio-border)] my-0.5" aria-hidden="true" />
+            <div className="w-9 h-px bg-[var(--studio-border)] my-1" aria-hidden="true" />
           </>
         )}
 
-        <button
-          type="button"
-          data-testid="tool-rail-audio-btn"
-          onClick={() => onSelectSection('audio')}
-          title="Audio Mastering & Lyrics Studio (Alt+1)"
-          aria-label="Switch to Audio Studio"
-          className={toolBtn(activeSection === 'audio')}
-        >
-          <StudioModuleIcon kind="audio" size="sm" variant="glyph" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="tool-rail-video-editor-btn"
-          onClick={() => onSelectSection('video')}
-          title="Video Studio — Multi-Track Video Editor & Song Visualizer (Alt+2)"
-          aria-label="Switch to Video Studio"
-          className={toolBtn(activeSection === 'video')}
-        >
-          <StudioModuleIcon kind="video" size="sm" variant="glyph" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="tool-rail-picture-btn"
-          onClick={() => onSelectSection('picture')}
-          title="Photo Darkroom Studio (8-Band HSL · Curves · Retouch · 4K Upscale · Alt+3)"
-          aria-label="Switch to Photo Studio"
-          className={toolBtn(activeSection === 'picture')}
-        >
-          <StudioModuleIcon kind="photo" size="sm" variant="glyph" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="tool-rail-ai-studio-btn"
-          onClick={() => onSelectSection('ai')}
-          title="AI Creative Lab (Lyria 3 Music · 4K Image · Omni Video · Voice · Alt+4)"
-          aria-label="Switch to AI Creative Lab"
-          className={toolBtn(activeSection === 'ai')}
-        >
-          <StudioModuleIcon kind="ai" size="sm" variant="glyph" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="tool-rail-export-btn"
-          onClick={() => onSelectSection('export')}
-          title="Unified Export Studio — Video · Visualizer · Photo Still (Alt+5)"
-          aria-label="Switch to Export Studio"
-          className={toolBtn(activeSection === 'export')}
-        >
-          <StudioModuleIcon kind="export" size="sm" variant="glyph" />
-        </button>
-
-        {activeSection === 'video' && videoSubMode === 'visualizer' && (
-          <>
-            <span className="w-5 h-px bg-[var(--studio-border)] my-1" aria-hidden="true" />
-
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
             <button
+              key={item.id}
               type="button"
-              data-testid="tool-rail-select-btn"
-              onClick={onFocusVisuals}
-              title="Select & Stage Visuals (Inspector)"
-              aria-label="Select and open Visuals controls"
-              className={toolBtn(showInspector && !isCinemaMode)}
-            >
-              <MousePointer2 className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="tool-rail-type-btn"
-              onClick={onFocusLyrics}
-              title="Type & Synced Lyrics Tool"
-              aria-label="Open Lyrics and Typography controls"
-              className={toolBtn(showLyricsPanel && !isCinemaMode)}
-            >
-              <Type className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="tool-rail-beat-guide-btn"
-              aria-pressed={showBeatGuide}
-              onClick={onToggleBeatGuide}
-              title="Beat Grid & Alignment Reticle (G)"
-              aria-label="Toggle Beat Grid Guide"
-              className={toolBtn(showBeatGuide)}
-            >
-              <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="tool-rail-safe-area-btn"
-              aria-pressed={safeAreaMode !== 'off'}
-              onClick={onCycleSafeAreaMode}
-              title={`Safe Area Margins: ${
-                safeAreaMode === 'off'
-                  ? 'Off (click for 16:9 / 9:16)'
-                  : safeAreaMode === 'broadcast-16-9'
-                    ? 'Broadcast 16:9'
-                    : 'Vertical 9:16'
+              data-testid={item.testId}
+              aria-current={item.active ? 'page' : undefined}
+              onClick={item.onClick}
+              title={item.title}
+              className={`group relative w-full py-2 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--studio-accent)] ${
+                item.active
+                  ? 'bg-[var(--studio-accent)]/15 text-[var(--studio-ink)]'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/70'
               }`}
-              aria-label="Cycle Safe Area Guides"
-              className={toolBtn(safeAreaMode !== 'off')}
             >
-              <Frame className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="tool-rail-remix-btn"
-              onClick={onRemixLook}
-              title="Remix Visual Look (R)"
-              aria-label="Remix Visual Look"
-              className={toolBtn(false)}
-            >
-              <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="tool-rail-snapshot-btn"
-              onClick={onCaptureSnapshot}
-              title="Capture High-Res PNG Frame (P)"
-              aria-label="Capture High-Res PNG Frame"
-              className={toolBtn(false)}
-            >
-              <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="tool-rail-cinema-btn"
-              aria-pressed={isCinemaMode}
-              onClick={onToggleCinemaMode}
-              title={isCinemaMode ? 'Exit Cinema Full-Stage (F)' : 'Cinema Full-Stage Mode (F)'}
-              aria-label={isCinemaMode ? 'Exit Cinema Mode' : 'Enter Cinema Mode'}
-              className={toolBtn(isCinemaMode)}
-            >
-              {isCinemaMode ? (
-                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : (
-                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              {item.active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--studio-accent)]"
+                />
               )}
+              <Icon
+                className={`w-[18px] h-[18px] transition-colors ${
+                  item.active
+                    ? 'text-[var(--studio-accent-strong)]'
+                    : 'text-[var(--studio-ink-muted)] group-hover:text-[var(--studio-ink)]'
+                }`}
+                aria-hidden="true"
+              />
+              <span
+                className={`text-[10px] leading-none tracking-tight ${
+                  item.active ? 'font-semibold text-[var(--studio-ink)]' : 'font-medium'
+                }`}
+              >
+                {item.label}
+              </span>
             </button>
+          );
+        })}
+      </nav>
 
-            <span className="w-5 h-px bg-[var(--studio-border)] my-1" aria-hidden="true" />
-
-            <button
-              type="button"
-              data-testid="tool-rail-toggle-inspector-btn"
-              aria-pressed={showInspector}
-              onClick={onToggleInspector}
-              title={showInspector ? 'Hide Effect Controls Panel' : 'Show Effect Controls Panel'}
-              aria-label={showInspector ? 'Hide Effect Controls Panel' : 'Show Effect Controls Panel'}
-              className={toolBtn(showInspector)}
-            >
-              <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              data-testid="tool-rail-toggle-lyrics-btn"
-              aria-pressed={showLyricsPanel}
-              onClick={onToggleLyricsPanel}
-              title={showLyricsPanel ? 'Hide Essential Lyrics Panel' : 'Show Essential Lyrics Panel'}
-              aria-label={showLyricsPanel ? 'Hide Essential Lyrics Panel' : 'Show Essential Lyrics Panel'}
-              className={toolBtn(showLyricsPanel)}
-            >
-              <PanelRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* Bottom Workstation Utilities */}
-      <div className="flex flex-col items-center gap-1">
+      {/* Bottom: Quiet Studio Utilities */}
+      <div className="w-full flex flex-col items-center gap-1 pt-2 border-t border-[var(--studio-border)]">
         <button
           type="button"
-          data-testid="tool-rail-album-batch-btn"
+          data-testid="tool-rail-album-btn"
           onClick={onOpenAlbumBatch}
-          title="Album & Multi-File Batch Studio (Multi-Import · Mastering · Metadata · ZIP)"
-          aria-label="Open Album and Multi-File Batch Studio"
-          className={toolBtn(false)}
+          title="Album Batch Queue (Multiple Songs)"
+          aria-label="Open Album Batch Queue"
+          className="w-9 h-8 rounded-lg inline-flex items-center justify-center text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/75 transition-colors"
         >
-          <Disc3 className="w-3.5 h-3.5" aria-hidden="true" />
+          <Disc3 className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <button
           type="button"
-          data-testid="tool-rail-pro-tools-btn"
+          data-testid="tool-rail-pro-btn"
           onClick={onOpenProTools}
-          title="Pro Color, LUT & Audio Workbench (Shift+P)"
-          aria-label="Open Studio Pro Tools"
-          className={toolBtn(false)}
+          title="Pro Studio Workbench & Presets"
+          aria-label="Open Pro Studio Workbench"
+          className="w-9 h-8 rounded-lg inline-flex items-center justify-center text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/75 transition-colors"
         >
-          <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
-
-        <button
-          type="button"
-          data-testid="tool-rail-windows-setup-btn"
-          onClick={onOpenWindowsInstaller}
-          title="Windows Native Desktop App (setup.exe)"
-          aria-label="Open Windows Desktop Setup"
-          className={toolBtn(false)}
-        >
-          <MonitorDown className="w-3.5 h-3.5" aria-hidden="true" />
+          <Sliders className="w-4 h-4" aria-hidden="true" />
         </button>
 
         <button
@@ -325,15 +223,11 @@ export function StudioToolRail({
           data-testid="tool-rail-shortcuts-btn"
           onClick={onToggleShortcuts}
           title="Keyboard Shortcuts (?)"
-          aria-label="Open Keyboard Shortcuts"
-          className={toolBtn(false)}
+          aria-label="Toggle Keyboard Shortcuts"
+          className="w-9 h-8 rounded-lg inline-flex items-center justify-center text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/75 transition-colors"
         >
-          <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+          <Keyboard className="w-4 h-4" aria-hidden="true" />
         </button>
-
-        <span className="sr-only">
-          <Sparkles className="w-3 h-3" />
-        </span>
       </div>
     </aside>
   );

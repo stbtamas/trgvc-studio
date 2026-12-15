@@ -5611,8 +5611,8 @@ export function VideoEditorModal({
       <div
         className={
           isDocked
-            ? 'w-full h-full flex-1 min-w-0 min-h-0 bg-[#161616] flex flex-col overflow-hidden text-[#e4e4e4]'
-            : 'w-full max-w-[1440px] h-[94vh] max-h-[900px] rounded-[4px] bg-[#161616] border border-[#323232] shadow-2xl flex flex-col overflow-hidden text-[#e4e4e4]'
+            ? 'w-full h-full flex-1 min-w-0 min-h-0 bg-[var(--studio-panel)] flex flex-col overflow-hidden text-[var(--studio-ink)]'
+            : 'w-full max-w-[1440px] h-[94vh] max-h-[900px] rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl flex flex-col overflow-hidden text-[var(--studio-ink)]'
         }
       >
         {/* STUDIO NLE TOP WORKSPACE BAR */}
@@ -5663,7 +5663,7 @@ export function VideoEditorModal({
               '--ve-top-pct': `${topRowPct}%`,
             } as React.CSSProperties
           }
-          className="flex-1 min-h-0 grid grid-cols-1 lg:grid-rows-[minmax(0,var(--ve-top-pct))_7px_minmax(0,1fr)] gap-0 bg-[#111111] p-[3px] overflow-hidden"
+          className="flex-1 min-h-0 grid grid-cols-1 lg:grid-rows-[minmax(0,var(--ve-top-pct))_7px_minmax(0,1fr)] gap-0 bg-[var(--studio-frame)] p-[3px] overflow-hidden"
         >
           {/* TOP-ROW VERTICAL SPLITTER (Effect Controls <-> Program Monitor — independent of Bottom Row) */}
           <PanelResizeHandle

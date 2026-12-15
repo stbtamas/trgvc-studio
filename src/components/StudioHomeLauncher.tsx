@@ -14,12 +14,15 @@ import {
   KeyRound,
   Keyboard,
   LogIn,
+  Monitor,
   Moon,
   Music2,
   Radio,
+  Search,
   ShieldCheck,
-  Sliders,
+  Smartphone,
   Sparkles,
+  Square,
   Sun,
   User as UserIcon,
   Wand2,
@@ -28,15 +31,12 @@ import {
 import { useFirebase } from '../contexts/FirebaseContext';
 import type { StudioThemeMode } from '../types';
 import {
-  OMNI_1000_FEATURES,
   STUDIO_SURFACE_THEMES,
   type Omni1000CategoryId,
   type StudioSurfaceThemeId,
 } from '../utils/studioOmni1000';
 import type { AuthModalMode } from './AuthModal';
-import { StudioModuleIcon, type StudioModuleIconKind } from './StudioModuleIcon';
 import { TrgvcBrandMark } from './TrgvcBrandMark';
-import { START_HUB_QUICK_WORKFLOWS } from '../utils/studioCrossSuitePro';
 
 export type StudioLaunchTarget =
   | { section: 'audio'; initialMenu?: 'mastering' | 'album' }
@@ -65,6 +65,7 @@ export interface StudioHomeLauncherProps {
   onOpenProductionNotes: () => void;
   onOpenStudioTools: () => void;
   onOpenHardwareOptimizer: () => void;
+  onOpenCommandPalette?: () => void;
   checklistCompletedCount?: number;
   checklistTotalCount?: number;
   projectBpm?: number;
@@ -74,9 +75,9 @@ export interface StudioHomeLauncherProps {
 }
 
 /**
- * TRGVC Studio Start Workspace.
- * Left workstation navigation rail with quick Horizontal (16:9) / Vertical (9:16) / Square (1:1)
- * sequence presets + docked dark-charcoal studio launch grid.
+ * TRGVC Studio Start Hub — Clean, spacious, single-surface launcher.
+ * Eliminates duplicate sidebars and repetitive workflow strips in favor of
+ * 6 clear studio cards + 4 quick-start presets + minimal header & footer.
  */
 export function StudioHomeLauncher({
   onLaunch,
@@ -98,6 +99,7 @@ export function StudioHomeLauncher({
   onOpenProductionNotes,
   onOpenStudioTools,
   onOpenHardwareOptimizer,
+  onOpenCommandPalette,
   checklistCompletedCount = 0,
   checklistTotalCount = 0,
   projectBpm = 120,
@@ -127,739 +129,565 @@ export function StudioHomeLauncher({
     };
   }, [toolsMenuOpen]);
 
-  const runToolAction = (action: () => void) => {
-    setToolsMenuOpen(false);
-    action();
-  };
+  const studios: Array<{
+    id: string;
+    testId: string;
+    title: string;
+    subtitle: string;
+    description: string;
+    icon: typeof Clapperboard;
+    accentColor: string;
+    target: StudioLaunchTarget;
+    secondaryLink?: { label: string; testId: string; onClick: () => void };
+  }> = [
+    {
+      id: 'video-editor',
+      testId: 'home-launch-video-editor',
+      title: 'Video Editor',
+      subtitle: 'Multi-Track NLE',
+      description: '3+ video & audio lanes, timeline FX, chroma key, keyframes, color grading, and titles.',
+      icon: Clapperboard,
+      accentColor: '#3b82f6',
+      target: { section: 'video', videoSubMode: 'editor' },
+    },
+    {
+      id: 'visualizer',
+      testId: 'home-launch-video-visualizer',
+      title: 'Song Visualizer',
+      subtitle: 'Audio-Reactive Stage',
+      description: 'Beat-synced visualizers, synced lyric animations, camera motion, and 4K/60fps renders.',
+      icon: Sparkles,
+      accentColor: '#8b5cf6',
+      target: { section: 'video', videoSubMode: 'visualizer' },
+    },
+    {
+      id: 'audio',
+      testId: 'home-launch-audio',
+      title: 'Audio Studio',
+      subtitle: 'Mastering & Albums',
+      description: '10-band EQ, LUFS loudness mastering, waveform trim, metadata scrubbing, and Album Creator.',
+      icon: Music2,
+      accentColor: '#10b981',
+      target: { section: 'audio', initialMenu: 'mastering' },
+      secondaryLink: {
+        label: 'Open Album Creator',
+        testId: 'home-launch-album-creator',
+        onClick: () => onLaunch({ section: 'audio', initialMenu: 'album' }),
+      },
+    },
+    {
+      id: 'photo',
+      testId: 'home-launch-photo',
+      title: 'Photo Darkroom',
+      subtitle: 'Cover Art & Grading',
+      description: 'Non-destructive RAW/cover retouching, curves, LUTs, typography layers, and clean exports.',
+      icon: Aperture,
+      accentColor: '#f59e0b',
+      target: { section: 'picture' },
+    },
+    {
+      id: 'ai',
+      testId: 'home-launch-ai',
+      title: 'AI Creative Lab',
+      subtitle: 'Generative Suite',
+      description: 'Create full songs, 4K artwork, motion clips, synced lyric transcripts, and release kits.',
+      icon: Wand2,
+      accentColor: '#ec4899',
+      target: { section: 'ai' },
+    },
+    {
+      id: 'export',
+      testId: 'home-launch-export',
+      title: 'Export Studio',
+      subtitle: 'Unified Delivery',
+      description: 'Render full multi-track videos, visualizers, lossless WAV/MP3 masters, and hi-res covers.',
+      icon: Download,
+      accentColor: '#06b6d4',
+      target: { section: 'export' },
+    },
+  ];
 
-  const menuItemClass =
-    'w-full flex items-center justify-between gap-3 px-3 py-2 text-xs text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/15 transition-colors text-left';
+  const quickTemplates: Array<{
+    id: string;
+    title: string;
+    meta: string;
+    icon: typeof Monitor;
+    onClick: () => void;
+  }> = [
+    {
+      id: '16-9',
+      title: 'YouTube Widescreen',
+      meta: '16:9 · 1920×1080',
+      icon: Monitor,
+      onClick: () => onLaunch({ section: 'video', videoSubMode: 'editor', aspectRatio: '16:9' }),
+    },
+    {
+      id: '9-16',
+      title: 'Reels / TikTok / Shorts',
+      meta: '9:16 · Vertical Video',
+      icon: Smartphone,
+      onClick: () => onLaunch({ section: 'video', videoSubMode: 'visualizer', aspectRatio: '9:16' }),
+    },
+    {
+      id: '1-1',
+      title: 'Square Visualizer',
+      meta: '1:1 · Album Promo',
+      icon: Square,
+      onClick: () => onLaunch({ section: 'video', videoSubMode: 'visualizer', aspectRatio: '1:1' }),
+    },
+    {
+      id: 'album',
+      title: 'New Album Package',
+      meta: 'Track Order · Clean Tags',
+      icon: Disc3,
+      onClick: () => onLaunch({ section: 'audio', initialMenu: 'album' }),
+    },
+  ];
 
   return (
     <div
       data-testid="studio-home-launcher"
-      className="flex-1 min-h-0 flex flex-col bg-[var(--studio-frame)] text-[var(--studio-ink)] overflow-hidden"
+      className="flex-1 min-h-0 flex flex-col bg-[var(--studio-bg)] text-[var(--studio-ink)] overflow-hidden"
     >
-      {/* TRGVC Studio Application Title Bar */}
-      <header className="h-11 px-4 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <TrgvcBrandMark size="sm" showWordmark />
-          <span className="hidden md:inline text-[11px] font-mono text-[var(--studio-ink-muted)]">
-            Creative Suite · v{appVersion}
+      {/* Clean Minimal Top Bar (52px) */}
+      <header className="h-[52px] shrink-0 px-3.5 sm:px-8 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between gap-2 select-none">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
+          <TrgvcBrandMark size="sm" showWordmark={false} />
+          <span className="font-display text-[14px] font-semibold tracking-tight text-[var(--studio-ink)] whitespace-nowrap">
+            TRGVC Studio
+          </span>
+          <span className="hidden md:inline font-mono text-[11px] text-[var(--studio-ink-muted)] pl-0.5">
+            v{appVersion}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {onOpenOmniHub && (
-            <button
-              type="button"
-              data-testid="home-omni-hub-btn"
-              onClick={() => onOpenOmniHub('all')}
-              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[3px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-              <span>Feature Suite</span>
-              <span className="hidden md:inline font-mono text-[10px] tabular-nums text-[var(--studio-ink-muted)]">
-                {OMNI_1000_FEATURES.length.toLocaleString()}
-              </span>
-            </button>
-          )}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleStudioTheme}
+            title={`Switch to ${studioTheme === 'dark' ? 'Light' : 'Dark'} Mode`}
+            aria-label={`Switch to ${studioTheme === 'dark' ? 'Light' : 'Dark'} Mode`}
+            className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors shrink-0"
+          >
+            {studioTheme === 'dark' ? (
+              <Sun className="w-4 h-4" />
+            ) : (
+              <Moon className="w-4 h-4" />
+            )}
+          </button>
 
-          {/* Organized Tools & Preferences Dropdown */}
+          {/* Compact Tools Dropdown */}
           <div ref={toolsMenuRef} className="relative">
             <button
               type="button"
               data-testid="home-tools-menu-btn"
-              aria-haspopup="menu"
               aria-expanded={toolsMenuOpen}
-              onClick={() => setToolsMenuOpen((o) => !o)}
-              className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[3px] text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-                toolsMenuOpen
-                  ? 'bg-[var(--studio-hover)] text-[var(--studio-ink)]'
-                  : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
-              }`}
+              onClick={() => setToolsMenuOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[12px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
             >
-              <Wrench className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-              <span>Tools</span>
-              <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
+              <Wrench className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+              <span className="hidden sm:inline">Tools</span>
+              <ChevronDown className="w-3 h-3 opacity-70" />
             </button>
 
             {toolsMenuOpen && (
-              <div
-                role="menu"
-                data-testid="home-tools-dropdown"
-                className="absolute right-0 top-full mt-1 w-64 rounded-[3px] bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1 z-50"
-              >
-                <div className="px-3 pt-1.5 pb-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
-                  Studio Utilities
-                </div>
+              <div className="absolute right-0 top-full mt-1.5 w-60 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border-strong)] shadow-2xl py-1.5 z-50">
                 <button
                   type="button"
-                  role="menuitem"
-                  data-testid="home-menu-production-notes"
-                  onClick={() => runToolAction(onOpenProductionNotes)}
-                  className={menuItemClass}
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenAlbumBatch();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/12 text-left transition-colors"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <ClipboardCheck className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
-                    <span>Release Checklist &amp; Notes</span>
-                  </span>
+                  <Disc3 className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
+                  <span>Album Batch Renderer</span>
                 </button>
                 <button
                   type="button"
-                  role="menuitem"
-                  data-testid="home-menu-studio-tools"
-                  onClick={() => runToolAction(onOpenStudioTools)}
-                  className={menuItemClass}
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenHardwareOptimizer();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/12 text-left transition-colors"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <Radio className="w-3.5 h-3.5 text-[var(--studio-accent)]" aria-hidden="true" />
-                    <span>Metronome &amp; Calibration</span>
-                  </span>
+                  <Cpu className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+                  <span>PC Hardware Optimizer</span>
                 </button>
                 <button
                   type="button"
-                  role="menuitem"
-                  onClick={() => runToolAction(onOpenAlbumBatch)}
-                  className={menuItemClass}
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenProductionNotes();
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-1.5 text-[12px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/12 text-left transition-colors"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <Disc3 className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                    <span>Album &amp; Multi-File Batch</span>
+                  <span className="inline-flex items-center gap-2.5">
+                    <ClipboardCheck className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+                    <span>Release Checklist</span>
                   </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => runToolAction(onOpenHardwareOptimizer)}
-                  className={menuItemClass}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Cpu className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                    <span>Hardware &amp; GPU Optimizer</span>
-                  </span>
-                </button>
-
-                <div className="my-1 border-t border-[var(--studio-border)]" />
-                <div className="px-3 pt-1 pb-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
-                  Preferences &amp; Help
-                </div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="home-api-key-btn"
-                  onClick={() => runToolAction(onOpenApiKeySettings)}
-                  className={menuItemClass}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <KeyRound className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                    <span>Gemini API Key...</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => runToolAction(onToggleStudioTheme)}
-                  className={menuItemClass}
-                >
-                  <span className="inline-flex items-center gap-2">
-                    {studioTheme === 'dark' ? (
-                      <Sun className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                    ) : (
-                      <Moon className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                    )}
-                    <span>
-                      {studioTheme === 'dark' ? 'Switch to Daylight Light' : 'Switch to Studio Dark'}
+                  {checklistTotalCount > 0 && (
+                    <span className="font-mono text-[10px] text-[var(--studio-ink-muted)]">
+                      {checklistCompletedCount}/{checklistTotalCount}
                     </span>
-                  </span>
+                  )}
                 </button>
                 <button
                   type="button"
-                  role="menuitem"
-                  onClick={() => runToolAction(onToggleShortcuts)}
-                  className={menuItemClass}
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenStudioTools();
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-1.5 text-[12px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/12 text-left transition-colors"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <Keyboard className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                    <span>Keyboard Shortcuts</span>
+                  <span className="inline-flex items-center gap-2.5">
+                    <Radio className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+                    <span>Metronome &amp; Loudness</span>
                   </span>
-                  <kbd className="font-mono text-[10px] text-[var(--studio-ink-muted)]">?</kbd>
+                  <span className="font-mono text-[10px] text-[var(--studio-ink-muted)]">
+                    {Math.round(projectBpm)} BPM
+                  </span>
+                </button>
+                {onOpenOmniHub && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      onOpenOmniHub('all');
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/12 text-left transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
+                    <span>All Studio Modules</span>
+                  </button>
+                )}
+                <div className="my-1 border-t border-[var(--studio-border)]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenApiKeySettings();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/12 text-left transition-colors"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+                  <span>AI API Key Settings</span>
                 </button>
                 <button
                   type="button"
-                  role="menuitem"
-                  onClick={() => runToolAction(onOpenOverviewGuide)}
-                  className={menuItemClass}
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onToggleShortcuts();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-[12px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-accent)]/12 text-left transition-colors"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <FileText className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                    <span>Documentation &amp; Guide</span>
-                  </span>
+                  <Keyboard className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+                  <span>Keyboard Shortcuts</span>
                 </button>
               </div>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenUpdateCenter}
-            data-testid="home-updates-btn"
-            className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[3px] text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
-              updateAvailable
-                ? 'bg-[var(--studio-accent)]/18 border border-[var(--studio-accent)]/50 text-[var(--studio-accent-strong)] font-semibold'
-                : 'text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]'
-            }`}
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">
-              {updateAvailable && latestUpdateVersion
-                ? `Update v${latestUpdateVersion}`
-                : 'Changelog'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenAuthModal('signin')}
-            data-testid={user ? 'home-account-btn' : 'home-signin-btn'}
-            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[3px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
-          >
-            {user ? (
-              <>
-                <UserIcon className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                <span className="hidden sm:inline max-w-[110px] truncate">
-                  {user.displayName?.split(' ')[0] || user.email?.split('@')[0] || 'Account'}
-                </span>
-              </>
-            ) : (
-              <>
-                <LogIn className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                <span>Sign In</span>
-              </>
-            )}
-          </button>
 
           <button
             type="button"
             onClick={onOpenProjectManager}
             data-testid="home-projects-btn"
-            className="inline-flex items-center gap-1.5 h-7 px-3 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[var(--studio-accent-ink)] transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[12px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
           >
-            <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>
-              Projects{savedProjectsCount > 0 ? ` (${savedProjectsCount})` : ''}
-            </span>
+            <FolderOpen className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+            <span className="hidden sm:inline">Projects</span>
+            {(savedProjectsCount > 0 || cloudProjects.length > 0) && (
+              <span className="font-mono text-[10.5px] text-[var(--studio-ink-muted)] tabular-nums">
+                {savedProjectsCount + cloudProjects.length}
+              </span>
+            )}
           </button>
+
+          {user ? (
+            <button
+              type="button"
+              onClick={() => onOpenAuthModal('signin')}
+              data-testid="home-account-btn"
+              className="inline-flex items-center gap-2 h-8 px-2.5 sm:px-3 rounded-lg bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[12px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap shrink-0"
+            >
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt=""
+                  className="w-4 h-4 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <UserIcon className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
+              )}
+              <span className="hidden sm:inline max-w-[100px] truncate">
+                {user.displayName?.split(' ')[0] || 'Account'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenAuthModal('signin')}
+              data-testid="home-signin-btn"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-[12px] font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5 shrink-0" />
+              <span>Sign In</span>
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Authentic Adobe Creative Cloud 2-Pane Start Workspace */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* LEFT ADOBE CC RAIL */}
-        <aside
-          aria-label="Creative Suite Workspaces"
-          className="hidden md:flex w-[232px] shrink-0 bg-[var(--studio-panel)] border-r border-[var(--studio-border)] flex-col justify-between p-3 select-none overflow-y-auto studio-scroll"
-        >
-          <div className="space-y-4">
-            {/* Primary Adobe Actions */}
-            <div className="space-y-1.5">
-              <button
-                type="button"
-                data-testid="home-sidebar-new-video"
-                onClick={() => onLaunch({ section: 'video', videoSubMode: 'editor', aspectRatio: '16:9' })}
-                className="w-full py-2 px-3 rounded-[3px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>New Sequence</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenProjectManager}
-                className="w-full py-1.5 px-3 rounded-[3px] bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] text-xs font-medium flex items-center justify-center gap-2 transition-colors"
-              >
-                <FolderOpen className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" aria-hidden="true" />
-                <span>Open Project...</span>
-              </button>
-            </div>
-
-            {/* Studio Workspaces Quick Switcher */}
-            <div className="pt-3 border-t border-[var(--studio-border)] space-y-1">
-              <div className="px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
-                Workspaces
-              </div>
-              {(
-                [
-                  {
-                    id: 'video',
-                    iconKind: 'video',
-                    label: 'Video Editor',
-                    meta: 'NLE',
-                    onClick: () => onLaunch({ section: 'video', videoSubMode: 'editor' }),
-                  },
-                  {
-                    id: 'motion',
-                    iconKind: 'motion',
-                    label: 'Motion & Visualizer',
-                    meta: 'FX',
-                    onClick: () => onLaunch({ section: 'video', videoSubMode: 'visualizer' }),
-                  },
-                  {
-                    id: 'photo',
-                    iconKind: 'photo',
-                    label: 'Photo Darkroom',
-                    meta: 'RAW',
-                    onClick: () => onLaunch({ section: 'picture' }),
-                  },
-                  {
-                    id: 'audio',
-                    iconKind: 'audio',
-                    label: 'Audio Mastering',
-                    meta: 'DSP',
-                    onClick: () => onLaunch({ section: 'audio' }),
-                  },
-                  {
-                    id: 'export',
-                    iconKind: 'export',
-                    label: 'Export Studio',
-                    meta: 'ALL',
-                    onClick: () => onLaunch({ section: 'export' }),
-                  },
-                  {
-                    id: 'ai',
-                    iconKind: 'ai',
-                    label: 'AI Creative Lab',
-                    meta: 'GEN',
-                    onClick: () => onLaunch({ section: 'ai' }),
-                  },
-                ] satisfies Array<{
-                  id: string;
-                  iconKind: StudioModuleIconKind;
-                  label: string;
-                  meta: string;
-                  onClick: () => void;
-                }>
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={item.onClick}
-                  className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-[3px] text-left hover:bg-[var(--studio-hover)] transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <StudioModuleIcon kind={item.iconKind} size="sm" />
-                    <span className="text-xs font-medium text-[var(--studio-ink)] truncate">
-                      {item.label}
-                    </span>
-                  </span>
-                  <span className="text-[10px] font-mono text-[var(--studio-ink-muted)] shrink-0">
-                    {item.meta}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            {/* Quick Format Presets: Horizontal / Vertical / Square */}
-            <div className="pt-3 border-t border-[var(--studio-border)] space-y-1.5">
-              <div className="px-2 text-[10px] font-mono uppercase tracking-wider text-[var(--studio-ink-muted)]">
-                Quick Aspect Presets
-              </div>
-              <button
-                type="button"
-                data-testid="home-preset-horizontal"
-                onClick={() => onLaunch({ section: 'video', videoSubMode: 'editor', aspectRatio: '16:9' })}
-                className="w-full flex items-center justify-between px-2 py-1.5 rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <span className="w-4 h-2.5 rounded-[1px] border border-[var(--studio-accent-strong)] inline-block" />
-                  <span>Horizontal 16:9</span>
-                </span>
-                <span className="font-mono text-[10px] text-[var(--studio-ink-muted)]">4K UHD</span>
-              </button>
-              <button
-                type="button"
-                data-testid="home-preset-vertical"
-                onClick={() => onLaunch({ section: 'video', videoSubMode: 'editor', aspectRatio: '9:16' })}
-                className="w-full flex items-center justify-between px-2 py-1.5 rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <span className="w-2.5 h-4 rounded-[1px] border border-[var(--studio-accent-strong)] inline-block mx-0.5" />
-                  <span>Vertical 9:16</span>
-                </span>
-                <span className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Reels</span>
-              </button>
-              <button
-                type="button"
-                data-testid="home-preset-square"
-                onClick={() => onLaunch({ section: 'video', videoSubMode: 'visualizer', aspectRatio: '1:1' })}
-                className="w-full flex items-center justify-between px-2 py-1.5 rounded-[3px] bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-[1px] border border-[var(--studio-accent-strong)] inline-block mx-0.5" />
-                  <span>Square 1:1</span>
-                </span>
-                <span className="font-mono text-[10px] text-[var(--studio-ink-muted)]">Cover</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Left Footer Shortcuts */}
-          <div className="pt-3 border-t border-[var(--studio-border)] space-y-1 text-[11px] text-[var(--studio-ink-muted)]">
-            <button
-              type="button"
-              onClick={onToggleShortcuts}
-              className="w-full flex items-center justify-between px-2 py-1 rounded-[3px] hover:bg-[var(--studio-hover)] hover:text-[var(--studio-ink)] transition-colors"
+      {/* Scrollable Centered Start Hub Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto studio-scroll">
+        <div className="max-w-[1120px] mx-auto px-6 sm:px-10 py-8 sm:py-10 space-y-8">
+          {/* Sleek Non-Blocking Inline Update Strip (replaces hijacking startup popup) */}
+          {updateAvailable && (
+            <div
+              data-testid="home-inline-update-banner"
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-accent)]/35"
             >
-              <span className="inline-flex items-center gap-2">
-                <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Shortcuts</span>
-              </span>
-              <kbd className="font-mono text-[10px]">?</kbd>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenOverviewGuide}
-              className="w-full flex items-center gap-2 px-2 py-1 rounded-[3px] hover:bg-[var(--studio-hover)] hover:text-[var(--studio-ink)] transition-colors"
-            >
-              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Desktop Guide</span>
-            </button>
-          </div>
-        </aside>
-
-        {/* MAIN ADOBE START WORKSPACE CANVAS */}
-        <main className="flex-1 min-w-0 bg-[var(--studio-bg)] overflow-y-auto studio-scroll px-6 sm:px-8 py-6">
-          <div className="max-w-5xl mx-auto space-y-5">
-            {/* Compact Workspace Header */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[var(--studio-border)]">
-              <div className="space-y-1">
-                <p className="text-[11px] font-mono text-[var(--studio-ink-muted)]">
-                  TRGVC Creative Workstation · Multi-Track NLE · Optical VFX · Photo Darkroom · Unified Export
-                  {user?.displayName ? ` · ${user.displayName.split(' ')[0]}` : ''}
-                  {hasActiveAudio && activeTrackTitle ? ` · Track: ${activeTrackTitle}` : ''}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-[var(--studio-accent-strong)] shrink-0" />
+                <p className="text-[12.5px] text-[var(--studio-ink-secondary)] truncate">
+                  <strong className="font-semibold text-[var(--studio-ink)]">
+                    {latestUpdateVersion
+                      ? `TRGVC Studio v${latestUpdateVersion} is ready`
+                      : 'A new studio update is ready'}
+                  </strong>
+                  <span className="hidden sm:inline text-[var(--studio-ink-muted)]">
+                    {' '}— installs smoothly in place while keeping your projects and settings.
+                  </span>
                 </p>
-                <h1
-                  className="text-2xl sm:text-[26px] font-semibold tracking-tight text-[var(--studio-ink)] leading-tight"
-                  style={{ textWrap: 'balance' }}
-                >
-                  Choose a workspace to start editing.
-                </h1>
               </div>
+              <button
+                type="button"
+                onClick={onOpenUpdateCenter}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--studio-accent)]/15 hover:bg-[var(--studio-accent)]/25 text-[12px] font-semibold text-[var(--studio-accent-strong)] transition-colors shrink-0"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Review &amp; Update</span>
+              </button>
+            </div>
+          )}
+
+          {/* Hero Heading + Search & Theme Row */}
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
+            <div className="space-y-1.5">
+              <h1 className="font-display text-2xl sm:text-[30px] font-semibold tracking-tight text-[var(--studio-ink)] leading-tight">
+                What are you creating today?
+              </h1>
+              <p className="text-[13.5px] text-[var(--studio-ink-muted)] max-w-xl">
+                {hasActiveAudio && activeTrackTitle
+                  ? `Active session loaded: ${activeTrackTitle} — pick any studio below to continue.`
+                  : 'Choose a studio to edit video, craft beat-synced visualizers, master audio, design cover art, or generate with AI.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {onOpenCommandPalette && (
+                <button
+                  type="button"
+                  onClick={onOpenCommandPalette}
+                  data-testid="home-command-search-btn"
+                  className="h-9 px-3.5 rounded-lg bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] inline-flex items-center gap-3 text-[12.5px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>Quick Search...</span>
+                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--studio-bg)] border border-[var(--studio-border)]">
+                    Ctrl+K
+                  </kbd>
+                </button>
+              )}
 
               {onSelectSurfaceTheme && (
                 <div
-                  aria-label="Studio surface theme selector"
-                  className="flex items-center gap-1.5 self-start sm:self-end shrink-0"
+                  className="h-9 px-2.5 rounded-lg bg-[var(--studio-panel)] border border-[var(--studio-border)] inline-flex items-center gap-1.5"
+                  aria-label="Workspace color themes"
                 >
-                  {STUDIO_SURFACE_THEMES.map((theme) => {
-                    const active = activeSurfaceTheme === theme.id;
+                  {STUDIO_SURFACE_THEMES.slice(0, 6).map((theme) => {
+                    const isSelected = activeSurfaceTheme === theme.id;
                     return (
                       <button
                         key={theme.id}
                         type="button"
-                        data-testid={`home-theme-swatch-${theme.id}`}
                         onClick={() => onSelectSurfaceTheme(theme.id)}
-                        title={`${theme.name} — ${theme.tagline}`}
-                        aria-label={`Switch to ${theme.name} theme`}
-                        aria-pressed={active}
-                        className={`w-5 h-5 rounded-[3px] border flex items-center justify-center transition-all ${
-                          active
-                            ? 'border-[var(--studio-accent-strong)] ring-2 ring-[var(--studio-accent)]/35'
-                            : 'border-[var(--studio-border-strong)] opacity-75 hover:opacity-100'
+                        title={`Theme: ${theme.name}`}
+                        aria-label={`Select ${theme.name} theme`}
+                        className={`w-4 h-4 rounded-full transition-transform ${
+                          isSelected
+                            ? 'ring-2 ring-[var(--studio-ink)] ring-offset-2 ring-offset-[var(--studio-panel)] scale-105'
+                            : 'opacity-70 hover:opacity-100 hover:scale-110'
                         }`}
-                        style={{ backgroundColor: theme.previewSwatches[0] }}
-                      >
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: theme.previewSwatches[2] }}
-                          aria-hidden="true"
-                        />
-                      </button>
+                        style={{ backgroundColor: theme.previewSwatches[2] }}
+                      />
                     );
                   })}
                 </div>
               )}
             </div>
+          </div>
 
-            {/* Clean Quick Start Workflows Strip */}
-            <div
-              data-testid="home-quick-workflows"
-              className="grid grid-cols-2 lg:grid-cols-5 gap-2"
-            >
-              {START_HUB_QUICK_WORKFLOWS.map((wf) => (
-                <button
-                  key={wf.id}
-                  type="button"
-                  data-testid={`home-workflow-${wf.id}`}
-                  onClick={() => onLaunch(wf.target)}
-                  className="group flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 text-left transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="text-[11.5px] font-semibold text-[var(--studio-ink)] truncate">
-                      {wf.label}
-                    </div>
-                    <div className="text-[10px] font-mono text-[var(--studio-ink-muted)] truncate">
-                      {wf.meta}
-                    </div>
+          {/* 6 First-Class Studio Cards (Clean 3×2 Grid) */}
+          <section aria-label="Creative studios">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {studios.map((studio) => {
+                const Icon = studio.icon;
+                return (
+                  <div
+                    key={studio.id}
+                    className="group relative rounded-xl bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] hover:bg-[var(--studio-elevated)]/65 transition-all flex flex-col justify-between p-5"
+                  >
+                    <button
+                      type="button"
+                      data-testid={studio.testId}
+                      onClick={() => onLaunch(studio.target)}
+                      className="text-left focus-visible:outline-none after:absolute after:inset-0 after:rounded-xl"
+                    >
+                      <div className="flex items-start justify-between gap-3 mb-4">
+                        <div
+                          className="w-10 h-10 rounded-lg flex items-center justify-center border border-white/10"
+                          style={{
+                            backgroundColor: `${studio.accentColor}1a`,
+                            color: studio.accentColor,
+                          }}
+                        >
+                          <Icon className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <ArrowRight
+                          className="w-4 h-4 text-[var(--studio-ink-muted)] opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:text-[var(--studio-ink)] transition-all"
+                          aria-hidden="true"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-baseline gap-2">
+                          <h2 className="font-display text-[16px] font-semibold tracking-tight text-[var(--studio-ink)]">
+                            {studio.title}
+                          </h2>
+                          <span className="text-[11px] font-medium text-[var(--studio-ink-muted)]">
+                            {studio.subtitle}
+                          </span>
+                        </div>
+                        <p className="text-[12.5px] leading-relaxed text-[var(--studio-ink-secondary)]/85">
+                          {studio.description}
+                        </p>
+                      </div>
+                    </button>
+
+                    {studio.secondaryLink && (
+                      <div className="relative z-10 mt-3">
+                        <button
+                          type="button"
+                          data-testid={studio.secondaryLink.testId}
+                          onClick={studio.secondaryLink.onClick}
+                          className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--studio-accent-strong)] hover:underline"
+                        >
+                          <Disc3 className="w-3.5 h-3.5" />
+                          <span>{studio.secondaryLink.label}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <ArrowRight
-                    className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] group-hover:text-[var(--studio-accent-strong)] shrink-0 transition-colors"
-                    aria-hidden="true"
-                  />
-                </button>
-              ))}
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Quick Start Sequence Presets (4 Clean Horizontal Tiles) */}
+          <section aria-label="Quick start formats" className="space-y-3">
+            <h2 className="text-[12px] font-semibold uppercase tracking-wider text-[var(--studio-ink-muted)]">
+              Quick Start Formats
+            </h2>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {quickTemplates.map((tpl) => {
+                const Icon = tpl.icon;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={tpl.onClick}
+                    className="flex items-center gap-3 px-4 py-3 rounded-xl bg-[var(--studio-panel)]/70 hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] text-left transition-colors"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] flex items-center justify-center text-[var(--studio-accent-strong)] shrink-0">
+                      <Icon className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-semibold text-[var(--studio-ink)] truncate">
+                        {tpl.title}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--studio-ink-muted)] truncate">
+                        {tpl.meta}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Minimal Unboxed Footer Utility Row */}
+          <footer className="pt-4 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-4 text-[12px] text-[var(--studio-ink-muted)]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <button
                 type="button"
-                data-testid="home-workflow-album-creator"
-                onClick={() => onLaunch({ section: 'audio', initialMenu: 'album' })}
-                className="group flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] bg-[var(--studio-panel)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 text-left transition-colors"
+                onClick={onOpenHardwareOptimizer}
+                className="hover:text-[var(--studio-ink)] transition-colors"
               >
-                <div className="min-w-0">
-                  <div className="text-[11.5px] font-semibold text-[var(--studio-ink)] truncate">
-                    Create Clean Album
-                  </div>
-                  <div className="text-[10px] font-mono text-[var(--studio-ink-muted)] truncate">
-                    Scrub AI Tags · ZIP
-                  </div>
-                </div>
-                <ArrowRight
-                  className="w-3.5 h-3.5 text-[var(--studio-ink-muted)] group-hover:text-[var(--studio-accent-strong)] shrink-0 transition-colors"
-                  aria-hidden="true"
-                />
+                Hardware Optimizer
               </button>
-            </div>
-
-            {/* 5 Docked TRGVC Studio Workspace Tiles */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {/* 1. VIDEO STUDIO */}
-              <article
-                data-testid="home-card-video"
-                className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden"
+              <button
+                type="button"
+                onClick={onOpenProductionNotes}
+                className="hover:text-[var(--studio-ink)] transition-colors"
               >
-                <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <StudioModuleIcon kind="video" size="md" />
-                    <h2 className="text-xs font-semibold text-[var(--studio-ink)]">Video Editor</h2>
-                  </div>
-                  <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+2</span>
-                </div>
-                <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
-                  <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Multi-track NLE with Smart Cut, Speed Ramp curves, Warp Stabilizer, RGB Curves &amp; Color Wheels, Essential Sound, Cinema Frame Guides, and 2,200+ tools.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
-                    <button
-                      type="button"
-                      data-testid="home-launch-video-editor"
-                      onClick={() => onLaunch({ section: 'video', videoSubMode: 'editor' })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white transition-colors whitespace-nowrap"
-                    >
-                      <span>Open Video Editor</span>
-                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="home-launch-video-visualizer"
-                      onClick={() => onLaunch({ section: 'video', videoSubMode: 'visualizer' })}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-                    >
-                      <StudioModuleIcon kind="motion" size="xs" variant="glyph" />
-                      <span>Song &amp; Visualizer</span>
-                    </button>
-                  </div>
-                </div>
-              </article>
-
-              {/* 2. PHOTO STUDIO */}
-              <article
-                data-testid="home-card-photo"
-                className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden"
+                Release Checklist
+              </button>
+              <button
+                type="button"
+                onClick={onOpenStudioTools}
+                className="hover:text-[var(--studio-ink)] transition-colors"
               >
-                <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <StudioModuleIcon kind="photo" size="md" />
-                    <h2 className="text-xs font-semibold text-[var(--studio-ink)]">Photo Studio</h2>
-                  </div>
-                  <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+3</span>
-                </div>
-                <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
-                  <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Darkroom engine with 1-Click Auto Tone, 8 Split-Tone Color Harmonies, Smart Look Recipes, 8-Band HSL, RGB curves, 1-click delivery sizes, and 4K AI Upscale.
-                  </p>
-                  <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
-                    <button
-                      type="button"
-                      data-testid="home-launch-photo"
-                      onClick={() => onLaunch({ section: 'picture' })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-                    >
-                      <StudioModuleIcon kind="photo" size="xs" variant="glyph" />
-                      <span>Open Photo Studio</span>
-                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              </article>
-
-              {/* 3. UNIFIED EXPORT STUDIO */}
-              <article
-                data-testid="home-card-export"
-                className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden"
+                Metronome &amp; Loudness
+              </button>
+              <button
+                type="button"
+                onClick={onToggleShortcuts}
+                className="hover:text-[var(--studio-ink)] transition-colors"
               >
-                <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <StudioModuleIcon kind="export" size="md" />
-                    <h2 className="text-xs font-semibold text-[var(--studio-ink)]">Unified Export Studio</h2>
-                  </div>
-                  <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+5</span>
-                </div>
-                <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
-                  <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    One destination for Video, Visualizer, Audio Master, and Still exports with Live Delivery Spec Compliance, GPU encoding, Batch Queue, and live ETA.
-                  </p>
-                  <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
-                    <button
-                      type="button"
-                      data-testid="home-launch-export"
-                      onClick={() => onLaunch({ section: 'export' })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-                    >
-                      <StudioModuleIcon kind="export" size="xs" variant="glyph" />
-                      <span>Open Export Studio</span>
-                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              </article>
-
-              {/* 4. AUDIO STUDIO */}
-              <article
-                data-testid="home-card-audio"
-                className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden"
+                Shortcuts
+              </button>
+              <button
+                type="button"
+                onClick={onOpenOverviewGuide}
+                className="hover:text-[var(--studio-ink)] transition-colors"
               >
-                <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <StudioModuleIcon kind="audio" size="md" />
-                    <h2 className="text-xs font-semibold text-[var(--studio-ink)]">Audio Studio</h2>
-                  </div>
-                  <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+1</span>
-                </div>
-                <div className="p-3.5 space-y-3 flex-1 flex flex-col justify-between">
-                  <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Full Album Creator with deep AI-metadata scrubbing, Batch Title Tools, 8 Genre Mastering Chains, Live Headroom Advisor, A/B dry bypass, and synced lyrics.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--studio-border)]">
-                    <button
-                      type="button"
-                      data-testid="home-launch-audio"
-                      onClick={() => onLaunch({ section: 'audio', initialMenu: 'mastering' })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-                    >
-                      <StudioModuleIcon kind="audio" size="xs" variant="glyph" />
-                      <span>Open Audio Studio</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="home-launch-album-creator"
-                      onClick={() => onLaunch({ section: 'audio', initialMenu: 'album' })}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium text-[var(--studio-accent-strong)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)] transition-colors whitespace-nowrap"
-                    >
-                      <Disc3 className="w-3 h-3" aria-hidden="true" />
-                      <span>Album Creator</span>
-                    </button>
-                  </div>
-                </div>
-              </article>
-
-              {/* 5. AI CREATIVE LAB */}
-              <article
-                data-testid="home-card-ai"
-                className="rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] hover:border-[var(--studio-accent)]/70 flex flex-col justify-between transition-colors overflow-hidden md:col-span-2 lg:col-span-2"
-              >
-                <div className="px-3.5 py-2 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <StudioModuleIcon kind="ai" size="md" />
-                    <h2 className="text-xs font-semibold text-[var(--studio-ink)]">AI Creative Lab &amp; Production Utilities</h2>
-                  </div>
-                  <span className="text-[10px] font-mono text-[var(--studio-ink-muted)]">Alt+4</span>
-                </div>
-                <div className="p-3.5 flex flex-col justify-between gap-3 flex-1">
-                  <p className="text-[12px] text-[var(--studio-ink-secondary)] leading-relaxed">
-                    Compose tracks, generate 4K cover art, synthesize video clips with 1-click Studio Style Enhancers, transcribe lyrics, and build release kits.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--studio-border)]">
-                    <button
-                      type="button"
-                      data-testid="home-launch-ai"
-                      onClick={() => onLaunch({ section: 'ai' })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[3px] text-[11px] font-semibold bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-                    >
-                      <StudioModuleIcon kind="ai" size="xs" variant="glyph" />
-                      <span>Open AI Lab</span>
-                      <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="home-quick-checklist-btn"
-                      onClick={onOpenProductionNotes}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-                    >
-                      <ClipboardCheck className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                      <span>Checklist ({checklistCompletedCount}/{checklistTotalCount})</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="home-quick-metronome-btn"
-                      onClick={onOpenStudioTools}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-                    >
-                      <Radio className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                      <span>{Math.round(projectBpm)} BPM</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="home-quick-account-btn"
-                      onClick={() => onOpenAuthModal(user ? 'signin' : 'register')}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[3px] text-[11px] font-medium bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-                    >
-                      {user ? (
-                        <Cloud className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                      ) : (
-                        <ShieldCheck className="w-3 h-3 text-[var(--studio-accent-strong)]" aria-hidden="true" />
-                      )}
-                      <span>
-                        {user ? `${cloudProjects.length} Cloud Projects` : 'Cloud Account'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </article>
-            </div>
-
-            {/* Compact Status Footer Row */}
-            <div className="pt-2 border-t border-[var(--studio-border)] flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--studio-ink-muted)]">
-              <div className="flex items-center gap-4">
-                <span className="font-mono tabular-nums">
-                  {OMNI_1000_FEATURES.length.toLocaleString()} Studio Tools Ready
-                </span>
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  onClick={() => onOpenHardwareOptimizer()}
-                  className="hover:text-[var(--studio-ink)] transition-colors"
-                >
-                  GPU Hardware Optimizer
-                </button>
-              </div>
+                Studio Guide
+              </button>
               <button
                 type="button"
                 onClick={onOpenUpdateCenter}
-                className="font-mono hover:text-[var(--studio-ink)] transition-colors"
+                className="hover:text-[var(--studio-ink)] transition-colors"
               >
-                TRGVC Studio v{appVersion}
+                Changelog
               </button>
             </div>
-          </div>
-        </main>
+
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono">
+              {user ? (
+                <>
+                  <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Cloud Sync Active</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
+                  <span>Local Private Workspace</span>
+                </>
+              )}
+            </div>
+          </footer>
+        </div>
       </div>
     </div>
   );

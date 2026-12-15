@@ -76,7 +76,7 @@ const WORKSPACE_SECTIONS: ReadonlyArray<{
   { id: 'audio', label: 'Audio', testId: 'video-editor-audio-tab' },
   { id: 'titles', label: 'Graphics', testId: 'video-editor-titles-tab' },
   { id: 'captions', label: 'Captions', testId: 'video-editor-captions-tab' },
-  { id: 'tools', label: 'Tools (2.2K)', testId: 'video-editor-tools-tab' },
+  { id: 'tools', label: 'Tools', testId: 'video-editor-tools-tab' },
 ];
 
 export function VideoEditorHeader({
@@ -110,16 +110,16 @@ export function VideoEditorHeader({
   const [showShortcutsPopover, setShowShortcutsPopover] = useState(false);
 
   return (
-    <header className="relative h-10 px-3 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2 shrink-0">
+    <header className="relative h-11 px-3.5 border-b border-[var(--studio-border)] bg-[var(--studio-panel-header)] flex items-center justify-between gap-2.5 shrink-0">
       {/* Left: Video Sequence Title + Sequence Settings Trigger */}
       <div className="flex items-center gap-2 min-w-0">
-        <StudioModuleIcon kind="video" size="sm" />
+        {!isDocked && <StudioModuleIcon kind="video" size="sm" />}
         <span className="sr-only">
           <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />
         </span>
         <h2
           id="video-editor-modal-title"
-          className="text-xs font-semibold text-[var(--studio-ink)] truncate leading-none"
+          className="text-[12px] font-semibold text-[var(--studio-ink)] truncate leading-none max-w-[140px]"
         >
           {studioTrackTitle || 'Sequence 01'}
         </h2>
@@ -129,10 +129,10 @@ export function VideoEditorHeader({
           aria-expanded={showSeqPopover}
           onClick={() => setShowSeqPopover((v) => !v)}
           title="Sequence Settings & Workspace Layout Presets"
-          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[3px] border text-[10px] font-mono tabular-nums whitespace-nowrap ${
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10.5px] font-mono tabular-nums whitespace-nowrap transition-colors ${
             showSeqPopover
-              ? 'bg-[#2680eb] border-[#2680eb] text-white'
-              : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-white'
+              ? 'bg-[var(--studio-accent)] border-[var(--studio-accent)] text-white'
+              : 'bg-[var(--studio-bg)] border-[var(--studio-border)] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
           }`}
         >
           <Settings2 className="w-3 h-3" aria-hidden="true" />
@@ -144,7 +144,7 @@ export function VideoEditorHeader({
       <nav
         aria-label="Video editor menu sections"
         data-testid="video-editor-section-menu"
-        className="flex items-center gap-0.5 p-0.5 rounded-[3px] bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-x-auto"
+        className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--studio-bg)] border border-[var(--studio-border)] overflow-x-auto"
       >
         {WORKSPACE_SECTIONS.map((ws) => {
           const isActive = activeTab === ws.id;
@@ -155,10 +155,10 @@ export function VideoEditorHeader({
               data-testid={ws.testId}
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelectTab(ws.id)}
-              className={`px-2 py-1 rounded-[2px] text-[11px] font-medium whitespace-nowrap shrink-0 ${
+              className={`px-2.5 py-1 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                 isActive
-                  ? 'bg-[var(--studio-accent)] text-white font-semibold'
-                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] hover:bg-[var(--studio-hover)]/60'
+                  ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] font-semibold shadow-sm'
+                  : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
               }`}
             >
               {ws.label}
@@ -302,10 +302,14 @@ export function VideoEditorHeader({
           type="button"
           data-testid="video-editor-open-export-studio-btn"
           onClick={onOpenExportStudio}
-          className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold rounded-[4px] bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white whitespace-nowrap"
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+            isDocked
+              ? 'bg-[var(--studio-accent)]/15 hover:bg-[var(--studio-accent)]/25 border border-[var(--studio-accent)]/45 text-[var(--studio-accent-strong)]'
+              : 'bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white'
+          }`}
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Export Video</span>
+          <span>Render Video</span>
         </button>
 
         {!isDocked && (

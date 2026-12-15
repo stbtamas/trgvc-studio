@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Clapperboard, Download, FileText, Loader2, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { AudioMasteringWorkspace } from './components/AudioMasteringWorkspace';
 import { createDemoStudioAudioWavBytes } from './utils/studioCrossSuitePro';
@@ -39,7 +38,6 @@ import { useAudioPlayback } from './hooks/useAudioPlayback';
 import { PALETTE_PRESETS, VISUALIZER_TEMPLATES } from './constants/presets';
 import { useFirebase, type CloudStudioProject } from './contexts/FirebaseContext';
 import { transcriptTextToLyricCues } from './utils/aiStudioHelpers';
-import { formatReleaseNotesLines } from './utils/appVersion';
 import { getTrgvcDesktopBridge } from './utils/desktopBridge';
 import { prepareSafeExportGpuMemory } from './utils/safeExportGc';
 import {
@@ -443,8 +441,6 @@ export default function App() {
     setIsApiKeySettingsOpen,
     isUpdateCenterOpen,
     setIsUpdateCenterOpen,
-    isUpdateBannerDismissed,
-    setIsUpdateBannerDismissed,
     isShortcutsOpen,
     setIsShortcutsOpen,
     isCommandPaletteOpen,
@@ -652,18 +648,6 @@ export default function App() {
   const globalAudioUploadRef = useRef<HTMLInputElement | null>(null);
   const globalBgUploadRef = useRef<HTMLInputElement | null>(null);
   const autoUpdate = useAppAutoUpdate();
-
-  // Re-open notification banner whenever a brand-new GitHub version is detected
-  useEffect(() => {
-    if (autoUpdate.serverUpdate.updateAvailable || autoUpdate.swUpdateReady) {
-      setIsUpdateBannerDismissed(false);
-    }
-  }, [
-    autoUpdate.serverUpdate.latestVersion,
-    autoUpdate.serverUpdate.updateAvailable,
-    autoUpdate.swUpdateReady,
-    setIsUpdateBannerDismissed,
-  ]);
 
   // Listen for native Electron desktop menu shortcuts (Help -> Check for GitHub Updates / API Key)
   useEffect(() => {
@@ -4572,6 +4556,7 @@ export default function App() {
             onOpenProductionNotes={() => setIsProductionNotesOpen(true)}
             onOpenStudioTools={() => setIsStudioToolsOpen(true)}
             onOpenHardwareOptimizer={() => setIsHardwareOptimizerOpen(true)}
+            onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
             checklistCompletedCount={checklistProgress.completed}
             checklistTotalCount={checklistProgress.total}
             projectBpm={config.bpmOverride ?? estimatedBpm ?? 120}
@@ -4833,14 +4818,15 @@ export default function App() {
         <main
           className={`${
             showHomeLauncher ? 'hidden' : 'flex'
-          } flex-1 flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)] gap-[2px] p-[2px]`}
+          } flex-1 flex-col md:flex-row min-h-0 overflow-hidden bg-[var(--studio-frame)]`}
         >
-          {/* Far-Left Docked Vertical Tool Rail */}
+          {/* Primary Left-Docked Labeled Studio Navigation Rail */}
           <StudioToolRail
             activeSection={activeSection}
             videoSubMode={videoSubMode}
             onReturnHome={() => setShowHomeLauncher(true)}
             onSelectSection={handleSelectStudioSection}
+            onSelectVideoSubMode={setVideoSubMode}
             showInspector={showInspector}
             showLyricsPanel={showLyricsPanel}
             showBeatGuide={showBeatGuide}
@@ -4958,69 +4944,12 @@ export default function App() {
             </div>
           )}
 
-          {/* 2. UNIFIED VIDEO STUDIO (Sub-mode Switcher: Multi-Track Video Editor | Song & Visualizer) */}
+          {/* 2. VIDEO EDITOR & SONG VISUALIZER WORKSPACES (First-class items in Left Studio Rail) */}
           <div
             className={`${
               !showHomeLauncher && activeSection === 'video' ? 'flex' : 'hidden'
-            } flex-1 min-w-0 min-h-0 flex-col gap-[2px]`}
+            } flex-1 min-w-0 min-h-0 flex-col`}
           >
-            {/* Clean Video Sub-Mode Switcher Strip */}
-            <div
-              data-testid="video-studio-submode-bar"
-              className="h-9 px-3 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] flex items-center justify-between gap-3 shrink-0 select-none"
-            >
-              <div className="inline-flex items-center gap-1 rounded-[5px] bg-[var(--studio-bg)] border border-[var(--studio-border)] p-0.5">
-                <button
-                  type="button"
-                  data-testid="video-submode-editor-btn"
-                  aria-pressed={videoSubMode === 'editor'}
-                  onClick={() => setVideoSubMode('editor')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
-                    videoSubMode === 'editor'
-                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] shadow-sm'
-                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                  }`}
-                >
-                  <Clapperboard
-                    className={`w-3.5 h-3.5 ${
-                      videoSubMode === 'editor'
-                        ? 'text-[var(--studio-accent-strong)]'
-                        : 'text-[var(--studio-ink-muted)]'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span>Video Editor</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="video-submode-visualizer-btn"
-                  aria-pressed={videoSubMode === 'visualizer'}
-                  onClick={() => setVideoSubMode('visualizer')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
-                    videoSubMode === 'visualizer'
-                      ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] shadow-sm'
-                      : 'text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)]'
-                  }`}
-                >
-                  <Sparkles
-                    className={`w-3.5 h-3.5 ${
-                      videoSubMode === 'visualizer'
-                        ? 'text-[var(--studio-accent-strong)]'
-                        : 'text-[var(--studio-ink-muted)]'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span>Song &amp; Visualizer</span>
-                </button>
-              </div>
-
-              <span className="hidden sm:inline text-[11px] text-[var(--studio-ink-muted)] truncate">
-                {videoSubMode === 'editor'
-                  ? 'Multi-Track Timeline · Chroma Key · Motion Keyframes · Scopes · Audio Mix'
-                  : 'Beat-Reactive Music Video Stage · Synced Lyrics · Camera & Lighting FX'}
-              </span>
-            </div>
-
             {/* 2A. Multi-Track Video Editor NLE (kept mounted once opened so timeline edits persist across tab switches) */}
             {(hasMountedVideoEditor || isVideoEditorVisible) && (
               <div
@@ -5429,7 +5358,9 @@ export default function App() {
         {!showHomeLauncher && (
         <DesktopStatusBar
           activeSection={activeSection}
+          videoSubMode={videoSubMode}
           onSelectSection={handleSelectStudioSection}
+          onSelectVideoSubMode={setVideoSubMode}
           projectName={activeProjectName || config.trackTitle || fileName || 'Untitled Sequence'}
           resolutionLabel={(() => {
             const dims = getResolutionDimensions(config.aspectRatio, config.exportResolution);
@@ -5855,186 +5786,6 @@ export default function App() {
             canRedo: history.future.length > 0,
           }}
         />
-
-        {!isUpdateBannerDismissed &&
-          !isUpdateCenterOpen &&
-          (autoUpdate.swUpdateReady || autoUpdate.serverUpdate.updateAvailable) && (() => {
-            const isGithubUpdate = autoUpdate.serverUpdate.updateAvailable;
-            const isInstalling =
-              autoUpdate.installProgress.status === 'downloading' ||
-              autoUpdate.installProgress.status === 'installing';
-            const notesLines = formatReleaseNotesLines(autoUpdate.serverUpdate.notes, 6);
-            const assetBytes = autoUpdate.serverUpdate.assetSizeBytes;
-            const sizeLabel =
-              assetBytes && assetBytes > 0
-                ? `${(assetBytes / (1024 * 1024)).toFixed(1)} MB`
-                : null;
-
-            return (
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="app-update-prompt-title"
-                data-testid="app-update-prompt"
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-              >
-                <div className="w-full max-w-lg rounded-xl bg-[#10131b] border border-[#00d8ff]/45 shadow-2xl overflow-hidden text-[#f5f5f8]">
-                  {/* Prompt Header */}
-                  <div className="flex items-center justify-between gap-3 px-5 py-3.5 bg-[#141824] border-b border-[rgba(234,241,255,0.09)]">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-[#00d8ff]/15 border border-[#00d8ff]/35 flex items-center justify-center shrink-0">
-                        <Download className="w-4 h-4 text-[#00d8ff]" aria-hidden="true" />
-                      </div>
-                      <div className="min-w-0">
-                        <h2
-                          id="app-update-prompt-title"
-                          className="text-sm font-semibold text-[#f5f5f8] truncate"
-                        >
-                          {isGithubUpdate
-                            ? `New Update Available — v${autoUpdate.serverUpdate.latestVersion}`
-                            : 'New TRGVC Studio Update Ready'}
-                        </h2>
-                        <p className="text-[11px] font-mono text-[#98a1b5] truncate">
-                          v{autoUpdate.appVersion}
-                          {isGithubUpdate ? ` → v${autoUpdate.serverUpdate.latestVersion}` : ''}
-                          {sizeLabel ? ` · ${sizeLabel}` : ''}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      aria-label="Close update prompt"
-                      onClick={() => setIsUpdateBannerDismissed(true)}
-                      className="p-1.5 rounded-md text-[#98a1b5] hover:text-[#f5f5f8] hover:bg-white/5 transition-colors"
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  {/* Prompt Body + Changelog */}
-                  <div className="p-5 space-y-4">
-                    <div className="space-y-2">
-                      <p className="text-xs text-[#cbd3e3] leading-relaxed">
-                        A newer version of TRGVC Studio is ready. Update seamlessly in place and restart automatically.
-                      </p>
-                      <div
-                        data-testid="in-place-update-badge"
-                        className="flex items-start gap-2 px-3 py-2 rounded-md bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-emerald-200 leading-snug"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-                        <span>
-                          <strong>No reinstall needed:</strong> updates silently in place while keeping your signed-in profile, settings, and desktop/taskbar icon intact.
-                        </span>
-                      </div>
-                    </div>
-
-                    <div
-                      data-testid="app-update-prompt-changelog"
-                      className="p-3.5 rounded-lg bg-[#090c13] border border-[rgba(234,241,255,0.1)] space-y-2"
-                    >
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#e4e9f5]">
-                        <FileText className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                        <span>
-                          What&apos;s New in v
-                          {isGithubUpdate
-                            ? autoUpdate.serverUpdate.latestVersion
-                            : autoUpdate.appVersion}
-                        </span>
-                      </div>
-                      {notesLines.length > 0 ? (
-                        <ul className="space-y-1.5 text-[11.5px] text-[#cbd3e3] leading-relaxed list-disc pl-4 max-h-44 overflow-y-auto studio-scroll">
-                          {notesLines.map((line, idx) => (
-                            <li key={idx}>{line}</li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p className="text-[11.5px] text-[#a7b0c4] leading-relaxed">
-                          Includes the latest performance improvements, bug fixes, and new creative studio tools.
-                        </p>
-                      )}
-                    </div>
-
-                    {autoUpdate.installProgress.status !== 'idle' && (
-                      <div
-                        data-testid="app-update-prompt-progress"
-                        className="p-3 rounded-md bg-[#090c13] border border-[#00d8ff]/35 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#d9e4f5]">
-                          <span>{autoUpdate.installProgress.message}</span>
-                          {autoUpdate.installProgress.status !== 'error' && (
-                            <span className="font-mono tabular-nums">
-                              {autoUpdate.installProgress.percent}%
-                            </span>
-                          )}
-                        </div>
-                        {autoUpdate.installProgress.status !== 'error' && (
-                          <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-[#00d8ff] transition-all duration-300"
-                              style={{
-                                width: `${Math.max(6, Math.min(100, autoUpdate.installProgress.percent))}%`,
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Action Buttons */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        data-testid="app-update-details-btn"
-                        onClick={() => setIsUpdateCenterOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-[#d7dfef] transition-colors"
-                      >
-                        <FileText className="w-3.5 h-3.5 text-[#00d8ff]" aria-hidden="true" />
-                        <span>Full Changelog</span>
-                      </button>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          data-testid="app-update-dismiss-btn"
-                          onClick={() => setIsUpdateBannerDismissed(true)}
-                          className="px-3.5 py-2 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-[#cbd3e3] transition-colors"
-                        >
-                          Later
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="app-update-now-btn"
-                          disabled={isInstalling}
-                          onClick={() => {
-                            if (autoUpdate.swUpdateReady && !isGithubUpdate) {
-                              void autoUpdate.applySwUpdate();
-                            } else {
-                              void autoUpdate.installUpdate();
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#00d8ff] hover:bg-[#7ae8ff] disabled:opacity-60 text-xs font-bold text-[#07141d] transition-colors"
-                        >
-                          {isInstalling ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                          <span>
-                            {isInstalling
-                              ? `Updating ${autoUpdate.installProgress.percent}%`
-                              : autoUpdate.swUpdateReady && !isGithubUpdate
-                                ? 'Reload Now'
-                                : 'Update & Restart'}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
 
         <BatchExportFloatingIndicator
           controller={batchExport}
