@@ -49,3 +49,110 @@ export function shouldIncludeInWindowsInstallerKit(relativePosixPath: string): b
 
   return true;
 }
+
+function escapePsSingleQuoted(raw: string): string {
+  return String(raw || '')
+    .replace(/[\r\n\x00]/g, '')
+    .replace(/'/g, "''");
+}
+
+export function sanitizeWindowsUpdaterInstallDir(installDir: string): string {
+  const cleaned = String(installDir || '').trim().replace(/[\\/]+$/, '');
+  if (!cleaned) return '';
+  if (/[\x00-\x1f\x7f"`$]/.test(cleaned)) return '';
+  if (!/^[a-zA-Z]:[\\/]/.test(cleaned)) return '';
+  return cleaned;
+}
+
+export interface WindowsUpdaterWatchdogOptions {
+  installerPath: string;
+  installDir?: string;
+  serverPid?: number;
+  requireElevation?: boolean;
+  logPath?: string;
+}
+
+/**
+ * Generates a PowerShell 5.1-compatible watchdog script that passes NSIS `/D=<installDir>`
+ * verbatim without double-quoting (required by NSIS when paths contain spaces), falls back
+ * to the interactive installer on non-zero exit, and ensures `TRGVC Studio.exe` relaunches.
+ */
+export function buildWindowsUpdaterWatchdogPs1(options: WindowsUpdaterWatchdogOptions): string {
+  const installerPath = String(options.installerPath || '').trim();
+  if (!installerPath || /[\x00-\x1f\x7f]/.test(installerPath) || !/^[a-zA-Z]:[\\/]/.test(installerPath)) {
+    throw new Error('Invalid Windows installer path for updater script.');
+  }
+  const installDir = sanitizeWindowsUpdaterInstallDir(options.installDir || '');
+  const logPath =
+    typeof options.logPath === 'string' && !/[\x00-\x1f\x7f]/.test(options.logPath)
+      ? options.logPath.trim()
+      : '';
+  const serverPid =
+    Number.isInteger(options.serverPid) && (options.serverPid as number) > 0 && (options.serverPid as number) < 2147483647
+      ? (options.serverPid as number)
+      : 0;
+  const requireElevation = Boolean(options.requireElevation);
+
+  const psInstaller = escapePsSingleQuoted(installerPath);
+  const psInstallDir = escapePsSingleQuoted(installDir);
+  const psLogPath = escapePsSingleQuoted(logPath);
+
+  return [
+    "$ErrorActionPreference = 'Continue'",
+    `$installerPath = '${psInstaller}'`,
+    `$installDir = '${psInstallDir}'`,
+    `$logPath = '${psLogPath}'`,
+    `$serverPid = ${serverPid}`,
+    `$requireElevation = $${requireElevation ? 'true' : 'false'}`,
+    'try {',
+    '  if ($serverPid -gt 0) {',
+    '    Start-Sleep -Milliseconds 700',
+    '  }',
+    "  $nsisArgs = '/S --updated --force-run'",
+    '  if ($installDir) {',
+    "    $nsisArgs = '/S --updated --force-run /D=' + $installDir",
+    '  }',
+    '  $exitCode = -1',
+    '  $userCancelled = $false',
+    '  try {',
+    '    if ($requireElevation) {',
+    '      $p = Start-Process -FilePath $installerPath -ArgumentList $nsisArgs -Verb RunAs -Wait -PassThru',
+    '    } else {',
+    '      $p = Start-Process -FilePath $installerPath -ArgumentList $nsisArgs -Wait -PassThru',
+    '    }',
+    '    if ($null -ne $p) { $exitCode = [int]$p.ExitCode }',
+    '  } catch {',
+    "    if ($_.Exception.Message -match 'cancel|1223') { $userCancelled = $true }",
+    '    $exitCode = -1',
+    '  }',
+    '  if ($logPath) {',
+    '    try {',
+    '      $dir = Split-Path -Path $logPath -Parent',
+    '      if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }',
+    '      Add-Content -LiteralPath $logPath -Value ("[" + [DateTime]::UtcNow.ToString("o") + "] Server-triggered NSIS exitCode=" + $exitCode) -Encoding UTF8',
+    '    } catch {}',
+    '  }',
+    '  if ($exitCode -ne 0) {',
+    '    if (-not $userCancelled) {',
+    '      try { Start-Process -FilePath $installerPath } catch {}',
+    '    }',
+    '    exit 0',
+    '  }',
+    '  Start-Sleep -Milliseconds 2500',
+    "  $running = Get-Process -Name 'TRGVC Studio' -ErrorAction SilentlyContinue",
+    '  if ($null -eq $running -and $installDir) {',
+    "    $appExePath = Join-Path $installDir 'TRGVC Studio.exe'",
+    '    if (Test-Path -LiteralPath $appExePath) {',
+    '      try { Start-Process -FilePath $appExePath -WorkingDirectory $installDir } catch {}',
+    '    }',
+    '  }',
+    '} finally {',
+    '  try {',
+    '    $self = $MyInvocation.MyCommand.Path',
+    '    if ($self -and (Test-Path -LiteralPath $self)) { Remove-Item -LiteralPath $self -Force -ErrorAction SilentlyContinue }',
+    '  } catch {}',
+    '}',
+    '',
+  ].join('\r\n');
+}
+

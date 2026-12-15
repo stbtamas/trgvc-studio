@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   ALL_ALBUM_CREDIT_FIELDS,
   assignSequentialAlbumIsrcs,
@@ -272,7 +272,15 @@ test('chunkItemsForProbe splits large multi-song albums across multiple batches 
   assert.equal(flattened[9].id, 'song-10');
 });
 
-test('FFmpeg deep-scrub export strips 100% of AI/Suno/encoder tags and preserves full song duration', () => {
+test('FFmpeg deep-scrub export strips 100% of AI/Suno/encoder tags and preserves full song duration', (t) => {
+  const hasFfmpeg =
+    spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0 &&
+    spawnSync('ffprobe', ['-version'], { stdio: 'ignore' }).status === 0;
+  if (!hasFfmpeg) {
+    t.skip('ffmpeg/ffprobe binary not installed in this test environment');
+    return;
+  }
+
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trgvc-album-scrub-test-'));
   try {
     const dirtyWavBytes = createDemoTrackWavWithDirtyTags(

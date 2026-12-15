@@ -260,6 +260,30 @@ function isAllowedWindowAction(action) {
 }
 
 /**
+ * Validates and normalizes a Windows installation directory path for NSIS `/D=`
+ * and PowerShell updater script handoff. Rejects control characters, quotes,
+ * backticks, and `$` expansion triggers to prevent command or argument injection.
+ */
+function sanitizeWindowsInstallDir(installDir) {
+  if (typeof installDir !== 'string') return '';
+  const cleaned = installDir.trim().replace(/[\\/]+$/, '');
+  if (!cleaned) return '';
+  if (/[\x00-\x1f\x7f"`$]/.test(cleaned)) return '';
+  if (!/^[a-zA-Z]:[\\/]/.test(cleaned)) return '';
+  return cleaned;
+}
+
+/**
+ * Escapes a string for safe embedding inside a PowerShell single-quoted literal (`'...'`).
+ * Single-quoted literals in PowerShell never expand `$variables` or backticks.
+ */
+function escapePowerShellSingleQuoted(raw) {
+  return String(raw || '')
+    .replace(/[\r\n\x00]/g, '')
+    .replace(/'/g, "''");
+}
+
+/**
  * Builds NSIS command-line arguments for a silent in-place Windows update that:
  * - Skips the full reinstall wizard (`/S`)
  * - Signals an in-place upgrade (`--updated`) so shortcuts, pinned icons, and AppData stay intact
@@ -268,13 +292,170 @@ function isAllowedWindowAction(action) {
  */
 function buildSilentInPlaceNsisArgs(installDir) {
   const args = ['/S', '--updated', '--force-run'];
-  if (typeof installDir === 'string') {
-    const cleaned = installDir.replace(/[\r\n\x00]/g, '').trim().replace(/[\\/]+$/, '');
-    if (cleaned && /^[a-zA-Z]:[\\/]/.test(cleaned) && !cleaned.includes('"')) {
-      args.push(`/D=${cleaned}`);
-    }
+  const cleaned = sanitizeWindowsInstallDir(installDir);
+  if (cleaned) {
+    args.push(`/D=${cleaned}`);
   }
   return args;
+}
+
+/**
+ * Builds the exact single-string command line passed verbatim to NSIS via Windows `CreateProcess`.
+ * Per the NSIS specification, `/D=<path with spaces>` MUST be the final argument and MUST NOT
+ * be wrapped in double quotes (Node `spawn` and PowerShell array `-ArgumentList @(...)` quote
+ * arguments containing spaces, causing NSIS to ignore or reject `/D=`).
+ */
+function buildWindowsNsisVerbatimArgString(installDir) {
+  const cleaned = sanitizeWindowsInstallDir(installDir);
+  if (!cleaned) {
+    return '/S --updated --force-run';
+  }
+  return `/S --updated --force-run /D=${cleaned}`;
+}
+
+/**
+ * Generates a detached Windows PowerShell 5.1-compatible in-place updater watchdog script that:
+ * 1. Waits cleanly for the running Electron app & embedded server PIDs to exit so zero files
+ *    in the installation directory remain locked before NSIS starts overwriting `app.asar`.
+ * 2. Launches `setup.exe` with a verbatim, unquoted `/S --updated --force-run /D=<installDir>`
+ *    argument string (and `-Verb RunAs` when the install folder requires UAC elevation).
+ * 3. Falls back to launching `setup.exe` interactively if silent mode returns a non-zero exit code
+ *    (unless the user explicitly cancelled the UAC prompt).
+ * 4. Guarantees `TRGVC Studio.exe` relaunches into the upgraded version if NSIS did not already
+ *    relaunch it, preserving the user's profile, login, and taskbar/desktop icon.
+ * 5. Self-deletes the temporary script on completion and logs diagnostics to `updater.log`.
+ */
+function buildWindowsInPlaceUpdaterScript(options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const installerPath = typeof opts.installerPath === 'string' ? opts.installerPath.trim() : '';
+  if (!installerPath || /[\x00-\x1f\x7f]/.test(installerPath) || !/^[a-zA-Z]:[\\/]/.test(installerPath)) {
+    throw new Error('Invalid Windows installer path for updater watchdog script.');
+  }
+
+  const installDir = sanitizeWindowsInstallDir(opts.installDir || '');
+  const logPath =
+    typeof opts.logPath === 'string' && !/[\x00-\x1f\x7f]/.test(opts.logPath)
+      ? opts.logPath.trim()
+      : '';
+  const appExeName = sanitizeSaveFilename(opts.appExeName || 'TRGVC Studio.exe', 'TRGVC Studio.exe');
+  const appProcName = appExeName.replace(/\.exe$/i, '');
+  const parentPid =
+    Number.isInteger(opts.parentPid) && opts.parentPid > 0 && opts.parentPid < 2147483647
+      ? opts.parentPid
+      : 0;
+  const serverPid =
+    Number.isInteger(opts.serverPid) && opts.serverPid > 0 && opts.serverPid < 2147483647
+      ? opts.serverPid
+      : 0;
+  const requireElevation = Boolean(opts.requireElevation);
+
+  const psInstaller = escapePowerShellSingleQuoted(installerPath);
+  const psInstallDir = escapePowerShellSingleQuoted(installDir);
+  const psLogPath = escapePowerShellSingleQuoted(logPath);
+  const psAppExeName = escapePowerShellSingleQuoted(appExeName);
+  const psAppProcName = escapePowerShellSingleQuoted(appProcName);
+
+  const lines = [
+    "$ErrorActionPreference = 'Continue'",
+    `$installerPath = '${psInstaller}'`,
+    `$installDir = '${psInstallDir}'`,
+    `$logPath = '${psLogPath}'`,
+    `$appExeName = '${psAppExeName}'`,
+    `$appProcName = '${psAppProcName}'`,
+    `$parentPid = ${parentPid}`,
+    `$serverPid = ${serverPid}`,
+    `$requireElevation = $${requireElevation ? 'true' : 'false'}`,
+    '',
+    'function Write-UpdaterLog([string]$msg) {',
+    '  if (-not $logPath) { return }',
+    '  try {',
+    '    $dir = Split-Path -Path $logPath -Parent',
+    '    if ($dir -and -not (Test-Path -LiteralPath $dir)) {',
+    '      New-Item -ItemType Directory -Path $dir -Force | Out-Null',
+    '    }',
+    '    $ts = [DateTime]::UtcNow.ToString("o")',
+    '    Add-Content -LiteralPath $logPath -Value "[$ts] $msg" -Encoding UTF8',
+    '  } catch {}',
+    '}',
+    '',
+    'function Wait-ForPidExit([int]$targetPid, [string]$label) {',
+    '  if ($targetPid -le 0) { return }',
+    '  $elapsedMs = 0',
+    '  while ($elapsedMs -lt 8000) {',
+    '    $proc = Get-Process -Id $targetPid -ErrorAction SilentlyContinue',
+    '    if ($null -eq $proc) { return }',
+    '    if ($elapsedMs -eq 5000) {',
+    '      Write-UpdaterLog "Forcing straggler $label (PID $targetPid) to close so files unlock."',
+    '      try { Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue } catch {}',
+    '    }',
+    '    Start-Sleep -Milliseconds 250',
+    '    $elapsedMs += 250',
+    '  }',
+    '}',
+    '',
+    'try {',
+    '  Write-UpdaterLog "Starting TRGVC Studio in-place update handoff."',
+    '  Wait-ForPidExit -targetPid $parentPid -label "desktop-shell"',
+    '  Wait-ForPidExit -targetPid $serverPid -label "embedded-server"',
+    '  Start-Sleep -Milliseconds 450',
+    '',
+    '  if (-not (Test-Path -LiteralPath $installerPath)) {',
+    '    Write-UpdaterLog "Installer file missing at $installerPath"',
+    '    exit 1',
+    '  }',
+    '',
+    "  $nsisArgs = '/S --updated --force-run'",
+    '  if ($installDir) {',
+    "    $nsisArgs = '/S --updated --force-run /D=' + $installDir",
+    '  }',
+    '  Write-UpdaterLog "Running NSIS silent upgrade: $nsisArgs (elevated=$requireElevation)"',
+    '',
+    '  $exitCode = -1',
+    '  $userCancelledUac = $false',
+    '  try {',
+    '    if ($requireElevation) {',
+    '      $p = Start-Process -FilePath $installerPath -ArgumentList $nsisArgs -Verb RunAs -Wait -PassThru',
+    '    } else {',
+    '      $p = Start-Process -FilePath $installerPath -ArgumentList $nsisArgs -Wait -PassThru',
+    '    }',
+    '    if ($null -ne $p) { $exitCode = [int]$p.ExitCode }',
+    '  } catch {',
+    '    $errMsg = $_.Exception.Message',
+    '    Write-UpdaterLog "Silent installer launch threw: $errMsg"',
+    "    if ($errMsg -match 'cancel|1223') { $userCancelledUac = $true }",
+    '    $exitCode = -1',
+    '  }',
+    '',
+    '  Write-UpdaterLog "Silent installer finished with exitCode=$exitCode"',
+    '',
+    '  if ($exitCode -ne 0) {',
+    '    if (-not $userCancelledUac) {',
+    '      Write-UpdaterLog "Falling back to interactive installer window."',
+    '      try { Start-Process -FilePath $installerPath } catch {}',
+    '    }',
+    '    exit 0',
+    '  }',
+    '',
+    '  Start-Sleep -Milliseconds 2500',
+    '  $running = Get-Process -Name $appProcName -ErrorAction SilentlyContinue',
+    '  if ($null -eq $running -and $installDir) {',
+    '    $appExePath = Join-Path $installDir $appExeName',
+    '    if (Test-Path -LiteralPath $appExePath) {',
+    '      Write-UpdaterLog "Relaunching upgraded desktop app: $appExePath"',
+    '      try { Start-Process -FilePath $appExePath -WorkingDirectory $installDir } catch {}',
+    '    }',
+    '  }',
+    '} finally {',
+    '  try {',
+    '    $scriptSelf = $MyInvocation.MyCommand.Path',
+    '    if ($scriptSelf -and (Test-Path -LiteralPath $scriptSelf)) {',
+    '      Remove-Item -LiteralPath $scriptSelf -Force -ErrorAction SilentlyContinue',
+    '    }',
+    '  } catch {}',
+    '}',
+  ];
+
+  return lines.join('\r\n') + '\r\n';
 }
 
 /**
@@ -300,6 +481,10 @@ module.exports = {
   sanitizeSaveFilename,
   resolveAllowedAppFolder,
   isAllowedWindowAction,
+  sanitizeWindowsInstallDir,
+  escapePowerShellSingleQuoted,
   buildSilentInPlaceNsisArgs,
+  buildWindowsNsisVerbatimArgString,
+  buildWindowsInPlaceUpdaterScript,
   getPreservedDesktopQuitStorages,
 };

@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **100% AI Provenance & Metadata Removal**:
   - **Bitexact Container & Stream Scrubbing**: Hardened FFmpeg deep scrubbing with `-map_metadata -1`, `-map_metadata:s:a -1`, `-map_chapters -1`, `-fflags +bitexact`, `-flags:a +bitexact`, explicit blanking of `encoder`/`encoded_by`/`software`, MP3 `-write_id3v1 0 -write_xing 0`, and WAV `-write_bext 0`, plus expanded AI tag detection (`Suno`, `Udio`, `Lyria`, `SynthID`, `AudioCraft`, `C2PA`, `bext`/`iXML`/`c2pa` WAV chunks, prompts, seeds, and generation UUIDs).
   - **Clean Bundle Manifests**: Removed internal studio/scrub references from exported `album-metadata.json` so exported bundles contain zero AI-generation or scrubbing traces.
+- **Reliable Windows In-Place Auto-Updater & CI Release Publishing**:
+  - **Windows CI Build Fix**: Guarded the FFmpeg deep-scrub unit test when `ffmpeg`/`ffprobe` are not installed on Windows CI runners so automated GitHub Releases (`setup.exe` + `SHA256SUMS.txt`) build and publish reliably.
+  - **Hardened In-Place Update Watchdog**: Replaced direct Node-quoted NSIS spawning with a detached PowerShell updater watchdog that waits for `TRGVC Studio.exe` and its embedded server to release all file locks before installing, passes `/D=<installDir>` verbatim and unquoted (required by NSIS for paths with spaces), falls back to the interactive installer if silent mode returns a non-zero exit code, and guarantees `TRGVC Studio.exe` relaunches automatically into the new version.
 
 ### Added
 - **1-Click `Reset All Metadata` (Complete Wipe + Deep AI Scrub)**: Clears all album and per-song metadata fields, strips AI filename suffixes (`_v4`, `[suno]`, UUID hashes), resets Genre to blank, and arms 100% bitexact Deep AI Wipe on export.

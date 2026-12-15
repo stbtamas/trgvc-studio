@@ -18,6 +18,16 @@ const desktopSecurity = require('../../electron/desktopSecurity.cjs') as {
   resolveAllowedAppFolder: (folderKey: string, installDir: string) => string | null;
   isAllowedWindowAction: (action: string) => boolean;
   buildSilentInPlaceNsisArgs: (installDir?: string) => string[];
+  buildWindowsNsisVerbatimArgString: (installDir?: string) => string;
+  buildWindowsInPlaceUpdaterScript: (options: {
+    installerPath: string;
+    installDir?: string;
+    parentPid?: number;
+    serverPid?: number;
+    requireElevation?: boolean;
+    logPath?: string;
+    appExeName?: string;
+  }) => string;
   getPreservedDesktopQuitStorages: () => string[];
 };
 
@@ -199,5 +209,71 @@ test('getPreservedDesktopQuitStorages never wipes localstorage, indexdb, or cook
   assert.equal(cleared.includes('indexdb'), false);
   assert.equal(cleared.includes('cookies'), false);
 });
+
+test('buildWindowsNsisVerbatimArgString keeps /D= unquoted at the end and blocks injection chars', () => {
+  assert.equal(
+    desktopSecurity.buildWindowsNsisVerbatimArgString(
+      'C:\\Users\\Demo\\AppData\\Local\\Programs\\TRGVC Studio\\'
+    ),
+    '/S --updated --force-run /D=C:\\Users\\Demo\\AppData\\Local\\Programs\\TRGVC Studio'
+  );
+  // Rejects double quotes, backticks, $, newlines, and non-Windows paths
+  assert.equal(
+    desktopSecurity.buildWindowsNsisVerbatimArgString('C:\\Bad`Path\\App'),
+    '/S --updated --force-run'
+  );
+  assert.equal(
+    desktopSecurity.buildWindowsNsisVerbatimArgString('C:\\Bad$(calc)\\App'),
+    '/S --updated --force-run'
+  );
+  assert.equal(
+    desktopSecurity.buildWindowsNsisVerbatimArgString('/usr/local/bin'),
+    '/S --updated --force-run'
+  );
+});
+
+test('buildWindowsInPlaceUpdaterScript waits for PIDs, runs unquoted NSIS /D=, handles fallback & relaunch, and escapes single quotes', () => {
+  const script = desktopSecurity.buildWindowsInPlaceUpdaterScript({
+    installerPath: "C:\\Users\\O'Connor\\AppData\\Local\\Temp\\setup.exe",
+    installDir: "C:\\Users\\O'Connor\\AppData\\Local\\Programs\\TRGVC Studio",
+    parentPid: 12345,
+    serverPid: 67890,
+    requireElevation: true,
+    logPath: "C:\\Users\\O'Connor\\AppData\\Roaming\\TRGVC Studio\\logs\\updater.log",
+  });
+
+  // Single quotes escaped safely inside single-quoted PowerShell literals
+  assert.match(script, /\$installerPath = 'C:\\Users\\O''Connor\\AppData\\Local\\Temp\\setup\.exe'/);
+  assert.match(script, /\$installDir = 'C:\\Users\\O''Connor\\AppData\\Local\\Programs\\TRGVC Studio'/);
+  assert.match(script, /\$parentPid = 12345/);
+  assert.match(script, /\$serverPid = 67890/);
+  assert.match(script, /\$requireElevation = \$true/);
+
+  // Waits for desktop + server PIDs to unlock files before launching NSIS
+  assert.match(script, /Wait-ForPidExit -targetPid \$parentPid/);
+  assert.match(script, /Wait-ForPidExit -targetPid \$serverPid/);
+
+  // Passes /D= verbatim as a single string (never array-quoted) and supports RunAs elevation
+  assert.match(script, /\$nsisArgs = '\/S --updated --force-run \/D=' \+ \$installDir/);
+  assert.match(script, /Start-Process -FilePath \$installerPath -ArgumentList \$nsisArgs -Verb RunAs -Wait -PassThru/);
+
+  // Interactive fallback on non-zero exit (respecting user UAC cancellation) + guaranteed app relaunch
+  assert.match(script, /if \(\$exitCode -ne 0\)/);
+  assert.match(script, /\$userCancelledUac/);
+  assert.match(script, /Start-Process -FilePath \$appExePath -WorkingDirectory \$installDir/);
+
+  // Rejects invalid / non-Windows installer paths
+  assert.throws(() =>
+    desktopSecurity.buildWindowsInPlaceUpdaterScript({
+      installerPath: '/tmp/setup.exe',
+    })
+  );
+  assert.throws(() =>
+    desktopSecurity.buildWindowsInPlaceUpdaterScript({
+      installerPath: 'C:\\Temp\\bad\npath.exe',
+    })
+  );
+});
+
 
 

@@ -761,6 +761,7 @@ export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
         items: [
           'Full Song Length Preserved for Every Album Track (Not Just First 2 Songs): Removed the 80 MB single-batch probe cutoff that left track 3+ on large albums at the 3:00 (180s) fallback, added instant client-side duration reading + chunked server ffprobe across all tracks, and updated FFmpeg album export to probe real durations and omit -t truncation whenever a song is untrimmed.',
           '100% AI Provenance & Metadata Removal on Reset/Clean Export: Added strict FFmpeg deep-scrub flags (-map_metadata -1, -map_metadata:s:a -1, -map_chapters -1, -fflags +bitexact, -flags:a +bitexact, blanked encoder/software tags, MP3 -write_id3v1 0 -write_xing 0, WAV -write_bext 0), expanded Suno/Udio/Lyria/SynthID/C2PA/prompt/seed/UUID detection, and removed internal scrubbing tags from exported album manifests.',
+          'Reliable Windows In-Place Auto-Updater & GitHub Release Publishing: Fixed Windows CI unit tests skipping FFmpeg checks gracefully when FFmpeg is absent on build runners, and hardened the Windows in-place updater with a detached watchdog that waits for app file locks to clear, passes NSIS /D=<installDir> verbatim unquoted, falls back interactively on errors, and guarantees automatic studio relaunch.',
         ],
       },
       {

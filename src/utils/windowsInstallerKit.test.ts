@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  buildWindowsUpdaterWatchdogPs1,
   shouldIncludeInWindowsInstallerKit,
   WINDOWS_INSTALLER_ARCHIVE_NAME,
   WINDOWS_INSTALLER_DOWNLOAD_PATH,
@@ -247,5 +248,21 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.match(workflowYml, /release\/setup\.exe/);
   assert.match(workflowYml, /release\/SHA256SUMS\.txt/);
 });
+
+test('buildWindowsUpdaterWatchdogPs1 passes unquoted NSIS /D=, escapes quotes, and includes fallback + relaunch', () => {
+  const ps1 = buildWindowsUpdaterWatchdogPs1({
+    installerPath: 'C:\\Temp\\TRGVC-Studio-Setup.exe',
+    installDir: 'C:\\Users\\Studio User\\AppData\\Local\\Programs\\TRGVC Studio\\',
+    serverPid: 4321,
+    requireElevation: false,
+    logPath: 'C:\\Users\\Studio User\\AppData\\Roaming\\TRGVC Studio\\logs\\updater.log',
+  });
+  assert.match(ps1, /\$installDir = 'C:\\Users\\Studio User\\AppData\\Local\\Programs\\TRGVC Studio'/);
+  assert.match(ps1, /\$nsisArgs = '\/S --updated --force-run \/D=' \+ \$installDir/);
+  assert.match(ps1, /if \(\$exitCode -ne 0\)/);
+  assert.match(ps1, /TRGVC Studio\.exe/);
+  assert.throws(() => buildWindowsUpdaterWatchdogPs1({ installerPath: '/bad/unix/path.exe' }));
+});
+
 
 

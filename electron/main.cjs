@@ -21,6 +21,7 @@ const {
   resolveAllowedAppFolder,
   sanitizeSaveFilename,
   buildSilentInPlaceNsisArgs,
+  buildWindowsInPlaceUpdaterScript,
   getPreservedDesktopQuitStorages,
 } = require('./desktopSecurity.cjs');
 const https = require('node:https');
@@ -96,6 +97,7 @@ let splashWindow = null;
 let serverProcess = null;
 let activeServerPort = null;
 let isShuttingDown = false;
+let isUpdatingInPlace = false;
 let rendererCrashTimestamps = [];
 let gpuCrashTimestamps = [];
 
@@ -1178,7 +1180,8 @@ function registerIpcHandlers() {
 
         if (process.platform === 'win32') {
           const requestedMode = payload.mode === 'interactive' ? 'interactive' : 'in-place';
-          const silentArgs = buildSilentInPlaceNsisArgs(INSTALL_ROOT_DIR);
+          // Preserve silent arg metadata for diagnostics while passing verbatim unquoted /D= via watchdog
+          void buildSilentInPlaceNsisArgs(INSTALL_ROOT_DIR);
 
           sendProgress({
             status: 'installing',
@@ -1192,9 +1195,10 @@ function registerIpcHandlers() {
           // Brief pause so Windows Defender finishes scanning the newly downloaded .exe
           await new Promise((r) => setTimeout(r, 350));
 
-          // Stop embedded server before launching updater so install folder files and port 3000 are unlocked
+          // Capture embedded server PID before stopping so the updater watchdog confirms full exit
+          const embeddedServerPid = serverProcess && serverProcess.pid ? serverProcess.pid : 0;
           stopEmbeddedBackend();
-          await new Promise((r) => setTimeout(r, 250));
+          await new Promise((r) => setTimeout(r, 200));
 
           const spawnDetachedExe = (exePath, args) =>
             new Promise((resolve, reject) => {
@@ -1223,39 +1227,52 @@ function registerIpcHandlers() {
 
           let usedInPlaceSilent = false;
           if (requestedMode === 'in-place') {
+            // Authoritative Windows write probe (fs.accessSync alone can miss Program Files UAC ACLs)
             let installDirWritable = false;
             try {
-              fs.accessSync(INSTALL_ROOT_DIR, fs.constants.W_OK);
+              const probePath = path.join(INSTALL_ROOT_DIR, `.trgvc-update-probe-${process.pid}.tmp`);
+              fs.writeFileSync(probePath, 'ok', 'utf8');
+              fs.unlinkSync(probePath);
               installDirWritable = true;
             } catch {
               installDirWritable = false;
             }
 
             try {
-              if (installDirWritable) {
-                // Zero-wizard silent in-place update directly into existing install dir with auto-relaunch
-                await spawnDetachedExe(destPath, silentArgs);
-                usedInPlaceSilent = true;
-              } else {
-                // Install dir is UAC-protected (e.g., Program Files): request single UAC elevation for silent in-place update
-                const psExe = destPath.replace(/'/g, "''");
-                const psArgList = silentArgs.map((a) => `'${a.replace(/'/g, "''")}'`).join(',');
-                await spawnDetachedExe('powershell.exe', [
-                  '-NoProfile',
-                  '-WindowStyle',
-                  'Hidden',
-                  '-Command',
-                  `Start-Process -FilePath '${psExe}' -ArgumentList @(${psArgList}) -Verb RunAs`,
-                ]);
-                usedInPlaceSilent = true;
+              const updaterLogPath = path.join(resolveLogsDir(), 'updater.log');
+              const watchdogScript = buildWindowsInPlaceUpdaterScript({
+                installerPath: destPath,
+                installDir: INSTALL_ROOT_DIR,
+                parentPid: process.pid,
+                serverPid: embeddedServerPid,
+                requireElevation: !installDirWritable,
+                logPath: updaterLogPath,
+                appExeName: 'TRGVC Studio.exe',
+              });
+              const scriptPath = path.resolve(tempRoot, 'trgvc-apply-update.ps1');
+              if (!scriptPath.startsWith(tempRoot + path.sep)) {
+                throw new Error('Unsafe updater watchdog script path.');
               }
+              fs.writeFileSync(scriptPath, watchdogScript, 'utf8');
+
+              await spawnDetachedExe('powershell.exe', [
+                '-NoProfile',
+                '-NonInteractive',
+                '-WindowStyle',
+                'Hidden',
+                '-ExecutionPolicy',
+                'Bypass',
+                '-File',
+                scriptPath,
+              ]);
+              usedInPlaceSilent = true;
             } catch {
               usedInPlaceSilent = false;
             }
           }
 
           if (!usedInPlaceSilent) {
-            // Interactive fallback if explicitly requested or if silent launch was blocked
+            // Interactive fallback if explicitly requested or if silent watchdog launch was blocked
             const openErr = await shell.openPath(destPath);
             if (openErr) {
               await spawnDetachedExe(destPath, []).catch((err) => {
@@ -1273,11 +1290,12 @@ function registerIpcHandlers() {
             filePath: destPath,
             message: launchMessage,
           });
+          isUpdatingInPlace = true;
           setTimeout(() => {
             isShuttingDown = true;
             stopEmbeddedBackend();
-            app.quit();
-          }, 900);
+            app.exit(0);
+          }, 300);
           return {
             ok: true,
             launched: true,
@@ -1376,6 +1394,10 @@ async function clearDesktopSessionDataOnClose() {
 app.on('before-quit', (event) => {
   isShuttingDown = true;
   stopEmbeddedBackend();
+  // During an in-place update, exit immediately so TRGVC Studio.exe & app.asar unlock right away
+  if (isUpdatingInPlace) {
+    return;
+  }
   if (!hasClearedDesktopStorageOnQuit) {
     event.preventDefault();
     hasClearedDesktopStorageOnQuit = true;

@@ -24,7 +24,10 @@ import {
   type ChangelogEntry,
   type ParsedGithubRepo,
 } from '../utils/appVersion';
-import { WINDOWS_INSTALLER_DOWNLOAD_PATH } from '../utils/windowsInstallerKit';
+import {
+  buildWindowsUpdaterWatchdogPs1,
+  WINDOWS_INSTALLER_DOWNLOAD_PATH,
+} from '../utils/windowsInstallerKit';
 
 export interface RegisterUpdateRoutesDeps {
   appRootDir: string;
@@ -957,16 +960,6 @@ export function registerUpdateRoutes(
             .replace(/[\r\n\x00]/g, '')
             .trim()
             .replace(/[\\/]+$/, '');
-          const nsisArgs = isInPlace
-            ? [
-                '/S',
-                '--updated',
-                '--force-run',
-                ...(installDir && /^[a-zA-Z]:[\\/]/.test(installDir) && !installDir.includes('"')
-                  ? [`/D=${installDir}`]
-                  : []),
-              ]
-            : [];
 
           activeUpdateInstallJob = {
             status: 'installing',
@@ -981,29 +974,91 @@ export function registerUpdateRoutes(
           };
 
           await new Promise((r) => setTimeout(r, 300));
-          await new Promise<void>((resolve, reject) => {
-            const child = spawn(destPath, nsisArgs, {
-              cwd: tempDir,
-              detached: true,
-              stdio: 'ignore',
-              windowsHide: isInPlace,
-              shell: false,
+          if (isInPlace) {
+            let installDirWritable = false;
+            try {
+              const probePath = path.join(installDir, `.trgvc-update-probe-${process.pid}.tmp`);
+              fs.writeFileSync(probePath, 'ok', 'utf8');
+              fs.unlinkSync(probePath);
+              installDirWritable = true;
+            } catch {
+              installDirWritable = false;
+            }
+
+            const watchdogScript = buildWindowsUpdaterWatchdogPs1({
+              installerPath: destPath,
+              installDir,
+              serverPid: process.pid,
+              requireElevation: !installDirWritable,
+              logPath: path.join(userConfigDir, 'logs', 'updater.log'),
             });
-            let settled = false;
-            child.once('error', (err) => {
-              if (!settled) {
-                settled = true;
-                reject(new Error(`Unable to start Windows installer: ${err.message}`));
-              }
+            const scriptPath = path.resolve(tempDir, 'trgvc-apply-update.ps1');
+            if (!scriptPath.startsWith(tempDir + path.sep)) {
+              throw new Error('Unsafe updater watchdog script path.');
+            }
+            fs.writeFileSync(scriptPath, watchdogScript, 'utf8');
+
+            await new Promise<void>((resolve, reject) => {
+              const child = spawn(
+                'powershell.exe',
+                [
+                  '-NoProfile',
+                  '-NonInteractive',
+                  '-WindowStyle',
+                  'Hidden',
+                  '-ExecutionPolicy',
+                  'Bypass',
+                  '-File',
+                  scriptPath,
+                ],
+                {
+                  cwd: tempDir,
+                  detached: true,
+                  stdio: 'ignore',
+                  windowsHide: true,
+                  shell: false,
+                }
+              );
+              let settled = false;
+              child.once('error', (err) => {
+                if (!settled) {
+                  settled = true;
+                  reject(new Error(`Unable to start Windows updater watchdog: ${err.message}`));
+                }
+              });
+              child.once('spawn', () => {
+                if (!settled) {
+                  settled = true;
+                  child.unref();
+                  resolve();
+                }
+              });
             });
-            child.once('spawn', () => {
-              if (!settled) {
-                settled = true;
-                child.unref();
-                resolve();
-              }
+          } else {
+            await new Promise<void>((resolve, reject) => {
+              const child = spawn(destPath, [], {
+                cwd: tempDir,
+                detached: true,
+                stdio: 'ignore',
+                windowsHide: false,
+                shell: false,
+              });
+              let settled = false;
+              child.once('error', (err) => {
+                if (!settled) {
+                  settled = true;
+                  reject(new Error(`Unable to start Windows installer: ${err.message}`));
+                }
+              });
+              child.once('spawn', () => {
+                if (!settled) {
+                  settled = true;
+                  child.unref();
+                  resolve();
+                }
+              });
             });
-          });
+          }
 
           activeUpdateInstallJob = {
             status: 'ready',
