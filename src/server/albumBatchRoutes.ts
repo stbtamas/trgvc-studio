@@ -7,6 +7,7 @@ import type { Express, Request, Response } from 'express';
 import type multer from 'multer';
 import {
   buildAlbumAudioFilterChain,
+  buildAlbumDeepScrubFfmpegArgs,
   buildAlbumTrackFfmpegMetadataArgs,
   buildAlbumVideoFilterChain,
   buildSanitizedTrackFilename,
@@ -17,6 +18,7 @@ import {
   DEFAULT_TRACK_VIDEO_EDIT,
   generateAlbumCueSheet,
   generateAlbumM3u8,
+  resolveAlbumTrackTrimWindow,
   resolveTrackOutputFormat,
   sanitizeFilenameSegment,
   sanitizeMetadataValue,
@@ -393,35 +395,82 @@ function sanitizeExportOptions(raw: Partial<AlbumBatchExportOptions>): AlbumBatc
   };
 }
 
+async function probeMediaDurationSec(
+  ffprobeBin: string,
+  inputPath: string
+): Promise<number | null> {
+  const probe = await runSpawnCapture(
+    ffprobeBin,
+    [
+      '-v',
+      'error',
+      '-print_format',
+      'json',
+      '-show_format',
+      '-show_streams',
+      inputPath,
+    ],
+    20_000
+  );
+  if (probe.code !== 0 || !probe.stdout) return null;
+  try {
+    const parsed = JSON.parse(probe.stdout) as {
+      format?: { duration?: string };
+      streams?: Array<{ codec_type?: string; duration?: string }>;
+    };
+    const fmtDur = Number(parsed.format?.duration ?? 0);
+    if (Number.isFinite(fmtDur) && fmtDur > 0.2) {
+      return Number(fmtDur.toFixed(3));
+    }
+    const aStream = (parsed.streams ?? []).find((s) => s.codec_type === 'audio' || s.codec_type === 'video');
+    const streamDur = Number(aStream?.duration ?? 0);
+    if (Number.isFinite(streamDur) && streamDur > 0.2) {
+      return Number(streamDur.toFixed(3));
+    }
+  } catch {
+    // ignore parse failure
+  }
+  return null;
+}
+
 async function processSingleBatchMedia(
   ffmpegBin: string,
+  ffprobeBin: string,
   inputPath: string,
   coverPath: string | null,
   item: AlbumTrackItem,
   options: AlbumBatchExportOptions,
   workDir: string,
   outputFilename: string
-): Promise<{ outputPath: string; mime: string; outName: string }> {
+): Promise<{ outputPath: string; mime: string; outName: string; actualDurationSec: number }> {
   const spec = resolveTrackOutputFormat(item, options);
   const safeName = sanitizeFilenameSegment(outputFilename, `output.${spec.ext}`);
   const outputPath = assertInsideDir(workDir, path.join(workDir, safeName));
-  const metaArgs = buildAlbumTrackFfmpegMetadataArgs(item);
-  const stripMapArgs = options.stripSourceJunkTags
-    ? options.stripEncoderAndChapters !== false
-      ? ['-map_metadata', '-1', '-map_chapters', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact']
-      : ['-map_metadata', '-1', '-map_chapters', '-1']
-    : [];
-  const trimDur = Math.max(0.2, Number((item.trimEndSec - item.trimStartSec).toFixed(3)));
-  const trimArgs =
+
+  // Always verify real source duration via ffprobe so full-length songs are NEVER truncated to a 3:00 (180s) fallback.
+  const probedDuration =
+    item.kind === 'image' ? item.durationSec : await probeMediaDurationSec(ffprobeBin, inputPath);
+  const trimWindow = resolveAlbumTrackTrimWindow(item, probedDuration);
+  const resolvedItem: AlbumTrackItem =
     item.kind === 'image'
-      ? []
-      : ['-ss', item.trimStartSec.toFixed(3), '-t', trimDur.toFixed(3)];
+      ? item
+      : {
+          ...item,
+          durationSec:
+            probedDuration && probedDuration > 0.2 ? probedDuration : item.durationSec,
+          trimStartSec: trimWindow.startSec,
+          trimEndSec: trimWindow.endSec,
+        };
+
+  const metaArgs = buildAlbumTrackFfmpegMetadataArgs(resolvedItem);
+  const stripMapArgs = buildAlbumDeepScrubFfmpegArgs(options, spec.id);
+  const trimArgs = trimWindow.ffmpegTrimArgs;
 
   const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error'];
 
-  if (item.kind === 'image' && !options.convertPicturesToVideo) {
+  if (resolvedItem.kind === 'image' && !options.convertPicturesToVideo) {
     // Picture pass-through / resize & color polish as PNG
-    const vf = buildAlbumVideoFilterChain(item).replace(/,fps=\d+$/, '');
+    const vf = buildAlbumVideoFilterChain(resolvedItem).replace(/,fps=\d+$/, '');
     args.push('-i', inputPath, ...(vf ? ['-vf', vf] : []), ...stripMapArgs, ...metaArgs, outputPath);
   } else if (item.kind === 'image') {
     // Picture-to-Video slide clip
@@ -448,24 +497,24 @@ async function processSingleBatchMedia(
       ...metaArgs,
       outputPath
     );
-  } else if (item.kind === 'video') {
-    const vf = buildAlbumVideoFilterChain(item);
-    const af = buildAlbumAudioFilterChain(item);
+  } else if (resolvedItem.kind === 'video') {
+    const vf = buildAlbumVideoFilterChain(resolvedItem);
+    const af = buildAlbumAudioFilterChain(resolvedItem);
     args.push(
       ...trimArgs,
       '-i',
       inputPath,
       ...(vf ? ['-vf', vf] : []),
       ...(af && spec.id !== 'gif-hq' ? ['-af', af] : []),
-      ...buildVideoOutputCodecArgs(spec.id, item.videoEdit.crf, item.videoEdit.gopSize, options.fastStartMoov),
+      ...buildVideoOutputCodecArgs(spec.id, resolvedItem.videoEdit.crf, resolvedItem.videoEdit.gopSize, options.fastStartMoov),
       ...stripMapArgs,
       ...metaArgs,
       outputPath
     );
   } else if (options.convertAudioWithCoverToVideo) {
     // Audio + Album Cover Art -> Full Music Video
-    const vf = buildAlbumVideoFilterChain(item);
-    const af = buildAlbumAudioFilterChain(item);
+    const vf = buildAlbumVideoFilterChain(resolvedItem);
+    const af = buildAlbumAudioFilterChain(resolvedItem);
     if (coverPath) {
       args.push('-loop', '1', '-i', coverPath, ...trimArgs, '-i', inputPath);
     } else {
@@ -473,7 +522,7 @@ async function processSingleBatchMedia(
         '-f',
         'lavfi',
         '-i',
-        `color=c=#11131a:s=${item.videoEdit.width}x${item.videoEdit.height}:r=${item.videoEdit.fps}`,
+        `color=c=#11131a:s=${resolvedItem.videoEdit.width}x${resolvedItem.videoEdit.height}:r=${resolvedItem.videoEdit.fps}`,
         ...trimArgs,
         '-i',
         inputPath
@@ -488,14 +537,14 @@ async function processSingleBatchMedia(
       vf,
       ...(af ? ['-af', af] : []),
       '-shortest',
-      ...buildVideoOutputCodecArgs(spec.id, item.videoEdit.crf, item.videoEdit.gopSize, options.fastStartMoov),
+      ...buildVideoOutputCodecArgs(spec.id, resolvedItem.videoEdit.crf, resolvedItem.videoEdit.gopSize, options.fastStartMoov),
       ...stripMapArgs,
       ...metaArgs,
       outputPath
     );
   } else {
     // Pure Audio Mastering + Metadata + Optional Embedded Album Cover Art
-    const af = buildAlbumAudioFilterChain(item);
+    const af = buildAlbumAudioFilterChain(resolvedItem);
     const attachCover = Boolean(coverPath && options.embedCoverArt && spec.supportsAttachedCover);
     args.push(...trimArgs, '-i', inputPath);
     if (attachCover && coverPath) {
@@ -507,7 +556,7 @@ async function processSingleBatchMedia(
       args.push('-af', af);
     }
     args.push(
-      ...buildAudioOutputCodecArgs(spec.id, item.audioEdit.sampleRateHz, item.audioEdit.bitDepth),
+      ...buildAudioOutputCodecArgs(spec.id, resolvedItem.audioEdit.sampleRateHz, resolvedItem.audioEdit.bitDepth),
       ...stripMapArgs,
       ...metaArgs,
       outputPath
@@ -516,9 +565,14 @@ async function processSingleBatchMedia(
 
   const res = await runSpawnCapture(ffmpegBin, args, 240_000);
   if (res.code !== 0) {
-    throw new Error(`FFmpeg failed for ${item.filename}: ${res.stderr.slice(-260) || 'encode error'}`);
+    throw new Error(`FFmpeg failed for ${resolvedItem.filename}: ${res.stderr.slice(-260) || 'encode error'}`);
   }
-  return { outputPath, mime: spec.mime, outName: safeName };
+  return {
+    outputPath,
+    mime: spec.mime,
+    outName: safeName,
+    actualDurationSec: trimWindow.effectiveDurationSec || resolvedItem.durationSec,
+  };
 }
 
 async function runWithConcurrency<T, R>(
@@ -775,6 +829,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
         if (responseMode === 'single') {
           const rendered = await processSingleBatchMedia(
             ffmpegBin,
+            ffprobeBin,
             mediaFiles[0].path,
             effectiveCoverPath,
             sanitizedItems[0],
@@ -813,6 +868,7 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
           async (file, idx) =>
             processSingleBatchMedia(
               ffmpegBin,
+              ffprobeBin,
               file.path,
               effectiveCoverPath,
               sanitizedItems[idx],
@@ -821,6 +877,17 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
               plannedOutputs[idx]
             )
         );
+
+        // Reflect true probed durations in playlists, CUE sheets, CSV catalog, and JSON manifest
+        const finalItems = sanitizedItems.map((it, idx) => {
+          const actual = renderedList[idx]?.actualDurationSec;
+          if (!actual || actual <= 0.2) return it;
+          return {
+            ...it,
+            durationSec: actual,
+            trimEndSec: it.trimStartSec > 0.05 ? Math.min(actual, it.trimEndSec) : actual,
+          };
+        });
 
         const zipEntries: ZipEntryInput[] = [];
         for (const rendered of renderedList) {
@@ -840,43 +907,36 @@ export function registerAlbumBatchRoutes(app: Express, deps: AlbumBatchRouteDeps
         if (exportOptions.includeM3u8) {
           zipEntries.push({
             name: 'album.m3u8',
-            data: Buffer.from(generateAlbumM3u8(albumMeta, sanitizedItems, exportOptions), 'utf8'),
+            data: Buffer.from(generateAlbumM3u8(albumMeta, finalItems, exportOptions), 'utf8'),
           });
         }
 
         if (exportOptions.includeCueSheet) {
           zipEntries.push({
             name: 'album.cue',
-            data: Buffer.from(generateAlbumCueSheet(albumMeta, sanitizedItems, exportOptions), 'utf8'),
+            data: Buffer.from(generateAlbumCueSheet(albumMeta, finalItems, exportOptions), 'utf8'),
           });
         }
 
         if (exportOptions.includeCatalogCsv !== false) {
           zipEntries.push({
             name: 'album-catalog.csv',
-            data: Buffer.from(buildFullAlbumCatalogCsv(albumMeta, sanitizedItems), 'utf8'),
+            data: Buffer.from(buildFullAlbumCatalogCsv(albumMeta, finalItems), 'utf8'),
           });
         }
 
         if (exportOptions.includeManifestJson) {
           const manifestJson = JSON.stringify(
             {
-              studio: 'TRGVC Studio',
               exportedAt: new Date().toISOString(),
-              scrubReport: {
-                strippedSourceMetadata: exportOptions.stripSourceJunkTags,
-                strippedEncoderAndChapters: exportOptions.stripEncoderAndChapters !== false,
-                strippedCoverArtExif: Boolean(effectiveCoverPath && exportOptions.stripCoverArtExif !== false),
-              },
               album: albumMeta,
-              exportOptions,
-              tracks: sanitizedItems.map((it, idx) => ({
+              tracks: finalItems.map((it, idx) => ({
                 outputFile: plannedOutputs[idx],
                 kind: it.kind,
+                durationSec: it.durationSec,
                 trimStartSec: it.trimStartSec,
                 trimEndSec: it.trimEndSec,
                 metadata: it.metadata,
-                audioEdit: it.audioEdit,
               })),
             },
             null,

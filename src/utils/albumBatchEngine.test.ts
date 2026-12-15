@@ -4,6 +4,7 @@ import {
   applyAlbumMetadataToAll,
   applyMasteringToAll,
   buildAlbumAudioFilterChain,
+  buildAlbumDeepScrubFfmpegArgs,
   buildAlbumTrackFfmpegMetadataArgs,
   buildAlbumVideoFilterChain,
   buildSanitizedTrackFilename,
@@ -15,6 +16,7 @@ import {
   estimateAlbumBatchExportPlan,
   generateAlbumCueSheet,
   generateAlbumM3u8,
+  resolveAlbumTrackTrimWindow,
   sanitizeFilenameSegment,
   sanitizeMetadataValue,
 } from './albumBatchEngine';
@@ -41,12 +43,15 @@ describe('albumBatchEngine', () => {
     assert.equal(detectMediaKindFromFile('blob', 'image/png'), 'image');
   });
 
-  it('propagates album metadata and auto-numbers tracks cleanly', () => {
+  it('propagates album metadata including composer, producer, lyricist and auto-numbers tracks cleanly', () => {
     const items = createDemoAlbumItems();
     const updatedMeta = {
       ...DEFAULT_ALBUM_METADATA,
       albumTitle: 'SOLARIS 2026',
       albumArtist: 'TRGVC',
+      composer: 'Elena Vance',
+      producer: 'Marcus Thorne',
+      lyricist: 'Clara Solis',
       year: '2026',
       genre: 'Cyberpunk',
     };
@@ -58,6 +63,9 @@ describe('albumBatchEngine', () => {
     synced.forEach((track, idx) => {
       assert.equal(track.metadata.album, 'SOLARIS 2026');
       assert.equal(track.metadata.artist, 'TRGVC');
+      assert.equal(track.metadata.composer, 'Elena Vance');
+      assert.equal(track.metadata.producer, 'Marcus Thorne');
+      assert.equal(track.metadata.lyricist, 'Clara Solis');
       assert.equal(track.metadata.trackNumber, idx + 1);
       assert.equal(track.metadata.trackTotal, 4);
     });
@@ -122,6 +130,52 @@ describe('albumBatchEngine', () => {
     const safeFile = buildSanitizedTrackFilename(track, '{track} - {artist} - {title}', 'flac');
     assert.ok(safeFile.startsWith('01 - TRGVC - '));
     assert.ok(safeFile.endsWith('.flac'));
+  });
+
+  it('never truncates untrimmed songs to the 180s fallback when real probed duration is longer', () => {
+    // Track 3+ with stale 180s client fallback but real 275.4s audio file
+    const untrimmed = resolveAlbumTrackTrimWindow(
+      { kind: 'audio', durationSec: 180, trimStartSec: 0, trimEndSec: 180 },
+      275.4
+    );
+    assert.equal(untrimmed.hasCustomTrim, false);
+    assert.deepEqual(untrimmed.ffmpegTrimArgs, []);
+    assert.equal(untrimmed.effectiveDurationSec, 275.4);
+    assert.equal(untrimmed.endSec, 275.4);
+
+    // Explicitly trimmed track respects -ss and -t clamped to probed actual length
+    const trimmed = resolveAlbumTrackTrimWindow(
+      { kind: 'audio', durationSec: 275.4, trimStartSec: 12.5, trimEndSec: 240 },
+      275.4
+    );
+    assert.equal(trimmed.hasCustomTrim, true);
+    assert.deepEqual(trimmed.ffmpegTrimArgs, ['-ss', '12.500', '-t', '227.500']);
+    assert.equal(trimmed.effectiveDurationSec, 227.5);
+  });
+
+  it('builds strict FFmpeg deep-scrub arguments across audio container formats', () => {
+    const mp3Args = buildAlbumDeepScrubFfmpegArgs(
+      { stripSourceJunkTags: true, stripEncoderAndChapters: true },
+      'mp3-320'
+    );
+    assert.ok(mp3Args.includes('-map_metadata'));
+    assert.ok(mp3Args.includes('-map_metadata:s:a'));
+    assert.ok(mp3Args.includes('-map_chapters'));
+    assert.ok(mp3Args.includes('+bitexact'));
+    assert.ok(mp3Args.includes('-write_id3v1'));
+    assert.ok(mp3Args.includes('-write_xing'));
+
+    const wavArgs = buildAlbumDeepScrubFfmpegArgs(
+      { stripSourceJunkTags: true, stripEncoderAndChapters: true },
+      'wav'
+    );
+    assert.ok(wavArgs.includes('-write_bext'));
+
+    const offArgs = buildAlbumDeepScrubFfmpegArgs(
+      { stripSourceJunkTags: false, stripEncoderAndChapters: false },
+      'flac'
+    );
+    assert.deepEqual(offArgs, []);
   });
 
   it('generates valid CUE sheet, M3U8 playlist, and multi-file export estimate', () => {

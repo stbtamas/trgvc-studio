@@ -1,18 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import {
+  ALL_ALBUM_CREDIT_FIELDS,
   assignSequentialAlbumIsrcs,
   auditTrackMetadataTags,
   buildBeforeAfterMetadataDiff,
   buildFullAlbumCatalogCsv,
+  chunkItemsForProbe,
   classifyRawMetadataTag,
   cleanSongTitleFromFilename,
+  copyTrackCreditsToAll,
   createDemoTrackWavWithDirtyTags,
   DEMO_ALBUM_TRACK_SPECS,
   extractEmbeddedTagsFromAudioBytes,
+  reorderAlbumTrack,
+  resetAllAlbumMetadata,
   scrubAndSyncAllAlbumTracks,
+  sortAlbumTracks,
+  valueLooksAiOrEncoderContaminated,
 } from './audioAlbumCreator';
 import {
+  buildAlbumDeepScrubFfmpegArgs,
   createDemoAlbumItems,
   DEFAULT_ALBUM_METADATA,
 } from './albumBatchEngine';
@@ -31,6 +43,13 @@ test('classifyRawMetadataTag flags AI history, software encoders, and standard t
     value: 'melodic house track',
   });
   assert.equal(aiKey.classification, 'ai-history');
+
+  const sunoVal = classifyRawMetadataTag({
+    scope: 'format',
+    key: 'description',
+    value: 'Made with AI on Suno v4 clip_id=abc123',
+  });
+  assert.equal(sunoVal.classification, 'ai-history');
 
   const encoder = classifyRawMetadataTag({
     scope: 'format',
@@ -74,6 +93,10 @@ test('cleanSongTitleFromFilename removes track numbers, UUID hashes, and AI suff
     cleanSongTitleFromFilename('03_Glass_Echoes_ext_7f3d2a19.flac', true),
     'Glass Echoes'
   );
+  assert.equal(
+    cleanSongTitleFromFilename('04_Starlight [suno].wav', true),
+    'Starlight'
+  );
 });
 
 test('buildBeforeAfterMetadataDiff marks dirty AI tags as removed and user tags as replaced/added', () => {
@@ -114,6 +137,9 @@ test('scrubAndSyncAllAlbumTracks, assignSequentialAlbumIsrcs, and buildFullAlbum
     ...DEFAULT_ALBUM_METADATA,
     albumTitle: 'Clean Horizon',
     albumArtist: 'Elena Vance',
+    composer: 'Elena Vance',
+    producer: 'Marcus Thorne',
+    lyricist: 'Clara Solis',
     year: '2026',
     genre: 'Electronic',
     publisher: 'Horizon Records',
@@ -124,6 +150,9 @@ test('scrubAndSyncAllAlbumTracks, assignSequentialAlbumIsrcs, and buildFullAlbum
   const scrubbed = scrubAndSyncAllAlbumTracks(items, albumMeta, true);
   assert.equal(scrubbed[0].metadata.album, 'Clean Horizon');
   assert.equal(scrubbed[0].metadata.artist, 'Elena Vance');
+  assert.equal(scrubbed[0].metadata.composer, 'Elena Vance');
+  assert.equal(scrubbed[0].metadata.producer, 'Marcus Thorne');
+  assert.equal(scrubbed[0].metadata.lyricist, 'Clara Solis');
   assert.equal(scrubbed[0].metadata.comment, '');
   assert.equal(scrubbed[0].metadata.trackNumber, 1);
   assert.equal(scrubbed[1].metadata.trackNumber, 2);
@@ -137,5 +166,190 @@ test('scrubAndSyncAllAlbumTracks, assignSequentialAlbumIsrcs, and buildFullAlbum
   assert.ok(csv.includes('Track Title,Artist'));
   assert.ok(csv.includes('US-ELV-26-00001'));
   assert.ok(csv.includes('Clean Horizon'));
+  assert.ok(csv.includes('Marcus Thorne'));
+  assert.ok(csv.includes('Clara Solis'));
   assert.ok(csv.includes('Yes (Clean Export)'));
+});
+
+test('resetAllAlbumMetadata wipes all metadata, AI suffixes, and credits while preserving clean song titles and order', () => {
+  const items = createDemoAlbumItems();
+  items[0].filename = '01_Solar_Flare_v4_a9c4e1b2.wav';
+  items[0].metadata.artist = 'Suno AI Bot';
+  items[0].metadata.composer = 'AI Music Engine';
+  items[0].metadata.producer = 'Lavf59.27';
+  items[0].metadata.lyricist = 'Prompt Writer AI';
+  items[0].metadata.comment = 'Generated with AI | Seed: 44100';
+
+  assert.equal(valueLooksAiOrEncoderContaminated('Suno AI Bot'), true);
+  assert.equal(valueLooksAiOrEncoderContaminated('Elena Vance'), false);
+
+  const reset = resetAllAlbumMetadata(items, true);
+  assert.equal(reset.length, 4);
+  assert.equal(reset[0].metadata.title, 'Solar Flare');
+  reset.forEach((track, idx) => {
+    assert.equal(track.metadata.artist, '');
+    assert.equal(track.metadata.album, '');
+    assert.equal(track.metadata.albumArtist, '');
+    assert.equal(track.metadata.composer, '');
+    assert.equal(track.metadata.producer, '');
+    assert.equal(track.metadata.lyricist, '');
+    assert.equal(track.metadata.comment, '');
+    assert.equal(track.metadata.isrc, '');
+    assert.equal(track.metadata.trackNumber, idx + 1);
+    assert.equal(track.metadata.trackTotal, 4);
+  });
+});
+
+test('copyTrackCreditsToAll copies all 4 credit fields or a single field without clobbering others', () => {
+  const items = createDemoAlbumItems();
+  const copiedAll = copyTrackCreditsToAll(
+    items,
+    {
+      artist: 'Nova Pulse',
+      composer: 'Elena Vance',
+      producer: 'Marcus Thorne',
+      lyricist: 'Clara Solis',
+    },
+    ALL_ALBUM_CREDIT_FIELDS
+  );
+  for (const track of copiedAll) {
+    assert.equal(track.metadata.artist, 'Nova Pulse');
+    assert.equal(track.metadata.composer, 'Elena Vance');
+    assert.equal(track.metadata.producer, 'Marcus Thorne');
+    assert.equal(track.metadata.lyricist, 'Clara Solis');
+  }
+
+  const copiedOnlyProducer = copyTrackCreditsToAll(
+    copiedAll,
+    { producer: 'Studio Master X', artist: 'SHOULD_NOT_APPLY' },
+    ['producer']
+  );
+  for (const track of copiedOnlyProducer) {
+    assert.equal(track.metadata.producer, 'Studio Master X');
+    assert.equal(track.metadata.artist, 'Nova Pulse');
+    assert.equal(track.metadata.composer, 'Elena Vance');
+    assert.equal(track.metadata.lyricist, 'Clara Solis');
+  }
+});
+
+test('reorderAlbumTrack and sortAlbumTracks update track order and auto-renumber 1..N', () => {
+  const items = createDemoAlbumItems();
+  // Move #4 -> #1
+  const moved = reorderAlbumTrack(items, 3, 0);
+  assert.equal(moved[0].id, items[3].id);
+  assert.equal(moved[0].metadata.trackNumber, 1);
+  assert.equal(moved[3].metadata.trackNumber, 4);
+  assert.equal(moved[3].metadata.trackTotal, 4);
+
+  // Sort by duration ascending
+  const byShortest = sortAlbumTracks(items, 'duration-asc');
+  for (let i = 1; i < byShortest.length; i++) {
+    assert.ok(byShortest[i - 1].durationSec <= byShortest[i].durationSec);
+    assert.equal(byShortest[i].metadata.trackNumber, i + 1);
+  }
+
+  // Sort by title A->Z
+  const byTitle = sortAlbumTracks(items, 'title-asc');
+  assert.equal(byTitle[0].metadata.title, 'Afterglow Stage Visuals (4K Reel)');
+  assert.equal(byTitle[0].metadata.trackNumber, 1);
+
+  // Reverse order
+  const reversed = sortAlbumTracks(items, 'reverse');
+  assert.equal(reversed[0].id, items[3].id);
+  assert.equal(reversed[3].id, items[0].id);
+});
+
+test('chunkItemsForProbe splits large multi-song albums across multiple batches so every track is probed', () => {
+  const tenLargeTracks = Array.from({ length: 10 }, (_, idx) => ({
+    id: `song-${idx + 1}`,
+    sizeBytes: 45 * 1024 * 1024, // 45 MB lossless WAV each
+  }));
+  const chunks = chunkItemsForProbe(tenLargeTracks, 60 * 1024 * 1024, 6);
+  // Every track is included across chunks (never stopping after the first 2!)
+  assert.equal(chunks.length, 10);
+  const flattened = chunks.flat();
+  assert.equal(flattened.length, 10);
+  assert.equal(flattened[9].id, 'song-10');
+});
+
+test('FFmpeg deep-scrub export strips 100% of AI/Suno/encoder tags and preserves full song duration', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trgvc-album-scrub-test-'));
+  try {
+    const dirtyWavBytes = createDemoTrackWavWithDirtyTags(
+      {
+        ...DEMO_ALBUM_TRACK_SPECS[0],
+        durationSec: 6,
+      },
+      16000
+    );
+    const inputPath = path.join(tmpDir, 'dirty_ai_song.wav');
+    fs.writeFileSync(inputPath, dirtyWavBytes);
+
+    const formats: Array<{ id: string; ext: string; codecArgs: string[] }> = [
+      { id: 'wav', ext: 'wav', codecArgs: ['-c:a', 'pcm_s16le'] },
+      { id: 'flac', ext: 'flac', codecArgs: ['-c:a', 'flac', '-compression_level', '4'] },
+      { id: 'mp3-320', ext: 'mp3', codecArgs: ['-c:a', 'libmp3lame', '-b:a', '320k', '-id3v2_version', '3'] },
+      { id: 'm4a-aac', ext: 'm4a', codecArgs: ['-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart'] },
+    ];
+
+    for (const fmt of formats) {
+      const outPath = path.join(tmpDir, `clean.${fmt.ext}`);
+      const scrubArgs = buildAlbumDeepScrubFfmpegArgs(
+        { stripSourceJunkTags: true, stripEncoderAndChapters: true },
+        fmt.id
+      );
+      const args = [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        inputPath,
+        ...scrubArgs,
+        ...fmt.codecArgs,
+        '-metadata',
+        'title=Midnight Overdrive',
+        '-metadata',
+        'artist=Elena Vance',
+        outPath,
+      ];
+
+      execFileSync('ffmpeg', args, { stdio: 'pipe' });
+
+      const probeJson = execFileSync(
+        'ffprobe',
+        ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', outPath],
+        { encoding: 'utf-8' }
+      );
+      const parsed = JSON.parse(probeJson) as {
+        format?: { duration?: string; tags?: Record<string, string> };
+        streams?: Array<{ tags?: Record<string, string> }>;
+      };
+
+      const probedDur = Number(parsed.format?.duration || 0);
+      assert.ok(
+        probedDur >= 5.8 && probedDur <= 6.2,
+        `Expected ~6.0s preserved duration for ${fmt.id}, got ${probedDur}`
+      );
+
+      const allTags: Record<string, string> = {
+        ...(parsed.format?.tags ?? {}),
+        ...((parsed.streams ?? []).reduce<Record<string, string>>(
+          (acc, s) => ({ ...acc, ...(s.tags ?? {}) }),
+          {}
+        )),
+      };
+      const serializedTags = JSON.stringify(allTags).toLowerCase();
+      for (const forbidden of ['ai-music', 'generated by ai', 'prompt:', 'seed:', 'lavf', 'auto-pipeline', 'draft bot']) {
+        assert.ok(
+          !serializedTags.includes(forbidden),
+          `Format ${fmt.id} leaked forbidden tag "${forbidden}" in ${serializedTags}`
+        );
+      }
+      assert.equal(allTags.title || allTags.TITLE, 'Midnight Overdrive');
+      assert.equal(allTags.artist || allTags.ARTIST, 'Elena Vance');
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

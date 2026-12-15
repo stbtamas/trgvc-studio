@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.3.5] - 2026-12-15
+
+### Fixed
+- **Full Song Length Preserved for All Album Tracks (Fixed 3:00 Truncation After Song 2)**:
+  - **All-Track Probing**: Replaced the 80 MB single-batch probe cutoff (which stopped probing after ~2 lossless WAV/FLAC songs and left tracks 3+ at the 180s = `03:00` fallback) with instant zero-upload browser `<audio>` duration reading for every track plus chunked server `ffprobe` batches across the entire album.
+  - **Untrimmed Full-Length FFmpeg Export**: Server-side Album Batch export now probes each uploaded file's real duration via `ffprobe` and omits `-ss` / `-t` truncation arguments whenever a song is untrimmed, guaranteeing every song exports at its true full length in `WAV`, `FLAC`, `MP3`, `M4A`, `OGG`, `album.m3u8`, `album.cue`, and `album-catalog.csv`.
+- **100% AI Provenance & Metadata Removal**:
+  - **Bitexact Container & Stream Scrubbing**: Hardened FFmpeg deep scrubbing with `-map_metadata -1`, `-map_metadata:s:a -1`, `-map_chapters -1`, `-fflags +bitexact`, `-flags:a +bitexact`, explicit blanking of `encoder`/`encoded_by`/`software`, MP3 `-write_id3v1 0 -write_xing 0`, and WAV `-write_bext 0`, plus expanded AI tag detection (`Suno`, `Udio`, `Lyria`, `SynthID`, `AudioCraft`, `C2PA`, `bext`/`iXML`/`c2pa` WAV chunks, prompts, seeds, and generation UUIDs).
+  - **Clean Bundle Manifests**: Removed internal studio/scrub references from exported `album-metadata.json` so exported bundles contain zero AI-generation or scrubbing traces.
+
+### Added
+- **1-Click `Reset All Metadata` (Complete Wipe + Deep AI Scrub)**: Clears all album and per-song metadata fields, strips AI filename suffixes (`_v4`, `[suno]`, UUID hashes), resets Genre to blank, and arms 100% bitexact Deep AI Wipe on export.
+- **Full Album Song Ordering Controls**:
+  - **Direct Track Position Picker (`01..N`)**: Choose the exact album slot for any song directly from its row dropdown.
+  - **Drag-and-Drop Reordering**: Drag any song row by its grip handle to reorder your tracklist smoothly.
+  - **Quick Sort Dropdown (`Order…`)**: Instantly sort songs by **Title A → Z**, **Title Z → A**, **Shortest First**, **Longest First**, **By Filename**, or **Reverse Order**, with automatic `1..N` renumbering across exports.
+- **Copy Artist, Composer, Producer & Lyricist Across Every Song (Zero Repetitive Typing)**:
+  - Added shared **Default Composer**, **Default Producer**, and **Default Lyricist** fields in Album Release Metadata (`Apply to All Songs`).
+  - Added a 1-click **`Copy Artist, Composer, Producer & Lyricist to All N Songs`** button plus individual **`Copy to all`** buttons on **Artist**, **Composer**, **Producer**, and **Lyricist** inside `Song Tags`.
+
+---
+
 ## [2.3.4] - 2026-12-14
 
 ### Added

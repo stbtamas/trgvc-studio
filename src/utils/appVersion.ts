@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.3.4';
+export const APP_VERSION = '2.3.5';
 export const DEFAULT_GITHUB_REPO = 'stbtamas/trgvc-studio';
 
 export interface ChangelogSection {
@@ -750,6 +750,31 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.3.5',
+    date: '2026-12-15',
+    title: 'TRGVC Studio v2.3.5 — Full-Length Album Export Fix, 100% AI Metadata Reset & Wipe, Album Song Reordering & 1-Click Credit Copy',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Fixed',
+        items: [
+          'Full Song Length Preserved for Every Album Track (Not Just First 2 Songs): Removed the 80 MB single-batch probe cutoff that left track 3+ on large albums at the 3:00 (180s) fallback, added instant client-side duration reading + chunked server ffprobe across all tracks, and updated FFmpeg album export to probe real durations and omit -t truncation whenever a song is untrimmed.',
+          '100% AI Provenance & Metadata Removal on Reset/Clean Export: Added strict FFmpeg deep-scrub flags (-map_metadata -1, -map_metadata:s:a -1, -map_chapters -1, -fflags +bitexact, -flags:a +bitexact, blanked encoder/software tags, MP3 -write_id3v1 0 -write_xing 0, WAV -write_bext 0), expanded Suno/Udio/Lyria/SynthID/C2PA/prompt/seed/UUID detection, and removed internal scrubbing tags from exported album manifests.',
+        ],
+      },
+      {
+        heading: 'Added',
+        items: [
+          'Reset All Metadata (1-Click Complete Wipe): Added a dedicated Reset All Metadata button in Album Creator that clears every album & per-song metadata field, strips AI filename suffixes, and arms 100% bitexact Deep AI Wipe on export.',
+          'Flexible Album Song Ordering (Drag-and-Drop, Track Position Picker & Quick Sort): Added drag-and-drop track rows with grip handles, direct per-song Track Position dropdowns (01..N), and a Quick Sort dropdown (Title A–Z / Z–A, Shortest/Longest First, By Filename, Reverse Order) with automatic 1..N renumbering.',
+          '1-Click Copy Artist, Composer, Producer & Lyricist Across All Songs: Added Default Composer, Default Producer, and Default Lyricist fields in Album Release Metadata, a 1-click Copy Artist, Composer, Producer & Lyricist to All Songs button, and individual inline Copy to all buttons on each credit field in Song Tags.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Fixed Album Creator truncating tracks 3+ to 3:00 so every song exports at its true full length, added 1-click Reset All Metadata with 100% bitexact AI-provenance removal across WAV/FLAC/MP3/M4A/OGG, added drag-and-drop / track position dropdown / quick sort album ordering, and added 1-click Copy Artist, Composer, Producer & Lyricist across all songs.',
+  },
   {
     version: '2.3.4',
     date: '2026-12-14',

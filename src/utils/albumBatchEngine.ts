@@ -29,6 +29,9 @@ export interface AlbumMetadata {
   discNumber: number;
   discTotal: number;
   comment: string;
+  composer?: string;
+  producer?: string;
+  lyricist?: string;
   coverArtName: string | null;
   coverArtUrl: string | null;
 }
@@ -593,6 +596,18 @@ export function applyAlbumMetadataToAll(
       discNumber: albumMeta.discNumber,
       discTotal: albumMeta.discTotal,
       comment: albumMeta.comment || item.metadata.comment,
+      composer:
+        albumMeta.composer !== undefined && albumMeta.composer.trim() !== ''
+          ? albumMeta.composer
+          : item.metadata.composer,
+      producer:
+        albumMeta.producer !== undefined && albumMeta.producer.trim() !== ''
+          ? albumMeta.producer
+          : item.metadata.producer,
+      lyricist:
+        albumMeta.lyricist !== undefined && albumMeta.lyricist.trim() !== ''
+          ? albumMeta.lyricist
+          : item.metadata.lyricist,
       trackNumber: autoNumber ? idx + 1 : item.metadata.trackNumber,
       trackTotal: total,
     },
@@ -686,6 +701,107 @@ export function buildAlbumTrackFfmpegMetadataArgs(item: AlbumTrackItem): string[
   for (const [k, v] of pairs) {
     if (v) {
       args.push('-metadata', `${k}=${v}`);
+    }
+  }
+  return args;
+}
+
+export interface ResolvedAlbumTrimWindow {
+  hasCustomTrim: boolean;
+  startSec: number;
+  endSec: number;
+  effectiveDurationSec: number;
+  ffmpegTrimArgs: string[];
+}
+
+/**
+ * Determines whether a track was intentionally trimmed by the user versus left at full length.
+ * When untrimmed, returns NO `-ss`/`-t` FFmpeg arguments so full-length songs are NEVER truncated
+ * to a fallback 180s (3:00) duration.
+ */
+export function resolveAlbumTrackTrimWindow(
+  item: Pick<AlbumTrackItem, 'kind' | 'durationSec' | 'trimStartSec' | 'trimEndSec'>,
+  probedActualDurationSec?: number | null
+): ResolvedAlbumTrimWindow {
+  if (item.kind === 'image') {
+    return {
+      hasCustomTrim: false,
+      startSec: 0,
+      endSec: item.durationSec,
+      effectiveDurationSec: item.durationSec,
+      ffmpegTrimArgs: [],
+    };
+  }
+
+  const clientDuration = Number.isFinite(item.durationSec) && item.durationSec > 0 ? item.durationSec : 0;
+  const actualDuration =
+    typeof probedActualDurationSec === 'number' &&
+    Number.isFinite(probedActualDurationSec) &&
+    probedActualDurationSec > 0.2
+      ? probedActualDurationSec
+      : clientDuration > 0
+        ? clientDuration
+        : 0;
+
+  const rawStart = Number.isFinite(item.trimStartSec) ? Math.max(0, item.trimStartSec) : 0;
+  const rawEnd = Number.isFinite(item.trimEndSec) && item.trimEndSec > 0 ? item.trimEndSec : clientDuration;
+
+  const hasCustomTrimStart = rawStart > 0.05;
+  const hasCustomTrimEnd = clientDuration > 0.2 && rawEnd > 0.2 && rawEnd < clientDuration - 0.15;
+
+  if (!hasCustomTrimStart && !hasCustomTrimEnd) {
+    const fullDur = actualDuration > 0 ? Number(actualDuration.toFixed(3)) : Number(clientDuration.toFixed(3));
+    return {
+      hasCustomTrim: false,
+      startSec: 0,
+      endSec: fullDur,
+      effectiveDurationSec: fullDur,
+      ffmpegTrimArgs: [],
+    };
+  }
+
+  const maxDur = actualDuration > 0 ? actualDuration : Math.max(clientDuration, rawEnd, 0.5);
+  const clampedStart = Number(clampNum(rawStart, 0, Math.max(0, maxDur - 0.2), 0).toFixed(3));
+  const clampedEnd = hasCustomTrimEnd
+    ? Number(clampNum(rawEnd, clampedStart + 0.2, maxDur, maxDur).toFixed(3))
+    : Number(maxDur.toFixed(3));
+  const trimDur = Number(Math.max(0.2, clampedEnd - clampedStart).toFixed(3));
+
+  const ffmpegTrimArgs: string[] = [];
+  if (hasCustomTrimStart) {
+    ffmpegTrimArgs.push('-ss', clampedStart.toFixed(3));
+  }
+  if (hasCustomTrimEnd) {
+    ffmpegTrimArgs.push('-t', trimDur.toFixed(3));
+  }
+
+  return {
+    hasCustomTrim: true,
+    startSec: clampedStart,
+    endSec: clampedEnd,
+    effectiveDurationSec: trimDur,
+    ffmpegTrimArgs,
+  };
+}
+
+/**
+ * Builds strict FFmpeg metadata-scrubbing arguments that strip all container tags,
+ * stream-level tags, chapters, encoder/Lavf signatures, ID3v1 leftovers, and AI provenance headers.
+ */
+export function buildAlbumDeepScrubFfmpegArgs(
+  options: Pick<AlbumBatchExportOptions, 'stripSourceJunkTags' | 'stripEncoderAndChapters'>,
+  outputFormatId: string
+): string[] {
+  if (!options.stripSourceJunkTags) return [];
+  const args: string[] = ['-map_metadata', '-1', '-map_metadata:s:a', '-1', '-map_chapters', '-1'];
+  if (options.stripEncoderAndChapters !== false) {
+    args.push('-fflags', '+bitexact', '-flags:a', '+bitexact');
+    // Explicitly blank common encoder/software tags that muxers otherwise auto-populate
+    args.push('-metadata', 'encoder=', '-metadata', 'encoded_by=', '-metadata', 'software=');
+    if (outputFormatId === 'mp3-320') {
+      args.push('-write_id3v1', '0', '-write_xing', '0');
+    } else if (outputFormatId === 'wav') {
+      args.push('-write_bext', '0');
     }
   }
   return args;

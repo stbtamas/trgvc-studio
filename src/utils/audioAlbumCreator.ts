@@ -89,22 +89,27 @@ const AI_HISTORY_KEY_PATTERNS = [
   /prompt/i,
   /model/i,
   /generator/i,
-  /ai[_\-\s]?(gen|music|audio|model|engine|tag|id|seed|version|meta)/i,
-  /synth(esis|etic)?[_\-\s]?(id|engine|seed)/i,
+  /ai[_\-\s]?(gen|music|audio|model|engine|tag|id|seed|version|meta|tool|track)/i,
+  /synth(esis|etic|id)?[_\-\s]?(id|engine|seed|audio)?/i,
   /watermark/i,
-  /generation[_\-\s]?(id|time|date|params)/i,
+  /generation[_\-\s]?(id|time|date|params|info)/i,
   /seed/i,
   /uuid/i,
   /guid/i,
   /session[_\-\s]?id/i,
+  /(clip|song|task|job|request|trace)[_\-\s]?id/i,
+  /workflow/i,
+  /comfy/i,
   /c2pa/i,
   /jumbf/i,
   /provenance/i,
   /history/i,
   /suno/i,
   /udio/i,
+  /lyria/i,
   /riffusion/i,
   /musicgen/i,
+  /audiocraft/i,
   /stable[\s_-]?audio/i,
   /mubert/i,
   /boomy/i,
@@ -113,6 +118,9 @@ const AI_HISTORY_KEY_PATTERNS = [
   /loudly/i,
   /beatoven/i,
   /elevenlabs/i,
+  /deepmind/i,
+  /openai/i,
+  /jukebox/i,
   /^txxx/i,
   /^priv/i,
   /^ufid/i,
@@ -120,10 +128,10 @@ const AI_HISTORY_KEY_PATTERNS = [
 ];
 
 const AI_HISTORY_VALUE_PATTERNS = [
-  /\b(ai[\s-]?generated|generated\s+(by|with|using)\s+ai|ai[\s-]?music|ai[\s-]?audio|ai[\s-]?studio\s+generator|synthetic\s+(audio|vocal|music)|neural\s*audio|diffusion\s+model|watermark[\s-]?tag|generation\s+id)\b/i,
-  /\b(prompt|seed|model|uuid)\s*:/i,
-  /\b(suno|udio|riffusion|musicgen|stable[\s-]?audio|mubert|boomy|aiva|soundraw|beatoven|elevenlabs|audiocraft)\b/i,
-  /\b(c2pa|content\s+credentials)\b/i,
+  /\b(ai[\s-]?generated|generated\s+(by|with|using)\s+ai|made\s+with\s+ai|created\s+(by|with)\s+ai|ai[\s-]?music|ai[\s-]?audio|ai[\s-]?studio\s+generator|synthetic\s+(audio|vocal|music)|neural\s*audio|diffusion\s+model|watermark[\s-]?tag|generation\s+id|synthid)\b/i,
+  /\b(prompt|seed|model|uuid|clip[_\s-]?id|song[_\s-]?id|generation[_\s-]?id)\s*[:=]/i,
+  /\b(suno|udio|lyria|riffusion|musicgen|stable[\s-]?audio|mubert|boomy|aiva|soundraw|beatoven|elevenlabs|audiocraft|jukebox)\b/i,
+  /\b(c2pa|content\s+credentials|jumbf)\b/i,
   /https?:\/\/(www\.)?(suno|udio|riffusion|mubert|soundraw|boomy|aiva)\./i,
 ];
 
@@ -261,9 +269,12 @@ export function cleanSongTitleFromFilename(
       /[_\-\s]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{8,16})$/i,
       ''
     );
-    // Strip common AI export tags like "(v4)", "[ai]", "_ext", "(extended_v3)", "(remastered_ai)"
-    stem = stem.replace(/\s*[\[(]\s*(ai|v\d+(\.\d+)?|ext(ended)?|gen\d*|draft\d*)\s*[\])]\s*$/gi, '');
-    stem = stem.replace(/[_\-\s]+(ai[_\-]?gen|v\d+(\.\d+)?|ext\d*)$/i, '');
+    // Strip common AI export tags like "(v4)", "[ai]", "[suno]", "_ext", "(extended_v3)", "(remastered_ai)"
+    stem = stem.replace(
+      /\s*[\[(]\s*(ai|suno|udio|lyria|v\d+(\.\d+)?|ext(ended)?|gen\d*|draft\d*|remaster(ed)?[_\s-]?ai)\s*[\])]\s*$/gi,
+      ''
+    );
+    stem = stem.replace(/[_\-\s]+(ai[_\-]?gen|suno|udio|lyria|v\d+(\.\d+)?|ext\d*)$/i, '');
   }
 
   stem = stem.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -349,6 +360,25 @@ export function extractRiffInfoTagsFromWavBytes(bytes: Uint8Array): RawFileTagEn
           subOffset = textStart + subSize + (subSize % 2);
         }
       }
+    } else if (
+      chunkId === 'bext' ||
+      chunkId === 'iXML' ||
+      chunkId === 'axml' ||
+      chunkId === 'c2pa' ||
+      chunkId === 'jumb'
+    ) {
+      const snippet = decoder
+        .decode(bytes.subarray(bodyStart, Math.min(bodyEnd, bodyStart + 240)))
+        .replace(/[\x00-\x1f\x7f]+/g, ' ')
+        .trim();
+      results.push({
+        scope: 'format',
+        key: chunkId,
+        value: snippet || `Embedded ${chunkId} provenance chunk (${chunkSize} bytes)`,
+      });
+    } else if (chunkId.toLowerCase() === 'id3 ') {
+      const nested = extractId3v2TagsFromBytes(bytes.subarray(bodyStart, bodyEnd));
+      results.push(...nested);
     }
 
     const step = 8 + chunkSize + (chunkSize % 2);
@@ -504,8 +534,8 @@ export function buildBeforeAfterMetadataDiff(
     ['date', sanitizeMetadataValue(cleanMeta.year, 16)],
     ['genre', sanitizeMetadataValue(cleanMeta.genre, 80)],
     ['composer', sanitizeMetadataValue(cleanMeta.composer, 120)],
-    ['lyricist', sanitizeMetadataValue(ext.lyricist || '', 120)],
-    ['producer', sanitizeMetadataValue(ext.producer || '', 120)],
+    ['lyricist', sanitizeMetadataValue(ext.lyricist || cleanMeta.lyricist || '', 120)],
+    ['producer', sanitizeMetadataValue(ext.producer || cleanMeta.producer || '', 120)],
     ['publisher', sanitizeMetadataValue(cleanMeta.publisher, 120)],
     ['copyright', sanitizeMetadataValue(cleanMeta.copyright, 160)],
     ['isrc', sanitizeMetadataValue(formatIsrcCode(cleanMeta.isrc), 24)],
@@ -591,8 +621,19 @@ export function assignSequentialAlbumIsrcs(
 }
 
 /**
- * Scrubs imported dirty comments, AI title suffixes, and legacy track tags across all album tracks,
- * replacing them strictly with the user's finalized album defaults while preserving each song's clean title.
+ * Returns true if a metadata text value looks contaminated by an AI generator, prompt, or encoder signature.
+ */
+export function valueLooksAiOrEncoderContaminated(value: string | undefined | null): boolean {
+  const text = (value ?? '').trim();
+  if (!text) return false;
+  const audited = classifyRawMetadataTag({ scope: 'format', key: 'comment', value: text });
+  return audited.classification === 'ai-history' || audited.classification === 'software-encoder';
+}
+
+/**
+ * Scrubs imported dirty comments, AI title suffixes, AI-contaminated credits, and legacy track tags
+ * across all album tracks, replacing them strictly with the user's finalized album defaults
+ * while preserving each song's clean title.
  */
 export function scrubAndSyncAllAlbumTracks(
   items: AlbumTrackItem[],
@@ -600,11 +641,37 @@ export function scrubAndSyncAllAlbumTracks(
   stripFilenameAiSuffixes = true
 ): AlbumTrackItem[] {
   const total = items.length;
+  const cleanAlbumComposer = valueLooksAiOrEncoderContaminated(albumMeta.composer)
+    ? ''
+    : (albumMeta.composer ?? '').trim();
+  const cleanAlbumProducer = valueLooksAiOrEncoderContaminated(albumMeta.producer)
+    ? ''
+    : (albumMeta.producer ?? '').trim();
+  const cleanAlbumLyricist = valueLooksAiOrEncoderContaminated(albumMeta.lyricist)
+    ? ''
+    : (albumMeta.lyricist ?? '').trim();
+  const cleanAlbumComment = valueLooksAiOrEncoderContaminated(albumMeta.comment)
+    ? ''
+    : albumMeta.comment.trim();
+
   return items.map((item, idx) => {
     const cleanedTitle = cleanSongTitleFromFilename(
       item.metadata.title || item.filename,
       stripFilenameAiSuffixes
     );
+    const safeComposer =
+      cleanAlbumComposer ||
+      (valueLooksAiOrEncoderContaminated(item.metadata.composer) ? '' : item.metadata.composer.trim());
+    const safeProducer =
+      cleanAlbumProducer ||
+      (valueLooksAiOrEncoderContaminated(item.metadata.producer) ? '' : (item.metadata.producer ?? '').trim());
+    const safeLyricist =
+      cleanAlbumLyricist ||
+      (valueLooksAiOrEncoderContaminated(item.metadata.lyricist) ? '' : (item.metadata.lyricist ?? '').trim());
+    const safeFeatured = valueLooksAiOrEncoderContaminated(item.metadata.featuredArtists)
+      ? ''
+      : (item.metadata.featuredArtists ?? '').trim();
+
     return {
       ...item,
       metadata: {
@@ -613,6 +680,10 @@ export function scrubAndSyncAllAlbumTracks(
         artist: albumMeta.albumArtist.trim(),
         album: albumMeta.albumTitle.trim(),
         albumArtist: albumMeta.albumArtist.trim(),
+        composer: safeComposer,
+        producer: safeProducer,
+        lyricist: safeLyricist,
+        featuredArtists: safeFeatured,
         trackNumber: idx + 1,
         trackTotal: total,
         discNumber: albumMeta.discNumber || 1,
@@ -621,10 +692,211 @@ export function scrubAndSyncAllAlbumTracks(
         genre: albumMeta.genre.trim(),
         publisher: albumMeta.publisher.trim(),
         copyright: albumMeta.copyright.trim(),
-        comment: albumMeta.comment.trim(),
+        comment: cleanAlbumComment,
       },
     };
   });
+}
+
+/**
+ * Completely resets all album & per-song metadata fields so zero source, encoder, or AI history
+ * strings remain anywhere in the album metadata (keeping only clean song titles and track order).
+ */
+export function resetAllAlbumMetadata(
+  items: AlbumTrackItem[],
+  stripFilenameAiSuffixes = true
+): AlbumTrackItem[] {
+  const total = items.length;
+  return items.map((item, idx) => {
+    const cleanedTitle = cleanSongTitleFromFilename(
+      item.filename || item.metadata.title,
+      stripFilenameAiSuffixes
+    );
+    return {
+      ...item,
+      metadata: {
+        title: cleanedTitle,
+        artist: '',
+        album: '',
+        albumArtist: '',
+        trackNumber: idx + 1,
+        trackTotal: total,
+        discNumber: 1,
+        discTotal: 1,
+        year: '',
+        genre: '',
+        composer: '',
+        producer: '',
+        lyricist: '',
+        featuredArtists: '',
+        language: '',
+        upc: '',
+        catalogNumber: '',
+        pLine: '',
+        explicitAdvisory: 'not-explicit',
+        publisher: '',
+        isrc: '',
+        bpm: null,
+        musicalKey: '',
+        copyright: '',
+        comment: '',
+      },
+    };
+  });
+}
+
+export type AlbumCreditField = 'artist' | 'composer' | 'producer' | 'lyricist';
+
+export const ALL_ALBUM_CREDIT_FIELDS: readonly AlbumCreditField[] = [
+  'artist',
+  'composer',
+  'producer',
+  'lyricist',
+];
+
+/**
+ * Copies Artist, Composer, Producer, and/or Lyricist from a source credit object to every song on the album.
+ */
+export function copyTrackCreditsToAll(
+  items: AlbumTrackItem[],
+  sourceCredits: Partial<Record<AlbumCreditField, string>>,
+  fields: readonly AlbumCreditField[] = ALL_ALBUM_CREDIT_FIELDS
+): AlbumTrackItem[] {
+  const fieldSet = new Set<AlbumCreditField>(fields);
+  return items.map((item) => ({
+    ...item,
+    metadata: {
+      ...item.metadata,
+      ...(fieldSet.has('artist') ? { artist: (sourceCredits.artist ?? '').trim() } : {}),
+      ...(fieldSet.has('composer') ? { composer: (sourceCredits.composer ?? '').trim() } : {}),
+      ...(fieldSet.has('producer') ? { producer: (sourceCredits.producer ?? '').trim() } : {}),
+      ...(fieldSet.has('lyricist') ? { lyricist: (sourceCredits.lyricist ?? '').trim() } : {}),
+    },
+  }));
+}
+
+/**
+ * Moves a track from `fromIndex` to `toIndex` and automatically renumbers tracks 1..N.
+ */
+export function reorderAlbumTrack(
+  items: AlbumTrackItem[],
+  fromIndex: number,
+  toIndex: number
+): AlbumTrackItem[] {
+  if (
+    items.length <= 1 ||
+    fromIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex < 0 ||
+    toIndex >= items.length ||
+    fromIndex === toIndex
+  ) {
+    return items;
+  }
+  const copy = [...items];
+  const [moved] = copy.splice(fromIndex, 1);
+  copy.splice(toIndex, 0, moved);
+  const total = copy.length;
+  return copy.map((item, idx) => ({
+    ...item,
+    metadata: {
+      ...item.metadata,
+      trackNumber: idx + 1,
+      trackTotal: total,
+    },
+  }));
+}
+
+export type AlbumTrackSortMode =
+  | 'title-asc'
+  | 'title-desc'
+  | 'duration-asc'
+  | 'duration-desc'
+  | 'filename-asc'
+  | 'reverse';
+
+/**
+ * Sorts album tracks by the selected criterion and automatically renumbers tracks 1..N.
+ */
+export function sortAlbumTracks(
+  items: AlbumTrackItem[],
+  mode: AlbumTrackSortMode
+): AlbumTrackItem[] {
+  const copy = [...items];
+  switch (mode) {
+    case 'title-asc':
+      copy.sort((a, b) =>
+        (a.metadata.title || a.filename).localeCompare(b.metadata.title || b.filename, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        })
+      );
+      break;
+    case 'title-desc':
+      copy.sort((a, b) =>
+        (b.metadata.title || b.filename).localeCompare(a.metadata.title || a.filename, undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        })
+      );
+      break;
+    case 'duration-asc':
+      copy.sort((a, b) => a.durationSec - b.durationSec);
+      break;
+    case 'duration-desc':
+      copy.sort((a, b) => b.durationSec - a.durationSec);
+      break;
+    case 'filename-asc':
+      copy.sort((a, b) =>
+        a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: 'base' })
+      );
+      break;
+    case 'reverse':
+      copy.reverse();
+      break;
+  }
+  const total = copy.length;
+  return copy.map((item, idx) => ({
+    ...item,
+    metadata: {
+      ...item.metadata,
+      trackNumber: idx + 1,
+      trackTotal: total,
+    },
+  }));
+}
+
+/**
+ * Splits uploaded tracks into size-bounded probe chunks so EVERY song on a large album
+ * (e.g., 10-20 lossless WAV/FLAC tracks) gets probed instead of stopping after the first 2 files.
+ */
+export function chunkItemsForProbe<T extends { sizeBytes: number }>(
+  items: readonly T[],
+  maxBatchBytes = 60 * 1024 * 1024,
+  maxItemsPerBatch = 8
+): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  let currentBytes = 0;
+
+  for (const item of items) {
+    const size = Math.max(0, Number(item.sizeBytes) || 0);
+    if (
+      current.length > 0 &&
+      (currentBytes + size > maxBatchBytes || current.length >= maxItemsPerBatch)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(item);
+    currentBytes += size;
+  }
+
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
 }
 
 function escapeCsvCell(value: string): string {
@@ -688,9 +960,9 @@ export function buildFullAlbumCatalogCsv(
       ext.upc || '',
       m.publisher || albumMeta.publisher,
       m.copyright || albumMeta.copyright,
-      m.composer,
-      ext.lyricist || '',
-      ext.producer || '',
+      m.composer || albumMeta.composer || '',
+      ext.lyricist || m.lyricist || albumMeta.lyricist || '',
+      ext.producer || m.producer || albumMeta.producer || '',
       m.bpm ? String(Math.round(m.bpm)) : '',
       m.musicalKey,
       item.durationSec > 0 ? item.durationSec.toFixed(2) : '',

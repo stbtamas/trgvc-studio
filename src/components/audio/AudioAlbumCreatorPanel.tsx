@@ -5,11 +5,13 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Disc3,
   Download,
   Eraser,
   FileSpreadsheet,
   FolderArchive,
+  GripVertical,
   ImagePlus,
   Loader2,
   Music2,
@@ -41,15 +43,24 @@ import {
   type AlbumTrackItem,
 } from '../../utils/albumBatchEngine';
 import {
+  ALL_ALBUM_CREDIT_FIELDS,
   assignSequentialAlbumIsrcs,
   auditTrackMetadataTags,
   buildBeforeAfterMetadataDiff,
   buildFullAlbumCatalogCsv,
+  chunkItemsForProbe,
   cleanSongTitleFromFilename,
+  copyTrackCreditsToAll,
   createDemoTrackWavWithDirtyTags,
   DEMO_ALBUM_TRACK_SPECS,
   extractEmbeddedTagsFromAudioBytes,
+  reorderAlbumTrack,
+  resetAllAlbumMetadata,
   scrubAndSyncAllAlbumTracks,
+  sortAlbumTracks,
+  valueLooksAiOrEncoderContaminated,
+  type AlbumCreditField,
+  type AlbumTrackSortMode,
   type RawFileTagEntry,
 } from '../../utils/audioAlbumCreator';
 import {
@@ -176,11 +187,16 @@ export function AudioAlbumCreatorPanel({
     discNumber: 1,
     discTotal: 1,
     comment: '',
+    composer: '',
+    producer: '',
+    lyricist: '',
     coverArtName: null,
     coverArtUrl: null,
   });
   const [albumUpc, setAlbumUpc] = useState('');
   const [albumCatalogNo, setAlbumCatalogNo] = useState('');
+  const [dragTrackIdx, setDragTrackIdx] = useState<number | null>(null);
+  const [dragOverTrackIdx, setDragOverTrackIdx] = useState<number | null>(null);
 
   const [tracks, setTracks] = useState<AlbumTrackItem[]>([]);
   const [rawTagsByTrackId, setRawTagsByTrackId] = useState<Record<string, RawFileTagEntry[]>>({});
@@ -482,9 +498,9 @@ export function AudioAlbumCreatorPanel({
             publisher: effectiveAlbumMeta.publisher,
             copyright: effectiveAlbumMeta.copyright,
             comment: effectiveAlbumMeta.comment,
-            composer: effectiveAlbumMeta.albumArtist,
-            lyricist: '',
-            producer: '',
+            composer: effectiveAlbumMeta.composer || effectiveAlbumMeta.albumArtist,
+            lyricist: effectiveAlbumMeta.lyricist || '',
+            producer: effectiveAlbumMeta.producer || '',
             featuredArtists: '',
             language: 'English',
             upc: albumUpc,
@@ -504,13 +520,48 @@ export function AudioAlbumCreatorPanel({
       setTracks(merged);
       setSelectedTrackId((prev) => prev ?? created[0]?.id ?? null);
 
-      // Step 1: Instant local binary inspection (RIFF INFO / ID3v2) so embedded AI/encoder tags show immediately
+      // Step 1: Instant zero-upload client-side duration & local binary tag inspection for EVERY imported song
+      // (ensures songs 3, 4, 5... immediately show true full length even before server probing finishes)
       const localTagMap: Record<string, RawFileTagEntry[]> = {};
+      const localDurationMap: Record<string, number> = {};
       await Promise.all(
         created.map(async (item) => {
+          if (item.objectUrl) {
+            const localDur = await new Promise<number | null>((resolve) => {
+              const audioEl = document.createElement('audio');
+              audioEl.preload = 'metadata';
+              const cleanup = () => {
+                audioEl.onloadedmetadata = null;
+                audioEl.onerror = null;
+                audioEl.src = '';
+              };
+              const timer = window.setTimeout(() => {
+                cleanup();
+                resolve(null);
+              }, 6000);
+              audioEl.onloadedmetadata = () => {
+                window.clearTimeout(timer);
+                const d =
+                  Number.isFinite(audioEl.duration) && audioEl.duration > 0.2
+                    ? Number(audioEl.duration.toFixed(2))
+                    : null;
+                cleanup();
+                resolve(d);
+              };
+              audioEl.onerror = () => {
+                window.clearTimeout(timer);
+                cleanup();
+                resolve(null);
+              };
+              audioEl.src = item.objectUrl as string;
+            });
+            if (localDur && localDur > 0.2) {
+              localDurationMap[item.id] = localDur;
+            }
+          }
+
           if (!item.file) return;
           try {
-            // Read head + tail bytes (WAV LIST/INFO sits at tail, ID3v2 sits at head)
             const size = item.file.size;
             if (size <= 4 * 1024 * 1024) {
               const buf = new Uint8Array(await item.file.arrayBuffer());
@@ -518,8 +569,10 @@ export function AudioAlbumCreatorPanel({
               if (found.length) localTagMap[item.id] = found;
             } else {
               const headBuf = new Uint8Array(await item.file.slice(0, 256 * 1024).arrayBuffer());
-              const found = extractEmbeddedTagsFromAudioBytes(headBuf);
-              if (found.length) localTagMap[item.id] = found;
+              const foundHead = extractEmbeddedTagsFromAudioBytes(headBuf);
+              if (foundHead.length) {
+                localTagMap[item.id] = foundHead;
+              }
             }
           } catch {
             // continue to server ffprobe
@@ -527,73 +580,87 @@ export function AudioAlbumCreatorPanel({
         })
       );
 
+      if (Object.keys(localDurationMap).length > 0) {
+        setTracks((prev) =>
+          prev.map((track) => {
+            const d = localDurationMap[track.id];
+            if (!d) return track;
+            return { ...track, durationSec: d, trimStartSec: 0, trimEndSec: d };
+          })
+        );
+      }
+
       if (Object.keys(localTagMap).length > 0) {
         setRawTagsByTrackId((prev) => ({ ...prev, ...localTagMap }));
       }
 
-      // Step 2: Server-side ffprobe for exact duration + complete format & stream tags across all codecs (FLAC/M4A/OGG/MP3/WAV)
+      // Step 2: Chunked server-side ffprobe across ALL songs (never stops after first 2 large WAV/FLAC files)
       setIsProbing(true);
       try {
-        const probeForm = new FormData();
-        const probedIds: string[] = [];
-        let batchBytes = 0;
-        for (const item of created) {
-          if (!item.file) continue;
-          if (batchBytes + item.file.size > 80 * 1024 * 1024 && probedIds.length > 0) break;
-          probeForm.append('files', item.file, item.file.name);
-          probedIds.push(item.id);
-          batchBytes += item.file.size;
-        }
+        const probeChunks = chunkItemsForProbe(
+          created.filter((item) => Boolean(item.file)),
+          60 * 1024 * 1024,
+          6
+        );
+        for (const chunk of probeChunks) {
+          const probeForm = new FormData();
+          const chunkIds: string[] = [];
+          for (const item of chunk) {
+            if (!item.file) continue;
+            probeForm.append('files', item.file, item.file.name);
+            chunkIds.push(item.id);
+          }
+          if (!chunkIds.length) continue;
 
-        if (probedIds.length > 0) {
           const resp = await fetch('/api/album-batch/probe', {
             method: 'POST',
             body: probeForm,
           });
-          if (resp.ok) {
-            const payload = (await resp.json()) as {
-              files?: Array<{
-                durationSec?: number;
-                codec?: string;
-                rawTags?: RawFileTagEntry[];
-              }>;
-            };
-            const probedList = payload.files ?? [];
-            const serverRawTags: Record<string, RawFileTagEntry[]> = {};
+          if (!resp.ok) continue;
 
-            setTracks((prev) =>
-              prev.map((track) => {
-                const pIdx = probedIds.indexOf(track.id);
-                if (pIdx < 0) return track;
-                const info = probedList[pIdx];
-                if (!info) return track;
-                if (info.rawTags && info.rawTags.length > 0) {
-                  serverRawTags[track.id] = info.rawTags;
-                }
-                const dur = info.durationSec && info.durationSec > 0 ? info.durationSec : track.durationSec;
-                return {
-                  ...track,
-                  durationSec: dur,
-                  trimEndSec: dur,
-                  codec: info.codec || track.codec,
-                };
-              })
-            );
+          const payload = (await resp.json()) as {
+            files?: Array<{
+              durationSec?: number;
+              codec?: string;
+              rawTags?: RawFileTagEntry[];
+            }>;
+          };
+          const probedList = payload.files ?? [];
+          const serverRawTags: Record<string, RawFileTagEntry[]> = {};
 
-            if (Object.keys(serverRawTags).length > 0) {
-              setRawTagsByTrackId((prev) => ({ ...prev, ...serverRawTags }));
-            }
+          setTracks((prev) =>
+            prev.map((track) => {
+              const pIdx = chunkIds.indexOf(track.id);
+              if (pIdx < 0) return track;
+              const info = probedList[pIdx];
+              if (!info) return track;
+              if (info.rawTags && info.rawTags.length > 0) {
+                serverRawTags[track.id] = info.rawTags;
+              }
+              const dur = info.durationSec && info.durationSec > 0.2 ? info.durationSec : track.durationSec;
+              return {
+                ...track,
+                durationSec: dur,
+                trimStartSec: 0,
+                trimEndSec: dur,
+                codec: info.codec || track.codec,
+              };
+            })
+          );
+
+          if (Object.keys(serverRawTags).length > 0) {
+            setRawTagsByTrackId((prev) => ({ ...prev, ...serverRawTags }));
           }
         }
       } catch {
-        // local inspection still holds
+        // local duration & tag inspection still holds
       } finally {
         setIsProbing(false);
       }
 
       setExportStatusMessage({
         kind: 'info',
-        text: `Imported ${rawFiles.length} song${rawFiles.length > 1 ? 's' : ''}. Existing metadata & AI history tags inspected — ready to edit and clean.`,
+        text: `Imported ${rawFiles.length} song${rawFiles.length > 1 ? 's' : ''} at full length. Existing metadata & AI history tags inspected — ready to order, edit, and clean.`,
       });
     },
     [albumMeta, albumUpc, albumCatalogNo, stripFilenameAiSuffixes, tracks]
@@ -613,6 +680,9 @@ export function AudioAlbumCreatorPanel({
       discNumber: 1,
       discTotal: 1,
       comment: '',
+      composer: demoArtist,
+      producer: demoArtist,
+      lyricist: demoArtist,
       coverArtName: null,
       coverArtUrl: null,
     };
@@ -706,13 +776,26 @@ export function AudioAlbumCreatorPanel({
   );
 
   const handleMoveTrack = useCallback((idx: number, delta: -1 | 1) => {
-    setTracks((prev) => {
-      const target = idx + delta;
-      if (target < 0 || target >= prev.length) return prev;
-      const copy = [...prev];
-      const [moved] = copy.splice(idx, 1);
-      copy.splice(target, 0, moved);
-      return autoNumberAlbumTracks(copy);
+    setTracks((prev) => reorderAlbumTrack(prev, idx, idx + delta));
+  }, []);
+
+  const handleReorderTrackToPosition = useCallback((fromIdx: number, toIdx: number) => {
+    setTracks((prev) => reorderAlbumTrack(prev, fromIdx, toIdx));
+  }, []);
+
+  const handleSortTracks = useCallback((mode: AlbumTrackSortMode) => {
+    setTracks((prev) => sortAlbumTracks(prev, mode));
+    const labels: Record<AlbumTrackSortMode, string> = {
+      'title-asc': 'Title (A → Z)',
+      'title-desc': 'Title (Z → A)',
+      'duration-asc': 'Duration (Shortest First)',
+      'duration-desc': 'Duration (Longest First)',
+      'filename-asc': 'Original Filename',
+      reverse: 'Reversed Order',
+    };
+    setExportStatusMessage({
+      kind: 'info',
+      text: `Reordered album tracks by ${labels[mode]} and updated track numbers.`,
     });
   }, []);
 
@@ -750,11 +833,54 @@ export function AudioAlbumCreatorPanel({
     );
     setExportStatusMessage({
       kind: 'ok',
-      text: `Applied album metadata (${albumMeta.albumTitle || 'Album'} · ${albumMeta.albumArtist || 'Artist'}) to all ${tracks.length} songs.`,
+      text: `Applied album metadata & credits (${albumMeta.albumTitle || 'Album'} · ${albumMeta.albumArtist || 'Artist'}) to all ${tracks.length} songs.`,
     });
   }, [albumCatalogNo, albumMeta, albumUpc, tracks.length]);
 
+  const handleCopyCreditsToAllSongs = useCallback(
+    (fields: readonly AlbumCreditField[] = ALL_ALBUM_CREDIT_FIELDS) => {
+      if (!activeTrack) return;
+      const source = {
+        artist: activeTrack.metadata.artist,
+        composer: activeTrack.metadata.composer,
+        producer: activeTrack.metadata.producer || '',
+        lyricist: activeTrack.metadata.lyricist || '',
+      };
+      setTracks((prev) => copyTrackCreditsToAll(prev, source, fields));
+      setAlbumMeta((prev) => ({
+        ...prev,
+        ...(fields.includes('artist') && source.artist.trim() ? { albumArtist: source.artist.trim() } : {}),
+        ...(fields.includes('composer') ? { composer: source.composer.trim() } : {}),
+        ...(fields.includes('producer') ? { producer: source.producer.trim() } : {}),
+        ...(fields.includes('lyricist') ? { lyricist: source.lyricist.trim() } : {}),
+      }));
+      const fieldNames: Record<AlbumCreditField, string> = {
+        artist: 'Artist',
+        composer: 'Composer',
+        producer: 'Producer',
+        lyricist: 'Lyricist',
+      };
+      const summary =
+        fields.length === ALL_ALBUM_CREDIT_FIELDS.length
+          ? 'Artist, Composer, Producer & Lyricist'
+          : fields.map((f) => fieldNames[f]).join(', ');
+      setExportStatusMessage({
+        kind: 'ok',
+        text: `Copied ${summary} from "${activeTrack.metadata.title || activeTrack.filename}" to all ${tracks.length} songs.`,
+      });
+    },
+    [activeTrack, tracks.length]
+  );
+
   const handleCleanAllExistingMetadata = useCallback(() => {
+    const cleanedAlbumMeta: AlbumMetadata = {
+      ...albumMeta,
+      comment: valueLooksAiOrEncoderContaminated(albumMeta.comment) ? '' : albumMeta.comment,
+      composer: valueLooksAiOrEncoderContaminated(albumMeta.composer) ? '' : albumMeta.composer,
+      producer: valueLooksAiOrEncoderContaminated(albumMeta.producer) ? '' : albumMeta.producer,
+      lyricist: valueLooksAiOrEncoderContaminated(albumMeta.lyricist) ? '' : albumMeta.lyricist,
+    };
+    setAlbumMeta(cleanedAlbumMeta);
     setExportOptions((prev) => ({
       ...prev,
       stripSourceJunkTags: true,
@@ -763,7 +889,7 @@ export function AudioAlbumCreatorPanel({
     }));
     setStripFilenameAiSuffixes(true);
     setTracks((prev) =>
-      scrubAndSyncAllAlbumTracks(prev, albumMeta, true).map((item) => ({
+      scrubAndSyncAllAlbumTracks(prev, cleanedAlbumMeta, true).map((item) => ({
         ...item,
         metadata: {
           ...item.metadata,
@@ -774,9 +900,41 @@ export function AudioAlbumCreatorPanel({
     );
     setExportStatusMessage({
       kind: 'ok',
-      text: `Deep Metadata Scrub armed for all ${tracks.length} songs — 100% of old file tags, AI history, and encoder stamps will be wiped on export.`,
+      text: `Deep AI Metadata Scrub armed for all ${tracks.length} songs — 100% of old file tags, AI generator/prompt history, and encoder stamps will be wiped on export.`,
     });
   }, [albumCatalogNo, albumMeta, albumUpc, tracks.length]);
+
+  const handleResetAllMetadata = useCallback(() => {
+    setAlbumMeta((prev) => ({
+      ...prev,
+      albumTitle: '',
+      albumArtist: '',
+      year: '',
+      genre: '',
+      publisher: '',
+      copyright: '',
+      discNumber: 1,
+      discTotal: 1,
+      comment: '',
+      composer: '',
+      producer: '',
+      lyricist: '',
+    }));
+    setAlbumUpc('');
+    setAlbumCatalogNo('');
+    setExportOptions((prev) => ({
+      ...prev,
+      stripSourceJunkTags: true,
+      stripEncoderAndChapters: true,
+      stripCoverArtExif: true,
+    }));
+    setStripFilenameAiSuffixes(true);
+    setTracks((prev) => resetAllAlbumMetadata(prev, true));
+    setExportStatusMessage({
+      kind: 'ok',
+      text: `Reset all album & song metadata and armed 100% Deep AI Wipe — zero AI generator history, prompts, encoder stamps, or legacy tags will remain on export.`,
+    });
+  }, []);
 
   const handleGenerateAllIsrcs = useCallback(() => {
     const yr = Number(albumMeta.year) || new Date().getFullYear();
@@ -930,13 +1088,18 @@ export function AudioAlbumCreatorPanel({
     });
 
     try {
-      const preparedItems = selected.map((item) => ({
+      const preparedItems = selected.map((item, idx) => ({
         ...item,
         metadata: {
           ...item.metadata,
+          trackNumber: idx + 1,
+          trackTotal: selected.length,
           album: item.metadata.album || albumMeta.albumTitle,
           albumArtist: item.metadata.albumArtist || albumMeta.albumArtist,
           artist: item.metadata.artist || albumMeta.albumArtist,
+          composer: item.metadata.composer || albumMeta.composer || '',
+          producer: item.metadata.producer || albumMeta.producer || '',
+          lyricist: item.metadata.lyricist || albumMeta.lyricist || '',
           year: item.metadata.year || albumMeta.year,
           genre: item.metadata.genre || albumMeta.genre,
           publisher: item.metadata.publisher || albumMeta.publisher,
@@ -1258,6 +1421,16 @@ export function AudioAlbumCreatorPanel({
                       <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Clean All Existing Metadata</span>
                     </button>
+                    <button
+                      type="button"
+                      data-testid="album-creator-reset-metadata-btn"
+                      onClick={handleResetAllMetadata}
+                      title="Wipe all album & song metadata fields and strip 100% of AI generator/encoder tags"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-red-500/15 border border-[var(--studio-border)] hover:border-red-500/40 text-[var(--studio-ink-secondary)] hover:text-red-300 transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Reset All Metadata</span>
+                    </button>
                   </div>
                 </div>
 
@@ -1302,12 +1475,14 @@ export function AudioAlbumCreatorPanel({
                     </label>
                     <select
                       id="album-genre-input"
+                      data-testid="album-genre-input"
                       value={albumMeta.genre}
                       onChange={(e) =>
                         setAlbumMeta((prev) => ({ ...prev, genre: e.target.value }))
                       }
                       className={inputCls}
                     >
+                      <option value="">None (Blank)</option>
                       {PRIMARY_GENRE_OPTIONS.map((g) => (
                         <option key={g} value={g}>
                           {g}
@@ -1404,6 +1579,57 @@ export function AudioAlbumCreatorPanel({
                   </div>
 
                   <div>
+                    <label htmlFor="album-composer-input" className={labelCls}>
+                      Default Composer
+                    </label>
+                    <input
+                      id="album-composer-input"
+                      data-testid="album-composer-input"
+                      type="text"
+                      value={albumMeta.composer || ''}
+                      onChange={(e) =>
+                        setAlbumMeta((prev) => ({ ...prev, composer: e.target.value }))
+                      }
+                      placeholder="Shared composer for all songs"
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="album-producer-input" className={labelCls}>
+                      Default Producer
+                    </label>
+                    <input
+                      id="album-producer-input"
+                      data-testid="album-producer-input"
+                      type="text"
+                      value={albumMeta.producer || ''}
+                      onChange={(e) =>
+                        setAlbumMeta((prev) => ({ ...prev, producer: e.target.value }))
+                      }
+                      placeholder="Shared producer for all songs"
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="album-lyricist-input" className={labelCls}>
+                      Default Lyricist
+                    </label>
+                    <input
+                      id="album-lyricist-input"
+                      data-testid="album-lyricist-input"
+                      type="text"
+                      value={albumMeta.lyricist || ''}
+                      onChange={(e) =>
+                        setAlbumMeta((prev) => ({ ...prev, lyricist: e.target.value }))
+                      }
+                      placeholder="Shared lyricist for all songs"
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2 lg:col-span-2">
                     <label htmlFor="album-comment-input" className={labelCls}>
                       Custom Comment (Optional)
                     </label>
@@ -1577,6 +1803,32 @@ export function AudioAlbumCreatorPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <label htmlFor="album-order-sort-select" className="sr-only">
+                    Sort album song order
+                  </label>
+                  <select
+                    id="album-order-sort-select"
+                    data-testid="album-order-sort-select"
+                    value=""
+                    onChange={(e) => {
+                      const val = e.target.value as AlbumTrackSortMode | '';
+                      if (val) handleSortTracks(val);
+                    }}
+                    className="px-2 py-0.5 rounded-[4px] bg-[var(--studio-bg)] border border-[var(--studio-border)] text-[11px] text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)]"
+                  >
+                    <option value="" disabled>
+                      Order…
+                    </option>
+                    <option value="title-asc">Title (A → Z)</option>
+                    <option value="title-desc">Title (Z → A)</option>
+                    <option value="duration-asc">Shortest First</option>
+                    <option value="duration-desc">Longest First</option>
+                    <option value="filename-asc">By Filename</option>
+                    <option value="reverse">Reverse Order</option>
+                  </select>
+                  <span className="text-[var(--studio-border-strong)]" aria-hidden="true">
+                    ·
+                  </span>
                   <button
                     type="button"
                     data-testid="album-batch-title-tools-toggle"
@@ -1728,16 +1980,52 @@ export function AudioAlbumCreatorPanel({
                   const isPlayingThis = playingTrackId === track.id;
                   const trackPad = String(track.metadata.trackNumber).padStart(2, '0');
 
+                  const isDropTarget = dragOverTrackIdx === idx && dragTrackIdx !== null && dragTrackIdx !== idx;
+
                   return (
                     <div
                       key={track.id}
                       data-testid={`album-track-row-${idx}`}
-                      className={`px-3.5 py-2.5 flex items-center gap-2.5 transition-colors ${
-                        isSelected
-                          ? 'bg-[var(--studio-elevated)]/80'
-                          : 'hover:bg-[var(--studio-panel)]/70'
+                      draggable
+                      onDragStart={(e) => {
+                        setDragTrackIdx(idx);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(idx));
+                      }}
+                      onDragOver={(e) => {
+                        if (dragTrackIdx === null) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverTrackIdx !== idx) setDragOverTrackIdx(idx);
+                      }}
+                      onDrop={(e) => {
+                        if (dragTrackIdx === null) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handleReorderTrackToPosition(dragTrackIdx, idx);
+                        setDragTrackIdx(null);
+                        setDragOverTrackIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragTrackIdx(null);
+                        setDragOverTrackIdx(null);
+                      }}
+                      className={`px-3 py-2.5 flex items-center gap-2 transition-colors ${
+                        isDropTarget
+                          ? 'ring-1 ring-inset ring-[var(--studio-accent)] bg-[var(--studio-accent)]/10'
+                          : isSelected
+                            ? 'bg-[var(--studio-elevated)]/80'
+                            : 'hover:bg-[var(--studio-panel)]/70'
                       }`}
                     >
+                      <span
+                        title="Drag to reorder song"
+                        aria-hidden="true"
+                        className="text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] cursor-grab active:cursor-grabbing shrink-0"
+                      >
+                        <GripVertical className="w-3.5 h-3.5" />
+                      </span>
+
                       <input
                         type="checkbox"
                         checked={track.selected}
@@ -1751,9 +2039,26 @@ export function AudioAlbumCreatorPanel({
                         className="accent-[var(--studio-accent)] shrink-0"
                       />
 
-                      <span className="w-6 text-[11px] font-mono tabular-nums text-[var(--studio-ink-muted)] text-right shrink-0">
-                        {trackPad}
-                      </span>
+                      <select
+                        data-testid={`album-track-position-${idx}`}
+                        aria-label={`Album order position for ${track.metadata.title || track.filename}`}
+                        title="Choose album track order position"
+                        value={idx + 1}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const nextPos = Number(e.target.value) - 1;
+                          if (Number.isFinite(nextPos)) {
+                            handleReorderTrackToPosition(idx, nextPos);
+                          }
+                        }}
+                        className="px-1 py-0.5 rounded-[4px] bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[11px] font-mono tabular-nums text-[var(--studio-ink-secondary)] focus:outline-none focus:border-[var(--studio-accent)] shrink-0 cursor-pointer"
+                      >
+                        {tracks.map((_, slotIdx) => (
+                          <option key={slotIdx} value={slotIdx + 1}>
+                            {String(slotIdx + 1).padStart(2, '0')}
+                          </option>
+                        ))}
+                      </select>
 
                       <button
                         type="button"
@@ -2013,12 +2318,36 @@ export function AudioAlbumCreatorPanel({
                           />
                         </div>
 
+                        <div className="sm:col-span-2">
+                          <button
+                            type="button"
+                            data-testid="album-copy-all-credits-btn"
+                            onClick={() => handleCopyCreditsToAllSongs(ALL_ALBUM_CREDIT_FIELDS)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-[5px] text-[11px] font-medium bg-[var(--studio-elevated)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border-strong)] text-[var(--studio-ink)] transition-colors whitespace-nowrap"
+                          >
+                            <Copy className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" aria-hidden="true" />
+                            <span>Copy Artist, Composer, Producer &amp; Lyricist to All {tracks.length} Songs</span>
+                          </button>
+                        </div>
+
                         <div>
-                          <label htmlFor="song-artist-input" className={labelCls}>
-                            Artist
-                          </label>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <label htmlFor="song-artist-input" className="text-[11px] font-medium text-[var(--studio-ink-secondary)]">
+                              Artist
+                            </label>
+                            <button
+                              type="button"
+                              data-testid="album-copy-field-artist-btn"
+                              onClick={() => handleCopyCreditsToAllSongs(['artist'])}
+                              title="Copy this song's Artist to all songs on the album"
+                              className="text-[10px] font-medium text-[var(--studio-accent-strong)] hover:underline whitespace-nowrap"
+                            >
+                              Copy to all
+                            </button>
+                          </div>
                           <input
                             id="song-artist-input"
+                            data-testid="album-song-artist-input"
                             type="text"
                             value={activeTrack.metadata.artist}
                             onChange={(e) =>
@@ -2052,9 +2381,20 @@ export function AudioAlbumCreatorPanel({
                         </div>
 
                         <div>
-                          <label htmlFor="song-composer-input" className={labelCls}>
-                            Composer
-                          </label>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <label htmlFor="song-composer-input" className="text-[11px] font-medium text-[var(--studio-ink-secondary)]">
+                              Composer
+                            </label>
+                            <button
+                              type="button"
+                              data-testid="album-copy-field-composer-btn"
+                              onClick={() => handleCopyCreditsToAllSongs(['composer'])}
+                              title="Copy this song's Composer to all songs on the album"
+                              className="text-[10px] font-medium text-[var(--studio-accent-strong)] hover:underline whitespace-nowrap"
+                            >
+                              Copy to all
+                            </button>
+                          </div>
                           <input
                             id="song-composer-input"
                             data-testid="album-song-composer-input"
@@ -2072,11 +2412,23 @@ export function AudioAlbumCreatorPanel({
                         </div>
 
                         <div>
-                          <label htmlFor="song-producer-input" className={labelCls}>
-                            Producer
-                          </label>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <label htmlFor="song-producer-input" className="text-[11px] font-medium text-[var(--studio-ink-secondary)]">
+                              Producer
+                            </label>
+                            <button
+                              type="button"
+                              data-testid="album-copy-field-producer-btn"
+                              onClick={() => handleCopyCreditsToAllSongs(['producer'])}
+                              title="Copy this song's Producer to all songs on the album"
+                              className="text-[10px] font-medium text-[var(--studio-accent-strong)] hover:underline whitespace-nowrap"
+                            >
+                              Copy to all
+                            </button>
+                          </div>
                           <input
                             id="song-producer-input"
+                            data-testid="album-song-producer-input"
                             type="text"
                             value={activeTrack.metadata.producer || ''}
                             onChange={(e) =>
@@ -2091,11 +2443,23 @@ export function AudioAlbumCreatorPanel({
                         </div>
 
                         <div>
-                          <label htmlFor="song-lyricist-input" className={labelCls}>
-                            Lyricist
-                          </label>
+                          <div className="flex items-center justify-between gap-1 mb-1">
+                            <label htmlFor="song-lyricist-input" className="text-[11px] font-medium text-[var(--studio-ink-secondary)]">
+                              Lyricist
+                            </label>
+                            <button
+                              type="button"
+                              data-testid="album-copy-field-lyricist-btn"
+                              onClick={() => handleCopyCreditsToAllSongs(['lyricist'])}
+                              title="Copy this song's Lyricist to all songs on the album"
+                              className="text-[10px] font-medium text-[var(--studio-accent-strong)] hover:underline whitespace-nowrap"
+                            >
+                              Copy to all
+                            </button>
+                          </div>
                           <input
                             id="song-lyricist-input"
+                            data-testid="album-song-lyricist-input"
                             type="text"
                             value={activeTrack.metadata.lyricist || ''}
                             onChange={(e) =>

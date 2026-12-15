@@ -231,79 +231,131 @@ export function AlbumBatchStudioModal({
         `Imported ${files.length} media file${files.length > 1 ? 's' : ''} (${formatMediaFileSize(totalBytes)}) into Album Studio`
       );
 
-      // Probe only lightweight files (<= 24 MB total per probe batch) on the server so
-      // 200 MB - 80 GB raw video masters NEVER fail with HTTP 413 / upload timeout.
+      // Step 1: Instant zero-upload client-side duration probe for ALL imported audio/video files
+      const clientDurations: Record<string, number> = {};
+      await Promise.all(
+        created.map(async (item) => {
+          if (!item.objectUrl || item.kind === 'image') return;
+          const dur = await new Promise<number | null>((resolve) => {
+            const el = document.createElement(item.kind === 'video' ? 'video' : 'audio');
+            el.preload = 'metadata';
+            const cleanup = () => {
+              el.onloadedmetadata = null;
+              el.onerror = null;
+              el.src = '';
+            };
+            const timer = window.setTimeout(() => {
+              cleanup();
+              resolve(null);
+            }, 6000);
+            el.onloadedmetadata = () => {
+              window.clearTimeout(timer);
+              const d = Number.isFinite(el.duration) && el.duration > 0.2 ? Number(el.duration.toFixed(2)) : null;
+              cleanup();
+              resolve(d);
+            };
+            el.onerror = () => {
+              window.clearTimeout(timer);
+              cleanup();
+              resolve(null);
+            };
+            el.src = item.objectUrl as string;
+          });
+          if (dur && dur > 0.2) clientDurations[item.id] = dur;
+        })
+      );
+      if (Object.keys(clientDurations).length > 0) {
+        setItems((prev) =>
+          prev.map((it) => {
+            const d = clientDurations[it.id];
+            if (!d) return it;
+            return { ...it, durationSec: d, trimStartSec: 0, trimEndSec: d };
+          })
+        );
+      }
+
+      // Step 2: Chunked server ffprobe across ALL lightweight files so songs 3+ also get full tags & metadata
       const lightweightEntries = files
         .map((file, idx) => ({ file, itemId: created[idx]?.id }))
-        .filter((entry) => entry.file.size <= SMALL_DIRECT_PROBE_MAX_BYTES && entry.itemId);
+        .filter((entry) => entry.file.size <= 80 * 1024 * 1024 && entry.itemId);
 
       if (lightweightEntries.length === 0) return;
 
       setIsProbing(true);
       try {
-        const form = new FormData();
-        let batchBytes = 0;
-        const sentIds: string[] = [];
-        for (const entry of lightweightEntries) {
-          if (batchBytes + entry.file.size > SMALL_DIRECT_PROBE_MAX_BYTES && sentIds.length > 0) {
-            break;
+        let cursor = 0;
+        while (cursor < lightweightEntries.length) {
+          const form = new FormData();
+          let batchBytes = 0;
+          const sentIds: string[] = [];
+          while (cursor < lightweightEntries.length) {
+            const entry = lightweightEntries[cursor];
+            if (
+              sentIds.length > 0 &&
+              (batchBytes + entry.file.size > SMALL_DIRECT_PROBE_MAX_BYTES || sentIds.length >= 6)
+            ) {
+              break;
+            }
+            form.append('files', entry.file, entry.file.name);
+            sentIds.push(entry.itemId as string);
+            batchBytes += entry.file.size;
+            cursor += 1;
           }
-          form.append('files', entry.file, entry.file.name);
-          sentIds.push(entry.itemId as string);
-          batchBytes += entry.file.size;
-        }
-        const resp = await fetch('/api/album-batch/probe', { method: 'POST', body: form });
-        if (resp.ok) {
-          const data = (await resp.json()) as {
-            files?: Array<{
-              originalName: string;
-              durationSec: number;
-              width?: number;
-              height?: number;
-              codec?: string;
-              tags?: Record<string, string>;
-            }>;
-          };
-          const probed = data.files ?? [];
-          if (probed.length) {
-            setItems((prev) =>
-              prev.map((item) => {
-                const idx = sentIds.indexOf(item.id);
-                if (idx < 0 || !probed[idx]) return item;
-                const p = probed[idx];
-                const dur = p.durationSec > 0.2 ? p.durationSec : item.durationSec;
-                const t = p.tags ?? {};
-                return {
-                  ...item,
-                  durationSec: dur,
-                  trimStartSec: 0,
-                  trimEndSec: dur,
-                  width: p.width ?? item.width,
-                  height: p.height ?? item.height,
-                  codec: p.codec || item.codec,
-                  metadata: {
-                    ...item.metadata,
-                    title: t.title || item.metadata.title,
-                    artist: t.artist || item.metadata.artist,
-                    album: t.album || item.metadata.album,
-                    albumArtist: t.albumArtist || item.metadata.albumArtist,
-                    year: t.year ? t.year.slice(0, 4) : item.metadata.year,
-                    genre: t.genre || item.metadata.genre,
-                    composer: t.composer || item.metadata.composer,
-                    publisher: t.publisher || item.metadata.publisher,
-                    copyright: t.copyright || item.metadata.copyright,
-                    comment: t.comment || item.metadata.comment,
-                    isrc: t.isrc || item.metadata.isrc,
-                    bpm: t.bpm && Number.isFinite(Number(t.bpm)) ? Math.round(Number(t.bpm)) : item.metadata.bpm,
-                    musicalKey: t.musicalKey || item.metadata.musicalKey,
-                  },
-                };
-              })
-            );
+          if (!sentIds.length) break;
+
+          const resp = await fetch('/api/album-batch/probe', { method: 'POST', body: form });
+          if (resp.ok) {
+            const data = (await resp.json()) as {
+              files?: Array<{
+                originalName: string;
+                durationSec: number;
+                width?: number;
+                height?: number;
+                codec?: string;
+                tags?: Record<string, string>;
+              }>;
+            };
+            const probed = data.files ?? [];
+            if (probed.length) {
+              setItems((prev) =>
+                prev.map((item) => {
+                  const idx = sentIds.indexOf(item.id);
+                  if (idx < 0 || !probed[idx]) return item;
+                  const p = probed[idx];
+                  const dur = p.durationSec > 0.2 ? p.durationSec : item.durationSec;
+                  const t = p.tags ?? {};
+                  return {
+                    ...item,
+                    durationSec: dur,
+                    trimStartSec: 0,
+                    trimEndSec: dur,
+                    width: p.width ?? item.width,
+                    height: p.height ?? item.height,
+                    codec: p.codec || item.codec,
+                    metadata: {
+                      ...item.metadata,
+                      title: t.title || item.metadata.title,
+                      artist: t.artist || item.metadata.artist,
+                      album: t.album || item.metadata.album,
+                      albumArtist: t.albumArtist || item.metadata.albumArtist,
+                      year: t.year ? t.year.slice(0, 4) : item.metadata.year,
+                      genre: t.genre || item.metadata.genre,
+                      composer: t.composer || item.metadata.composer,
+                      publisher: t.publisher || item.metadata.publisher,
+                      copyright: t.copyright || item.metadata.copyright,
+                      comment: t.comment || item.metadata.comment,
+                      isrc: t.isrc || item.metadata.isrc,
+                      bpm: t.bpm && Number.isFinite(Number(t.bpm)) ? Math.round(Number(t.bpm)) : item.metadata.bpm,
+                      musicalKey: t.musicalKey || item.metadata.musicalKey,
+                    },
+                  };
+                })
+              );
+            }
           }
         }
       } catch {
-        // graceful fallback to browser defaults
+        // graceful fallback to client-probed durations
       } finally {
         setIsProbing(false);
       }
