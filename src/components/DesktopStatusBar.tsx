@@ -225,7 +225,7 @@ export function DesktopStatusBar({
             onClick={onOpenWindowsInstaller}
             data-testid="status-bar-windows-btn"
             className="inline-flex items-center gap-1 text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink)] transition-colors whitespace-nowrap"
-            title="Download Windows Native Desktop App"
+            title="Download Native Desktop App (Windows, macOS & Linux)"
           >
             <MonitorDown className="w-3 h-3" aria-hidden="true" />
             <span>Desktop App</span>

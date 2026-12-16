@@ -215,6 +215,8 @@ export function TopHeader({
   const desktopBridge = getTrgvcDesktopBridge();
   const isNativeDesktop = Boolean(desktopBridge?.isNativeDesktop);
   const isWindowsDesktop = Boolean(isNativeDesktop && desktopBridge?.platform === 'win32');
+  const isMacDesktop = Boolean(isNativeDesktop && desktopBridge?.platform === 'darwin');
+  const hasIntegratedTitlebar = isWindowsDesktop || isMacDesktop;
   const [desktopInfo, setDesktopInfo] = useState<TrgvcDesktopInfo | null>(null);
   const [windowState, setWindowState] = useState<TrgvcDesktopWindowState>({
     isMaximized: false,
@@ -304,7 +306,7 @@ export function TopHeader({
   return (
     <header
       className={`sticky top-0 z-40 shrink-0 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] select-none ${
-        isWindowsDesktop ? 'trgvc-drag-region' : ''
+        hasIntegratedTitlebar ? 'trgvc-drag-region' : ''
       }`}
     >
       <input
@@ -319,11 +321,11 @@ export function TopHeader({
         }}
       />
 
-      {/* 3-Zone Application Header (44px — exact match to Windows native titleBarOverlay) */}
+      {/* 3-Zone Application Header (44px — matches Windows titleBarOverlay & macOS hiddenInset) */}
       <div
-        className={`h-11 pl-3 flex items-center justify-between gap-3 ${
-          isWindowsDesktop ? 'pr-[156px]' : 'pr-3'
-        }`}
+        className={`h-11 flex items-center justify-between gap-3 ${
+          isMacDesktop ? 'pl-[84px]' : 'pl-3'
+        } ${isWindowsDesktop ? 'pr-[156px]' : 'pr-3'}`}
       >
         {/* ZONE 1 (Left): Brand Breadcrumb + 5 Crisp Text Menus */}
         <div

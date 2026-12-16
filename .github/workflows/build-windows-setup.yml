@@ -1,4 +1,4 @@
-name: Build & Publish TRGVC Studio Release (setup.exe)
+name: Build & Publish TRGVC Studio Releases (Windows, macOS & Linux)
 
 on:
   push:
@@ -13,12 +13,63 @@ permissions:
   contents: write
 
 jobs:
-  build-windows-setup:
-    name: Build & Publish TRGVC Studio setup.exe (Auto-Versioned Release)
-    runs-on: windows-latest
+  prepare:
+    name: Lint, Test & Stamp Release Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release_meta.outputs.version }}
+      tag: ${{ steps.release_meta.outputs.tag }}
+      installer_name: ${{ steps.release_meta.outputs.installer_name }}
+      installer_path: ${{ steps.release_meta.outputs.installer_path }}
+      notes_file: ${{ steps.release_meta.outputs.notes_file }}
 
     steps:
       - name: Checkout repository (full history for changelog)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Cache npm dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+          key: deps-prepare-${{ runner.os }}-${{ hashFiles('package-lock.json', 'package.json') }}
+          restore-keys: |
+            deps-prepare-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm install --include=dev --no-audit --no-fund
+
+      - name: Type-check codebase (TypeScript)
+        run: npm run lint
+
+      - name: Run automated unit test suite
+        run: npm test
+
+      - name: Stamp new version, built-in GitHub repo & release changelog
+        id: release_meta
+        run: node scripts/prepare-release-build.mjs
+
+      - name: Upload generated release notes
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: ${{ steps.release_meta.outputs.notes_file }}
+          if-no-files-found: error
+
+  build-windows-setup:
+    name: Build Windows Installer (.exe)
+    needs: prepare
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -43,14 +94,10 @@ jobs:
       - name: Install dependencies (including Electron & Electron Builder)
         run: npm install --include=dev --no-audit --no-fund
 
-      - name: Type-check codebase (TypeScript)
-        run: npm run lint
-
-      - name: Run automated unit test suite
-        run: npm test
-
-      - name: Stamp new version, built-in GitHub repo & release changelog
+      - name: Stamp synchronized release version
         id: release_meta
+        env:
+          GITHUB_REF_NAME: ${{ needs.prepare.outputs.tag }}
         run: node scripts/prepare-release-build.mjs
 
       - name: Build production app & package native NSIS installer
@@ -189,6 +236,7 @@ jobs:
           }
           $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $installerName" | Set-Content -Path 'release/SHA256SUMS.txt' -Encoding ascii
+          "$hash  $installerName" | Set-Content -Path 'release/SHA256SUMS.win.txt' -Encoding ascii
           $mb = [Math]::Round($exe.Length / 1MB, 2)
           $sig = Get-AuthenticodeSignature -FilePath $exe.FullName
           Write-Host "[OK] Verified native Electron Builder NSIS installer: $installerPath ($mb MB) for ${{ steps.release_meta.outputs.tag }}"
@@ -200,23 +248,249 @@ jobs:
             Write-Host "[INFO] Unsigned release — add Azure Trusted Signing or CSC_LINK/CSC_KEY_PASSWORD repository secrets to eliminate Windows SmartScreen prompts."
           }
 
-      - name: Upload installer & SHA256SUMS.txt build artifacts
+      - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v7
         with:
-          name: TRGVC-Studio-${{ steps.release_meta.outputs.tag }}-Windows-Installer
+          name: TRGVC-Studio-${{ needs.prepare.outputs.tag }}-Windows-Installer
           path: |
             ${{ steps.release_meta.outputs.installer_path }}
-            release/SHA256SUMS.txt
+            release/SHA256SUMS.win.txt
           if-no-files-found: error
 
-      - name: Publish GitHub Release with versioned installer, SHA256SUMS.txt & Changelog (for automatic in-app updates)
+  build-macos:
+    name: Build macOS Installers (Apple Silicon & Intel .dmg/.zip)
+    needs: prepare
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Cache npm, Electron & electron-builder caches
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: deps-electron-${{ runner.os }}-${{ hashFiles('package-lock.json', 'package.json') }}
+          restore-keys: |
+            deps-electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm install --include=dev --no-audit --no-fund
+
+      - name: Stamp synchronized release version
+        env:
+          GITHUB_REF_NAME: ${{ needs.prepare.outputs.tag }}
+        run: node scripts/prepare-release-build.mjs
+
+      - name: Build production app & package macOS .dmg and .zip (arm64 + x64)
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$CSC_LINK" ]; then
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            echo "[INFO] No MAC_CSC_LINK secret configured — building ad-hoc unsigned macOS .dmg/.zip."
+          else
+            echo "[OK] Apple Developer ID certificate detected — signing macOS builds."
+          fi
+          npm run build:mac
+
+      - name: Verify packaged macOS app & embedded server boot
+        run: |
+          APP_DIR=$(find release -maxdepth 2 -name "TRGVC Studio.app" | head -n 1)
+          if [ -z "$APP_DIR" ]; then
+            echo "Missing packaged TRGVC Studio.app in release/" >&2
+            exit 1
+          fi
+          BIN_PATH="$APP_DIR/Contents/MacOS/TRGVC Studio"
+          UNPACKED_ROOT="$APP_DIR/Contents/Resources/app.asar.unpacked"
+          SERVER_BUNDLE="$UNPACKED_ROOT/dist-desktop/server.cjs"
+          SMOKE_PORT=3457
+          SMOKE_DATA="$(mktemp -d)"
+          trap 'kill $SERVER_PID 2>/dev/null || true; rm -rf "$SMOKE_DATA"' EXIT
+
+          ELECTRON_RUN_AS_NODE=1 NODE_ENV=production HOST=127.0.0.1 PORT=$SMOKE_PORT \
+            TRGVC_APP_ROOT="$UNPACKED_ROOT" TRGVC_ENV_DIR="$APP_DIR/Contents" \
+            TRGVC_USER_CONFIG_DIR="$SMOKE_DATA" TRGVC_DESKTOP_RUNTIME=electron \
+            "$BIN_PATH" "$SERVER_BUNDLE" &
+          SERVER_PID=$!
+
+          HEALTHY=0
+          for i in $(seq 1 40); do
+            if curl -sf "http://127.0.0.1:$SMOKE_PORT/api/health" | grep -q '"ok":true'; then
+              HEALTHY=1
+              break
+            fi
+            sleep 0.3
+          done
+          if [ "$HEALTHY" -ne 1 ]; then
+            echo "macOS embedded server health check failed" >&2
+            exit 1
+          fi
+          echo "[OK] Packaged macOS .app & embedded server booted cleanly."
+
+      - name: Generate macOS SHA-256 checksums
+        run: |
+          cd release
+          : > SHA256SUMS.mac.txt
+          for f in TRGVC-Studio-*-mac-*.dmg TRGVC-Studio-*-mac-*.zip; do
+            [ -f "$f" ] || continue
+            shasum -a 256 "$f" >> SHA256SUMS.mac.txt
+          done
+          cat SHA256SUMS.mac.txt
+
+      - name: Upload macOS installer artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: TRGVC-Studio-${{ needs.prepare.outputs.tag }}-macOS-Installers
+          path: |
+            release/TRGVC-Studio-*-mac-*.dmg
+            release/TRGVC-Studio-*-mac-*.zip
+            release/SHA256SUMS.mac.txt
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux Installers (.AppImage & .deb)
+    needs: prepare
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Cache npm, Electron & electron-builder caches
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: deps-electron-${{ runner.os }}-${{ hashFiles('package-lock.json', 'package.json') }}
+          restore-keys: |
+            deps-electron-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm install --include=dev --no-audit --no-fund
+
+      - name: Stamp synchronized release version
+        env:
+          GITHUB_REF_NAME: ${{ needs.prepare.outputs.tag }}
+        run: node scripts/prepare-release-build.mjs
+
+      - name: Build production app & package Linux .AppImage and .deb
+        run: npm run build:linux
+
+      - name: Verify packaged Linux app & embedded server boot
+        run: |
+          BIN_PATH="release/linux-unpacked/trgvc-studio"
+          UNPACKED_ROOT="release/linux-unpacked/resources/app.asar.unpacked"
+          SERVER_BUNDLE="$UNPACKED_ROOT/dist-desktop/server.cjs"
+          if [ ! -x "$BIN_PATH" ] || [ ! -f "$SERVER_BUNDLE" ]; then
+            echo "Missing packaged Linux binary or server bundle." >&2
+            exit 1
+          fi
+          SMOKE_PORT=3458
+          SMOKE_DATA="$(mktemp -d)"
+          trap 'kill $SERVER_PID 2>/dev/null || true; rm -rf "$SMOKE_DATA"' EXIT
+
+          ELECTRON_RUN_AS_NODE=1 NODE_ENV=production HOST=127.0.0.1 PORT=$SMOKE_PORT \
+            TRGVC_APP_ROOT="$UNPACKED_ROOT" TRGVC_ENV_DIR="release/linux-unpacked" \
+            TRGVC_USER_CONFIG_DIR="$SMOKE_DATA" TRGVC_DESKTOP_RUNTIME=electron \
+            "$BIN_PATH" "$SERVER_BUNDLE" &
+          SERVER_PID=$!
+
+          HEALTHY=0
+          for i in $(seq 1 40); do
+            if curl -sf "http://127.0.0.1:$SMOKE_PORT/api/health" | grep -q '"ok":true'; then
+              HEALTHY=1
+              break
+            fi
+            sleep 0.3
+          done
+          if [ "$HEALTHY" -ne 1 ]; then
+            echo "Linux embedded server health check failed" >&2
+            exit 1
+          fi
+          echo "[OK] Packaged Linux app & embedded server booted cleanly."
+
+      - name: Generate Linux SHA-256 checksums
+        run: |
+          cd release
+          : > SHA256SUMS.linux.txt
+          for f in TRGVC-Studio-*-linux-*.AppImage TRGVC-Studio-*-linux-*.deb; do
+            [ -f "$f" ] || continue
+            sha256sum "$f" >> SHA256SUMS.linux.txt
+          done
+          cat SHA256SUMS.linux.txt
+
+      - name: Upload Linux installer artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: TRGVC-Studio-${{ needs.prepare.outputs.tag }}-Linux-Installers
+          path: |
+            release/TRGVC-Studio-*-linux-*.AppImage
+            release/TRGVC-Studio-*-linux-*.deb
+            release/SHA256SUMS.linux.txt
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Unified Multi-Platform GitHub Release
+    needs: [prepare, build-windows-setup, build-macos, build-linux]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all platform release artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: release-bundle
+          merge-multiple: true
+
+      - name: Merge unified SHA256SUMS.txt for Windows, macOS & Linux
+        run: |
+          mkdir -p release
+          : > release/SHA256SUMS.txt
+          for sumfile in release-bundle/SHA256SUMS.win.txt release-bundle/SHA256SUMS.mac.txt release-bundle/SHA256SUMS.linux.txt; do
+            if [ -f "$sumfile" ]; then
+              cat "$sumfile" >> release/SHA256SUMS.txt
+            fi
+          done
+          rm -f release-bundle/SHA256SUMS.*.txt
+          cp release/SHA256SUMS.txt release-bundle/SHA256SUMS.txt
+          ls -lh release-bundle/
+          cat release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release (Windows, macOS & Linux + SHA256SUMS.txt)
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.release_meta.outputs.tag }}
-          name: TRGVC Studio ${{ steps.release_meta.outputs.tag }}
-          body_path: ${{ steps.release_meta.outputs.notes_file }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: TRGVC Studio ${{ needs.prepare.outputs.tag }}
+          body_path: release-bundle/RELEASE_NOTES.md
           files: |
-            ${{ steps.release_meta.outputs.installer_path }}
-            release/SHA256SUMS.txt
+            release-bundle/*.exe
+            release-bundle/*.dmg
+            release-bundle/*.zip
+            release-bundle/*.AppImage
+            release-bundle/*.deb
+            release-bundle/SHA256SUMS.txt
           make_latest: true
           generate_release_notes: true

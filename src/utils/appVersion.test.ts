@@ -14,10 +14,12 @@ import {
   normalizeDesktopUpdateProgress,
   normalizeUpdateManifest,
   parseChangelogMarkdown,
+  parseGithubExpandedAssetsHtml,
   parseGithubRepoInput,
   parseGithubTagFromRedirectUrl,
   parseSemver,
   selectBestGithubRelease,
+  selectPlatformReleaseAsset,
   shouldSendGithubAuthHeader,
 } from './appVersion';
 
@@ -363,6 +365,100 @@ test('formatReleaseNotesLines and parseChangelogMarkdown produce clean structure
     })
   );
 });
+
+test('selectPlatformReleaseAsset and normalizeUpdateManifest pick matching Windows, macOS, and Linux installers', () => {
+  const assets = [
+    {
+      name: 'TRGVC-Studio-Setup-2.5.0.exe',
+      browser_download_url:
+        'https://github.com/stbtamas/trgvc-studio/releases/download/v2.5.0/TRGVC-Studio-Setup-2.5.0.exe',
+      size: 112_000_000,
+    },
+    {
+      name: 'TRGVC-Studio-2.5.0-mac-arm64.dmg',
+      browser_download_url:
+        'https://github.com/stbtamas/trgvc-studio/releases/download/v2.5.0/TRGVC-Studio-2.5.0-mac-arm64.dmg',
+      size: 118_000_000,
+    },
+    {
+      name: 'TRGVC-Studio-2.5.0-mac-x64.dmg',
+      browser_download_url:
+        'https://github.com/stbtamas/trgvc-studio/releases/download/v2.5.0/TRGVC-Studio-2.5.0-mac-x64.dmg',
+      size: 121_000_000,
+    },
+    {
+      name: 'TRGVC-Studio-2.5.0-linux-x64.AppImage',
+      browser_download_url:
+        'https://github.com/stbtamas/trgvc-studio/releases/download/v2.5.0/TRGVC-Studio-2.5.0-linux-x64.AppImage',
+      size: 115_000_000,
+    },
+    {
+      name: 'TRGVC-Studio-2.5.0-linux-x64.deb',
+      browser_download_url:
+        'https://github.com/stbtamas/trgvc-studio/releases/download/v2.5.0/TRGVC-Studio-2.5.0-linux-x64.deb',
+      size: 98_000_000,
+    },
+  ];
+
+  const winAsset = selectPlatformReleaseAsset(assets, 'win32', 'x64');
+  assert.equal(winAsset?.name, 'TRGVC-Studio-Setup-2.5.0.exe');
+
+  const macArmAsset = selectPlatformReleaseAsset(assets, 'darwin', 'arm64');
+  assert.equal(macArmAsset?.name, 'TRGVC-Studio-2.5.0-mac-arm64.dmg');
+
+  const macIntelAsset = selectPlatformReleaseAsset(assets, 'darwin', 'x64');
+  assert.equal(macIntelAsset?.name, 'TRGVC-Studio-2.5.0-mac-x64.dmg');
+
+  const linuxAsset = selectPlatformReleaseAsset(assets, 'linux', 'x64');
+  assert.equal(linuxAsset?.name, 'TRGVC-Studio-2.5.0-linux-x64.AppImage');
+
+  const releasePayload = {
+    tag_name: 'v2.5.0',
+    published_at: '2026-12-16T12:00:00Z',
+    html_url: 'https://github.com/stbtamas/trgvc-studio/releases/tag/v2.5.0',
+    assets,
+  };
+
+  const macManifest = normalizeUpdateManifest(releasePayload, {
+    targetPlatform: 'darwin',
+    targetArch: 'arm64',
+  });
+  assert.equal(macManifest?.assetName, 'TRGVC-Studio-2.5.0-mac-arm64.dmg');
+  assert.equal(macManifest?.installerUrl, assets[1].browser_download_url);
+
+  const linuxManifest = normalizeUpdateManifest(releasePayload, {
+    targetPlatform: 'linux',
+    targetArch: 'x64',
+  });
+  assert.equal(linuxManifest?.assetName, 'TRGVC-Studio-2.5.0-linux-x64.AppImage');
+  assert.equal(linuxManifest?.installerUrl, assets[3].browser_download_url);
+
+  const expandedHtml = `
+    <a href="/stbtamas/trgvc-studio/releases/download/v2.5.0/TRGVC-Studio-Setup-2.5.0.exe">exe</a>
+    <a href="/stbtamas/trgvc-studio/releases/download/v2.5.0/TRGVC-Studio-2.5.0-mac-arm64.dmg">dmg</a>
+    <a href="/stbtamas/trgvc-studio/releases/download/v2.5.0/TRGVC-Studio-2.5.0-linux-x64.AppImage">appimage</a>
+  `;
+  const parsedMac = parseGithubExpandedAssetsHtml(
+    expandedHtml,
+    'stbtamas',
+    'trgvc-studio',
+    'v2.5.0',
+    'darwin',
+    'arm64'
+  );
+  assert.equal(parsedMac.installerName, 'TRGVC-Studio-2.5.0-mac-arm64.dmg');
+
+  const parsedLinux = parseGithubExpandedAssetsHtml(
+    expandedHtml,
+    'stbtamas',
+    'trgvc-studio',
+    'v2.5.0',
+    'linux',
+    'x64'
+  );
+  assert.equal(parsedLinux.installerName, 'TRGVC-Studio-2.5.0-linux-x64.AppImage');
+});
+
 
 
 

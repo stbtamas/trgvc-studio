@@ -334,5 +334,89 @@ test('buildWindowsUpdaterWatchdogPs1 passes unquoted NSIS /D=, escapes quotes, a
   assert.throws(() => buildWindowsUpdaterWatchdogPs1({ installerPath: '/bad/unix/path.exe' }));
 });
 
+test('cross-platform macOS and Linux packaging, icons, shell, UI, and CI workflow are properly configured', () => {
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  const builderYml = fs.readFileSync(path.join(REPO_ROOT, 'electron-builder.yml'), 'utf8');
+  const electronMain = fs.readFileSync(path.join(REPO_ROOT, 'electron/main.cjs'), 'utf8');
+  const workflowYml = fs.readFileSync(
+    path.join(REPO_ROOT, '.github/workflows/build-windows-setup.yml'),
+    'utf8'
+  );
+  const homeLauncher = fs.readFileSync(
+    path.join(REPO_ROOT, 'src/components/StudioHomeLauncher.tsx'),
+    'utf8'
+  );
+  const topHeader = fs.readFileSync(
+    path.join(REPO_ROOT, 'src/components/TopHeader.tsx'),
+    'utf8'
+  );
+  const installerModal = fs.readFileSync(
+    path.join(REPO_ROOT, 'src/components/WindowsInstallerModal.tsx'),
+    'utf8'
+  );
+  const ffmpegRuntime = fs.readFileSync(
+    path.join(REPO_ROOT, 'src/server/ffmpegRuntime.ts'),
+    'utf8'
+  );
+
+  // macOS .icns and Linux 512x512.png icons + entitlements exist with valid magic headers
+  const icnsBuf = fs.readFileSync(path.join(REPO_ROOT, 'build-resources/icon.icns'));
+  assert.equal(icnsBuf.subarray(0, 4).toString('ascii'), 'icns');
+  assert.ok(icnsBuf.length > 50_000);
+
+  const pngBuf = fs.readFileSync(path.join(REPO_ROOT, 'build-resources/512x512.png'));
+  assert.deepEqual([...pngBuf.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  const entitlements = fs.readFileSync(
+    path.join(REPO_ROOT, 'build-resources/entitlements.mac.plist'),
+    'utf8'
+  );
+  assert.match(entitlements, /com\.apple\.security\.cs\.allow-jit/);
+  assert.match(entitlements, /com\.apple\.security\.device\.audio-input/);
+
+  // package.json scripts for macOS & Linux
+  assert.match(String(pkgJson.scripts?.['build:mac'] || ''), /--mac/);
+  assert.match(String(pkgJson.scripts?.['build:linux'] || ''), /--linux/);
+
+  // electron-builder.yml configures macOS (arm64 + x64 dmg/zip) and Linux (AppImage + deb)
+  assert.match(builderYml, /^mac:/m);
+  assert.match(builderYml, /icon:\s*build-resources\/icon\.icns/);
+  assert.match(builderYml, /hardenedRuntime:\s*true/);
+  assert.match(builderYml, /TRGVC-Studio-\$\{version\}-mac-\$\{arch\}\.\$\{ext\}/);
+  assert.match(builderYml, /^linux:/m);
+  assert.match(builderYml, /icon:\s*build-resources\/512x512\.png/);
+  assert.match(builderYml, /AppImage/);
+  assert.match(builderYml, /TRGVC-Studio-\$\{version\}-linux-\$\{arch\}\.\$\{ext\}/);
+
+  // Electron shell handles macOS hiddenInset + Dock activate + Homebrew PATH + .dmg/.AppImage/.deb updates
+  assert.match(electronMain, /titleBarStyle:\s*'hiddenInset'/);
+  assert.match(electronMain, /app\.on\('activate'/);
+  assert.match(electronMain, /\/opt\/homebrew\/bin/);
+  assert.match(electronMain, /VideoToolboxHardwareVideoEncoder/);
+  assert.match(electronMain, /VaapiVideoDecoder/);
+  assert.match(electronMain, /\.appimage/i);
+  assert.match(electronMain, /\.dmg/i);
+
+  // FFmpeg runtime resolves Homebrew & standard Unix paths
+  assert.match(ffmpegRuntime, /findUnixBinary/);
+  assert.match(ffmpegRuntime, /\/opt\/homebrew\/bin/);
+
+  // UI headers reserve macOS traffic-light clearance & modal exposes Windows/macOS/Linux tabs
+  assert.match(homeLauncher, /pl-\[84px\]/);
+  assert.match(topHeader, /pl-\[84px\]/);
+  assert.match(installerModal, /installer-tab-\$\{tab\.id\}/);
+  assert.match(installerModal, /download-macos-arm64-link/);
+  assert.match(installerModal, /download-linux-appimage-link/);
+
+  // GitHub Actions builds Windows, macOS, and Linux in parallel and publishes a unified release
+  assert.match(workflowYml, /runs-on:\s*macos-latest/);
+  assert.match(workflowYml, /runs-on:\s*ubuntu-latest/);
+  assert.match(workflowYml, /build-macos:/);
+  assert.match(workflowYml, /build-linux:/);
+  assert.match(workflowYml, /publish-release:/);
+  assert.match(workflowYml, /actions\/download-artifact@v7/);
+});
+
+
 
 

@@ -80,3 +80,52 @@ nsis:
   deleteAppDataOnUninstall: false
   warningsAsErrors: false
   include: build-resources/installer.nsh
+mac:
+  category: public.app-category.music
+  icon: build-resources/icon.icns
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build-resources/entitlements.mac.plist
+  entitlementsInherit: build-resources/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: TRGVC Studio uses microphone input for live audio capture and voiceover recording.
+    NSCameraUsageDescription: TRGVC Studio uses camera input when capturing video assets.
+  artifactName: TRGVC-Studio-${version}-mac-${arch}.${ext}
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
+dmg:
+  title: TRGVC Studio ${version}
+  icon: build-resources/icon.icns
+  contents:
+    - x: 130
+      y: 220
+    - x: 410
+      y: 220
+      type: link
+      path: /Applications
+linux:
+  icon: build-resources/512x512.png
+  category: AudioVideo;Audio;Video;
+  maintainer: TRGVC <release@trgvc-studio.app>
+  executableName: trgvc-studio
+  artifactName: TRGVC-Studio-${version}-linux-${arch}.${ext}
+  desktop:
+    entry:
+      Name: TRGVC Studio
+      Comment: Native Audio Visualizer, Mastering, Video NLE & Lyric Video Studio
+      Categories: AudioVideo;Audio;Video;
+      StartupWMClass: TRGVC Studio
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64

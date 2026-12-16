@@ -46,10 +46,13 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096 --expose-gc');
-app.commandLine.appendSwitch(
-  'enable-features',
-  'PlatformHEVCEncoderSupport,MediaFoundationHardwareVideoEncoder,CanvasOopRasterization'
-);
+const platformGpuFeatures =
+  process.platform === 'win32'
+    ? 'PlatformHEVCEncoderSupport,MediaFoundationHardwareVideoEncoder,CanvasOopRasterization'
+    : process.platform === 'darwin'
+      ? 'PlatformHEVCEncoderSupport,VideoToolboxHardwareVideoEncoder,CanvasOopRasterization'
+      : 'PlatformHEVCEncoderSupport,VaapiVideoDecoder,VaapiVideoEncoder,CanvasOopRasterization';
+app.commandLine.appendSwitch('enable-features', platformGpuFeatures);
 // Prevent Windows Hello / Passkey / FedCM native dialog crashes inside Electron child OAuth popups
 // right after entering an email address on accounts.google.com.
 app.commandLine.appendSwitch(
@@ -174,16 +177,29 @@ function buildCrashRecoveryDataUrl(port, reason) {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
+function getPlatformDisplayLabel() {
+  if (process.platform === 'darwin') return 'macOS Native Desktop';
+  if (process.platform === 'linux') return 'Linux Native Desktop';
+  return 'Windows Native Desktop';
+}
+
 function resolveAppIconPath() {
-  const candidates = [
-    path.join(INSTALL_ROOT_DIR, 'resources', 'windows', 'trgvc-studio.ico'),
-    path.join(INSTALL_ROOT_DIR, 'windows', 'trgvc-studio.ico'),
-    path.join(UNPACKED_APP_ROOT_DIR, 'build-resources', 'icon.ico'),
-    path.join(UNPACKED_APP_ROOT_DIR, 'windows', 'trgvc-studio.ico'),
+  const pngCandidates = [
+    path.join(UNPACKED_APP_ROOT_DIR, 'build-resources', '512x512.png'),
     path.join(UNPACKED_APP_ROOT_DIR, 'public', 'pwa-512x512.png'),
     path.join(UNPACKED_APP_ROOT_DIR, 'public', 'pwa-192x192.png'),
     path.join(UNPACKED_APP_ROOT_DIR, 'public', 'assets', 'aistudio', 'logoback_18eb1053.png'),
   ];
+  const icoCandidates = [
+    path.join(INSTALL_ROOT_DIR, 'resources', 'windows', 'trgvc-studio.ico'),
+    path.join(INSTALL_ROOT_DIR, 'windows', 'trgvc-studio.ico'),
+    path.join(UNPACKED_APP_ROOT_DIR, 'build-resources', 'icon.ico'),
+    path.join(UNPACKED_APP_ROOT_DIR, 'windows', 'trgvc-studio.ico'),
+  ];
+  const candidates =
+    process.platform === 'win32'
+      ? [...icoCandidates, ...pngCandidates]
+      : [...pngCandidates, ...icoCandidates];
   for (const candidate of candidates) {
     try {
       if (fs.existsSync(candidate)) return candidate;
@@ -347,10 +363,23 @@ async function startEmbeddedBackend() {
     TRGVC_DESKTOP_RUNTIME: 'electron',
   };
 
-  // Prepend bundled portable FFmpeg binary folder on Windows
-  const portableFfmpegBin = path.join(INSTALL_ROOT_DIR, 'runtime', 'ffmpeg', 'bin');
-  if (fs.existsSync(portableFfmpegBin)) {
-    env.PATH = `${portableFfmpegBin}${path.delimiter}${env.PATH || ''}`;
+  // Prepend bundled portable FFmpeg binary folder & standard macOS/Linux package manager paths
+  // (Finder-launched macOS .app bundles do not inherit ~/.zshrc Homebrew PATH by default)
+  const extraBinDirs = [path.join(INSTALL_ROOT_DIR, 'runtime', 'ffmpeg', 'bin')];
+  if (process.platform === 'darwin') {
+    extraBinDirs.push('/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin');
+  } else if (process.platform === 'linux') {
+    extraBinDirs.push('/usr/local/bin', '/usr/bin', '/snap/bin');
+  }
+  const existingExtraBins = extraBinDirs.filter((dir) => {
+    try {
+      return fs.existsSync(dir);
+    } catch {
+      return false;
+    }
+  });
+  if (existingExtraBins.length > 0) {
+    env.PATH = `${existingExtraBins.join(path.delimiter)}${path.delimiter}${env.PATH || ''}`;
   }
 
   // Launch the bundled server inside Electron's built-in Node 22 runtime (zero external Node.js needed!)
@@ -499,7 +528,7 @@ function createSplashWindow() {
   <div class="brand-row">
     <div class="vx-tile">TG</div>
     <div>
-      <div class="badge">Windows Native Desktop · v${APP_VERSION}</div>
+      <div class="badge">${getPlatformDisplayLabel()} · v${APP_VERSION}</div>
       <h1>TRGVC Studio</h1>
     </div>
   </div>
@@ -513,7 +542,56 @@ function createSplashWindow() {
 }
 
 function buildDesktopMenu() {
+  const isMac = process.platform === 'darwin';
+  const openAboutDialog = () => {
+    if (!mainWindow) return;
+    void dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: `About ${APP_DISPLAY_NAME}`,
+      message: APP_DISPLAY_NAME,
+      detail: [
+        `Version: v${APP_VERSION}`,
+        `Runtime: ${getPlatformDisplayLabel()} (Electron ${process.versions.electron})`,
+        `Engine: Node ${process.versions.node} · Chromium ${process.versions.chrome}`,
+        `Install Folder: ${INSTALL_ROOT_DIR}`,
+      ].join('\n'),
+    });
+  };
+  const openApiKeyAction = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('trgvc:open-api-key-modal');
+    } else {
+      launchApiKeyManager();
+    }
+  };
+  const openUpdateAction = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('trgvc:open-update-modal');
+    }
+  };
+
   const template = [
+    ...(isMac
+      ? [
+          {
+            label: APP_DISPLAY_NAME,
+            submenu: [
+              { label: `About ${APP_DISPLAY_NAME}`, click: openAboutDialog },
+              { label: 'Check for GitHub Updates...', click: openUpdateAction },
+              { type: 'separator' },
+              { label: 'Configure Gemini API Key...', accelerator: 'Cmd+,', click: openApiKeyAction },
+              { type: 'separator' },
+              { role: 'services' },
+              { type: 'separator' },
+              { role: 'hide' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              { type: 'separator' },
+              { role: 'quit', label: `Quit ${APP_DISPLAY_NAME}` },
+            ],
+          },
+        ]
+      : []),
     {
       label: 'File',
       submenu: [
@@ -525,13 +603,7 @@ function buildDesktopMenu() {
         { type: 'separator' },
         {
           label: 'Configure Gemini API Key...',
-          click: () => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send('trgvc:open-api-key-modal');
-            } else {
-              launchApiKeyManager();
-            }
-          },
+          click: openApiKeyAction,
         },
         {
           label: 'Open Install Folder',
@@ -548,7 +620,7 @@ function buildDesktopMenu() {
           },
         },
         { type: 'separator' },
-        { role: 'quit', label: 'Exit TRGVC Studio' },
+        isMac ? { role: 'close' } : { role: 'quit', label: 'Exit TRGVC Studio' },
       ],
     },
     {
@@ -574,34 +646,25 @@ function buildDesktopMenu() {
         { role: 'toggleDevTools', label: 'Developer Tools' },
       ],
     },
+    ...(isMac
+      ? [
+          {
+            label: 'Window',
+            submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }],
+          },
+        ]
+      : []),
     {
       label: 'Help',
       submenu: [
         {
           label: 'Check for GitHub Updates...',
-          click: () => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send('trgvc:open-update-modal');
-            }
-          },
+          click: openUpdateAction,
         },
         { type: 'separator' },
         {
           label: `About ${APP_DISPLAY_NAME}`,
-          click: () => {
-            if (!mainWindow) return;
-            void dialog.showMessageBox(mainWindow, {
-              type: 'info',
-              title: `About ${APP_DISPLAY_NAME}`,
-              message: APP_DISPLAY_NAME,
-              detail: [
-                `Version: v${APP_VERSION}`,
-                `Runtime: Native Windows Desktop (Electron ${process.versions.electron})`,
-                `Engine: Node ${process.versions.node} · Chromium ${process.versions.chrome}`,
-                `Install Folder: ${INSTALL_ROOT_DIR}`,
-              ].join('\n'),
-            });
-          },
+          click: openAboutDialog,
         },
       ],
     },
@@ -654,6 +717,7 @@ function broadcastWindowState(win) {
 function createMainWindow(port) {
   const appUrl = `http://localhost:${port}`;
   const isWin = process.platform === 'win32';
+  const isMac = process.platform === 'darwin';
 
   const win = new BrowserWindow({
     width: 1480,
@@ -664,7 +728,7 @@ function createMainWindow(port) {
     title: APP_DISPLAY_NAME,
     icon: WINDOW_ICON_PATH,
     backgroundColor: '#090b0f',
-    autoHideMenuBar: true,
+    autoHideMenuBar: !isMac,
     ...(isWin
       ? {
           titleBarStyle: 'hidden',
@@ -674,7 +738,12 @@ function createMainWindow(port) {
             height: 44,
           },
         }
-      : {}),
+      : isMac
+        ? {
+            titleBarStyle: 'hiddenInset',
+            trafficLightPosition: { x: 14, y: 14 },
+          }
+        : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
@@ -885,7 +954,15 @@ function registerIpcHandlers() {
 
   ipcMain.handle('trgvc:get-desktop-info', (event) => {
     assertTrustedSender(event);
-    const ffmpegBin = path.join(INSTALL_ROOT_DIR, 'runtime', 'ffmpeg', 'bin', 'ffmpeg.exe');
+    const ffmpegName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+    const ffmpegCandidates = [
+      path.join(INSTALL_ROOT_DIR, 'runtime', 'ffmpeg', 'bin', ffmpegName),
+      ...(process.platform === 'darwin'
+        ? ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg']
+        : process.platform === 'linux'
+          ? ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg']
+          : []),
+    ];
     return {
       isNativeDesktop: true,
       appName: APP_DISPLAY_NAME,
@@ -896,7 +973,13 @@ function registerIpcHandlers() {
       nodeVersion: process.versions.node || '',
       backendPort: activeServerPort,
       installDir: INSTALL_ROOT_DIR,
-      hasBundledFfmpeg: fs.existsSync(ffmpegBin),
+      hasBundledFfmpeg: ffmpegCandidates.some((cand) => {
+        try {
+          return fs.existsSync(cand);
+        } catch {
+          return false;
+        }
+      }),
     };
   });
 
@@ -1098,16 +1181,33 @@ function registerIpcHandlers() {
         urlPathname = downloadUrl.split('?')[0].toLowerCase();
       }
       const assetNameRaw = String(payload.assetName || '').trim();
-      const isExe =
-        assetNameRaw.toLowerCase().endsWith('.exe') || urlPathname.endsWith('.exe');
+      const lowerAsset = assetNameRaw.toLowerCase();
+      const isExe = lowerAsset.endsWith('.exe') || urlPathname.endsWith('.exe');
+      const isDmg = !isExe && (lowerAsset.endsWith('.dmg') || urlPathname.endsWith('.dmg'));
+      const isAppImage =
+        !isExe && !isDmg && (lowerAsset.endsWith('.appimage') || urlPathname.endsWith('.appimage'));
+      const isDeb =
+        !isExe && !isDmg && !isAppImage && (lowerAsset.endsWith('.deb') || urlPathname.endsWith('.deb'));
       const isZip =
         !isExe &&
-        (assetNameRaw.toLowerCase().endsWith('.zip') ||
+        !isDmg &&
+        !isAppImage &&
+        !isDeb &&
+        (lowerAsset.endsWith('.zip') ||
           urlPathname.endsWith('.zip') ||
           urlPathname.includes('/zipball/'));
+      const defaultFallbackName = isExe
+        ? `TRGVC-Studio-Setup-${version}.exe`
+        : isDmg
+          ? `TRGVC-Studio-${version}-mac-${process.arch}.dmg`
+          : isAppImage
+            ? `TRGVC-Studio-${version}-linux-${process.arch}.AppImage`
+            : isDeb
+              ? `TRGVC-Studio-${version}-linux-${process.arch}.deb`
+              : `TRGVC-Studio-Update-${version}.zip`;
       const filename = sanitizeSaveFilename(
-        assetNameRaw || (isExe ? `TRGVC-Studio-Setup-${version}.exe` : `TRGVC-Studio-Update-${version}.zip`),
-        isExe ? 'setup.exe' : 'update.zip'
+        assetNameRaw || defaultFallbackName,
+        isExe ? 'setup.exe' : isDmg ? 'update.dmg' : isAppImage ? 'update.AppImage' : isDeb ? 'update.deb' : 'update.zip'
       );
       const destPath = path.resolve(tempRoot, filename);
       if (!destPath.startsWith(tempRoot + path.sep)) {
@@ -1379,6 +1479,88 @@ function registerIpcHandlers() {
             message: launchMessage,
           };
         }
+      } else if (isDmg && process.platform === 'darwin') {
+        sendProgress({
+          status: 'installing',
+          percent: 98,
+          message: `Opening TRGVC Studio v${version} macOS disk image...`,
+        });
+        const openErr = await shell.openPath(destPath);
+        if (openErr) {
+          void shell.showItemInFolder(destPath);
+        }
+        const dmgMessage = `Opened TRGVC Studio v${version} macOS installer (.dmg). Drag TRGVC Studio into Applications to complete the update.`;
+        sendProgress({
+          status: 'ready',
+          percent: 100,
+          filePath: destPath,
+          message: dmgMessage,
+        });
+        return {
+          ok: true,
+          launched: !openErr,
+          mode: 'installer',
+          filePath: destPath,
+          message: dmgMessage,
+        };
+      } else if (isAppImage && process.platform === 'linux') {
+        // ELF binary magic: 0x7F 'E' 'L' 'F'
+        if (header[0] !== 0x7f || header[1] !== 0x45 || header[2] !== 0x4c || header[3] !== 0x46) {
+          try {
+            fs.unlinkSync(destPath);
+          } catch {
+            // ignore
+          }
+          throw new Error('Downloaded Linux AppImage is not a valid ELF executable.');
+        }
+        try {
+          fs.chmodSync(destPath, 0o755);
+        } catch {
+          // ignore chmod errors
+        }
+        void shell.showItemInFolder(destPath);
+        const appImageMsg = `Downloaded executable TRGVC Studio v${version} AppImage to ${destPath}. Run it or replace your existing AppImage to finish upgrading.`;
+        sendProgress({
+          status: 'ready',
+          percent: 100,
+          filePath: destPath,
+          message: appImageMsg,
+        });
+        return {
+          ok: true,
+          launched: false,
+          mode: 'downloaded',
+          filePath: destPath,
+          message: appImageMsg,
+        };
+      } else if (isDeb && process.platform === 'linux') {
+        // Debian ar archive magic: '!<ar'
+        if (header[0] !== 0x21 || header[1] !== 0x3c || header[2] !== 0x61 || header[3] !== 0x72) {
+          try {
+            fs.unlinkSync(destPath);
+          } catch {
+            // ignore
+          }
+          throw new Error('Downloaded Linux package is not a valid .deb archive.');
+        }
+        const openErr = await shell.openPath(destPath);
+        if (openErr) {
+          void shell.showItemInFolder(destPath);
+        }
+        const debMsg = `Downloaded TRGVC Studio v${version} Debian package (.deb). Complete installation in your Software Installer or run sudo apt install "${destPath}".`;
+        sendProgress({
+          status: 'ready',
+          percent: 100,
+          filePath: destPath,
+          message: debMsg,
+        });
+        return {
+          ok: true,
+          launched: !openErr,
+          mode: 'installer',
+          filePath: destPath,
+          message: debMsg,
+        };
       } else if (isZip && (header[0] !== 0x50 || header[1] !== 0x4b)) {
         try {
           fs.unlinkSync(destPath);
@@ -1482,9 +1664,22 @@ app.on('before-quit', (event) => {
   }
 });
 
+app.on('activate', () => {
+  if (
+    process.platform === 'darwin' &&
+    BrowserWindow.getAllWindows().length === 0 &&
+    activeServerPort &&
+    !isShuttingDown
+  ) {
+    mainWindow = createMainWindow(activeServerPort);
+  }
+});
+
 app.on('window-all-closed', () => {
-  stopEmbeddedBackend();
-  app.quit();
+  if (process.platform !== 'darwin') {
+    stopEmbeddedBackend();
+    app.quit();
+  }
 });
 
 app.whenReady().then(async () => {

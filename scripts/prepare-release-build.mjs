@@ -131,11 +131,12 @@ function main() {
   notesParts.push(
     '',
     '### Direct In-App Update',
-    'Open **TRGVC Studio** and accept the automatic update prompt, or click **Updates** in the top bar / status bar to upgrade in one click.',
+    'Open **TRGVC Studio** and accept the automatic update prompt, or click **Updates** in the top bar / status bar to upgrade directly.',
     '',
-    '### Windows Installation & Integrity',
-    `- Verify your download with \`SHA256SUMS.txt\` (\`TRGVC-Studio-Setup-${resolvedVersion}.exe\`).`,
-    '- If Windows Defender SmartScreen displays an unrecognized app prompt on unsigned builds, click **More info** -> **Run anyway**.'
+    '### Platform Downloads & Integrity (`SHA256SUMS.txt`)',
+    `- **Windows (x64):** \`TRGVC-Studio-Setup-${resolvedVersion}.exe\` — if Windows Defender SmartScreen prompts on unsigned builds, click **More info** -> **Run anyway**.`,
+    `- **macOS (Apple Silicon & Intel):** \`TRGVC-Studio-${resolvedVersion}-mac-arm64.dmg\` (M1–M4) or \`TRGVC-Studio-${resolvedVersion}-mac-x64.dmg\` (Intel) — drag **TRGVC Studio** into **Applications**. On unsigned builds, right-click -> **Open** once to allow via Gatekeeper.`,
+    `- **Linux (x64):** \`TRGVC-Studio-${resolvedVersion}-linux-x86_64.AppImage\` (\`chmod +x\` and run) or \`TRGVC-Studio-${resolvedVersion}-linux-amd64.deb\` (\`sudo apt install ./TRGVC-Studio-*.deb\`).`
   );
 
   const releaseDir = path.join(ROOT_DIR, 'release');

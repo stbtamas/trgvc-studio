@@ -153,14 +153,45 @@ export function createFfmpegRuntime(options: FfmpegRuntimeOptions): FfmpegRuntim
     return null;
   }
 
+  function findUnixBinary(binName: 'ffmpeg' | 'ffprobe'): string | null {
+    if (process.platform === 'win32') return null;
+    const candidates: string[] = [
+      path.join(envRootDir, 'runtime', 'ffmpeg', 'bin', binName),
+      path.join(appRootDir, 'runtime', 'ffmpeg', 'bin', binName),
+      ...(process.platform === 'darwin'
+        ? [
+            path.join('/opt/homebrew/bin', binName),
+            path.join('/usr/local/bin', binName),
+            path.join('/opt/local/bin', binName),
+          ]
+        : [
+            path.join('/usr/local/bin', binName),
+            path.join('/usr/bin', binName),
+            path.join('/snap/bin', binName),
+          ]),
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate)) return candidate;
+      } catch {
+        // Ignore permission errors
+      }
+    }
+    return null;
+  }
+
   const ffmpegBin =
     process.env.FFMPEG_PATH ||
-    (process.platform === 'win32' ? findWindowsBinary('ffmpeg.exe') : null) ||
+    (process.platform === 'win32'
+      ? findWindowsBinary('ffmpeg.exe')
+      : findUnixBinary('ffmpeg')) ||
     'ffmpeg';
 
   const ffprobeBin =
     process.env.FFPROBE_PATH ||
-    (process.platform === 'win32' ? findWindowsBinary('ffprobe.exe') : null) ||
+    (process.platform === 'win32'
+      ? findWindowsBinary('ffprobe.exe')
+      : findUnixBinary('ffprobe')) ||
     'ffprobe';
 
   let cachedCapabilitiesPromise: Promise<ExportCapabilities> | null = null;

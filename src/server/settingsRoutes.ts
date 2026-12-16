@@ -38,7 +38,7 @@ export function registerSettingsRoutes(
     const canEdit = canEditLocalGeminiKey(req);
     const envFilePath = path.resolve(userConfigDir, '.env');
     const storagePathDisplay = canEdit
-      ? process.platform === 'win32'
+      ? process.platform === 'win32' || process.env.TRGVC_DESKTOP_RUNTIME === 'electron'
         ? envFilePath
         : path.join(path.basename(userConfigDir), '.env')
       : 'Environment Secrets';

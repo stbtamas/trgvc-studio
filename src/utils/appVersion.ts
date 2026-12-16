@@ -235,16 +235,65 @@ export interface ParsedGithubWebAssets {
   zipName?: string;
 }
 
+export type DesktopReleasePlatform = 'win32' | 'darwin' | 'linux';
+
+export interface PlatformAssetCandidate {
+  name: string;
+  url: string;
+  size?: number;
+}
+
+/**
+ * Selects the best native desktop installer asset from a GitHub Release for the requested OS & CPU arch.
+ * Defaults to Windows (.exe) when no platform is specified for full backward compatibility.
+ */
+export function selectPlatformReleaseAsset<T extends { name: string }>(
+  assets: T[],
+  targetPlatform: DesktopReleasePlatform = 'win32',
+  targetArch: string = 'x64'
+): T | undefined {
+  if (!Array.isArray(assets) || assets.length === 0) return undefined;
+  const lower = (a: T) => String(a.name || '').toLowerCase();
+  const normalizedArch = String(targetArch || 'x64').toLowerCase();
+
+  if (targetPlatform === 'darwin') {
+    const isArm = normalizedArch === 'arm64' || normalizedArch === 'aarch64';
+    const archToken = isArm ? 'arm64' : 'x64';
+    return (
+      assets.find((a) => lower(a).endsWith('.dmg') && lower(a).includes(archToken)) ??
+      assets.find((a) => lower(a).endsWith('.dmg')) ??
+      assets.find((a) => lower(a).endsWith('.zip') && lower(a).includes('mac') && lower(a).includes(archToken)) ??
+      assets.find((a) => lower(a).endsWith('.zip') && lower(a).includes('mac'))
+    );
+  }
+
+  if (targetPlatform === 'linux') {
+    return (
+      assets.find((a) => lower(a).endsWith('.appimage')) ??
+      assets.find((a) => lower(a).endsWith('.deb'))
+    );
+  }
+
+  // Default Windows: prefer setup.exe, then *setup*.exe (e.g. TRGVC-Studio-Setup-2.4.x.exe), then any .exe
+  return (
+    assets.find((a) => lower(a) === 'setup.exe') ??
+    assets.find((a) => /setup.*\.exe$/i.test(a.name)) ??
+    assets.find((a) => lower(a).endsWith('.exe'))
+  );
+}
+
 /**
  * Parses GitHub's public `/releases/expanded_assets/<tag>` HTML fragment (which does NOT count
- * against the 60/hr unauthenticated GitHub REST API rate limit) to locate `.exe` and `.zip`
- * release assets for direct download.
+ * against the 60/hr unauthenticated GitHub REST API rate limit) to locate native desktop
+ * installers (.exe, .dmg, .AppImage, .deb) and `.zip` release assets for direct download.
  */
 export function parseGithubExpandedAssetsHtml(
   html: string,
   owner: string,
   repo: string,
-  tag: string
+  tag: string,
+  targetPlatform: DesktopReleasePlatform = 'win32',
+  targetArch: string = 'x64'
 ): ParsedGithubWebAssets {
   if (typeof html !== 'string' || !html) return {};
   const escapedOwner = owner.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -274,17 +323,12 @@ export function parseGithubExpandedAssetsHtml(
     assets.push({ url: fullUrl, name: decodedName });
   }
 
-  // Prefer setup.exe, then *setup*.exe, then any .exe
-  const exeAsset =
-    assets.find((a) => a.name.toLowerCase() === 'setup.exe') ??
-    assets.find((a) => /setup.*\.exe$/i.test(a.name)) ??
-    assets.find((a) => a.name.toLowerCase().endsWith('.exe'));
-
+  const nativeAsset = selectPlatformReleaseAsset(assets, targetPlatform, targetArch);
   const zipAsset = assets.find((a) => a.name.toLowerCase().endsWith('.zip'));
 
   return {
-    installerUrl: exeAsset?.url,
-    installerName: exeAsset?.name,
+    installerUrl: nativeAsset?.url,
+    installerName: nativeAsset?.name,
     zipDownloadUrl:
       zipAsset?.url ||
       `https://github.com/${owner}/${repo}/archive/refs/tags/${encodeURIComponent(tag)}.zip`,
@@ -381,6 +425,10 @@ export function parseGithubReleasesAtom(
 export interface NormalizeUpdateManifestOptions {
   /** Use GitHub API asset URLs (`asset.url`) instead of `browser_download_url` for private-repo Bearer downloads. */
   useApiAssetUrl?: boolean;
+  /** Target OS platform for selecting the native desktop installer asset (defaults to 'win32'). */
+  targetPlatform?: DesktopReleasePlatform;
+  /** Target CPU architecture for platform asset selection (e.g. 'arm64' or 'x64'). */
+  targetArch?: string;
 }
 
 /**
@@ -460,14 +508,21 @@ export function normalizeUpdateManifest(
           )
       );
 
-      // Prefer native Windows NSIS setup.exe installer
-      const exeAsset =
-        assets.find((a) => String(a.name || '').toLowerCase() === 'setup.exe') ??
-        assets.find((a) => String(a.name || '').toLowerCase().endsWith('.exe'));
-      if (exeAsset) {
-        installerUrl = pickAssetUrl(exeAsset);
-        installerName = typeof exeAsset.name === 'string' ? exeAsset.name : 'setup.exe';
-        installerSize = typeof exeAsset.size === 'number' ? exeAsset.size : undefined;
+      // Prefer native installer for the active platform (Windows .exe, macOS .dmg/.zip, Linux .AppImage/.deb)
+      const namedAssets = assets.map((a) => ({
+        name: typeof a.name === 'string' ? a.name : '',
+        raw: a,
+      }));
+      const nativeMatch = selectPlatformReleaseAsset(
+        namedAssets,
+        options?.targetPlatform ?? 'win32',
+        options?.targetArch ?? 'x64'
+      );
+      if (nativeMatch) {
+        const matchedAsset = nativeMatch.raw;
+        installerUrl = pickAssetUrl(matchedAsset);
+        installerName = nativeMatch.name || 'setup.exe';
+        installerSize = typeof matchedAsset.size === 'number' ? matchedAsset.size : undefined;
       }
 
       const zipAsset = assets.find((a) => String(a.name || '').toLowerCase().endsWith('.zip'));

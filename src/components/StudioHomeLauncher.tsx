@@ -120,6 +120,10 @@ export function StudioHomeLauncher({
   const isWindowsDesktop = Boolean(
     desktopBridge?.isNativeDesktop && desktopBridge?.platform === 'win32'
   );
+  const isMacDesktop = Boolean(
+    desktopBridge?.isNativeDesktop && desktopBridge?.platform === 'darwin'
+  );
+  const hasIntegratedTitlebar = isWindowsDesktop || isMacDesktop;
 
   useEffect(() => {
     const bridge = getTrgvcDesktopBridge();
@@ -272,17 +276,17 @@ export function StudioHomeLauncher({
       data-testid="studio-home-launcher"
       className="flex-1 min-h-0 flex flex-col bg-[var(--studio-bg)] text-[var(--studio-ink)] overflow-hidden"
     >
-      {/* Unified 44px Native Desktop Titlebar (matches Windows titleBarOverlay height to the pixel) */}
+      {/* Unified 44px Native Desktop Titlebar (matches Windows titleBarOverlay & macOS hiddenInset) */}
       <header
         data-testid="home-top-header"
         className={`h-11 shrink-0 bg-[var(--studio-panel-header)] border-b border-[var(--studio-border)] select-none ${
-          isWindowsDesktop ? 'trgvc-drag-region' : ''
+          hasIntegratedTitlebar ? 'trgvc-drag-region' : ''
         }`}
       >
         <div
-          className={`h-full pl-3.5 sm:pl-5 flex items-center justify-between gap-4 ${
-            isWindowsDesktop ? 'pr-[156px]' : 'pr-3.5 sm:pr-5'
-          }`}
+          className={`h-full flex items-center justify-between gap-4 ${
+            isMacDesktop ? 'pl-[84px]' : 'pl-3.5 sm:pl-5'
+          } ${isWindowsDesktop ? 'pr-[156px]' : 'pr-3.5 sm:pr-5'}`}
         >
           {/* Zone 1 (Left): Brand Wordmark */}
           <div className="flex items-center gap-2 min-w-0 shrink-0 trgvc-no-drag">
@@ -310,7 +314,7 @@ export function StudioHomeLauncher({
                   <span className="truncate">Search studios, tools, or presets...</span>
                 </span>
                 <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--studio-panel)] border border-[var(--studio-border)] text-[var(--studio-ink-muted)] shrink-0">
-                  Ctrl+K
+                  {isMacDesktop ? '⌘K' : 'Ctrl+K'}
                 </kbd>
               </button>
             )}

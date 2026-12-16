@@ -9,6 +9,8 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const SOURCE_PNG = path.join(ROOT_DIR, 'public', 'pwa-512x512.png');
 const OUT_DIR = path.join(ROOT_DIR, 'build-resources');
 const OUT_ICO = path.join(OUT_DIR, 'icon.ico');
+const OUT_ICNS = path.join(OUT_DIR, 'icon.icns');
+const OUT_LINUX_PNG = path.join(OUT_DIR, '512x512.png');
 const OUT_INSTALLER_SIDEBAR = path.join(OUT_DIR, 'installerSidebar.bmp');
 const OUT_UNINSTALLER_SIDEBAR = path.join(OUT_DIR, 'uninstallerSidebar.bmp');
 const OUT_INSTALLER_HEADER = path.join(OUT_DIR, 'installerHeader.bmp');
@@ -571,12 +573,39 @@ function buildNsisHeaderBmp(decodedIcon) {
   return encodeRgbToBmp24(canvas);
 }
 
+function encodeMultiSizeIcns(decodedIcon) {
+  // Apple ICNS PNG-backed icon types (macOS 10.7+ / Apple Silicon / Retina)
+  const specs = [
+    { type: 'ic09', size: 512 },
+    { type: 'ic08', size: 256 },
+    { type: 'ic07', size: 128 },
+    { type: 'icp5', size: 32 },
+    { type: 'icp4', size: 16 },
+  ];
+  const chunks = specs.map(({ type, size }) => {
+    const img = size === decodedIcon.width && size === decodedIcon.height
+      ? decodedIcon
+      : resizeRgbaAreaAverage(decodedIcon, size);
+    const png = encodeRgbaToPng(img);
+    const header = Buffer.alloc(8);
+    header.write(type, 0, 4, 'ascii');
+    header.writeUInt32BE(8 + png.length, 4);
+    return Buffer.concat([header, png]);
+  });
+  const totalLen = 8 + chunks.reduce((sum, c) => sum + c.length, 0);
+  const fileHeader = Buffer.alloc(8);
+  fileHeader.write('icns', 0, 4, 'ascii');
+  fileHeader.writeUInt32BE(totalLen, 4);
+  return Buffer.concat([fileHeader, ...chunks]);
+}
+
 function main() {
   if (!fs.existsSync(SOURCE_PNG)) {
     throw new Error(`Missing source PNG icon: ${SOURCE_PNG}`);
   }
 
-  const decoded = decodePngToRgba(fs.readFileSync(SOURCE_PNG));
+  const sourcePngBuf = fs.readFileSync(SOURCE_PNG);
+  const decoded = decodePngToRgba(sourcePngBuf);
   const sizes = [256, 128, 64, 48, 32, 16];
   const entries = sizes.map((size) => ({
     size,
@@ -584,18 +613,21 @@ function main() {
   }));
 
   const icoBuffer = encodeMultiSizeIco(entries);
+  const icnsBuffer = encodeMultiSizeIcns(decoded);
   const sidebarBmp = buildNsisSidebarBmp(decoded, 'install');
   const uninstallerSidebarBmp = buildNsisSidebarBmp(decoded, 'uninstall');
   const headerBmp = buildNsisHeaderBmp(decoded);
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(OUT_ICO, icoBuffer);
+  fs.writeFileSync(OUT_ICNS, icnsBuffer);
+  fs.writeFileSync(OUT_LINUX_PNG, sourcePngBuf);
   fs.writeFileSync(OUT_INSTALLER_SIDEBAR, sidebarBmp);
   fs.writeFileSync(OUT_UNINSTALLER_SIDEBAR, uninstallerSidebarBmp);
   fs.writeFileSync(OUT_INSTALLER_HEADER, headerBmp);
 
   console.log(
-    `[win-icon] Generated ${path.relative(ROOT_DIR, OUT_ICO)} (${(icoBuffer.length / 1024).toFixed(1)} KB, sizes: ${sizes.join(', ')})`
+    `[win-icon] Generated ${path.relative(ROOT_DIR, OUT_ICO)} (${(icoBuffer.length / 1024).toFixed(1)} KB), ${path.relative(ROOT_DIR, OUT_ICNS)} (${(icnsBuffer.length / 1024).toFixed(1)} KB), ${path.relative(ROOT_DIR, OUT_LINUX_PNG)} (${(sourcePngBuf.length / 1024).toFixed(1)} KB)`
   );
   console.log(
     `[win-icon] Generated NSIS artwork: installerSidebar.bmp (${(sidebarBmp.length / 1024).toFixed(1)} KB), uninstallerSidebar.bmp (${(uninstallerSidebarBmp.length / 1024).toFixed(1)} KB), installerHeader.bmp (${(headerBmp.length / 1024).toFixed(1)} KB)`

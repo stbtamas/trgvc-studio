@@ -22,6 +22,7 @@ import {
   shouldSendGithubAuthHeader,
   type AppUpdateManifest,
   type ChangelogEntry,
+  type DesktopReleasePlatform,
   type ParsedGithubRepo,
 } from '../utils/appVersion';
 import {
@@ -313,7 +314,14 @@ export function registerUpdateRoutes(
       return { manifest: null, noReleasesYet: true, remoteReleases: [] };
     }
 
-    // 3. Discover exact release assets (.exe / .zip) from GitHub's zero-rate-limit expanded_assets fragment
+    const targetPlatform: DesktopReleasePlatform =
+      process.env.TRGVC_DESKTOP_RUNTIME === 'electron' &&
+      (process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32')
+        ? process.platform
+        : 'win32';
+    const targetArch = process.arch || 'x64';
+
+    // 3. Discover exact release assets (.exe / .dmg / .AppImage / .deb / .zip) from expanded_assets
     let parsedAssets: ReturnType<typeof parseGithubExpandedAssetsHtml> = {};
     try {
       const assetsUrl = `https://github.com/${repo.owner}/${repo.repo}/releases/expanded_assets/${encodeURIComponent(tag)}`;
@@ -323,30 +331,52 @@ export function registerUpdateRoutes(
       });
       if (assetsRes.ok) {
         const html = await assetsRes.text();
-        parsedAssets = parseGithubExpandedAssetsHtml(html, repo.owner, repo.repo, tag);
+        parsedAssets = parseGithubExpandedAssetsHtml(
+          html,
+          repo.owner,
+          repo.repo,
+          tag,
+          targetPlatform,
+          targetArch
+        );
       }
     } catch {
-      // Fall back to direct setup.exe probe / source tag zip below
+      // Fall back to direct installer probe / source tag zip below
     }
 
     let installerUrl = parsedAssets.installerUrl;
     let installerName = parsedAssets.installerName;
+    const cleanVer = String(tag || '').trim().replace(/^v/i, '');
 
     if (!installerUrl) {
-      const candidateNames = Array.from(
-        new Set([buildWindowsInstallerExeName(tag), WINDOWS_INSTALLER_LEGACY_EXE_NAME])
-      );
+      const candidateNames =
+        targetPlatform === 'darwin'
+          ? [
+              `TRGVC-Studio-${cleanVer}-mac-${targetArch === 'arm64' ? 'arm64' : 'x64'}.dmg`,
+              `TRGVC-Studio-${cleanVer}-mac-arm64.dmg`,
+              `TRGVC-Studio-${cleanVer}-mac-x64.dmg`,
+            ]
+          : targetPlatform === 'linux'
+            ? [
+                `TRGVC-Studio-${cleanVer}-linux-x86_64.AppImage`,
+                `TRGVC-Studio-${cleanVer}-linux-x64.AppImage`,
+                `TRGVC-Studio-${cleanVer}-linux-amd64.deb`,
+                `TRGVC-Studio-${cleanVer}-linux-x64.deb`,
+              ]
+            : Array.from(
+                new Set([buildWindowsInstallerExeName(tag), WINDOWS_INSTALLER_LEGACY_EXE_NAME])
+              );
       for (const candidateName of candidateNames) {
-        const exeCandidate = `https://github.com/${repo.owner}/${repo.repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(candidateName)}`;
+        const candidateUrl = `https://github.com/${repo.owner}/${repo.repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(candidateName)}`;
         try {
-          const headRes = await fetch(exeCandidate, {
+          const headRes = await fetch(candidateUrl, {
             method: 'HEAD',
             redirect: 'manual',
             headers: { 'User-Agent': 'TRGVC-Studio' },
             signal: AbortSignal.timeout(5000),
           });
           if (headRes.status === 200 || (headRes.status >= 300 && headRes.status < 400)) {
-            installerUrl = exeCandidate;
+            installerUrl = candidateUrl;
             installerName = candidateName;
             break;
           }
@@ -415,15 +445,23 @@ export function registerUpdateRoutes(
 
       if (listRes.ok) {
         const listData: unknown = await listRes.json();
+        const targetPlatform: DesktopReleasePlatform =
+          process.env.TRGVC_DESKTOP_RUNTIME === 'electron' &&
+          (process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32')
+            ? process.platform
+            : 'win32';
+        const releaseOpts = {
+          useApiAssetUrl: Boolean(ghToken),
+          targetPlatform,
+          targetArch: process.arch || 'x64',
+        };
         if (Array.isArray(listData) && listData.length > 0) {
-          const picked = selectBestGithubRelease(listData, {
-            useApiAssetUrl: Boolean(ghToken),
-          });
+          const picked = selectBestGithubRelease(listData, releaseOpts);
           const remoteReleases: ChangelogEntry[] = [];
           for (const item of listData) {
             if (!item || typeof item !== 'object') continue;
             if ((item as Record<string, unknown>).draft === true) continue;
-            const norm = normalizeUpdateManifest(item, { useApiAssetUrl: Boolean(ghToken) });
+            const norm = normalizeUpdateManifest(item, releaseOpts);
             if (norm) remoteReleases.push(toChangelogEntryFromManifest(norm));
           }
           if (picked) {
