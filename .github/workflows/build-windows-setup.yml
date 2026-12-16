@@ -56,6 +56,75 @@ jobs:
       - name: Build production app & package native NSIS setup.exe
         run: npm run build:setup-exe
 
+      - name: Verify packaged Windows app & embedded server boot
+        shell: pwsh
+        run: |
+          $unpackedDir = Resolve-Path 'release/win-unpacked'
+          $exePath = Join-Path $unpackedDir 'TRGVC Studio.exe'
+          $asarPath = Join-Path $unpackedDir 'resources/app.asar'
+          $unpackedAppRoot = Join-Path $unpackedDir 'resources/app.asar.unpacked'
+          $serverBundle = Join-Path $unpackedAppRoot 'dist-desktop/server.cjs'
+          $distIndex = Join-Path $unpackedAppRoot 'dist/index.html'
+
+          foreach ($reqFile in @($exePath, $asarPath, $serverBundle, $distIndex)) {
+            if (-not (Test-Path -LiteralPath $reqFile)) {
+              throw "Packaged Windows app is missing required runtime file: $reqFile"
+            }
+          }
+
+          $smokePort = 3456
+          $smokeUserData = Join-Path $env:TEMP 'trgvc-ci-smoke-userdata'
+          New-Item -ItemType Directory -Path $smokeUserData -Force | Out-Null
+
+          $psi = New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName = $exePath
+          $psi.Arguments = "`"$serverBundle`""
+          $psi.WorkingDirectory = $unpackedDir
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $psi.EnvironmentVariables['ELECTRON_RUN_AS_NODE'] = '1'
+          $psi.EnvironmentVariables['NODE_ENV'] = 'production'
+          $psi.EnvironmentVariables['HOST'] = '127.0.0.1'
+          $psi.EnvironmentVariables['PORT'] = "$smokePort"
+          $psi.EnvironmentVariables['TRGVC_APP_ROOT'] = $unpackedAppRoot
+          $psi.EnvironmentVariables['TRGVC_ENV_DIR'] = $unpackedDir
+          $psi.EnvironmentVariables['TRGVC_USER_CONFIG_DIR'] = $smokeUserData
+          $psi.EnvironmentVariables['TRGVC_DESKTOP_RUNTIME'] = 'electron'
+
+          $proc = [System.Diagnostics.Process]::Start($psi)
+          try {
+            $healthy = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              if ($proc.HasExited) {
+                $errOut = $proc.StandardError.ReadToEnd()
+                throw "Embedded Windows desktop server exited early (code $($proc.ExitCode)): $errOut"
+              }
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:$smokePort/api/health" -TimeoutSec 2
+                if ($health.ok -eq $true) {
+                  $healthy = $true
+                  break
+                }
+              } catch {}
+              Start-Sleep -Milliseconds 300
+            }
+            if (-not $healthy) {
+              throw "Timed out waiting for packaged Windows server health check on port $smokePort."
+            }
+            $htmlResp = Invoke-WebRequest -Uri "http://127.0.0.1:$smokePort/" -UseBasicParsing -TimeoutSec 5
+            if ($htmlResp.StatusCode -ne 200 -or $htmlResp.Content -notmatch 'TRGVC Studio') {
+              throw "Packaged Windows server root page check failed (HTTP $($htmlResp.StatusCode))."
+            }
+            Write-Host "[OK] Packaged Windows app & embedded Electron Node server booted and served TRGVC Studio cleanly."
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              try { $proc.Kill() } catch {}
+              $proc.WaitForExit(3000) | Out-Null
+            }
+            Remove-Item -LiteralPath $smokeUserData -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Verify native setup.exe & generate SHA256SUMS.txt
         shell: pwsh
         run: |

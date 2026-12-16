@@ -1,7 +1,7 @@
 'use strict';
 
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
@@ -23,6 +23,7 @@ const {
   buildSilentInPlaceNsisArgs,
   buildWindowsInPlaceUpdaterScript,
   getPreservedDesktopQuitStorages,
+  getPostUpdateCacheClearStorages,
 } = require('./desktopSecurity.cjs');
 const https = require('node:https');
 const os = require('node:os');
@@ -60,8 +61,26 @@ if (process.platform === 'win32') {
   app.setAppUserModelId(APP_USER_MODEL_ID);
 }
 
-// Single-instance lock so clicking the desktop icon focuses the active native window
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
+// Single-instance lock so clicking the desktop icon focuses the active native window.
+// Right after a silent in-place update (--updated), retry briefly in case the exiting
+// previous instance is still releasing Chromium's singleton lockfile on Windows.
+const IS_POST_UPDATE_LAUNCH = process.argv.some((arg) => arg === '--updated' || arg === '--force-run');
+function acquireSingleInstanceLockWithRetry() {
+  if (app.requestSingleInstanceLock()) return true;
+  if (!IS_POST_UPDATE_LAUNCH) return false;
+  const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      Atomics.wait(sleepBuf, 0, 0, 350);
+    } catch {
+      // Ignore Atomics fallback
+    }
+    if (app.requestSingleInstanceLock()) return true;
+  }
+  return false;
+}
+
+const gotSingleInstanceLock = acquireSingleInstanceLockWithRetry();
 if (!gotSingleInstanceLock) {
   app.quit();
   process.exit(0);
@@ -187,18 +206,20 @@ function readAppVersion() {
 const APP_VERSION = readAppVersion();
 
 function resolveLogsDir() {
+  // Always prefer userData/logs over $INSTDIR/logs so open log handles never lock
+  // the install directory during NSIS in-place upgrades on Windows.
   try {
-    fs.mkdirSync(LOGS_DIR, { recursive: true });
-    fs.accessSync(LOGS_DIR, fs.constants.W_OK);
-    return LOGS_DIR;
+    const userLogsDir = path.join(app.getPath('userData'), 'logs');
+    fs.mkdirSync(userLogsDir, { recursive: true });
+    fs.accessSync(userLogsDir, fs.constants.W_OK);
+    return userLogsDir;
   } catch {
-    const fallbackDir = path.join(app.getPath('userData'), 'logs');
     try {
-      fs.mkdirSync(fallbackDir, { recursive: true });
+      fs.mkdirSync(LOGS_DIR, { recursive: true });
+      return LOGS_DIR;
     } catch {
-      // ignore
+      return os.tmpdir();
     }
-    return fallbackDir;
   }
 }
 
@@ -268,11 +289,15 @@ function probeHealth(port) {
   });
 }
 
-async function waitForServerReady(port, timeoutMs = 20000) {
+async function waitForServerReady(port, timeoutMs = 20000, getRecentStderr = null) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (serverProcess && serverProcess.exitCode !== null) {
-      throw new Error(`Embedded studio engine exited unexpectedly (code ${serverProcess.exitCode}).`);
+      const tail = typeof getRecentStderr === 'function' ? getRecentStderr() : '';
+      const suffix = tail ? `\n\nEngine log:\n${tail}` : '';
+      throw new Error(
+        `Embedded studio engine exited unexpectedly (code ${serverProcess.exitCode}).${suffix}`
+      );
     }
     if (await probeHealth(port)) {
       return;
@@ -298,6 +323,10 @@ async function startEmbeddedBackend() {
   const errLogPath = path.join(activeLogsDir, 'desktop-server-err.log');
   const outStream = fs.createWriteStream(outLogPath, { flags: 'a' });
   const errStream = fs.createWriteStream(errLogPath, { flags: 'a' });
+  outStream.on('error', () => {});
+  errStream.on('error', () => {});
+
+  const recentStderrLines = [];
 
   const userConfigDir = app.getPath('userData');
   try {
@@ -336,6 +365,15 @@ async function startEmbeddedBackend() {
     serverProcess.stdout.pipe(outStream);
   }
   if (serverProcess.stderr) {
+    serverProcess.stderr.on('data', (chunk) => {
+      const text = chunk.toString('utf8');
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        recentStderrLines.push(trimmed);
+        if (recentStderrLines.length > 25) recentStderrLines.shift();
+      }
+    });
     serverProcess.stderr.pipe(errStream);
   }
 
@@ -358,20 +396,29 @@ async function startEmbeddedBackend() {
     }
   });
 
-  await waitForServerReady(port, 25000);
+  await waitForServerReady(port, 25000, () => recentStderrLines.join('\n'));
   return port;
 }
 
-function stopEmbeddedBackend() {
+function stopEmbeddedBackend(options = {}) {
   if (!serverProcess) return;
   const proc = serverProcess;
   serverProcess = null;
+  const sync = Boolean(options && options.sync);
   try {
     if (process.platform === 'win32' && proc.pid) {
-      spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], {
-        stdio: 'ignore',
-        windowsHide: true,
-      });
+      if (sync) {
+        spawnSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], {
+          stdio: 'ignore',
+          windowsHide: true,
+          timeout: 4000,
+        });
+      } else {
+        spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], {
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+      }
     } else {
       proc.kill('SIGTERM');
     }
@@ -393,7 +440,7 @@ function createSplashWindow() {
     movable: true,
     center: true,
     show: true,
-    backgroundColor: '#181818',
+    backgroundColor: '#090b0f',
     icon: WINDOW_ICON_PATH,
     webPreferences: {
       nodeIntegration: false,
@@ -409,37 +456,37 @@ function createSplashWindow() {
 <style>
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
-    background: #1f1f1f; color: #ebebeb;
+    background: #0f1116; color: #f3f5f8;
     font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
     display: flex; flex-direction: column; justify-content: center; align-items: center;
-    border: 1px solid rgba(255, 255, 255, 0.14); box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, 0.1); box-sizing: border-box;
     user-select: none; overflow: hidden;
   }
   .brand-row {
     display: flex; align-items: center; gap: 12px; margin-bottom: 12px;
   }
   .vx-tile {
-    width: 38px; height: 38px; border-radius: 6px;
-    background: #001e36; border: 1.5px solid #31a8ff; color: #31a8ff;
+    width: 38px; height: 38px; border-radius: 8px;
+    background: #161920; border: 1px solid rgba(59, 130, 246, 0.5); color: #60a5fa;
     display: flex; align-items: center; justify-content: center;
-    font-size: 18px; font-weight: 800; letter-spacing: -0.02em;
+    font-size: 16px; font-weight: 800; letter-spacing: -0.02em;
   }
   .badge {
     font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
-    color: #8a8a8a; margin-bottom: 4px; font-weight: 600;
+    color: #7c8598; margin-bottom: 4px; font-weight: 600;
   }
   h1 {
     margin: 0; font-size: 19px; font-weight: 700; letter-spacing: 0.01em;
   }
   p {
-    margin: 0 0 20px 0; font-size: 12px; color: #a6a6a6;
+    margin: 0 0 20px 0; font-size: 12px; color: #94a3b8;
   }
   .bar {
-    width: 260px; height: 3px; background: rgba(255,255,255,0.1);
-    border-radius: 1px; overflow: hidden;
+    width: 260px; height: 3px; background: rgba(255,255,255,0.08);
+    border-radius: 2px; overflow: hidden;
   }
   .bar > div {
-    width: 42%; height: 100%; background: #2680eb;
+    width: 42%; height: 100%; background: #3b82f6;
     animation: slide 1.1s ease-in-out infinite;
   }
   @keyframes slide {
@@ -496,8 +543,7 @@ function buildDesktopMenu() {
         {
           label: 'Open Logs Folder',
           click: () => {
-            ensureLogsDir();
-            const folder = resolveAllowedAppFolder('logs', INSTALL_ROOT_DIR);
+            const folder = resolveLogsDir();
             if (folder) void shell.openPath(folder);
           },
         },
@@ -617,14 +663,14 @@ function createMainWindow(port) {
     show: false,
     title: APP_DISPLAY_NAME,
     icon: WINDOW_ICON_PATH,
-    backgroundColor: '#181818',
+    backgroundColor: '#090b0f',
     autoHideMenuBar: true,
     ...(isWin
       ? {
           titleBarStyle: 'hidden',
           titleBarOverlay: {
-            color: '#21252d',
-            symbolColor: '#f0f2f5',
+            color: '#00000000',
+            symbolColor: '#d4dce8',
             height: 44,
           },
         }
@@ -740,7 +786,10 @@ function createMainWindow(port) {
   win.on('enter-full-screen', () => broadcastWindowState(win));
   win.on('leave-full-screen', () => broadcastWindowState(win));
 
-  win.once('ready-to-show', () => {
+  let windowRevealed = false;
+  const revealMainWindow = () => {
+    if (windowRevealed || win.isDestroyed()) return;
+    windowRevealed = true;
     if (splashWindow && !splashWindow.isDestroyed()) {
       splashWindow.close();
       splashWindow = null;
@@ -748,9 +797,33 @@ function createMainWindow(port) {
     win.show();
     win.focus();
     broadcastWindowState(win);
+  };
+
+  win.once('ready-to-show', revealMainWindow);
+
+  // Safety fallback so a slow initial paint never leaves the app hidden behind the splash screen
+  const revealFallbackTimer = setTimeout(() => {
+    revealMainWindow();
+  }, 8500);
+
+  let initialLoadRetries = 0;
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || isShuttingDown || win.isDestroyed() || errorCode === -3) return;
+    logDesktopCrashEvent('did-fail-load', { errorCode, errorDescription, validatedURL, initialLoadRetries });
+    if (initialLoadRetries < 6) {
+      initialLoadRetries += 1;
+      setTimeout(() => {
+        if (!isShuttingDown && !win.isDestroyed()) {
+          void win.loadURL(appUrl);
+        }
+      }, 750);
+    } else {
+      revealMainWindow();
+    }
   });
 
   win.on('closed', () => {
+    clearTimeout(revealFallbackTimer);
     mainWindow = null;
   });
 
@@ -920,8 +993,10 @@ function registerIpcHandlers() {
 
   ipcMain.handle('trgvc:open-app-folder', async (event, folderKey) => {
     assertTrustedSender(event);
-    if (folderKey === 'logs') ensureLogsDir();
-    const target = resolveAllowedAppFolder(folderKey, INSTALL_ROOT_DIR);
+    const target =
+      folderKey === 'logs'
+        ? resolveLogsDir()
+        : resolveAllowedAppFolder(folderKey, INSTALL_ROOT_DIR);
     if (!target) {
       throw new Error('Requested folder is not permitted.');
     }
@@ -979,8 +1054,8 @@ function registerIpcHandlers() {
       try {
         mainWindow.setTitleBarOverlay(
           theme === 'light'
-            ? { color: '#ededed', symbolColor: '#1e1e1e', height: 44 }
-            : { color: '#21252d', symbolColor: '#f0f2f5', height: 44 }
+            ? { color: '#00000000', symbolColor: '#0f172a', height: 44 }
+            : { color: '#00000000', symbolColor: '#d4dce8', height: 44 }
         );
       } catch {
         // Ignore on unsupported OS builds
@@ -1195,9 +1270,9 @@ function registerIpcHandlers() {
           // Brief pause so Windows Defender finishes scanning the newly downloaded .exe
           await new Promise((r) => setTimeout(r, 350));
 
-          // Capture embedded server PID before stopping so the updater watchdog confirms full exit
+          // Capture embedded server PID before stopping synchronously so files unlock cleanly
           const embeddedServerPid = serverProcess && serverProcess.pid ? serverProcess.pid : 0;
-          stopEmbeddedBackend();
+          stopEmbeddedBackend({ sync: true });
           await new Promise((r) => setTimeout(r, 200));
 
           const spawnDetachedExe = (exePath, args) =>
@@ -1471,6 +1546,37 @@ app.whenReady().then(async () => {
         callback({ requestHeaders: headers });
       }
     );
+
+    // Flush stale Workbox Service Worker & HTTP caches ONCE after an upgrade so new
+    // dist/ assets load cleanly while preserving user login tokens and saved projects.
+    try {
+      const versionMarkerPath = path.join(app.getPath('userData'), 'last-booted-version.txt');
+      let previousVersion = '';
+      try {
+        previousVersion = fs.readFileSync(versionMarkerPath, 'utf8').trim();
+      } catch {
+        previousVersion = '';
+      }
+      if (IS_POST_UPDATE_LAUNCH || previousVersion !== APP_VERSION) {
+        await Promise.race([
+          Promise.allSettled([
+            session.defaultSession.clearStorageData({
+              storages: getPostUpdateCacheClearStorages(),
+            }),
+            session.defaultSession.clearCache(),
+          ]),
+          new Promise((resolve) => setTimeout(resolve, 2500)),
+        ]);
+        try {
+          fs.mkdirSync(path.dirname(versionMarkerPath), { recursive: true });
+          fs.writeFileSync(versionMarkerPath, APP_VERSION, 'utf8');
+        } catch {
+          // ignore marker write failure
+        }
+      }
+    } catch {
+      // Never block app boot on cache cleanup
+    }
 
     mainWindow = createMainWindow(port);
   } catch (err) {

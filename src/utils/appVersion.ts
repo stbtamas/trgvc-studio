@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.4.0';
+export const APP_VERSION = '2.4.1';
 export const DEFAULT_GITHUB_REPO = 'stbtamas/trgvc-studio';
 
 export interface ChangelogSection {
@@ -750,6 +750,24 @@ export function parseChangelogMarkdown(markdown: string, maxEntries = 12): Chang
  * Built-in fallback changelog bundled with the app so release notes remain readable even offline.
  */
 export const BUNDLED_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.4.1',
+    date: '2026-12-15',
+    title: 'TRGVC Studio v2.4.1 — Reliable Post-Update Boot, Seamless 44px Titlebar & Workstation Profile Dock',
+    source: 'local',
+    sections: [
+      {
+        heading: 'Fixed',
+        items: [
+          'Fixed Windows Post-Update Non-Start: Moved runtime & updater logs into userData/logs so files never lock the install directory during NSIS upgrades, hardened the PowerShell update watchdog to wait for all Electron child processes and elevated installer trees before verifying a fresh app launch, added single-instance lock retries on --updated launches, flushed stale Workbox Service Workers once on version upgrade (keeping Firebase login intact), and added an automated packaged Windows boot smoke test in GitHub Actions CI.',
+          'Fixed Top Bar & Windows Minimize/Maximize/Close Overlap: Unified Start Hub and Studio headers to an exact 44px height with a transparent native Windows titleBarOverlay and 156px caption safe-area clearance plus full window dragging.',
+          'Redesigned Top Bar & Relocated Profile/Login: Centered Quick Search (Ctrl+K) cleanly in the Start Hub titlebar, placed a dedicated Creator Profile / Sign-In card in the Start Hub hero row, and anchored the Studio Profile avatar & account menu at the bottom-left of the Studio Navigation Rail across all editing workspaces.',
+        ],
+      },
+    ],
+    rawNotes:
+      'Fixes Windows post-update startup failures, eliminates native Minimize/Maximize/Close button overlap with the Start Hub and Studio top bars via a seamless 44px transparent titleBarOverlay + 156px safe zone, centers Quick Search in the top bar, and relocates Profile/Login to the Start Hub hero card and bottom-left Studio Navigation Rail.',
+  },
   {
     version: '2.4.0',
     date: '2026-12-15',

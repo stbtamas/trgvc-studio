@@ -4865,6 +4865,15 @@ export default function App() {
               void autoUpdate.checkForUpdates();
             }}
             onToggleShortcuts={() => setIsShortcutsOpen((v) => !v)}
+            onOpenAuthModal={openAuthModal}
+            onOpenProjectManager={() => {
+              setIsShortcutsOpen(false);
+              setIsWindowsInstallerOpen(false);
+              setIsExportOpen(false);
+              setSavedProjects(readSavedProjects());
+              setIsProjectManagerOpen(true);
+            }}
+            onOpenApiKeySettings={() => setIsApiKeySettingsOpen(true)}
           />
 
           {/* 1. DEDICATED AUDIO STUDIO (Mastering, Trim, Spectrum & Full-Song Lyrics — no visualizer clutter) */}

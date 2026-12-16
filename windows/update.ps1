@@ -162,7 +162,7 @@ try {
   if ($isNsisInstaller) {
     Write-Host "[..] Applying seamless in-place update v$($remoteVer.ToString()) (keeping profile, login & icon)..." -ForegroundColor Cyan
     $cleanInstallDir = $InstallDir.TrimEnd('\')
-    $nsisArgs = @('/S', '--updated', '--force-run', "/D=$cleanInstallDir")
+    $nsisArgs = "/S --updated --force-run /D=$cleanInstallDir"
     Start-Process -FilePath $pkgPath -ArgumentList $nsisArgs -WorkingDirectory $workDir
     $keepWorkDirForInstaller = $true
     exit 0

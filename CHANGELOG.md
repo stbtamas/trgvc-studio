@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [2.4.1] - 2026-12-15
+
+### Fixed
+- **Reliable Windows Startup After GitHub Updates**:
+  - **Install-Dir Lock Prevention**: Moved Electron runtime logs (`desktop-server-*.log`, `desktop-crash.log`, `updater.log`) into `%APPDATA%/TRGVC Studio/logs` so open log handles never collide with NSIS directory replacement during silent upgrades.
+  - **Hardened Update Watchdog & Relaunch Verification**: Updated `trgvc-apply-update.ps1`, `windowsInstallerKit.ts`, and `windows/update.ps1` to wait for all Electron GPU/Renderer/Utility child processes and elevated NSIS sub-processes to exit, fix unquoted `/D=` argument handling, resolve the upgraded `TRGVC Studio.exe` via install path or uninstall registry, and actively verify + relaunch a fresh post-update instance.
+  - **Post-Update Boot Resilience**: Added `--updated` single-instance lock retry, synchronous backend shutdown before update handoff, `did-fail-load` retry + splash timeout fallback, and one-time stale Workbox Service Worker cache clearing on version bumps (preserving Firebase Auth login and saved projects).
+  - **GitHub Actions CI Boot Verification**: Added an automated `Verify packaged Windows app & embedded server boot` smoke test on `windows-latest` before publishing `setup.exe`.
+- **Seamless 44px Top Bar & Zero Caption-Button Overlap**:
+  - Matched both the Start Hub and Studio headers to an exact `44px` (`h-11`) height with a transparent native Windows `titleBarOverlay` (`#00000000`), `156px` right safe-area clearance, and full titlebar drag regions (`trgvc-drag-region`) so Windows Minimize/Maximize/Close controls never overlap text or buttons.
+  - Eliminated the empty Start Hub header void by centering the `Quick Search (Ctrl+K)` command bar in the top bar alongside clean ghost `Projects`, `Tools`, and theme controls.
+- **Dedicated Workstation Placement for Profile & Sign-In**:
+  - Moved Profile / Sign-In off the crowded top-right corner into a dedicated **Creator Profile** card on the Start Hub hero row and a **bottom-left Avatar & Account Popover** pinned to the `StudioToolRail` across all 6 editing workspaces (with mobile fallback preserved on narrow screens).
+
+---
+
 ## [2.4.0] - 2026-12-15
 
 ### Added

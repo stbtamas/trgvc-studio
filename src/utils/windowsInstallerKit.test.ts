@@ -199,14 +199,33 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.match(installerNsh, /RMDir\s+\/r\s+"\$LOCALAPPDATA\\TRGVC Studio"/);
 
   // electron/main.cjs passes TRGVC_USER_CONFIG_DIR from app.getPath('userData'), triggers in-app modal via IPC,
-  // launches silent in-place NSIS updates, and preserves Firebase login/profile storages across restarts & updates
+  // launches silent in-place NSIS updates, retries single-instance lock on --updated, stores logs in userData,
+  // flushes stale service workers on upgrade, and preserves Firebase login/profile storages across restarts & updates
   assert.match(electronMain, /app\.getPath\('userData'\)/);
   assert.match(electronMain, /TRGVC_USER_CONFIG_DIR:\s*userConfigDir/);
   assert.match(electronMain, /trgvc:open-api-key-modal/);
   assert.match(electronMain, /buildSilentInPlaceNsisArgs/);
   assert.match(electronMain, /getPreservedDesktopQuitStorages/);
+  assert.match(electronMain, /getPostUpdateCacheClearStorages/);
+  assert.match(electronMain, /acquireSingleInstanceLockWithRetry/);
+  assert.match(electronMain, /did-fail-load/);
+  assert.match(electronMain, /color:\s*'#00000000'/);
   assert.doesNotMatch(electronMain, /'localstorage'/);
   assert.doesNotMatch(electronMain, /'indexdb'/);
+
+  // Start Hub & TopHeader reserve right-side safe area for Windows titleBarOverlay and match 44px height
+  const homeLauncher = fs.readFileSync(path.join(REPO_ROOT, 'src/components/StudioHomeLauncher.tsx'), 'utf8');
+  const topHeader = fs.readFileSync(path.join(REPO_ROOT, 'src/components/TopHeader.tsx'), 'utf8');
+  const toolRail = fs.readFileSync(path.join(REPO_ROOT, 'src/components/StudioToolRail.tsx'), 'utf8');
+  assert.match(homeLauncher, /pr-\[156px\]/);
+  assert.match(homeLauncher, /trgvc-drag-region/);
+  assert.match(topHeader, /pr-\[156px\]/);
+  assert.match(toolRail, /rail-signin-btn/);
+  assert.match(toolRail, /rail-account-btn/);
+
+  // windows/update.ps1 passes NSIS /D= as a single verbatim string so spaces in install paths are never quoted
+  const updatePs1 = fs.readFileSync(path.join(REPO_ROOT, 'windows/update.ps1'), 'utf8');
+  assert.match(updatePs1, /\/S --updated --force-run \/D=\$cleanInstallDir/);
 
   // build-exe.ps1 delegates to Electron Builder instead of manual IExpress packaging
   assert.match(buildExePs1, /build:setup-exe/);
@@ -247,6 +266,8 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.match(workflowYml, /Get-FileHash.*SHA256/);
   assert.match(workflowYml, /release\/setup\.exe/);
   assert.match(workflowYml, /release\/SHA256SUMS\.txt/);
+  assert.match(workflowYml, /ELECTRON_RUN_AS_NODE/);
+  assert.match(workflowYml, /\/api\/health/);
 });
 
 test('buildWindowsUpdaterWatchdogPs1 passes unquoted NSIS /D=, escapes quotes, and includes fallback + relaunch', () => {

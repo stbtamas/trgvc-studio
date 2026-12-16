@@ -29,6 +29,7 @@ const desktopSecurity = require('../../electron/desktopSecurity.cjs') as {
     appExeName?: string;
   }) => string;
   getPreservedDesktopQuitStorages: () => string[];
+  getPostUpdateCacheClearStorages: () => string[];
 };
 
 test('isAllowedAppOrigin permits only local embedded studio origin matching active port', () => {
@@ -210,6 +211,16 @@ test('getPreservedDesktopQuitStorages never wipes localstorage, indexdb, or cook
   assert.equal(cleared.includes('cookies'), false);
 });
 
+test('getPostUpdateCacheClearStorages flushes stale service workers and caches while preserving auth storage', () => {
+  const cleared = desktopSecurity.getPostUpdateCacheClearStorages();
+  assert.ok(cleared.includes('serviceworkers'));
+  assert.ok(cleared.includes('cachestorage'));
+  assert.ok(cleared.includes('shadercache'));
+  assert.equal(cleared.includes('localstorage'), false);
+  assert.equal(cleared.includes('indexdb'), false);
+  assert.equal(cleared.includes('cookies'), false);
+});
+
 test('buildWindowsNsisVerbatimArgString keeps /D= unquoted at the end and blocks injection chars', () => {
   assert.equal(
     desktopSecurity.buildWindowsNsisVerbatimArgString(
@@ -249,18 +260,22 @@ test('buildWindowsInPlaceUpdaterScript waits for PIDs, runs unquoted NSIS /D=, h
   assert.match(script, /\$serverPid = 67890/);
   assert.match(script, /\$requireElevation = \$true/);
 
-  // Waits for desktop + server PIDs to unlock files before launching NSIS
+  // Waits for desktop + server PIDs + all child app processes in installDir to unlock files before launching NSIS
   assert.match(script, /Wait-ForPidExit -targetPid \$parentPid/);
   assert.match(script, /Wait-ForPidExit -targetPid \$serverPid/);
+  assert.match(script, /Wait-ForAllAppProcessesExit/);
 
   // Passes /D= verbatim as a single string (never array-quoted) and supports RunAs elevation
   assert.match(script, /\$nsisArgs = '\/S --updated --force-run \/D=' \+ \$installDir/);
   assert.match(script, /Start-Process -FilePath \$installerPath -ArgumentList \$nsisArgs -Verb RunAs -Wait -PassThru/);
 
-  // Interactive fallback on non-zero exit (respecting user UAC cancellation) + guaranteed app relaunch
+  // Waits for inner elevated NSIS installer tree, handles interactive fallback, and verifies fresh app relaunch
+  assert.match(script, /Wait-ForInstallerTreeComplete/);
+  assert.match(script, /Resolve-InstalledAppExePath/);
+  assert.match(script, /Test-FreshAppRunning/);
   assert.match(script, /if \(\$exitCode -ne 0\)/);
   assert.match(script, /\$userCancelledUac/);
-  assert.match(script, /Start-Process -FilePath \$appExePath -WorkingDirectory \$installDir/);
+  assert.match(script, /Start-Process -FilePath \$readyExe -WorkingDirectory \$workDir -ArgumentList "--updated"/);
 
   // Rejects invalid / non-Windows installer paths
   assert.throws(() =>

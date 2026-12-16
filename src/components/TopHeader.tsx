@@ -319,10 +319,10 @@ export function TopHeader({
         }}
       />
 
-      {/* 3-Zone Application Header (48px) */}
+      {/* 3-Zone Application Header (44px — exact match to Windows native titleBarOverlay) */}
       <div
-        className={`h-12 px-3 flex items-center justify-between gap-3 ${
-          isWindowsDesktop ? 'pr-[148px]' : ''
+        className={`h-11 pl-3 flex items-center justify-between gap-3 ${
+          isWindowsDesktop ? 'pr-[156px]' : 'pr-3'
         }`}
       >
         {/* ZONE 1 (Left): Brand Breadcrumb + 5 Crisp Text Menus */}
@@ -998,7 +998,7 @@ export function TopHeader({
               type="button"
               onClick={onOpenCommandPalette}
               data-testid="header-command-palette-btn"
-              className="w-full max-w-[320px] h-8 px-3 rounded-lg bg-[var(--studio-bg)] hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] flex items-center justify-between gap-2 text-[12px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink-secondary)] transition-colors"
+              className="w-full max-w-[320px] h-7 px-3 rounded-md bg-[var(--studio-bg)]/90 hover:bg-[var(--studio-elevated)] border border-[var(--studio-border)] hover:border-[var(--studio-border-strong)] flex items-center justify-between gap-2 text-[12px] text-[var(--studio-ink-muted)] hover:text-[var(--studio-ink-secondary)] transition-colors"
               title="Open Command Palette (Ctrl+K)"
             >
               <span className="inline-flex items-center gap-2 truncate">
@@ -1012,7 +1012,7 @@ export function TopHeader({
           )}
         </div>
 
-        {/* ZONE 3 (Right): Quiet Update Indicator + Account + 1 Primary Export CTA */}
+        {/* ZONE 3 (Right): Quiet Update Indicator + Mobile Account Fallback + 1 Primary Export CTA */}
         <div className="flex items-center gap-2 shrink-0 trgvc-no-drag">
           {!isNativeDesktop && (
             <div className="hidden xl:block">
@@ -1025,7 +1025,7 @@ export function TopHeader({
               type="button"
               onClick={onOpenUpdateCenter}
               data-testid="header-update-btn"
-              className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--studio-accent)]/12 hover:bg-[var(--studio-accent)]/20 border border-[var(--studio-accent)]/35 text-[11.5px] font-medium text-[var(--studio-accent-strong)] transition-colors whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-[var(--studio-accent)]/12 hover:bg-[var(--studio-accent)]/20 border border-[var(--studio-accent)]/35 text-[11.5px] font-medium text-[var(--studio-accent-strong)] transition-colors whitespace-nowrap"
               title={
                 latestUpdateVersion
                   ? `Update ready: v${latestUpdateVersion} (Click to review & install)`
@@ -1037,15 +1037,15 @@ export function TopHeader({
             </button>
           )}
 
-          {/* Account Menu */}
-          <div ref={accountMenuRef} className="relative">
+          {/* Mobile-only Account trigger (on desktop, Profile/Login lives at the bottom of the Left Studio Rail) */}
+          <div ref={accountMenuRef} className="relative md:hidden">
             {user ? (
               <button
                 type="button"
                 data-testid="header-account-btn"
                 aria-expanded={openMenu === 'account'}
                 onClick={() => handleMenuButtonClick('account')}
-                className="inline-flex items-center gap-2 h-8 px-2.5 rounded-lg bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[12px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] transition-colors"
                 title={`Signed in as ${user.displayName || user.email || 'Creator'}`}
               >
                 {user.photoURL ? (
@@ -1058,9 +1058,6 @@ export function TopHeader({
                 ) : (
                   <UserIcon className="w-3.5 h-3.5 text-[var(--studio-accent-strong)]" />
                 )}
-                <span className="hidden xl:inline max-w-[96px] truncate">
-                  {user.displayName?.split(' ')[0] || user.email?.split('@')[0] || 'Account'}
-                </span>
               </button>
             ) : (
               <button
@@ -1068,7 +1065,7 @@ export function TopHeader({
                 data-testid="header-signin-btn"
                 disabled={authBusy}
                 onClick={() => openSignInFlow('signin')}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[12px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 h-7 px-2 rounded-md bg-[var(--studio-bg)] hover:bg-[var(--studio-hover)] border border-[var(--studio-border)] text-[11.5px] font-medium text-[var(--studio-ink-secondary)] hover:text-[var(--studio-ink)] disabled:opacity-50 transition-colors whitespace-nowrap"
                 title={authError || 'Sign in to sync projects across devices'}
               >
                 <LogIn className="w-3.5 h-3.5 text-[var(--studio-ink-muted)]" />
@@ -1144,7 +1141,7 @@ export function TopHeader({
                 onOpenExport(activeSection === 'audio' ? 'audio-only' : 'both');
               }
             }}
-            className={`inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-md text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
               activeSection === 'export'
                 ? 'bg-[var(--studio-elevated)] text-[var(--studio-ink)] border border-[var(--studio-border-strong)] hover:bg-[var(--studio-hover)]'
                 : 'bg-[var(--studio-accent)] hover:bg-[var(--studio-accent-strong)] text-white shadow-sm'
@@ -1158,6 +1155,13 @@ export function TopHeader({
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{activeSection === 'export' ? 'Back to Edit' : 'Export'}</span>
           </button>
+
+          {isWindowsDesktop && (
+            <span
+              aria-hidden="true"
+              className="w-px h-4 bg-[var(--studio-border-strong)] ml-1 shrink-0"
+            />
+          )}
         </div>
       </div>
 

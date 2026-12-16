@@ -1072,6 +1072,11 @@ export function registerUpdateRoutes(
               : `TRGVC Studio v${version} installer launched! Follow the setup window to complete your upgrade.`,
             updatedAt: new Date().toISOString(),
           };
+          if (isInPlace && process.env.TRGVC_DESKTOP_RUNTIME === 'electron') {
+            setTimeout(() => {
+              process.exit(0);
+            }, 900);
+          }
           return;
         }
 
