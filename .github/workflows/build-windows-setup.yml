@@ -146,6 +146,8 @@ jobs:
             if (-not [string]::IsNullOrWhiteSpace($env:CSC_LINK)) {
               Write-Host "[OK] Authenticode PFX certificate (CSC_LINK) detected — signing TRGVC Studio executables & NSIS installer."
             } else {
+              Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue
+              Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
               Write-Host "[INFO] No code-signing secrets configured (Azure Trusted Signing or CSC_LINK). Building unsigned installer."
             }
             npm run build:setup-exe
@@ -294,27 +296,41 @@ jobs:
 
       - name: Build production app & package macOS .dmg and .zip (arm64 + x64)
         env:
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MAC_CSC_LINK_SECRET: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD_SECRET: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD_SECRET: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID_SECRET: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          if [ -z "$CSC_LINK" ]; then
-            export CSC_IDENTITY_AUTO_DISCOVERY=false
-            echo "[INFO] No MAC_CSC_LINK secret configured — building ad-hoc unsigned macOS .dmg/.zip."
-          else
+          unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          if [ -n "$MAC_CSC_LINK_SECRET" ]; then
+            export CSC_LINK="$MAC_CSC_LINK_SECRET"
+            [ -n "$MAC_CSC_KEY_PASSWORD_SECRET" ] && export CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD_SECRET"
+            [ -n "$APPLE_ID_SECRET" ] && export APPLE_ID="$APPLE_ID_SECRET"
+            [ -n "$APPLE_APP_SPECIFIC_PASSWORD_SECRET" ] && export APPLE_APP_SPECIFIC_PASSWORD="$APPLE_APP_SPECIFIC_PASSWORD_SECRET"
+            [ -n "$APPLE_TEAM_ID_SECRET" ] && export APPLE_TEAM_ID="$APPLE_TEAM_ID_SECRET"
             echo "[OK] Apple Developer ID certificate detected — signing macOS builds."
+          else
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            echo "[INFO] No MAC_CSC_LINK secret configured — building unsigned macOS .dmg/.zip."
           fi
           npm run build:mac
 
       - name: Verify packaged macOS app & embedded server boot
         run: |
-          APP_DIR=$(find release -maxdepth 2 -name "TRGVC Studio.app" | head -n 1)
-          if [ -z "$APP_DIR" ]; then
+          HOST_ARCH="$(uname -m)"
+          if [ "$HOST_ARCH" = "arm64" ] && [ -d "release/mac-arm64/TRGVC Studio.app" ]; then
+            APP_DIR="release/mac-arm64/TRGVC Studio.app"
+          elif [ -d "release/mac/TRGVC Studio.app" ]; then
+            APP_DIR="release/mac/TRGVC Studio.app"
+          else
+            APP_DIR=$(find release -maxdepth 2 -name "TRGVC Studio.app" | head -n 1)
+          fi
+          if [ -z "$APP_DIR" ] || [ ! -d "$APP_DIR" ]; then
             echo "Missing packaged TRGVC Studio.app in release/" >&2
             exit 1
           fi
+          echo "[INFO] Running embedded server smoke test using $APP_DIR ($HOST_ARCH)"
           BIN_PATH="$APP_DIR/Contents/MacOS/TRGVC Studio"
           UNPACKED_ROOT="$APP_DIR/Contents/Resources/app.asar.unpacked"
           SERVER_BUNDLE="$UNPACKED_ROOT/dist-desktop/server.cjs"

@@ -415,6 +415,10 @@ test('cross-platform macOS and Linux packaging, icons, shell, UI, and CI workflo
   assert.match(workflowYml, /build-linux:/);
   assert.match(workflowYml, /publish-release:/);
   assert.match(workflowYml, /actions\/download-artifact@v7/);
+  // Never pass empty CSC_LINK="" to electron-builder on macOS (causes "not a file" error)
+  assert.doesNotMatch(workflowYml, /CSC_LINK:\s*\$\{\{\s*secrets\.MAC_CSC_LINK\s*\}\}/);
+  assert.match(workflowYml, /unset CSC_LINK/);
+  assert.match(workflowYml, /release\/mac-arm64\/TRGVC Studio\.app/);
 });
 
 
