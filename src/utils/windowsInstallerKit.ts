@@ -1,3 +1,5 @@
+import { APP_VERSION } from './appVersion';
+
 const EXCLUDED_TOP_SEGMENTS = new Set([
   'node_modules',
   '.git',
@@ -22,8 +24,16 @@ const EXCLUDED_BASENAMES = new Set([
 
 const EXCLUDED_EXTENSIONS = ['.mp4', '.exe', '.log', '.zip'];
 
-export const WINDOWS_INSTALLER_EXE_NAME = 'setup.exe';
-export const WINDOWS_INSTALLER_LEGACY_EXE_NAME = 'installer.exe';
+export function buildWindowsInstallerExeName(version?: string): string {
+  const clean = String(version || '')
+    .trim()
+    .replace(/^v/i, '')
+    .replace(/[^0-9a-zA-Z._-]/g, '');
+  return clean ? `TRGVC-Studio-Setup-${clean}.exe` : 'TRGVC-Studio-Setup.exe';
+}
+
+export const WINDOWS_INSTALLER_EXE_NAME = buildWindowsInstallerExeName(APP_VERSION);
+export const WINDOWS_INSTALLER_LEGACY_EXE_NAME = 'setup.exe';
 export const WINDOWS_INSTALLER_DOWNLOAD_PATH = '/api/installer/setup.exe';
 export const WINDOWS_INSTALLER_ARCHIVE_NAME = 'TRGVC-Studio-Windows-Setup-Kit.zip';
 export const WINDOWS_INSTALLER_ROOT_DIR = 'TRGVC Studio';

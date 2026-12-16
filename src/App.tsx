@@ -3498,7 +3498,7 @@ export default function App() {
       },
       {
         id: 'export-windows-setup',
-        label: 'Download Native Windows setup.exe (v2.0)',
+        label: `Download Native Windows Installer (TRGVC-Studio-Setup-${autoUpdate.appVersion}.exe)`,
         category: 'Export',
         keywords: 'windows installer setup exe desktop pc offline',
         onSelect: () => setIsWindowsInstallerOpen(true),

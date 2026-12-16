@@ -1,8 +1,44 @@
 ; Custom Electron Builder NSIS hooks for TRGVC Studio
+; - Enables crisp Windows 10/11 HiDPI rendering (ManifestDPIAware true) and studio branding
+; - Adds modern branded Welcome & Finish wizard pages (automatically skipped on silent in-place updates)
 ; - Preserves user login session (IndexedDB/Local Storage/Cookies/Preferences) and .env across in-place updates
 ; - Migrates/protects existing profile even when upgrading from older builds whose uninstaller cleared AppData
 ; - Preserves desktop/taskbar shortcuts during in-place updates (${isUpdated})
 ; - Performs clean AppData removal ONLY on explicit user uninstall (${IfNot} ${isUpdated})
+
+!macro customHeader
+  ManifestDPIAware true
+  BrandingText "TRGVC Studio v${VERSION}"
+!macroend
+
+!macro customWelcomePage
+  !insertmacro skipPageIfUpdated
+  !define MUI_WELCOMEPAGE_TITLE "Welcome to ${PRODUCT_NAME}"
+  !define MUI_WELCOMEPAGE_TITLE_3LINES
+  !define MUI_WELCOMEPAGE_TEXT "Install ${PRODUCT_NAME} v${VERSION} - the native Windows desktop workstation for beat-reactive audio visualization, mastering, multi-track video editing, photo darkroom, and synced lyric videos.$\r$\n$\r$\n- Standalone native Windows app (zero browser dependencies)$\r$\n- Hardware-accelerated 4K/HEVC export & offline audio engine$\r$\n- One-click in-place updates that preserve your account & settings$\r$\n$\r$\nClick Next to choose your installation options."
+  !insertmacro MUI_PAGE_WELCOME
+!macroend
+
+!macro customFinishPage
+  !ifndef HIDE_RUN_AFTER_FINISH
+    Function StartApp
+      ${if} ${isUpdated}
+        StrCpy $1 "--updated"
+      ${else}
+        StrCpy $1 ""
+      ${endif}
+      ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+    FunctionEnd
+
+    !define MUI_FINISHPAGE_RUN
+    !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
+    !define MUI_FINISHPAGE_RUN_TEXT "Launch ${PRODUCT_NAME} now"
+  !endif
+  !define MUI_FINISHPAGE_TITLE "${PRODUCT_NAME} is Ready"
+  !define MUI_FINISHPAGE_TITLE_3LINES
+  !define MUI_FINISHPAGE_TEXT "${PRODUCT_NAME} v${VERSION} has been installed on your computer.$\r$\n$\r$\nLaunch it anytime from your Desktop or Start Menu. To enable AI Studio features, configure your Gemini API key in-app or via Start Menu > TRGVC Studio > Configure Gemini API Key.$\r$\n$\r$\nClick Finish to close Setup."
+  !insertmacro MUI_PAGE_FINISH
+!macroend
 
 !macro customInit
   ; Safety backup BEFORE any previous version's uninstaller runs during an upgrade:

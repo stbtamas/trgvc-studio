@@ -131,7 +131,11 @@ function main() {
   notesParts.push(
     '',
     '### Direct In-App Update',
-    'Open **TRGVC Studio** and accept the automatic update prompt, or click **Updates** in the top bar / status bar to upgrade in one click.'
+    'Open **TRGVC Studio** and accept the automatic update prompt, or click **Updates** in the top bar / status bar to upgrade in one click.',
+    '',
+    '### Windows Installation & Integrity',
+    `- Verify your download with \`SHA256SUMS.txt\` (\`TRGVC-Studio-Setup-${resolvedVersion}.exe\`).`,
+    '- If Windows Defender SmartScreen displays an unrecognized app prompt on unsigned builds, click **More info** -> **Run anyway**.'
   );
 
   const releaseDir = path.join(ROOT_DIR, 'release');
@@ -139,18 +143,21 @@ function main() {
   const notesPath = path.join(releaseDir, 'RELEASE_NOTES.md');
   fs.writeFileSync(notesPath, `${notesParts.join('\n')}\n`, 'utf8');
 
+  const installerName = `TRGVC-Studio-Setup-${resolvedVersion}.exe`;
+  const installerPath = `release/${installerName}`;
+
   // 4. Export resolved metadata to GITHUB_OUTPUT when running in GitHub Actions
   const githubOutput = process.env.GITHUB_OUTPUT;
   if (githubOutput) {
     fs.appendFileSync(
       githubOutput,
-      `version=${resolvedVersion}\ntag=${resolvedTag}\nrepo=${githubRepo}\nnotes_file=release/RELEASE_NOTES.md\n`,
+      `version=${resolvedVersion}\ntag=${resolvedTag}\nrepo=${githubRepo}\nnotes_file=release/RELEASE_NOTES.md\ninstaller_name=${installerName}\ninstaller_path=${installerPath}\n`,
       'utf8'
     );
   }
 
   console.log(
-    `[prepare-release-build] Stamped version=${resolvedVersion} (tag=${resolvedTag}) repo=${githubRepo || 'default'}`
+    `[prepare-release-build] Stamped version=${resolvedVersion} (tag=${resolvedTag}) installer=${installerName} repo=${githubRepo || 'default'}`
   );
 }
 

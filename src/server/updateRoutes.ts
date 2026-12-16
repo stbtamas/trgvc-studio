@@ -25,8 +25,10 @@ import {
   type ParsedGithubRepo,
 } from '../utils/appVersion';
 import {
+  buildWindowsInstallerExeName,
   buildWindowsUpdaterWatchdogPs1,
   WINDOWS_INSTALLER_DOWNLOAD_PATH,
+  WINDOWS_INSTALLER_LEGACY_EXE_NAME,
 } from '../utils/windowsInstallerKit';
 
 export interface RegisterUpdateRoutesDeps {
@@ -331,20 +333,26 @@ export function registerUpdateRoutes(
     let installerName = parsedAssets.installerName;
 
     if (!installerUrl) {
-      const exeCandidate = `https://github.com/${repo.owner}/${repo.repo}/releases/download/${encodeURIComponent(tag)}/setup.exe`;
-      try {
-        const headRes = await fetch(exeCandidate, {
-          method: 'HEAD',
-          redirect: 'manual',
-          headers: { 'User-Agent': 'TRGVC-Studio' },
-          signal: AbortSignal.timeout(5000),
-        });
-        if (headRes.status === 200 || (headRes.status >= 300 && headRes.status < 400)) {
-          installerUrl = exeCandidate;
-          installerName = 'setup.exe';
+      const candidateNames = Array.from(
+        new Set([buildWindowsInstallerExeName(tag), WINDOWS_INSTALLER_LEGACY_EXE_NAME])
+      );
+      for (const candidateName of candidateNames) {
+        const exeCandidate = `https://github.com/${repo.owner}/${repo.repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(candidateName)}`;
+        try {
+          const headRes = await fetch(exeCandidate, {
+            method: 'HEAD',
+            redirect: 'manual',
+            headers: { 'User-Agent': 'TRGVC-Studio' },
+            signal: AbortSignal.timeout(5000),
+          });
+          if (headRes.status === 200 || (headRes.status >= 300 && headRes.status < 400)) {
+            installerUrl = exeCandidate;
+            installerName = candidateName;
+            break;
+          }
+        } catch {
+          // Try next installer candidate name
         }
-      } catch {
-        // No setup.exe asset at default path
       }
     }
 
@@ -353,7 +361,7 @@ export function registerUpdateRoutes(
       `https://github.com/${repo.owner}/${repo.repo}/archive/refs/tags/${encodeURIComponent(tag)}.zip`;
     const downloadUrl = installerUrl || zipFallback;
     const assetName = installerUrl
-      ? installerName || 'setup.exe'
+      ? installerName || buildWindowsInstallerExeName(tag)
       : parsedAssets.zipName || `${repo.repo}-${tag}.zip`;
 
     const manifest = normalizeUpdateManifest({

@@ -5,6 +5,7 @@ dist-desktop/
 dev-dist/
 release/
 setup.exe
+TRGVC-Studio-Setup-*.exe
 coverage/
 .DS_Store
 *.log

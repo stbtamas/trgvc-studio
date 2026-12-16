@@ -37,13 +37,20 @@ try {
   Pop-Location
 }
 
-$outputExe = Join-Path $SourceRoot 'release\setup.exe'
+$pkg = Get-Content -LiteralPath (Join-Path $SourceRoot 'package.json') -Raw | ConvertFrom-Json
+$expectedExeName = if ($pkg.version) { "TRGVC-Studio-Setup-$($pkg.version).exe" } else { 'TRGVC-Studio-Setup.exe' }
+$outputExe = Join-Path $SourceRoot (Join-Path 'release' $expectedExeName)
+if (-not (Test-Path -LiteralPath $outputExe)) {
+  $fallback = Get-ChildItem -Path (Join-Path $SourceRoot 'release') -Filter 'TRGVC-Studio-Setup-*.exe' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if ($fallback) { $outputExe = $fallback.FullName }
+}
 if (-not (Test-Path -LiteralPath $outputExe)) {
   throw "Electron Builder finished, but expected output was not found: $outputExe"
 }
 
+$outputFileName = Split-Path -Leaf $outputExe
 $sizeMb = [Math]::Round(((Get-Item -LiteralPath $outputExe).Length / 1MB), 2)
 Write-Host ''
 Write-Host "[OK] Created native Electron Builder Windows installer: $outputExe ($sizeMb MB)" -ForegroundColor Green
-Write-Host '     Double-click release\setup.exe on any Windows 10/11 (x64) PC to install TRGVC Studio.' -ForegroundColor Gray
+Write-Host "     Double-click release\$outputFileName on any Windows 10/11 (x64) PC to install TRGVC Studio." -ForegroundColor Gray
 Write-Host ''

@@ -42,6 +42,8 @@ extraResources:
 extraMetadata:
   main: electron/main.cjs
   name: trgvc-studio
+  author: TRGVC
+  description: TRGVC Studio — Native Windows Audio Visualizer, Mastering, Video NLE & Lyric Video Studio
 win:
   target:
     - target: nsis
@@ -49,7 +51,14 @@ win:
         - x64
   icon: build-resources/icon.ico
   executableName: TRGVC Studio
+  legalTrademarks: TRGVC Studio
   requestedExecutionLevel: asInvoker
+  signAndEditExecutable: true
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
+    rfc3161TimeStampServer: http://timestamp.digicert.com
+    timeStampServer: http://timestamp.digicert.com
 nsis:
   oneClick: false
   perMachine: false
@@ -59,10 +68,14 @@ nsis:
   menuCategory: TRGVC Studio
   shortcutName: TRGVC Studio
   uninstallDisplayName: TRGVC Studio
-  artifactName: setup.exe
+  artifactName: TRGVC-Studio-Setup-${version}.exe
   installerIcon: build-resources/icon.ico
   uninstallerIcon: build-resources/icon.ico
   installerHeaderIcon: build-resources/icon.ico
+  installerHeader: build-resources/installerHeader.bmp
+  installerSidebar: build-resources/installerSidebar.bmp
+  uninstallerSidebar: build-resources/uninstallerSidebar.bmp
+  displayLanguageSelector: false
   runAfterFinish: true
   deleteAppDataOnUninstall: false
   warningsAsErrors: false

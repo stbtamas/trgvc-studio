@@ -133,6 +133,11 @@ export default defineConfig(() => {
                 priority: 40,
               },
               {
+                name: 'vendor-firebase-firestore',
+                test: /node_modules[\\/]@firebase[\\/]firestore[\\/]/,
+                priority: 39,
+              },
+              {
                 name: 'vendor-firebase',
                 test: /node_modules[\\/](?:firebase|@firebase)[\\/]/,
                 priority: 38,
@@ -153,23 +158,53 @@ export default defineConfig(() => {
                 priority: 25,
               },
               {
-                name: 'studio-export',
-                test: /src[\\/](?:components[\\/](?:ExportModal|ExportDiagnosticPanel|PreviewExportResultCard)|utils[\\/](?:hevcExport|gpuAcceleration|safeModeExport|streamingExport|exportFormats|exportResolution|exportDiagnostics|backgroundExportKeepalive))/,
+                name: 'studio-video-catalog',
+                test: /src[\\/]utils[\\/](?:videoEditorApex1000|videoEditorMaster500|videoEditorUltra500|videoEditorPro200)/,
+                priority: 24,
+              },
+              {
+                name: 'studio-video-engine',
+                test: /src[\\/](?:components[\\/](?:VideoTimelinePro|VideoTransitionsPanel|VideoMediaBin|MonitorTransformOverlay|video-editor[\\/])|utils[\\/](?:videoTimelinePro|videoTransitionsEngine|videoTimelineFxFfmpeg|videoTransitionAudio|videoEditorTimelineActions|videoNleProSuite|videoNleStudioPlus|videoProTools|videoPlaybackSync|videoExportMediaCollector|proEditEngine|canvasGaussianBlur))/,
+                priority: 23,
+              },
+              {
+                name: 'studio-catalog-engines',
+                test: /src[\\/]utils[\\/](?:studioOmni1000|studioMega400|avUltra500|audioVideoProEngine|studioProSuite|studioEverySectionPro|studioCrossSuitePro)/,
+                priority: 22,
+              },
+              {
+                name: 'studio-audio-mastering',
+                test: /src[\\/](?:components[\\/]AudioMasteringWorkspace|utils[\\/](?:audioAlbumCreator|audioReleaseMetadata|autoAudioTune|audioMaster|bpmAnalyzer|musicalKeyDetector|offlineAudioSpectrum|audioTranscribePrep|fullSongTranscription|demoAudio|audioTrim))/,
+                priority: 21,
+              },
+              {
+                name: 'studio-export-ui',
+                test: /src[\\/]components[\\/](?:ExportModal|ExportDiagnosticPanel|PreviewExportResultCard|export-modal[\\/])/,
                 priority: 20,
               },
               {
+                name: 'studio-export-engine',
+                test: /src[\\/]utils[\\/](?:hevcExport|gpuAcceleration|safeModeExport|streamingExport|exportFormats|exportResolution|exportDiagnostics|exportResourceGuard|backgroundExportKeepalive|batchExportRunner|exportEta|exportPreview|unifiedExportStudio)/,
+                priority: 19,
+              },
+              {
                 name: 'studio-inspector',
-                test: /src[\\/](?:components[\\/](?:InspectorSidebar|InspectorSectionDropdown)|utils[\\/](?:inspectorSections|presetGallery|studioCinemaFx|audioMaster))/,
+                test: /src[\\/](?:components[\\/](?:InspectorSidebar|InspectorSectionDropdown)|utils[\\/](?:inspectorSections|presetGallery|studioCinemaFx))/,
                 priority: 18,
               },
               {
+                name: 'studio-modals',
+                test: /src[\\/](?:components[\\/](?:UpdateCenterModal|WindowsInstallerModal|HardwareOptimizerModal|ProductionNotesModal|StudioToolsModal|ProjectManagerModal|AuthModal|ApiKeySettingsModal|CommandPaletteModal|KeyboardShortcutsPanel|StudioHomeLauncher)|utils[\\/](?:appVersion|projectBackup|productionNotes|systemHardwareOptimizer|usePWAInstall|windowsInstallerKit|windowsExeBuilder))/,
+                priority: 17,
+              },
+              {
                 name: 'studio-lyrics-timeline',
-                test: /src[\\/](?:components[\\/](?:LyricsPanel|LyricFlowTrack|StudioTimeline)|utils[\\/](?:lyrics|lyricAutoSync|lyricBeatGrid|lyricBeatVibration|lyricFlowMode|timelineEditor|waveformZoom|studioToolkit2026))/,
+                test: /src[\\/](?:components[\\/](?:LyricsPanel|LyricFlowTrack|StudioTimeline)|utils[\\/](?:lyrics|lyricAutoSync|lyricBeatGrid|lyricBeatVibration|lyricFlowMode|lyricRhythmCorrection|timelineEditor|waveformZoom|studioToolkit2026))/,
                 priority: 16,
               },
               {
                 name: 'studio-renderer',
-                test: /src[\\/](?:components[\\/]StagePreview|utils[\\/](?:visualizerRenderer|visualizerSmoothing|visualizerTransform|visualizerTransitions|waveformStyle|offscreenStagePipeline|beatFade|beatPulseOverlay|bpmAnalyzer|musicalKeyDetector))/,
+                test: /src[\\/](?:components[\\/]StagePreview|utils[\\/](?:visualizerRenderer|visualizerSmoothing|visualizerTransform|visualizerTransitions|visualizerEffects|waveformStyle|offscreenStagePipeline|beatFade|beatPulseOverlay|beatPulseEffect|beatDetector|renderPerfCache))/,
                 priority: 14,
               },
             ],

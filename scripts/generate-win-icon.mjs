@@ -9,6 +9,9 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const SOURCE_PNG = path.join(ROOT_DIR, 'public', 'pwa-512x512.png');
 const OUT_DIR = path.join(ROOT_DIR, 'build-resources');
 const OUT_ICO = path.join(OUT_DIR, 'icon.ico');
+const OUT_INSTALLER_SIDEBAR = path.join(OUT_DIR, 'installerSidebar.bmp');
+const OUT_UNINSTALLER_SIDEBAR = path.join(OUT_DIR, 'uninstallerSidebar.bmp');
+const OUT_INSTALLER_HEADER = path.join(OUT_DIR, 'installerHeader.bmp');
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -240,6 +243,334 @@ function encodeMultiSizeIco(pngEntries) {
   return Buffer.concat([header, ...pngEntries.map((e) => e.png)]);
 }
 
+function clampByte(v) {
+  return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+function createCanvasRgb(width, height, r = 0, g = 0, b = 0) {
+  const rgb = Buffer.alloc(width * height * 3);
+  for (let i = 0; i < rgb.length; i += 3) {
+    rgb[i] = r;
+    rgb[i + 1] = g;
+    rgb[i + 2] = b;
+  }
+  return { width, height, rgb };
+}
+
+function blendPixel(canvas, x, y, r, g, b, alpha) {
+  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height || alpha <= 0) return;
+  const a = Math.max(0, Math.min(1, alpha));
+  const idx = (y * canvas.width + x) * 3;
+  canvas.rgb[idx] = clampByte(canvas.rgb[idx] * (1 - a) + r * a);
+  canvas.rgb[idx + 1] = clampByte(canvas.rgb[idx + 1] * (1 - a) + g * a);
+  canvas.rgb[idx + 2] = clampByte(canvas.rgb[idx + 2] * (1 - a) + b * a);
+}
+
+function signedDistanceRoundedRect(px, py, cx, cy, halfW, halfH, radius) {
+  const dx = Math.abs(px - cx) - (halfW - radius);
+  const dy = Math.abs(py - cy) - (halfH - radius);
+  const ox = Math.max(dx, 0);
+  const oy = Math.max(dy, 0);
+  return Math.hypot(ox, oy) + Math.min(Math.max(dx, dy), 0) - radius;
+}
+
+function drawRoundedRect(canvas, x, y, w, h, radius, fillRgb, fillAlpha, borderRgb = null, borderAlpha = 0) {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const halfW = w / 2;
+  const halfH = h / 2;
+  const x0 = Math.max(0, Math.floor(x - 2));
+  const y0 = Math.max(0, Math.floor(y - 2));
+  const x1 = Math.min(canvas.width - 1, Math.ceil(x + w + 2));
+  const y1 = Math.min(canvas.height - 1, Math.ceil(y + h + 2));
+
+  for (let py = y0; py <= y1; py++) {
+    for (let px = x0; px <= x1; px++) {
+      const d = signedDistanceRoundedRect(px + 0.5, py + 0.5, cx, cy, halfW, halfH, radius);
+      if (d < 0.75) {
+        const cov = Math.max(0, Math.min(1, 0.75 - d));
+        if (fillAlpha > 0) {
+          blendPixel(canvas, px, py, fillRgb[0], fillRgb[1], fillRgb[2], fillAlpha * cov);
+        }
+        if (borderRgb && borderAlpha > 0 && d > -1.35) {
+          const borderCov = Math.max(0, Math.min(1, (d + 1.35) / 1.0)) * cov;
+          blendPixel(canvas, px, py, borderRgb[0], borderRgb[1], borderRgb[2], borderAlpha * borderCov);
+        }
+      }
+    }
+  }
+}
+
+function compositeRgba(canvas, src, offsetX, offsetY, opacity = 1, clipRoundedRadius = 0) {
+  const cx = offsetX + src.width / 2;
+  const cy = offsetY + src.height / 2;
+  const halfW = src.width / 2;
+  const halfH = src.height / 2;
+
+  for (let sy = 0; sy < src.height; sy++) {
+    const dy = offsetY + sy;
+    if (dy < 0 || dy >= canvas.height) continue;
+    for (let sx = 0; sx < src.width; sx++) {
+      const dx = offsetX + sx;
+      if (dx < 0 || dx >= canvas.width) continue;
+      let mask = 1;
+      if (clipRoundedRadius > 0) {
+        const dist = signedDistanceRoundedRect(dx + 0.5, dy + 0.5, cx, cy, halfW, halfH, clipRoundedRadius);
+        if (dist >= 0.75) continue;
+        mask = Math.max(0, Math.min(1, 0.75 - dist));
+      }
+      const idx = (sy * src.width + sx) * 4;
+      const a = (src.rgba[idx + 3] / 255) * opacity * mask;
+      if (a <= 0) continue;
+      blendPixel(canvas, dx, dy, src.rgba[idx], src.rgba[idx + 1], src.rgba[idx + 2], a);
+    }
+  }
+}
+
+/**
+ * Encodes an RGB canvas into a standard uncompressed 24-bit Windows BMP (BITMAPINFOHEADER),
+ * which is the exact format required by NSIS MUI2 for installerSidebar and installerHeader.
+ */
+function encodeRgbToBmp24(canvas) {
+  const { width, height, rgb } = canvas;
+  const rowSize = Math.ceil((width * 3) / 4) * 4;
+  const pixelDataSize = rowSize * height;
+  const fileHeaderSize = 14;
+  const dibHeaderSize = 40;
+  const fileSize = fileHeaderSize + dibHeaderSize + pixelDataSize;
+  const buf = Buffer.alloc(fileSize);
+
+  // BITMAPFILEHEADER (14 bytes)
+  buf.write('BM', 0, 'ascii');
+  buf.writeUInt32LE(fileSize, 2);
+  buf.writeUInt16LE(0, 6);
+  buf.writeUInt16LE(0, 8);
+  buf.writeUInt32LE(fileHeaderSize + dibHeaderSize, 10);
+
+  // BITMAPINFOHEADER (40 bytes)
+  buf.writeUInt32LE(dibHeaderSize, 14);
+  buf.writeInt32LE(width, 18);
+  buf.writeInt32LE(height, 22); // positive = bottom-up scanlines (NSIS standard)
+  buf.writeUInt16LE(1, 26); // planes
+  buf.writeUInt16LE(24, 28); // 24-bit RGB
+  buf.writeUInt32LE(0, 30); // BI_RGB (uncompressed)
+  buf.writeUInt32LE(pixelDataSize, 34);
+  buf.writeInt32LE(2835, 38); // 72 DPI horizontal
+  buf.writeInt32LE(2835, 42); // 72 DPI vertical
+  buf.writeUInt32LE(0, 46);
+  buf.writeUInt32LE(0, 50);
+
+  // Pixel data: bottom-up, BGR order, 4-byte padded rows
+  const pixelOffset = fileHeaderSize + dibHeaderSize;
+  for (let y = 0; y < height; y++) {
+    const srcY = height - 1 - y;
+    const dstRow = pixelOffset + y * rowSize;
+    for (let x = 0; x < width; x++) {
+      const srcIdx = (srcY * width + x) * 3;
+      const dstIdx = dstRow + x * 3;
+      buf[dstIdx] = rgb[srcIdx + 2]; // B
+      buf[dstIdx + 1] = rgb[srcIdx + 1]; // G
+      buf[dstIdx + 2] = rgb[srcIdx]; // R
+    }
+  }
+
+  return buf;
+}
+
+/**
+ * Generates the 164x314 dark studio sidebar BMP for the NSIS Welcome & Finish pages.
+ */
+function buildNsisSidebarBmp(decodedIcon, variant = 'install') {
+  const width = 164;
+  const height = 314;
+  const canvas = createCanvasRgb(width, height, 8, 11, 18);
+  const isInstall = variant === 'install';
+
+  const primaryAccent = isInstall ? [99, 102, 241] : [100, 116, 139]; // Indigo-500 / Slate-500
+  const secondaryAccent = isInstall ? [56, 189, 248] : [148, 163, 184]; // Sky-400 / Slate-400
+
+  // 1. Deep obsidian studio gradient + subtle radial atmosphere + architectural micro-grid
+  for (let y = 0; y < height; y++) {
+    const ty = y / (height - 1);
+    for (let x = 0; x < width; x++) {
+      const tx = x / (width - 1);
+      // Base dark obsidian vertical gradient (#090c14 -> #0f1628 -> #070a11)
+      const mid = Math.sin(ty * Math.PI);
+      let r = 8 + mid * 8 + tx * 3;
+      let g = 11 + mid * 10 + tx * 4;
+      let b = 18 + mid * 18 + tx * 6;
+
+      // Top-right soft studio accent aura
+      const d1 = Math.hypot((x - 136) / 115, (y - 62) / 115);
+      const glow1 = Math.max(0, 1 - d1);
+      const g1 = glow1 * glow1 * (isInstall ? 0.28 : 0.16);
+      r += primaryAccent[0] * g1;
+      g += primaryAccent[1] * g1;
+      b += primaryAccent[2] * g1;
+
+      // Lower-left soft cyan studio bloom
+      const d2 = Math.hypot((x - 24) / 110, (y - 248) / 110);
+      const glow2 = Math.max(0, 1 - d2);
+      const g2 = glow2 * glow2 * (isInstall ? 0.2 : 0.1);
+      r += secondaryAccent[0] * g2;
+      g += secondaryAccent[1] * g2;
+      b += secondaryAccent[2] * g2;
+
+      // Precision subtle 20px studio grid lines
+      if (x % 20 === 0 || y % 20 === 0) {
+        r += 5;
+        g += 7;
+        b += 11;
+      }
+
+      const idx = (y * width + x) * 3;
+      canvas.rgb[idx] = clampByte(r);
+      canvas.rgb[idx + 1] = clampByte(g);
+      canvas.rgb[idx + 2] = clampByte(b);
+    }
+  }
+
+  // 2. Top 3px signature accent bar (left-to-right gradient)
+  for (let y = 0; y < 3; y++) {
+    for (let x = 0; x < width; x++) {
+      const t = x / (width - 1);
+      const r = primaryAccent[0] * (1 - t) + secondaryAccent[0] * t;
+      const g = primaryAccent[1] * (1 - t) + secondaryAccent[1] * t;
+      const b = primaryAccent[2] * (1 - t) + secondaryAccent[2] * t;
+      blendPixel(canvas, x, y, r, g, b, 0.95);
+    }
+  }
+
+  // 3. Soft circular radial halo behind the studio badge
+  const badgeCx = Math.floor(width / 2);
+  const badgeCy = 108;
+  for (let y = 38; y <= 178; y++) {
+    for (let x = 12; x <= width - 12; x++) {
+      const dist = Math.hypot(x - badgeCx, y - badgeCy);
+      if (dist < 66) {
+        const f = Math.pow(1 - dist / 66, 2.2) * (isInstall ? 0.24 : 0.12);
+        blendPixel(canvas, x, y, primaryAccent[0], primaryAccent[1], primaryAccent[2], f);
+      }
+    }
+  }
+
+  // 4. Frosted obsidian emblem tile + crisp composited TRGVC Studio logo
+  const tileSize = 86;
+  const tileX = Math.floor((width - tileSize) / 2);
+  const tileY = badgeCy - Math.floor(tileSize / 2);
+  drawRoundedRect(
+    canvas,
+    tileX,
+    tileY,
+    tileSize,
+    tileSize,
+    18,
+    [15, 21, 36],
+    0.92,
+    [165, 180, 252],
+    isInstall ? 0.28 : 0.16
+  );
+
+  const iconSize = 68;
+  const resizedIcon = resizeRgbaAreaAverage(decodedIcon, iconSize);
+  compositeRgba(
+    canvas,
+    resizedIcon,
+    Math.floor((width - iconSize) / 2),
+    badgeCy - Math.floor(iconSize / 2),
+    isInstall ? 1 : 0.88,
+    12
+  );
+
+  // 5. Minimal studio spectrum equalizer motif in the lower band
+  const barHeights = [14, 24, 38, 22, 48, 62, 34, 54, 42, 26, 36, 18, 12];
+  const barWidth = 6;
+  const barGap = 4;
+  const totalBarsW = barHeights.length * barWidth + (barHeights.length - 1) * barGap;
+  const barsStartX = Math.floor((width - totalBarsW) / 2);
+  const baselineY = 266;
+
+  // Baseline hairline
+  for (let x = 18; x < width - 18; x++) {
+    blendPixel(canvas, x, baselineY + 1, 148, 163, 184, 0.18);
+  }
+
+  for (let i = 0; i < barHeights.length; i++) {
+    const h = barHeights[i];
+    const bx = barsStartX + i * (barWidth + barGap);
+    const t = i / (barHeights.length - 1);
+    const barR = primaryAccent[0] * (1 - t) + secondaryAccent[0] * t;
+    const barG = primaryAccent[1] * (1 - t) + secondaryAccent[1] * t;
+    const barB = primaryAccent[2] * (1 - t) + secondaryAccent[2] * t;
+
+    drawRoundedRect(canvas, bx, baselineY - h, barWidth, h, 3, [barR, barG, barB], isInstall ? 0.85 : 0.45);
+    // Subtle reflection below baseline
+    const refH = Math.max(4, Math.round(h * 0.24));
+    drawRoundedRect(canvas, bx, baselineY + 3, barWidth, refH, 2, [barR, barG, barB], isInstall ? 0.18 : 0.09);
+  }
+
+  // 6. Clean studio status pill divider dots near bottom
+  for (let i = 0; i < 3; i++) {
+    const dotX = Math.floor(width / 2) - 12 + i * 12;
+    const alpha = i === 0 ? 0.85 : 0.3;
+    drawRoundedRect(canvas, dotX - 2, 294, 4, 4, 2, secondaryAccent, alpha);
+  }
+
+  // 7. Crisp 1px right-edge border separating dark sidebar from white wizard content pane
+  for (let y = 0; y < height; y++) {
+    blendPixel(canvas, width - 1, y, 30, 41, 59, 0.9);
+  }
+
+  return encodeRgbToBmp24(canvas);
+}
+
+/**
+ * Generates the 150x57 header BMP for MUI_HEADERIMAGE_RIGHT on wizard interior pages.
+ * Uses a seamless crisp #FFFFFF background matching the native Windows NSIS header bar,
+ * paired with a subtle studio waveform motif and framed dark-obsidian TRGVC app badge.
+ */
+function buildNsisHeaderBmp(decodedIcon) {
+  const width = 150;
+  const height = 57;
+  const canvas = createCanvasRgb(width, height, 255, 255, 255);
+
+  // Subtle decorative studio bars on the left of the badge (blending softly from white)
+  const miniBars = [8, 15, 22, 14, 26, 18, 10];
+  const barW = 3;
+  const barGap = 3;
+  const startX = 44;
+  const centerY = Math.floor(height / 2);
+
+  for (let i = 0; i < miniBars.length; i++) {
+    const h = miniBars[i];
+    const bx = startX + i * (barW + barGap);
+    const t = i / (miniBars.length - 1);
+    const r = 79 * (1 - t) + 14 * t;
+    const g = 70 * (1 - t) + 165 * t;
+    const b = 229 * (1 - t) + 233 * t;
+    drawRoundedRect(canvas, bx, centerY - Math.floor(h / 2), barW, h, 1.5, [r, g, b], 0.38 + t * 0.32);
+  }
+
+  // Dark obsidian rounded app badge on the right side
+  const tileSize = 42;
+  const tileX = width - tileSize - 10;
+  const tileY = Math.floor((height - tileSize) / 2);
+  drawRoundedRect(canvas, tileX, tileY, tileSize, tileSize, 10, [11, 15, 26], 1, [99, 102, 241], 0.55);
+
+  const iconSize = 32;
+  const resizedIcon = resizeRgbaAreaAverage(decodedIcon, iconSize);
+  compositeRgba(
+    canvas,
+    resizedIcon,
+    tileX + Math.floor((tileSize - iconSize) / 2),
+    tileY + Math.floor((tileSize - iconSize) / 2),
+    1,
+    6
+  );
+
+  return encodeRgbToBmp24(canvas);
+}
+
 function main() {
   if (!fs.existsSync(SOURCE_PNG)) {
     throw new Error(`Missing source PNG icon: ${SOURCE_PNG}`);
@@ -253,11 +584,21 @@ function main() {
   }));
 
   const icoBuffer = encodeMultiSizeIco(entries);
+  const sidebarBmp = buildNsisSidebarBmp(decoded, 'install');
+  const uninstallerSidebarBmp = buildNsisSidebarBmp(decoded, 'uninstall');
+  const headerBmp = buildNsisHeaderBmp(decoded);
+
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(OUT_ICO, icoBuffer);
+  fs.writeFileSync(OUT_INSTALLER_SIDEBAR, sidebarBmp);
+  fs.writeFileSync(OUT_UNINSTALLER_SIDEBAR, uninstallerSidebarBmp);
+  fs.writeFileSync(OUT_INSTALLER_HEADER, headerBmp);
 
   console.log(
     `[win-icon] Generated ${path.relative(ROOT_DIR, OUT_ICO)} (${(icoBuffer.length / 1024).toFixed(1)} KB, sizes: ${sizes.join(', ')})`
+  );
+  console.log(
+    `[win-icon] Generated NSIS artwork: installerSidebar.bmp (${(sidebarBmp.length / 1024).toFixed(1)} KB), uninstallerSidebar.bmp (${(uninstallerSidebarBmp.length / 1024).toFixed(1)} KB), installerHeader.bmp (${(headerBmp.length / 1024).toFixed(1)} KB)`
   );
 }
 

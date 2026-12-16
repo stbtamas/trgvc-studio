@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  buildWindowsInstallerExeName,
   buildWindowsUpdaterWatchdogPs1,
   shouldIncludeInWindowsInstallerKit,
   WINDOWS_INSTALLER_ARCHIVE_NAME,
@@ -10,11 +11,15 @@ import {
   WINDOWS_INSTALLER_EXE_NAME,
   WINDOWS_INSTALLER_ROOT_DIR,
 } from './windowsInstallerKit';
+import { APP_VERSION } from './appVersion';
 
 const REPO_ROOT = process.cwd();
 
-test('exports expected single-file setup.exe and TRGVC Studio kit constants', () => {
-  assert.equal(WINDOWS_INSTALLER_EXE_NAME, 'setup.exe');
+test('exports expected versioned TRGVC-Studio-Setup-<version>.exe and kit constants', () => {
+  assert.equal(buildWindowsInstallerExeName('2.4.1'), 'TRGVC-Studio-Setup-2.4.1.exe');
+  assert.equal(buildWindowsInstallerExeName('v2.4.54'), 'TRGVC-Studio-Setup-2.4.54.exe');
+  assert.equal(buildWindowsInstallerExeName(''), 'TRGVC-Studio-Setup.exe');
+  assert.equal(WINDOWS_INSTALLER_EXE_NAME, `TRGVC-Studio-Setup-${APP_VERSION}.exe`);
   assert.equal(WINDOWS_INSTALLER_DOWNLOAD_PATH, '/api/installer/setup.exe');
   assert.equal(WINDOWS_INSTALLER_ROOT_DIR, 'TRGVC Studio');
   assert.equal(WINDOWS_INSTALLER_ARCHIVE_NAME, 'TRGVC-Studio-Windows-Setup-Kit.zip');
@@ -165,17 +170,36 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.equal(pkgJson.scripts?.['dist:win'], 'npm run build:setup-exe');
   assert.equal(pkgJson.scripts?.['build:icon'], 'node scripts/generate-win-icon.mjs');
 
-  // electron-builder.yml configures native NSIS x64 setup.exe with icon.ico, installer.nsh, extraResources, and zero node_modules bloat
+  // electron-builder.yml configures native NSIS x64 setup.exe with icon.ico, branded BMP artwork, installer.nsh, extraResources, and zero node_modules bloat
   assert.match(electronBuilderYml, /appId:\s*com\.trgvc\.studio/);
   assert.match(electronBuilderYml, /productName:\s*TRGVC Studio/);
   assert.match(electronBuilderYml, /output:\s*release/);
   assert.match(electronBuilderYml, /buildResources:\s*build-resources/);
-  assert.match(electronBuilderYml, /artifactName:\s*setup\.exe/);
+  assert.match(electronBuilderYml, /artifactName:\s*TRGVC-Studio-Setup-\$\{version\}\.exe/);
   assert.match(electronBuilderYml, /warningsAsErrors:\s*false/);
   assert.match(electronBuilderYml, /icon:\s*build-resources\/icon\.ico/);
+  assert.match(electronBuilderYml, /installerHeader:\s*build-resources\/installerHeader\.bmp/);
+  assert.match(electronBuilderYml, /installerSidebar:\s*build-resources\/installerSidebar\.bmp/);
+  assert.match(electronBuilderYml, /uninstallerSidebar:\s*build-resources\/uninstallerSidebar\.bmp/);
+  assert.match(electronBuilderYml, /signAndEditExecutable:\s*true/);
   assert.match(electronBuilderYml, /include:\s*build-resources\/installer\.nsh/);
   assert.match(electronBuilderYml, /!node_modules\/\*\*\/\*/);
   assert.match(electronBuilderYml, /dist-desktop\/server\.cjs/);
+
+  // Branded 24-bit uncompressed NSIS BMP artwork matches exact MUI2 pixel specs (164x314 sidebar, 150x57 header)
+  const verifyBmp24 = (relPath: string, expectedW: number, expectedH: number) => {
+    const buf = fs.readFileSync(path.join(REPO_ROOT, relPath));
+    assert.equal(buf.subarray(0, 2).toString('ascii'), 'BM', `${relPath} must have BM signature`);
+    assert.equal(buf.readInt32LE(18), expectedW, `${relPath} width mismatch`);
+    assert.equal(buf.readInt32LE(22), expectedH, `${relPath} height mismatch`);
+    assert.equal(buf.readUInt16LE(28), 24, `${relPath} must be 24-bit RGB BMP`);
+    assert.equal(buf.readUInt32LE(30), 0, `${relPath} must be uncompressed BI_RGB`);
+    const rowStride = Math.ceil((expectedW * 3) / 4) * 4;
+    assert.equal(buf.length, 54 + rowStride * expectedH, `${relPath} byte length mismatch`);
+  };
+  verifyBmp24('build-resources/installerSidebar.bmp', 164, 314);
+  verifyBmp24('build-resources/uninstallerSidebar.bmp', 164, 314);
+  verifyBmp24('build-resources/installerHeader.bmp', 150, 57);
 
   // Multi-resolution Windows ICO header (00 00 01 00) with 256x256 first entry (width=0, height=0)
   assert.equal(iconIco.readUInt16LE(0), 0);
@@ -184,10 +208,15 @@ test('integrates Electron Builder NSIS configuration to generate native release/
   assert.equal(iconIco[6], 0); // 256px width
   assert.equal(iconIco[7], 0); // 256px height
 
-  // NSIS custom hooks preserve login/profile AppData & shortcuts across in-place updates (${isUpdated}),
-  // back up & restore profile across upgrades from older builds, and clean AppData ONLY on true uninstall
+  // NSIS custom hooks provide HiDPI rendering, branded Welcome/Finish wizard pages, preserve login/profile AppData &
+  // shortcuts across in-place updates (${isUpdated}), back up & restore profile across upgrades from older builds,
+  // and clean AppData ONLY on true uninstall
   assert.match(electronBuilderYml, /deleteAppDataOnUninstall:\s*false/);
   assert.match(electronBuilderYml, /createDesktopShortcut:\s*true/);
+  assert.match(installerNsh, /!macro\s+customHeader/);
+  assert.match(installerNsh, /ManifestDPIAware\s+true/);
+  assert.match(installerNsh, /!macro\s+customWelcomePage/);
+  assert.match(installerNsh, /!macro\s+customFinishPage/);
   assert.match(installerNsh, /!macro\s+customInit/);
   assert.match(installerNsh, /!macro\s+customInstall/);
   assert.match(installerNsh, /!macro\s+customUnInstall/);
@@ -263,11 +292,31 @@ test('integrates Electron Builder NSIS configuration to generate native release/
     workflowYml,
     /actions\/(checkout|setup-node|upload-artifact|cache)@v4|softprops\/action-gh-release@v2/
   );
+  const prepareReleaseScript = fs.readFileSync(
+    path.join(REPO_ROOT, 'scripts/prepare-release-build.mjs'),
+    'utf8'
+  );
+  assert.match(prepareReleaseScript, /TRGVC-Studio-Setup-\$\{resolvedVersion\}\.exe/);
+  assert.match(prepareReleaseScript, /installer_name=/);
+  assert.match(prepareReleaseScript, /installer_path=/);
+
   assert.match(workflowYml, /Get-FileHash.*SHA256/);
-  assert.match(workflowYml, /release\/setup\.exe/);
+  assert.match(workflowYml, /Get-AuthenticodeSignature/);
+  assert.match(workflowYml, /AZURE_SIGNING_ENDPOINT/);
+  assert.match(workflowYml, /azureSignOptions/);
+  assert.match(workflowYml, /CSC_LINK/);
+  assert.match(workflowYml, /steps\.release_meta\.outputs\.installer_path/);
+  assert.match(workflowYml, /steps\.release_meta\.outputs\.installer_name/);
   assert.match(workflowYml, /release\/SHA256SUMS\.txt/);
   assert.match(workflowYml, /ELECTRON_RUN_AS_NODE/);
   assert.match(workflowYml, /\/api\/health/);
+
+  const viteConfig = fs.readFileSync(path.join(REPO_ROOT, 'vite.config.ts'), 'utf8');
+  assert.match(viteConfig, /studio-video-catalog/);
+  assert.match(viteConfig, /studio-video-engine/);
+  assert.match(viteConfig, /studio-catalog-engines/);
+  assert.match(viteConfig, /studio-export-ui/);
+  assert.match(viteConfig, /vendor-firebase-firestore/);
 });
 
 test('buildWindowsUpdaterWatchdogPs1 passes unquoted NSIS /D=, escapes quotes, and includes fallback + relaunch', () => {

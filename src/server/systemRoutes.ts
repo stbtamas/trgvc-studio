@@ -135,8 +135,30 @@ export function registerSystemRoutes(
   }
 
   function getElectronBuilderSetupExePath(): string | null {
-    const candidate = path.join(appRootDir, 'release', WINDOWS_INSTALLER_EXE_NAME);
-    return fs.existsSync(candidate) ? candidate : null;
+    const releaseDir = path.join(appRootDir, 'release');
+    const exactCandidate = path.join(releaseDir, WINDOWS_INSTALLER_EXE_NAME);
+    if (fs.existsSync(exactCandidate)) return exactCandidate;
+
+    try {
+      if (fs.existsSync(releaseDir)) {
+        const versionedMatches = fs
+          .readdirSync(releaseDir)
+          .filter((name) => /^TRGVC-Studio-Setup-.*\.exe$/i.test(name))
+          .map((name) => {
+            const fullPath = path.join(releaseDir, name);
+            return { fullPath, mtimeMs: fs.statSync(fullPath).mtimeMs };
+          })
+          .sort((a, b) => b.mtimeMs - a.mtimeMs);
+        if (versionedMatches.length > 0) {
+          return versionedMatches[0].fullPath;
+        }
+      }
+    } catch {
+      // Ignore release directory read error
+    }
+
+    const legacyCandidate = path.join(releaseDir, 'setup.exe');
+    return fs.existsSync(legacyCandidate) ? legacyCandidate : null;
   }
 
   app.get('/api/installer/info', async (_req, res) => {
@@ -145,7 +167,7 @@ export function registerSystemRoutes(
       if (builtExePath) {
         const stat = await fs.promises.stat(builtExePath);
         res.json({
-          filename: WINDOWS_INSTALLER_EXE_NAME,
+          filename: path.basename(builtExePath),
           downloadPath: WINDOWS_INSTALLER_DOWNLOAD_PATH,
           version: APP_VERSION,
           format: 'electron-builder-nsis',
@@ -192,10 +214,11 @@ export function registerSystemRoutes(
       const builtExePath = getElectronBuilderSetupExePath();
       if (builtExePath) {
         const stat = await fs.promises.stat(builtExePath);
+        const downloadFilename = path.basename(builtExePath);
         res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
         res.setHeader(
           'Content-Disposition',
-          `attachment; filename="${WINDOWS_INSTALLER_EXE_NAME}"`
+          `attachment; filename="${downloadFilename}"`
         );
         res.setHeader('Content-Length', String(stat.size));
         res.setHeader('Cache-Control', 'no-store');
